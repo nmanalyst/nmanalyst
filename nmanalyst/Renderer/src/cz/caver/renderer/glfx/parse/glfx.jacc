@@ -1,0 +1,594 @@
+%package   cz.caver.renderer.glfx.parse
+%class     GLFXParser
+%interface GLFXTokens
+%semantic  Element
+%get       token
+%next      yylex()
+
+%{
+
+import cz.caver.renderer.glfx.GLFXStates;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.HashMap;
+import java.util.HashSet;
+
+public
+%}
+
+%token <Element.Identifier> IDENTIFIER
+%token <Element.Include> INCLUDE
+%token <Element.Literal> BOOL FLOAT INT STRING
+%token <Element.Resource> RESOURCE
+%token <Element.StorageQualifier> STORAGEQ
+%token <Element.StorageType> STORAGET
+%token <InterfaceElement> INTERFACE
+%token <PassElement> PASS
+%token <ProgramElement> PROGRAM
+%token <ProgramElement.ShaderType> SHADER_TYPE
+%token <ShaderElement> SHADER
+%token <TechniqueElement> TECHNIQUE
+
+%token GL_FRAGDEPTH SAMPLER
+%token COLON COMMA EMPTY_ARRAY_BRACKETS EQUALS LB LP RB RP SC
+%token BLOCK
+
+%type <Element.Block> read_block read_parenthesis
+%type <Element.Resource> resource_cmd
+%type <Element.StorageType> storage_type
+%type <PassElement> pass_def
+%type <PassElement.States> pass_state_list
+%type <ProgramElement.Shaders> program_def shaders_list
+%type <ProgramElement.ShaderUsage> shader_def
+%type <ShaderElement.Variable> shader_var
+%type <ShaderElement.Variable.Location> location
+%type <ShaderElement.Variables> shader_var_list
+%type <StateElement> pass_state
+%type <TechniqueElement.Passes> technique_def passes_list
+%type <ValueElement> value
+%type <ValueElement.Structure> structure
+%type <ValueElement.ValueList> value_list
+%type <ValueElement.Vector> vector
+
+%%
+
+prog : prog tok
+    | { // Initialization code
+    sharedCode.setLength(0);
+    sharedCode.append("#line 1\n");
+}
+;
+
+tok : read_shared INTERFACE IDENTIFIER read_block LB RB reset SC {
+    $2.setName($3);
+    $2.setSource($4);
+    interfaces.put($3.getString(), $2);
+    //System.out.println("Found interface: " + $3.getString());
+}
+    | read_shared SHADER IDENTIFIER LP shader_var_list RP read_block LB reset RB {    
+    $2.setName($3);
+    $2.setVariables($5);
+    $2.setBlock($7);
+    shaders.put($3.getString(), $2);    
+    //System.out.println("Found shader: " + $3.getString());
+}
+    | read_shared PROGRAM IDENTIFIER LB program_def RB reset SC {
+    $2.setName($3);
+    $2.setShaders($5);
+    programs.put($3.getString(), $2);
+    //System.out.println("Found program " + $3.getString());
+}
+    | read_shared INCLUDE {
+    try {
+        String code = readResource($2.getPath());
+        includes.add($2.getPath());
+        sharedCode.append("#line 1 ").append(includes.size()).append("\n");
+        sharedCode.append(code).append("\n");
+        sharedCode.append("#line ").append($2.getLine() + 1).append(" 0").append("\n");
+    } catch (IOException e) {
+        semanticError($2.getLine(), "Cannot open include file " + $2.getPath());
+    }
+    //System.out.println("Found include: " + $2.getPath());
+}
+    | read_shared SAMPLER sampler_class LB sampler_var_list RB sampler_vars reset SC  {
+    /* TODO: Sampler* samp=$5.samp;
+    samp->SetParam("Type", $1.strs[0]);
+    string dcl=samp->Descriptor();
+    if(dcl.size() == 0)
+        errSem("No sampler declaration can be generated", $1.lineno);
+    if($3.strs[0].size()>0)
+        gEffect->m_samplers[$3.strs[0]]=new Sampler(*samp);
+    for(vector<YYSTYPE::samplerVar>::const_iterator it=$7.texNames->begin(); it!=$7.texNames->end(); ++it) {
+        gEffect->m_sharedCode<<"#line "<<$1.lineno<<endl;
+        gEffect->m_sharedCode<<it->binding<<" uniform "<<dcl<<' '<<it->name<<';'<<endl;
+        gEffect->m_samplers[it->name]=new Sampler(*samp);
+    }
+    delete samp;
+    delete $7.texNames;
+    gEffect->m_sharedCode<<"#line "<<glfxget_lineno()<<endl;*/
+
+    //System.out.println("Found sampler");
+}
+    | read_shared TECHNIQUE IDENTIFIER LB technique_def reset RB /*SC*/ {
+    $2.setName($3);
+    $2.setPasses($5);
+    techniques.add($2);
+    //System.out.println("Found technique " + $3.getString());
+}
+;
+
+read_shared : { /* Read shared GLSL code */
+    sharedCode.append(lexer.getGLSLCode());
+}
+;
+
+reset : { /* Reset lexer */
+    lexer.reset();
+    sharedCode.append("#line ").append(lexer.getLine()).append("\n");
+}
+;
+
+resource_cmd : RESOURCE LP STRING RP {
+    $1.setPath($3.getString());
+    $$ = $1;
+}
+;
+
+shader_var_list : shader_var_list COMMA shader_var {
+    $1.addVariable($3);
+    $$ = $1;
+}
+    | shader_var {
+    $$ = new ShaderElement.Variables($1);
+}
+    | {
+    $$ = new ShaderElement.Variables();
+}
+;
+
+shader_var : storage_type STORAGEQ IDENTIFIER IDENTIFIER EMPTY_ARRAY_BRACKETS location {
+    InterfaceElement iface = interfaces.get($3.getString());
+    if (iface != null) {
+        $$ = new ShaderElement.Variable($1, $2, iface, $4, true, $6);
+    } else {
+        $$ = new ShaderElement.Variable($1, $2, $3.getString(), $4, true, $6);
+    }
+}
+    | storage_type STORAGEQ IDENTIFIER IDENTIFIER location {
+    InterfaceElement iface = interfaces.get($3.getString());
+    if (iface != null) {
+        $$ = new ShaderElement.Variable($1, $2, iface, $4, false, $5);
+    } else {
+        $$ = new ShaderElement.Variable($1, $2, $3.getString(), $4, false, $5);
+    }
+}
+;
+
+storage_type : STORAGET {
+    $$ = $1;
+}
+    | { /* None */
+    $$ = new Element.StorageType();
+}
+;
+
+location : COLON INT {
+    $$ = new ShaderElement.Variable.Location($2.getLine(), $2.getInt());
+}
+    | COLON IDENTIFIER {
+    $$ = new ShaderElement.Variable.Location($2.getLine(), $2.getString());
+}
+    | {
+    $$ = new ShaderElement.Variable.Location();
+}
+;
+
+program_def : shaders_list {
+    $$ = $1;
+}
+;
+
+shaders_list : shaders_list shader_def {
+    $1.addShader($2);
+    $$ = $1;
+}
+    | shader_def {
+    $$ = new ProgramElement.Shaders($1);
+}
+;
+
+shader_def : SHADER_TYPE LP INT RP EQUALS IDENTIFIER LP RP shader_layout SC {
+    ShaderElement shader = shaders.get($6.getString());
+    if (shader == null) {
+        semanticError($6.getLine(), "Undefined shader " + $6.getString());
+        shader = ERROR_SHADER;
+    }
+
+    ProgramElement.ShaderUsage usage = new ProgramElement.ShaderUsage($1, $3.getInt(), sharedCode.toString(), shader);
+    $$ = usage;
+
+    if (shader != ERROR_SHADER) {
+        //System.out.println("Use shader:\n");
+        //System.out.println(usage.getSource());
+    }
+}
+    | SHADER_TYPE EQUALS resource_cmd SC {
+    ShaderElement shader;
+    try {
+        String code = readResource($3.getPath());
+        $3.setCode(code);
+        shader = new ShaderElement($3);
+    } catch (IOException e) {
+        semanticError($3.getLine(), "Could not load shader from resource: " + $3.getPath());
+        shader = ERROR_SHADER;
+    }
+    
+    ProgramElement.ShaderUsage usage = new ProgramElement.ShaderUsage($1, -1, sharedCode.toString(), shader);
+    $$ = usage;
+
+    if (shader != ERROR_SHADER) {
+        //System.out.println("Load shader from resource " + $3.getPath() + ":\n");
+        //System.out.println(usage.getSource());
+    }
+}
+;
+
+shader_layout : COLON shader_layout_list {
+    /* TODO: $$.strs[0]=$2.strs[0];*/
+}
+    | {
+    /* TODO: $$.strs[0]="";*/
+}
+;
+
+shader_layout_list : shader_layout_list COMMA layout {
+    /* TODO: $$.strs[0]=$1.strs[0];
+    $$.strs[0]+=$3.strs[0];*/
+}
+    | layout {
+    /* TODO: $$.strs[0]=$1.strs[0];*/
+}
+;
+
+layout : STORAGEQ read_parenthesis LP RP {
+    /* TODO: ostringstream layoutDef;
+    layoutDef<<"#line "<<$1.lineno<<endl;
+    layoutDef<<"layout"<<$2.strs[0]<<' '<<$1.strs[0]<<';'<<endl;
+    $$.strs[0]=layoutDef.str();*/
+
+    StringBuilder layout = new StringBuilder();
+    layout.append("#line ").append("TODO: $1.lineno").append("\n");
+    layout.append("layout").append("TODO: $2.strs[0]").append(' ')
+            .append("TODO: $1.strs[0]").append(';').append("\n");
+}
+;
+
+layout : GL_FRAGDEPTH read_parenthesis LP RP {
+    /* TODO: ostringstream layoutDef;
+    layoutDef<<"#line "<<$1.lineno<<endl;
+    layoutDef<<"layout"<<$2.strs[0]<<' '<<"out float "<<$1.strs[0]<<';'<<endl;
+    $$.strs[0]=layoutDef.str();*/
+}
+;
+
+technique_def : passes_list {
+    $$ = $1;
+}
+;
+
+passes_list : passes_list pass_def {
+    $1.addPass($2);
+    $$ = $1;
+}
+    | pass_def {
+    TechniqueElement.Passes passes = new TechniqueElement.Passes($1);
+    $$ = passes;
+}
+;
+
+pass_def : PASS /*INT*/ LB pass_state_list RB /*SC*/ {
+    $1.setStates($3);
+    $$ = $1;
+}
+;
+
+pass_state_list : pass_state_list pass_state {
+    $1.addState($2);
+    $$ = $1;
+}
+    | pass_state {
+    PassElement.States vars = new PassElement.States($1);
+    $$ = vars;
+}
+;
+
+pass_state : IDENTIFIER EQUALS IDENTIFIER SC {
+    if (GLFXStates.PROGRAM.equals($1.getString())) {
+        ProgramElement program = programs.get($3.getString());
+        if (program != null) {
+            $$ = new StateElement.Program($1, program);
+        } else {
+            $$ = ERROR_STATE;
+            semanticError($3.getLine(), "Undefined program " + $3.getString());
+        }
+    } else {
+        try {
+            $$ = StateElement.newState($1, new ValueElement($3));
+        } catch (UnknownStateException | IllegalValueException e) {
+            $$ = ERROR_STATE;
+            semanticError($1.getLine(), e.getMessage());
+        }
+    }
+}
+    | IDENTIFIER EQUALS BOOL SC {
+    try {
+        $$ = StateElement.newState($1, new ValueElement($3));
+    } catch (UnknownStateException | IllegalValueException e) {
+        $$ = ERROR_STATE;
+        semanticError($1.getLine(), e.getMessage());
+    }
+}
+    | IDENTIFIER EQUALS FLOAT SC {
+    try {
+        $$ = StateElement.newState($1, new ValueElement($3));
+    } catch (UnknownStateException | IllegalValueException e) {
+        $$ = ERROR_STATE;
+        semanticError($1.getLine(), e.getMessage());
+    }
+}
+    | IDENTIFIER EQUALS INT SC {
+    try {
+        $$ = StateElement.newState($1, new ValueElement($3));
+    } catch (UnknownStateException | IllegalValueException e) {
+        $$ = ERROR_STATE;
+        semanticError($1.getLine(), e.getMessage());
+    }
+}
+    | IDENTIFIER EQUALS structure SC {
+    try {
+        $$ = StateElement.newState($1, $3);
+    } catch (UnknownStateException | IllegalValueException e) {
+        $$ = ERROR_STATE;
+        semanticError($1.getLine(), e.getMessage());
+    }
+}
+    | IDENTIFIER EQUALS vector SC {
+    try {
+        $$ = StateElement.newState($1, $3);
+    } catch (UnknownStateException | IllegalValueException e) {
+        $$ = ERROR_STATE;
+        semanticError($1.getLine(), e.getMessage());
+    }
+}
+;
+
+vector: IDENTIFIER LP value_list RP {
+    // Check GLSL vector type
+    if (ValueElement.Vector.isValidType($1)) {
+        // Check value list type and dimension
+        if ($3.isHomogeneous() && 2 <= $3.getSize() && $3.getSize() <= 4) {
+            // Check type
+            switch ($3.getHomogeneousType()) {
+                case FLOAT:
+                    $$ = new ValueElement.Vector($1.getLine(), $3.asFloatList());
+                    break;
+                case INTEGER:
+                    $$ = new ValueElement.Vector($1.getLine(), $3.asIntList());
+                    break;
+                default:
+                    $$ = ERROR_VECTOR;
+                    semanticError($3.getLine(), "vector type");
+            }
+        } else {
+            $$ = ERROR_VECTOR;
+            semanticError($3.getLine(), "not homogeneous or wrong dimension vector");
+        }
+    } else {
+        $$ = ERROR_VECTOR;
+        semanticError($1.getLine(), "invalid vector type " + $1.getString());
+    }
+}
+;
+
+structure: LB value_list RB {
+    $$ = new ValueElement.Structure($2);
+}
+;
+
+value_list: value_list COMMA value {
+    $1.addValue($3);
+    $$ = $1;
+}
+    | value {
+    $$ = new ValueElement.ValueList($1);
+}
+;
+
+value:
+    IDENTIFIER { $$ = new ValueElement($1); }
+    | BOOL     { $$ = new ValueElement($1); }
+    | FLOAT    { $$ = new ValueElement($1); }
+    | INT      { $$ = new ValueElement($1); }
+;
+
+sampler_class : IDENTIFIER {
+    /* TODO: $$.strs[0]=$1.strs[0]; */
+}
+    | {
+    /* TODO: $$.strs[0]=""; */
+}
+;
+
+sampler_vars : sampler_vars COMMA sampler_var {
+    /* TODO: $$.texNames=$1.texNames;
+    
+    YYSTYPE::samplerVar sv;
+    sv.binding=$3.strs[0];
+    sv.name=$3.strs[1];
+    $$.texNames->push_back(sv);*/
+}
+    | sampler_var {
+    /* TODO: $$.texNames=new vector<YYSTYPE::samplerVar>;
+    YYSTYPE::samplerVar sv;
+    sv.binding=$1.strs[0];
+    sv.name=$1.strs[1];
+    $$.texNames->push_back(sv);*/
+}
+;
+
+sampler_var : IDENTIFIER location {
+    /* TODO: ostringstream prepend;
+    switch($2.rType) {
+    case REGISTER_INT:
+        prepend<<"layout(binding="<<$2.num<<") ";
+        break;
+    case REGISTER_NAME:
+        prepend<<"layout(binding="<<$2.strs[0]<<") ";
+        break;
+    }
+    
+    $$.strs[0]=prepend.str();
+    $$.strs[1]=$1.strs[0]; */
+}
+;
+    
+
+sampler_var_list : sampler_var_list sampler_var SC {
+    /* TODO: $$.samp=$1.samp;
+    switch($2.samplerParamType) {
+    case SAMPLER_PARAM_STRING:
+        $$.samp->SetParam($2.strs[0], $2.strs[1]);
+        break;
+    case SAMPLER_PARAM_INT:
+        $$.samp->SetParam($2.strs[0], $2.unum);
+        break;
+    case SAMPLER_PARAM_FLOAT:
+        $$.samp->SetParam($2.strs[0], $2.fnum);
+        break;
+    }*/
+}
+    | sampler_var SC {
+    /* TODO: $$.samp=new Sampler();
+    switch($1.samplerParamType) {
+    case SAMPLER_PARAM_STRING:
+        $$.samp->SetParam($1.strs[0], $1.strs[1]);
+        break;
+    case SAMPLER_PARAM_INT:
+        $$.samp->SetParam($1.strs[0], $1.unum);
+        break;
+    case SAMPLER_PARAM_FLOAT:
+        $$.samp->SetParam($1.strs[0], $1.fnum);
+        break;
+    }*/
+}
+;
+
+sampler_var : IDENTIFIER EQUALS IDENTIFIER {
+    /* TODO: $$.strs[0]=$1.strs[0];
+    $$.strs[1]=$3.strs[0];
+    $$.samplerParamType=SAMPLER_PARAM_STRING;*/
+}
+    | IDENTIFIER EQUALS FLOAT {
+    /* TODO: $$.strs[0]=$1.strs[0];
+    $$.fnum=$3.fnum;
+    $$.samplerParamType=SAMPLER_PARAM_FLOAT;*/
+}
+    | IDENTIFIER EQUALS INT {
+    /* TODO: $$.strs[0]=$1.strs[0];
+    $$.num=$3.num;
+    $$.samplerParamType=SAMPLER_PARAM_INT;*/
+}
+;
+
+read_block : { /* Read next block */
+    $$ = readBlock('{', '}');
+}
+;
+
+read_parenthesis : { /* Read parenthesis */
+    $$ = readBlock('(', ')');
+}
+;
+
+%%
+
+private GLFXLexer lexer;
+private int token;
+
+private StringBuilder sharedCode = new StringBuilder();
+
+private List<String> includes = new ArrayList<>();
+private Map<String, InterfaceElement> interfaces = new HashMap<>();
+private Map<String, ShaderElement> shaders = new HashMap<>();
+private Map<String, ProgramElement> programs = new HashMap<>();
+private Set<TechniqueElement> techniques = new HashSet<>();
+
+private static final ShaderElement ERROR_SHADER = new ShaderElement();
+private static final ProgramElement ERROR_PROGRAM = new ProgramElement();
+private static final StateElement ERROR_STATE = new StateElement.Error();
+private static final ValueElement.Vector ERROR_VECTOR = new ValueElement.Vector();
+
+public GLFXParser(GLFXLexer lexer) {
+    this.lexer = lexer;
+    yylex();
+}
+
+public GLFXParser(InputStream is) {
+    this(new GLFXLexer(is));
+}
+
+public final int yylex() {
+    try {
+        token = lexer.yylex();
+        //System.out.println("Token: " + token);
+        return token;
+    } catch (IOException e) {
+        throw new RuntimeException(e);
+    }
+}
+
+public GLFXEffect getEffect() {
+    return new GLFXEffect(sharedCode.toString(), techniques);
+}
+
+private Element.Block readBlock(char openChar, char closeChar) {
+    try {
+        return lexer.readBlock(openChar, closeChar);
+    } catch (IOException e) {
+        throw new RuntimeException(e);
+    }
+}
+
+private String readResource(String path) throws IOException {
+    StringBuilder text = new StringBuilder();
+    try (InputStream is = GLFXParser.class.getResourceAsStream(path)) {
+        if (is == null) {
+            throw new IOException();
+        }
+        BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+        String line;
+        while ((line = reader.readLine()) != null) {
+            text.append(line).append("\n");
+        }
+    }
+    return text.toString();
+}
+
+private void yyerror(String message) {
+    message = yyerrno < 0 ? message : yyerrmsgs[yyerrno];
+    StringBuilder sb = new StringBuilder();
+    sb.append(lexer.getLine());
+    sb.append(":error:");
+    sb.append(message);
+    throw new RuntimeException(sb.toString());
+}
+
+private void semanticError(int line, String message) {
+    System.err.println("error:" + line + ": " + message);
+}

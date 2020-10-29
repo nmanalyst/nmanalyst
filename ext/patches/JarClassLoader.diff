@@ -1,0 +1,61 @@
+diff --git "a/C:\\Projects\\NetBeans\\JarClassLoader.nb731.java" "b/C:\\Projects\\NetBeans\\JarClassLoader.java"
+index 4aacde8..e6a424e 100644
+--- "a/C:\\Projects\\NetBeans\\JarClassLoader.nb731.java"
++++ "b/C:\\Projects\\NetBeans\\JarClassLoader.java"
+@@ -49,6 +49,7 @@ import java.io.File;
+ import java.io.FileInputStream;
+ import java.io.FileNotFoundException;
+ import java.io.FileOutputStream;
++import java.io.FilenameFilter;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+@@ -151,9 +152,24 @@ public class JarClassLoader extends ProxyClassLoader {
+     public JarClassLoader(List<File> files, ClassLoader[] parents, boolean transitive, Module mod) {
+         super(parents, transitive);
+         this.module = mod;
+-        List<Source> l = new ArrayList<Source>(files.size());
++        // AJ: add all JARs from platform/java.se.ee, will be visible for all modules
++        String platformDir = System.getProperty("netbeans.home");
++        File extDir = new File(platformDir, "ext");
++        List<File> extJars = Arrays.asList(extDir.listFiles(new FilenameFilter() {
++            @Override
++            public boolean accept(File dir, String name) {
++                if (name.endsWith(".jar")) {
++                    return true;
++                }
++                return false;
++            }
++        }));
++        List<Source> l = new ArrayList<Source>(extJars.size() + files.size());
+         try {
+-            for (File file : files) {
++            List<File> all = new ArrayList<File>(l.size());
++            all.addAll(extJars);
++            all.addAll(files);
++            for (File file : all) {
+                 l.add(Source.create(file, this));
+             }
+         } catch (IOException exc) {
+@@ -275,6 +291,21 @@ public class JarClassLoader extends ProxyClassLoader {
+         } 
+         return null;
+     }
++
++    // AJ: used by Java 9 ClassLoader when calling loadClass(Module module, String name) for unnamed module
++    // loading of package-info.class takes this path in Java 9
++    @Override
++    protected Class<?> findClass(String name) throws ClassNotFoundException {
++        int last = name.lastIndexOf('.');
++        if (last < 0) {
++            throw new ClassNotFoundException("Will not load classes from default package (" + name + ")"); // NOI18N
++        }
++        
++        String pkg = name.substring(0, last);
++        
++        return doLoadClass(pkg, name);
++    }
++    
+     // look up the jars and return a resource based on a content of jars
+     @Override
+     public URL findResource(String name) {

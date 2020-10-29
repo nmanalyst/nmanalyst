@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- You may freely edit this file. See harness/README in the NetBeans platform -->
+<!-- for some information on what you could do (e.g. targets to override). -->
+<!-- If you delete this file and reopen the project it will be recreated. -->
+<project name="cz.caver.renderer" default="netbeans" basedir=".">
+    <description>Builds, tests, and runs the project cz.caver.renderer.</description>
+    <!-- Project common.xml imports build-impl.xml and extends module build
+         system with recursive classpath scanning and inclusion of JARs in
+         platform/ext to application classpath -->
+    <!-- <import file="nbproject/build-impl.xml"/> -->
+    <import file="../common.xml"/>
+    
+    <!-- Property javac.excludes from project.properties is used to exclude archive only code -->
+    <target name="compile" depends="recursive.recursivecp,up-to-date,-excludes-init,excludes" unless="is.jar.uptodate">
+        <mkdir dir="${build.classes.dir}"/>
+        <depend srcdir="${src.dir}" destdir="${build.classes.dir}" cache="${build.dir}/depcache">
+            <classpath refid="cp"/>
+        </depend>
+        <nb-javac srcdir="${src.dir}" destdir="${build.classes.dir}" debug="${build.compiler.debug}" debuglevel="${build.compiler.debuglevel}" encoding="UTF-8"
+                  deprecation="${build.compiler.deprecation}" optimize="${build.compiler.optimize}" source="${javac.source}" target="${javac.target}" includeantruntime="false"
+                  excludes="${javac.excludes}">
+            <classpath refid="cp"/>
+            <compilerarg line="${javac.compilerargs}"/>
+            <processorpath refid="processor.cp"/>
+        </nb-javac>
+        <copy todir="${build.classes.dir}">
+            <fileset dir="${src.dir}" excludes="${jar-excludes}"/>
+        </copy>
+    </target>
+    
+    <target name="-excludes-init">
+        <condition property="javac.excludes.set">
+            <isset property="javac.excludes"/>
+        </condition>
+    </target>
+    
+    <target name="excludes" if="javac.excludes.set">
+        <echo level="info" message="${javac.excludes}"/>
+    </target>
+</project>

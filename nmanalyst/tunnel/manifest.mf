@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: com.caversoft.tunnel
+OpenIDE-Module-Install: com/caversoft/tunnel/Installer.class
+OpenIDE-Module-Localizing-Bundle: com/caversoft/tunnel/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

@@ -1,0 +1,9 @@
+Manifest-Version: 1.0
+AutoUpdate-Show-In-Client: false
+OpenIDE-Module: cz.caver.beansbinding/1
+OpenIDE-Module-Localizing-Bundle: cz/caver/beansbinding/Bundle.properties
+OpenIDE-Module-Public-Packages: org.jdesktop.**
+OpenIDE-Module-Java-Dependencies: Java > 1.7
+OpenIDE-Module-Build-Version: 201612081404
+OpenIDE-Module-Implementation-Version: 121
+Class-Path: ext/beansbinding-1.2.1.jar

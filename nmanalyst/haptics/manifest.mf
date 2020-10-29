@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: com.caversoft.haptics
+OpenIDE-Module-Install: com/caversoft/haptics/Installer.class
+OpenIDE-Module-Localizing-Bundle: com/caversoft/haptics/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

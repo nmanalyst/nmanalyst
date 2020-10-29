@@ -1,0 +1,5 @@
+Manifest-Version: 1.0
+OpenIDE-Module: cz.caversoft.pore
+OpenIDE-Module-Localizing-Bundle: cz/caversoft/pore/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

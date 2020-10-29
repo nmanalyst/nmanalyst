@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: cz.caver.video
+OpenIDE-Module-Install: cz/caver/video/Installer.class
+OpenIDE-Module-Localizing-Bundle: cz/caver/video/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

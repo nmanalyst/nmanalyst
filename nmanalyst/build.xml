@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- You may freely edit this file. See harness/README in the NetBeans platform -->
+<!-- for some information on what you could do (e.g. targets to override). -->
+<!-- If you delete this file and reopen the project it will be recreated. -->
+<project name="caver_analyst" basedir=".">
+    <description>Builds the module suite caver_analyst.</description>
+    <import file="nbproject/build-impl.xml"/>
+    
+    <!-- These targets extend app classpath with JARs in ext/platform -->
+    <import file="nbclasspath.xml"/>
+    <target name="run" depends="nbclasspath.run"/>
+    <target name="debug" depends="nbclasspath.debug"/>
+    <target name="profile" depends="nbclasspath.profile"/>
+    
+    <property name="boot.dir" value="${basedir}/boot"/>
+    <property name="ext.dir" value="${basedir}/../ext"/>
+    
+    <!--
+    <target name="run" depends="-run-init,suite.run"/>
+    
+    <target name="-run-init">
+        <echo message="Suite dir: ${suite.dir}"/>
+        <pathconvert property="run.sh">
+            <path>
+                <fileset dir="${suite.dir}" includes="nbexec"/>
+            </path>
+        </pathconvert>
+    </target>
+    -->
+    
+    <!-- Copy custom caver_analyst/lib/boot.jar and caver_analyst/lib/nbexec -->
+    <!-- xjurc: Unable to easily add caver_analyst/lib to JVM classpath
+    <target name="build" depends="suite.build, boot-init, boot">
+        <mkdir dir="${cluster}/lib"/>
+        <copy file="${boot.dir}/dist/boot.jar" todir="${cluster}/lib"/>
+        <copy file="${basedir}/nbexec" todir="${cluster}/lib"/>
+    </target>
+    -->
+    
+    <target name="build-boot" depends="boot-clean, boot-build"/>
+    
+    <target name="boot-clean">
+        <ant antfile="${boot.dir}/build.xml" target="clean" inheritAll="false"/>
+    </target>
+
+    <target name="boot-build">
+        <ant antfile="${boot.dir}/build.xml" target="jar" inheritAll="false"/>
+    </target>
+    
+    <!-- Copied from suite.xml -->
+    <target name="build-zip" depends="build, build-boot, build-launchers" description="Builds a ZIP distribution of the suite, launchers, and selected modules from the platform.">
+        <mkdir dir="${dist.dir}"/>
+        <!-- pathfileset does not support 'prefix' and 'filemode' parameters,
+             we have to copy them to temp location -->
+        <tempfile property="temp.dir.nbexec" destdir="${suite.build.dir}" deleteonexit="true" prefix="nbexec"/>
+        <tempfile property="temp.dir.rest" destdir="${suite.build.dir}" deleteonexit="delete" prefix="rest"/>
+        <subant genericantfile="${harness.dir}/suite.xml" target="copy-cluster" inheritrefs="true">
+            <property name="dest.dir" value="${temp.dir.rest}"/>
+            <property name="nbexec.dir" value="${temp.dir.nbexec}"/>
+            <property name="build.dir" value="${suite.build.dir}"/>
+            <resources refid="zip.platform.clusters"/>
+        </subant>
+        
+        <!-- AJ: Copy custom boot.jar and nbexec -->
+        <mkdir dir="${temp.dir.nbexec}/platform/lib/patches"/>
+        <copy file="${boot.dir}/dist/boot.jar" todir="${temp.dir.nbexec}/platform/lib/patches"/>
+        <copy file="${basedir}/nbexec" todir="${temp.dir.nbexec}/platform/lib" overwrite="true"/>
+        <!-- AJ: End of Copy custom boot.jar and nbexec -->
+        
+        <!-- AJ: Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
+        <copy file="${ext.dir}/patches/boot-ModuleManager.jar" todir="${temp.dir.nbexec}/platform/lib/patches"/>
+        <copy file="${ext.dir}/patches/boot-JarClassLoader.jar" todir="${temp.dir.nbexec}/platform/lib/patches"/>
+        <!-- AJ: End of Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
+        
+        <!-- AJ: Java 9 restarting issue, copy core-ModuleLifecycleManager.jar patches -->
+        <mkdir dir="${temp.dir.nbexec}/platform/core/patches"/>
+        <copy file="${ext.dir}/patches/core-ModuleLifecycleManager.jar" todir="${temp.dir.nbexec}/platform/core/patches"/>
+        <!-- AJ: End of Java 9 restarting issue, copy core-ModuleLifecycleManager.jar patches -->
+        
+        <!-- AJ: Java 9 JAXB + Activation, copy JARs to platform/ext -->
+        <mkdir dir="${temp.dir.rest}/platform/ext"/>
+        <copy todir="${temp.dir.rest}/platform/ext">
+            <fileset dir="${ext.dir}/platform" includes="*.jar"/>
+        </copy>
+        <!-- AJ: End of Java 9 JAXB + Activation, copy JARs to platform/ext -->
+        
+        <!-- AJ: Bump Specification-Version of Bootrap (org.netbeans.bootstrap) to 2.56.101 -->
+        <copy tofile="${temp.dir.rest}/Bootstrap-MANIFEST.MF">
+            <zipentry zipfile="${temp.dir.rest}/platform/lib/boot.jar" name="META-INF/MANIFEST.MF"/>
+        </copy>
+        <manifest file="${temp.dir.rest}/Bootstrap-MANIFEST.MF" mode="update">
+            <attribute name="OpenIDE-Module-Specification-Version" value="2.56.101"/>
+        </manifest>
+        <jar destfile="${temp.dir.rest}/platform/lib/boot.jar" update="true" manifest="${temp.dir.rest}/Bootstrap-MANIFEST.MF"/>
+        <delete file="${temp.dir.rest}/Bootstrap-MANIFEST.MF"/>
+        
+        <!-- AJ: Bump Specification-Version of Startup (org.netbeans.core.startup) to 1.47.100 -->
+        <copy tofile="${temp.dir.rest}/Startup-MANIFEST.MF">
+            <zipentry zipfile="${temp.dir.rest}/platform/core/core.jar" name="META-INF/MANIFEST.MF"/>
+        </copy>
+        <manifest file="${temp.dir.rest}/Startup-MANIFEST.MF" mode="update">
+            <attribute name="OpenIDE-Module-Specification-Version" value="1.47.100"/>
+        </manifest>
+        <jar destfile="${temp.dir.rest}/platform/core/core.jar" update="true" manifest="${temp.dir.rest}/Startup-MANIFEST.MF"/>
+        <delete file="${temp.dir.rest}/Startup-MANIFEST.MF"/>
+        
+        <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
+        <copy file="${ext.dir}/patches/no-Customize-ToolbarConfiguration.jar"
+              todir="${temp.dir.nbexec}/platform/modules/patches/org-netbeans-core-windows"/>
+        <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
+        
+        <zip destfile="${dist.dir}/${app.name}.zip">
+            <zipfileset dir="${build.launcher.dir}/bin/" filemode="755" prefix="${app.name}/bin"/>
+            <zipfileset dir="${build.launcher.dir}/etc/" prefix="${app.name}/etc"/>
+            <zipfileset dir="${temp.dir.nbexec}" filemode="755" prefix="${app.name}"/>
+            <zipfileset dir="${temp.dir.rest}" prefix="${app.name}"/>
+
+            <!-- Yes, the doubled app.name is a bit ugly, but better than the alternative; cf. #66441: -->
+            <zipfileset dir="${cluster}" prefix="${app.name}/${app.name}">
+                <exclude name="config/Modules/*.xml_hidden"/>
+            </zipfileset>
+        </zip>
+    </target>
+    
+    <!-- Overrides build-mac in suite.xml -->
+    <target name="build-mac" depends="build-boot, suite.build-mac" description="Builds a ZIP distribution of the suite, launchers, and selected modules from the platform.">
+        <!-- Mac caver_analyst.app dir is not zipped after suite.build-mac -->
+        
+        <!-- AJ: Copy custom boot.jar and nbexec -->
+        <mkdir dir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib/patches"/>
+        <copy file="${boot.dir}/dist/boot.jar" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib/patches"/>
+        <copy file="${basedir}/nbexec" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib" overwrite="true"/>
+        <!-- AJ: End of Copy custom boot.jar and nbexec -->
+        
+        <!-- AJ: Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
+        <copy file="${ext.dir}/patches/boot-ModuleManager.jar" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib/patches"/>
+        <copy file="${ext.dir}/patches/boot-JarClassLoader.jar" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib/patches"/>
+        <!-- AJ: End of Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
+        
+        <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
+        <copy file="${ext.dir}/patches/no-Customize-ToolbarConfiguration.jar"
+              todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/modules/patches/org-netbeans-core-windows"/>
+        <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
+        
+        <!-- Copied from suite.xml, just to be sure -->
+        <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/platform/lib/nbexec" perm="755"/>
+    </target>
+    
+    <target name="build-launchers" depends="clean-config, suite.build-launchers, version, jvm-properties, jvm-args">
+        <!-- Copy custom Unix launcher which launches caver_analyst/lib/nbexec -->
+        <!--
+        <copy file="${basedir}/caver_analyst.sh" tofile="${build.launcher.dir}/bin/${app.name}" overwrite="true"/>
+        -->
+        
+        <!-- Copy branded Windows launchers -->
+        <copy file="${basedir}/app.exe" tofile="${build.launcher.dir}/bin/${app.name}.exe" overwrite="true"/>
+        <copy file="${basedir}/app64.exe" tofile="${build.launcher.dir}/bin/${app.name}64.exe" overwrite="true"/>
+        
+        <!-- Copy fixed Linux/Mac OS launcher, see https://netbeans.org/bugzilla/show_bug.cgi?id=208749 (2nd changeset) -->
+        <copy file="${basedir}/app.sh" tofile="${build.launcher.dir}/bin/${app.name}" overwrite="true"/>
+        
+        <!-- Append application version to Java properties -->
+        <property name="java.properties.version" value="${java.properties} -J-Dapp.version=${app.version}"/>
+        <!-- Update caver_analyst.conf file -->
+        <replace file="${build.launcher.dir}/etc/${app.name}.conf" token="$${version}" value="${app.version}"/>
+        <replace file="${build.launcher.dir}/etc/${app.name}.conf" token="$${jvm.xms}" value="${jvm.xms}"/>
+        <replace file="${build.launcher.dir}/etc/${app.name}.conf" token="$${jvm.xmx}" value="${jvm.xmx}"/>
+        <replace file="${build.launcher.dir}/etc/${app.name}.conf" token="$${java.properties}" value="${java.properties.version}"/>
+    </target>
+    
+    <target name="clean-config">
+        <!-- Clean old config (project.properties could be changed) -->
+        <delete dir="${suite.build.dir}/launcher/etc" failonerror="false"/>
+    </target>
+    
+    <target name="version" depends="-init-version, -version"/>
+    
+    <target name="-init-version">
+        <condition property="version.set" else="false">
+            <isset property="app.version"/>
+        </condition>
+    </target>
+    
+    <target name="-version" unless="${version.set}">
+        <property name="app.version" value="dev" />
+        <echo message="Warning: Property version not set, using dev as default value"/>
+    </target>
+    
+    <target name="jvm-properties">
+        <!-- <propertyset id="jvm.properties2">
+            <propertyref prefix="jvm.properties"/>
+        </propertyset> -->
+    </target>
+    
+    <target name="jvm-args" depends="-init-jvm-args, -jvm-xms, -jvm-xmx"/>
+    
+    <target name="-init-jvm-args">
+        <condition property="jvm.xms.set" else="false">
+            <isset property="jvm.xms"/>
+        </condition>
+        <condition property="jvm.xmx.set" else="false">
+            <isset property="jvm.xmx"/>
+        </condition>
+    </target>
+    
+    <target name="-jvm-xms" unless="${jvm.xms.set}">
+        <property name="jvm.xms" value="64m"/>
+    </target>
+    
+    <target name="-jvm-xmx" unless="${jvm.xmx.set}">
+        <property name="jvm.xmx" value="512m" />
+        <echo message="Warning: Property jvm.xmx not set, using 512m as default value"/>
+    </target>
+    
+    <!-- Updates merging -->
+    <target name="updates-all" depends="-init, -updates-all, -updates-cavities, -updates-uniprot"/>
+    
+    <target name="-updates-all">
+        <taskdef name="xmltask" classname="com.oopsconsultancy.xmltask.ant.XmlTask">
+            <classpath>
+                 <pathelement location="${basedir}/../ext/xmltask.jar"/>
+            </classpath>
+        </taskdef>
+        
+        <available file="${basedir}/../caver_plugins/Cavities/build/updates/updates.xml" property="cavities.updates.present"/>
+        <available file="${basedir}/../caver_plugins/uniprot/build/updates/updates.xml" property="uniprot.updates.present"/>
+        
+        <!-- Copy <module>-s from caver_analyst/build/updates/updates.xml -->
+        <xmltask source="${suite.build.dir}/updates/updates.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true"/>
+        <!-- Copy <module>-s from ext/updates/updates.xml -->
+        <xmltask source="${basedir}/../ext/updates/updates.xml">
+            <copy path="/module_updates/module" buffer="ext.updates.modules" append="true"/>
+        </xmltask>
+        <xmltask source="${suite.build.dir}/updates/updates-all.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true">
+            <insert path="/module_updates/module[last()]" buffer="ext.updates.modules" position="after"/>
+        </xmltask>
+    </target>
+    
+    <target name="-updates-cavities" if="cavities.updates.present">
+        <!-- Copy <module>-s from caver_plugins/Cavities/build/updates/updates.xml -->
+        <xmltask source="${basedir}/../caver_plugins/Cavities/build/updates/updates.xml">
+            <copy path="/module_updates/module" buffer="cavities.updates.modules" append="true"/>
+        </xmltask>
+        <xmltask source="${suite.build.dir}/updates/updates-all.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true">
+            <insert path="/module_updates/module[last()]" buffer="cavities.updates.modules" position="after"/>
+        </xmltask>
+    </target>
+    
+    <target name="-updates-uniprot" if="uniprot.updates.present">
+        <!-- Copy <module>-s from caver_plugins/uniprot/build/updates/updates.xml -->
+        <xmltask source="${basedir}/../caver_plugins/uniprot/build/updates/updates.xml">
+            <copy path="/module_updates/module" buffer="uniprot.updates.modules" append="true"/>
+        </xmltask>
+        <xmltask source="${suite.build.dir}/updates/updates-all.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true">
+            <insert path="/module_updates/module[last()]" buffer="uniprot.updates.modules" position="after"/>
+        </xmltask>
+    </target>
+</project>

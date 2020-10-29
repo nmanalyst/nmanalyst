@@ -1,0 +1,18 @@
+program SphereProgram {
+    vs = loadResource("/resources/shaders/sphere.vert");
+    fs = loadResource("/resources/shaders/sphere.frag");
+};
+
+program SpherePatchProgram {
+    vs = loadResource("/resources/shaders/spherePatch.vert");
+    fs = loadResource("/resources/shaders/spherePatch.frag");
+};
+
+technique SpheresAndPatches {
+    pass {
+        Program = SphereProgram;
+    }
+    pass {
+        Program = SpherePatchProgram;
+    }
+}

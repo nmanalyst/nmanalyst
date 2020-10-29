@@ -1,0 +1,8 @@
+Manifest-Version: 1.0
+OpenIDE-Module: cz.caver.gui
+OpenIDE-Module-Layer: cz/caver/gui/layer.xml
+OpenIDE-Module-Install: cz/caver/gui/Installer.class
+OpenIDE-Module-Localizing-Bundle: cz/caver/gui/Bundle.properties
+OpenIDE-Module-Requires: org.openide.windows.WindowManager
+OpenIDE-Module-Specification-Version: 3.0.0
+

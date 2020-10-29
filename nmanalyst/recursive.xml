@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="recursive" default="netbeans" basedir=".">
+    
+    <import file="${basedir}/nbproject/build-impl.xml"/>
+    
+    <property name="analyst.build.tasks.dir" value="${suite.dir}/../utilities/analyst_build_tasks"/>
+    
+    <target name="check-build-tasks">
+        <available file="${analyst.build.tasks.dir}/dist/BuildTasks.jar" property="analyst.build.tasks.present"/>
+    </target>
+
+    <target name="analyst-build-tasks" unless="analyst.build.tasks.present">
+        <ant antfile="${analyst.build.tasks.dir}/build.xml" target="jar" inheritAll="false"/>
+    </target>
+    
+    <target name="init" depends="harness.init, check-build-tasks, analyst-build-tasks">
+        <taskdef name="recursivecp" classname="cz.caver.build.ParseProjectXml">
+            <classpath>
+                 <pathelement location="${suite.dir}/../utilities/analyst_build_tasks/dist/BuildTasks.jar"/>
+            </classpath>
+        </taskdef>
+    </target>
+    
+    <target name="recursivecp" depends="init">
+        <recursivecp
+            project="."
+            moduleclasspathproperty="module.classpath.recursive"
+            publicpackagejardir="${public.package.jar.dir}"/>
+        <path id="cp">
+            <pathelement path="${module.classpath.recursive}"/>
+            <pathelement path="${cp.extra}"/>
+        </path>
+        <!--
+        <pathconvert property="cp.string" refid="cp"/>
+        <echo message="Classpath: ${cp.string}"/>
+        -->
+    </target>
+    
+    <target name="compile" depends="recursivecp, projectized-common.compile"/>
+    
+    <target name="compile-single" depends="recursivecp, projectized-common.compile-single"/>
+    
+</project>

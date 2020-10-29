@@ -1,0 +1,235 @@
+package cz.caver.visualization.newAPI.dataitem;
+
+import com.caversoft.core.utilities.CodeUtils;
+import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.caver.visualization.newAPI.properties.PropertyController;
+import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
+import cz.caver.visualization.newAPI.properties.values.BindablePropertyValue;
+import cz.caver.visualization.newAPI.properties.values.CategoricalValue;
+import cz.caver.visualization.newAPI.properties.values.PropertyValue;
+import cz.caver.visualization.newAPI.properties.values.ScalarValue;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Set;
+import java.util.function.Supplier;
+import lombok.NonNull;
+
+/**
+ * The default implementation of {@link IDataItem} that can be used as a base class for all data items.
+ *
+ * Additionally any class implementing {@link IDataItemEventListener} can register for receiving notification about the
+ * data item changes.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ */
+public class DefaultDataItem extends NotificationBroadcasterAdapter implements IDataItem {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The set of properties (keys) describing this data item together with their values.
+     */
+    protected final HashMap<IPropertyID, PropertyValue> propertyValues = new HashMap<>();
+
+    /**
+     * The precomputed hash code to speed up the rendering.
+     */
+    //protected int hashCode = propertyValues.hashCode();
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link DefaultDataItem} described by the {@link PropertyID.ID}.
+     * <p>
+     * DEPRECAED DESCRIPTION: Constructs a new {@link DefaultDataItem} that will be described by the specified
+     * collection of properties. The property values will be initialized to default values.
+     */
+    public DefaultDataItem() {
+        // Sets the default properties and their values.
+        setPropertyValue(SpecialPropertyID.ID, String.valueOf(getClass().getSimpleName() + "_" + System.identityHashCode(this)));
+        setPropertyValue(SpecialPropertyID.CLASS, String.valueOf(getClass().getSimpleName()));
+
+        // Adds the properties defined by the arguments.
+        /*for (IPropertyID property : propertyIDs) {
+            Objects.requireNonNull(property, "At least one of the property IDs was null.");
+            this.properties.put(property, propertyController.getProperty(property).getDefaultValue());
+        }*/
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * A convenience method that takes double value and creates a {@link ScalarValue} that is then stored using
+     * {@link #setPropertyValue} method.
+     *
+     * @param property the property which value should be set
+     * @param value    the new value to be set
+     */
+    public void setPropertyValue(@NonNull IPropertyID property, double value) {
+        setPropertyValue(property, new ScalarValue(value));
+    }
+
+    /**
+     * A convenience method that takes string value and creates a {@link CategoricalValue} that is then stored using
+     * {@link #setPropertyValue} method.
+     *
+     * @param property the property which value should be set
+     * @param value    the new value to be set
+     */
+    public void setPropertyValue(@NonNull IPropertyID property, @NonNull String value) {
+        setPropertyValue(property, new CategoricalValue(CodeUtils.nonEmptyString(value, "value")));
+    }
+
+    /**
+     * A convenience method that takes any Supplier<?> and creates a {@link BindablePropertyValue} that is then stored
+     * using {@link #setPropertyValue} method.
+     *
+     * @param property the property which value should be set
+     * @param value    the new value to be set
+     */
+    public void bindPropertyValue(IPropertyID property, Supplier<?> value) {
+        setPropertyValue(property, new BindablePropertyValue(value));
+    }
+
+//==============================================================================
+// IDataItem
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The returned set is an unmodifiable set.
+     */
+    @Override
+    public Set<IPropertyID> getProperties() {
+        return Collections.unmodifiableSet(propertyValues.keySet());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean hasProperty(@NonNull IPropertyID property) {
+        return getProperties().contains(property);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public boolean hasProperties(Collection<IPropertyID> properties) {
+        for (IPropertyID property : properties) {
+            if (!hasProperty(property)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException if the data item does not posses the requested property
+     */
+    @Override
+    public PropertyValue getPropertyValue(@NonNull IPropertyID property) {
+        if (!hasProperty(property)) {
+            throw new IllegalArgumentException("The data item (" + getClass().getSimpleName() + ") does not posses the requested property ('" + property + "').");
+        }
+        return this.propertyValues.get(property);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void setPropertyValue(@NonNull IPropertyID property, @NonNull PropertyValue value) {
+        propertyValues.put(property, value);
+        //updateHashCode();
+        fireDataItemPropertyChanged(this, property);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String getToolTipText() {
+        StringBuilder string = new StringBuilder("<HTML>");
+
+        getProperties().forEach((property) -> {
+
+            int VALUE_LIMIT = 50;
+            String propertyValue = getPropertyValue(property).stringValue();
+
+            string.append("<i>").append(PropertyController.getDefault().getProperty(property).getName()).append(": ");
+
+            if (propertyValue.length() > VALUE_LIMIT) {
+                string.append(propertyValue.substring(0, VALUE_LIMIT)).append("...[update settings to see more]"); // TODO actually put VALUE_LIMIT to settings
+            } else {
+                string.append(getPropertyValue(property).stringValue());
+            }
+
+            string.append("</i><BR>");
+        });
+        string.append("</HTML>");
+        return string.toString();
+    }
+
+    /**
+     * Updates the precomputed hash code. The hash code is computed using the property values.
+     *
+     * @return the new hash code
+     */
+    //protected int updateHashCode() {
+    //    hashCode = this.propertyValues.hashCode();
+    //    return hashCode;
+    //}
+//==============================================================================
+// Object
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The string is generated using the property values.
+     */
+    @Override
+    public String toString() {
+        return this.propertyValues.toString();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The two data items are considered to be the same if they have the same property values.
+     */
+    @Override
+    public boolean equals(Object o) {
+        // self check (for performance)
+        if (this == o) {
+            return true;
+        }
+        // null check
+        if (o == null) {
+            return false;
+        }
+        // type check
+        if (getClass() != o.getClass()) {
+            return false;
+        }
+        DefaultDataItem item = (DefaultDataItem) o;
+        return propertyValues.equals(item.propertyValues);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The hash code is computed from the set of properties and their values.
+     */
+    @Override
+    public int hashCode() {
+        return propertyValues.hashCode();
+    }
+}

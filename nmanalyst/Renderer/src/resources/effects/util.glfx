@@ -1,0 +1,44 @@
+#include "/resources/shaders/include/attrib.glsl"
+#include "/resources/shaders/include/transform.glsl"
+
+shader BackgroundVertex(out vec3 color) {
+    void main() {
+        gl_Position = vec4(g_Position, 1.0);
+        color = g_Color;
+    }
+}
+
+shader SolidVertex(out vec3 color) {
+    void main() {
+        gl_Position = g_ModelViewProjectionMatrix * vec4(g_Position, 1.0);
+        color = g_Color;
+    }
+}
+
+shader SolidFragment(in vec3 color, out vec4 fragColor) {
+    void main() {
+        fragColor = vec4(color, 1.0);
+    }
+}
+
+program BackgroundProgram {
+    vs(130) = BackgroundVertex();
+    fs(130) = SolidFragment();
+};
+
+program SolidProgram {
+    vs(130) = SolidVertex();
+    fs(130) = SolidFragment();
+};
+
+technique Background {
+    pass {
+        Program = BackgroundProgram;
+    }
+}
+
+technique Solid {
+    pass {
+        Program = SolidProgram;
+    }
+}

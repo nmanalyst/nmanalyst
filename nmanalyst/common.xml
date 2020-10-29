@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="module-common" default="netbeans" basedir=".">
+    <!-- Project build-impl.xml is imported from project recursive.xml -->
+    <!-- <import file="${basedir}/nbproject/build-impl.xml"/> -->
+    
+    <!-- Overrides compile target so that classpath is computed recursively -->
+    <import file="recursive.xml"/>
+    <target name="compile" depends="recursive.compile"/>
+    
+    <!-- These targets extend app classpath with JARs in ext/platform -->
+    <import file="nbclasspath.xml"/>
+    <target name="run" depends="nbclasspath.run"/>
+    <target name="debug" depends="nbclasspath.debug"/>
+    <target name="profile" depends="nbclasspath.profile"/>
+</project>

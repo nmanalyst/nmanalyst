@@ -1,0 +1,27 @@
+#include "/resources/shaders/include/attrib.glsl"
+
+uniform mat4 orthoMatrix;
+uniform vec4 color;
+
+shader SolidVertex() {
+    void main() {
+        gl_Position = orthoMatrix * vec4(g_Position, 1.0);
+    }
+}
+
+shader SolidFragment(out vec4 fragColor) {
+    void main() {
+        fragColor = color;
+    }
+}
+
+program SolidProgram {
+    vs(130) = SolidVertex();
+    fs(130) = SolidFragment();
+};
+
+technique Solid {
+    pass {
+        Program = SolidProgram;
+    }
+}

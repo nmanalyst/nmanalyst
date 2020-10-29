@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: cz.caver.workspace.impl
+OpenIDE-Module-Install: cz/caver/workspace/impl/Installer.class
+OpenIDE-Module-Localizing-Bundle: cz/caver/workspace/impl/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

@@ -1,0 +1,14 @@
+build/
+dist/
+private/
+.svn/
+.hg/
+*.bak
+*.log
+/.project
+**/nbproject/private/
+*.orig
+*.DS_Store
+caver_analyst/Flexibility/
+caver_analyst/annotations/
+caver_analyst/ProteinComplexes/

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- You may freely edit this file. See harness/README in the NetBeans platform -->
+<!-- for some information on what you could do (e.g. targets to override). -->
+<!-- If you delete this file and reopen the project it will be recreated. -->
+<project name="cz.caver.jmh" default="netbeans" basedir=".">
+    <description>Builds, tests, and runs the project cz.caver.jmh.</description>
+    <import file="nbproject/build-impl.xml"/>
+    
+    <!-- Suppress creating NBM -->
+    <target name="nbm">
+        <!-- Nothing -->
+    </target>
+    
+    <!-- Suppress copying module JAR into cluster -->
+    <target name="netbeans" depends="-netbeans">
+        <!-- Nothing -->
+    </target>
+    
+    <target name="jar">
+        <!-- Nothing -->
+    </target>
+    
+    <!-- Suppress copying test dependencies (lib JARs) into cluster/modules/ext -->
+    <target name="release">
+        <!-- Nothing -->
+    </target>
+</project>

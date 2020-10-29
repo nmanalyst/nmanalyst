@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+AutoUpdate-Show-In-Client: true
+OpenIDE-Module: cz.caver.visualization.newAPI
+OpenIDE-Module-Localizing-Bundle: cz/caver/visualization/newAPI/Bundle.properties
+OpenIDE-Module-Specification-Version: 1.0
+

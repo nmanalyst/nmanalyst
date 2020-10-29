@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: com.caversoft.core
+OpenIDE-Module-Install: com/caversoft/core/Installer.class
+OpenIDE-Module-Layer: com/caversoft/core/layer.xml
+OpenIDE-Module-Localizing-Bundle: com/caversoft/core/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0

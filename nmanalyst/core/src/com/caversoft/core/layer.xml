@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE filesystem PUBLIC "-//NetBeans//DTD Filesystem 1.2//EN" "http://www.netbeans.org/dtds/filesystem-1_2.dtd">
+<filesystem>
+    <folder name="Menu">
+        <folder name="Tools">
+        </folder>
+    </folder>
+    <folder name="OptionsDialog">
+        <!-- hide whole advanced (Miscellaneous) panel instead
+        <folder name="Advanced">
+            <file name="Appearance.instance_hidden"/>
+            <file name="Diff.instance_hidden"/>
+            <file name="Files.instance_hidden"/>
+            <file name="IssueTracking.instance_hidden"/>
+            <file name="JavaScript.instance_hidden"/>
+            <file name="TermAdvancedOption.instance_hidden"/>
+            <file name="ToDo.instance_hidden"/>
+            <file name="Versioning.instance_hidden"/>
+        </folder>
+        -->
+        <file name="Advanced.instance_hidden"/>
+        
+        <file name="Editor.instance_hidden"/>
+        <file name="FontsAndColors.instance_hidden"/>
+        <file name="General.instance_hidden"/>
+        <file name="Java.instance_hidden"/>
+        <file name="Keymaps.instance_hidden"/>
+    </folder>
+    <folder name="Services">
+        <folder name="AutoupdateType">
+            <file name="com_caversoft_core_update_center.instance">
+                <attr name="displayName" bundlevalue="com.caversoft.core.Bundle#Services/AutoupdateType/com_caversoft_core_update_center.instance"/>
+                <attr name="enabled" boolvalue="true"/>
+                <attr name="instanceCreate" methodvalue="org.netbeans.modules.autoupdate.updateprovider.AutoupdateCatalogFactory.createUpdateProvider"/>
+                <attr name="instanceOf" stringvalue="org.netbeans.spi.autoupdate.UpdateProvider"/>
+                <attr name="url" bundlevalue="com.caversoft.core.Bundle#com_caversoft_core_update_center"/>
+            </file>
+        </folder>
+    </folder>
+</filesystem>

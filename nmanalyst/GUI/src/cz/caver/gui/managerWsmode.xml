@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mode version="2.4">
+    <name unique="manager"/>
+    <kind type="view"/>
+    <state type="joined"/>
+    <constraints>
+        <path orientation="vertical" number="0" weight="0.7684210526315789"/>
+        <path orientation="horizontal" number="20" weight="0.20"/>
+        <path orientation="vertical" number="20" weight="0.5616438356164384"/>
+    </constraints>
+    <bounds x="136" y="162" width="437" height="369"/>
+    <frame state="0"/>
+    
+    <empty-behavior permanent="true"/>
+</mode>

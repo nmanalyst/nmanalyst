@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="nbclasspath" basedir=".">
+    <!-- Fallback suite.dir definition when imported to suite.xml project -->
+    <property name="suite.dir" value="${basedir}"/>
+    
+    <!-- Enables usage for cluster (suite.xml) as well as for module (build.xml) -->
+    <target name="build" depends="netbeans"/>
+    <target name="netbeans"/>
+    
+    <target name="run" depends="build,-jdk-init,-nbclasspath" description="Runs this suite in place.">
+        <ant antfile="${harness.dir}/run.xml" target="run">
+            <!-- Override run.args.extra for run.xml project -->
+            <property name="run.args.extra" value='-J-Dnetbeans.classpath="${netbeans.classpath}" ${run.args.extra}'/>
+            <reference refid="cluster.path.id"/>
+        </ant>
+    </target>
+    
+    <target name="debug" depends="build,-jdk-init,-jdk-presetdef-nbjpdastart,-nbclasspath" description="Runs this suite in place in the debugger.">
+        <ant antfile="${harness.dir}/run.xml" target="debug">
+            <!-- Override run.args.extra for run.xml project -->
+            <property name="run.args.extra" value='-J-Dnetbeans.classpath="${netbeans.classpath}" ${run.args.extra}'/>
+            <reference refid="cluster.path.id"/>
+        </ant>
+    </target>
+
+    <target name="profile" depends="build,-jdk-init,-jdk-presetdef-nbprofiledirect,-nbclasspath" description="Runs this suite in place in the profiler.">
+        <ant antfile="${harness.dir}/run.xml" target="profile">
+            <!-- Override run.args.extra for run.xml project -->
+            <property name="run.args.extra" value='-J-Dnetbeans.classpath="${netbeans.classpath}" ${run.args.extra}'/>
+            <reference refid="cluster.path.id"/>
+        </ant>
+    </target>
+    
+    <target name="-nbclasspath">
+        <loadproperties srcFile="${suite.dir}/nbproject/project.properties">
+            <filterchain>
+                <linecontains>
+                    <contains value="run.args.extra"/>
+                </linecontains>
+            </filterchain>
+        </loadproperties>
+        <property name="ext.dir" value="${suite.dir}/../ext"/>
+        <pathconvert property="netbeans.classpath">
+            <path>
+                <fileset dir="${ext.dir}/platform" includes="*.jar"/>
+            </path>
+        </pathconvert>
+        <echo level="info" message="Extending NetBeans Platform classpath using netbeans.classpath=${netbeans.classpath}"/>
+    </target>
+</project>

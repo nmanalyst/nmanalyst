@@ -1,0 +1,24 @@
+"Expected identifier before interface/shader/program/technique body"
+    : prog read_shared INTERFACE LB
+    | prog read_shared SHADER LB
+    | prog read_shared PROGRAM LB
+    | prog read_shared TECHNIQUE LB
+    ;
+
+"Pass/program/technique can not be empty"
+    : prog read_shared PASS IDENTIFIER LB RB
+    | prog read_shared PROGRAM IDENTIFIER LB RB
+    | prog read_shared TECHNIQUE IDENTIFIER LB RB
+    ;
+
+"Expected ';' after interface/program declaration"
+    : prog read_shared INTERFACE IDENTIFIER read_block LB RB IDENTIFIER
+    | prog read_shared PROGRAM IDENTIFIER LB program_def RB IDENTIFIER
+    ;
+
+"Expected ';' after shader usage"
+    : prog read_shared PROGRAM IDENTIFIER LB shaders_list SHADER_TYPE LP INT RP EQUALS IDENTIFIER LP RP SHADER_TYPE
+    | prog read_shared PROGRAM IDENTIFIER LB shaders_list SHADER_TYPE LP INT RP EQUALS IDENTIFIER LP RP RB
+    /*| prog read_shared PROGRAM IDENTIFIER LB SHADER_TYPE LP INT RP EQUALS IDENTIFIER LP RP SHADER_TYPE
+    | prog read_shared PROGRAM IDENTIFIER LB SHADER_TYPE LP INT RP EQUALS IDENTIFIER LP RP RB*/
+    ;

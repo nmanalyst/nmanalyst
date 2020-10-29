@@ -1,0 +1,216 @@
+package cz.caver.gui.pick;
+
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
+import cz.caver.gui.utilities.ColoredTextFieldUI;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.event.ActionListener;
+import java.util.ArrayList;
+import java.util.EventObject;
+import java.util.List;
+import javax.swing.JPanel;
+
+/**
+ * Abstract class which provides common functionality for specific structure
+ * element pickers.
+ * 
+ * @author <a href="author06@nmanalyst.invalid">Adam Jurčík</a>
+ */
+public abstract class StructureElementPicker<E extends StructureElement> extends JPanel {
+    
+    public static final Color EMPTY_BACKGROUND = Color.WHITE;
+    public static final Color INACTIVE_BACKGROUND = com.caversoft.color.Color.LIGHT_GRAY;
+    public static final Color VALID_BACKGROUND = new Color(186, 255, 186);
+    public static final Color INVALID_BACKGROUND = new Color(255, 186, 186);
+    
+    /**
+     * Structure element type.
+     */
+    private Class<E> type;
+    /**
+     * Structure element.
+     */
+    private E element;
+    /**
+     * Structure filter.
+     */
+    private Structure structureFilter;
+    /**
+     * Structure element listeners.
+     */
+    private List<StructureElementDataListener> listeners = new ArrayList<>();
+    
+    /**
+     * Creates new form StructureElementPicker
+     */
+    protected StructureElementPicker(Class<E> clazz) {
+        initComponents();
+        type = clazz;
+        // enable colored background when GTK is used
+        ColoredTextFieldUI.enableColoredBackground(identifierText);
+    }
+    
+    public void setIdentifierTextBackground(Color bg) {
+        identifierText.setBackground(bg);
+    }
+    
+    @Override
+    public int getBaseline(int w, int h) {
+        // helps with simple managers like FlowLayout
+        // detoriates with powerful managers like GridBag or Mig
+        doLayout();
+        Dimension size = identifierText.getPreferredSize();
+        return identifierText.getY() + identifierText.getBaseline(size.width, size.height);
+    }
+    
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        identifierText.setEnabled(enabled);
+        pickButton.setEnabled(enabled);
+    }
+    
+    public E getElement() {
+        return element;
+    }
+
+    public void setElement(E element) {
+        boolean changed = false;
+        if (this.element != element) {
+            this.element = element;
+            changed = true;
+        }
+        
+        if (element != null) {
+            setIdentifierText(getIdentifier(element));
+        } else {
+            setIdentifierText("");
+        }
+        
+        if (changed) {
+            fireStructureElementChanged();
+        }
+    }
+    
+    protected abstract String getIdentifier(E element);
+
+    @Override
+    public boolean hasFocus() {
+        return identifierText.hasFocus() || pickButton.hasFocus();
+    }
+
+    @Override
+    public boolean requestFocusInWindow() {
+        return identifierText.requestFocusInWindow();
+    }
+    
+    public Class<E> getType() {
+        return type;
+    }
+
+    public Structure getStructureFilter() {
+        return structureFilter;
+    }
+
+    /**
+     * Sets structure filter. The picked element has to come from the specified
+     * structure.
+     * 
+     * @param structure 
+     */
+    public void setStructureFilter(Structure structure) {
+        this.structureFilter = structure;
+    }
+    
+    public String getIdentifierText() {
+        return identifierText.getText();
+    }
+    
+    public void setIdentifierText(String text) {
+        identifierText.setText(text);
+    }
+    
+    public void addIdentifierTextFieldActionListener(ActionListener r) {
+        identifierText.addActionListener(r);
+    }
+    
+    public void removeIdentifierTextFieldActionListener(ActionListener r) {
+        identifierText.removeActionListener(r);
+    }
+    
+    public boolean isPickButtonSelected() {
+        return pickButton.isSelected();
+    }
+    
+    public void setPickButtonSelected(boolean selected) {
+        pickButton.setSelected(selected);
+    }
+    
+    public void addPickButtonActionListener(ActionListener l) {
+        pickButton.addActionListener(l);
+    }
+    
+    public void removePickButtonActionListener(ActionListener l) {
+        pickButton.removeActionListener(l);
+    }
+    
+    public void addStructureElementDataListener(StructureElementDataListener l) {
+        listeners.add(l);
+    }
+    
+    public void removeStructureElementDataListener(StructureElementDataListener l) {
+        listeners.remove(l);
+    }
+    
+    private void fireStructureElementChanged() {
+        for (StructureElementDataListener l : listeners) {
+            l.structureElementChanged(new EventObject(this));
+        }
+    }
+    
+    /**
+     * This method is called from within the constructor to initialize the form.
+     * WARNING: Do NOT modify this code. The content of this method is always
+     * regenerated by the Form Editor.
+     */
+    @SuppressWarnings("unchecked")
+    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
+    private void initComponents() {
+        java.awt.GridBagConstraints gridBagConstraints;
+
+        identifierText = new javax.swing.JTextField();
+        pickButton = new javax.swing.JToggleButton();
+
+        setOpaque(false);
+        setLayout(new java.awt.GridBagLayout());
+
+        identifierText.setHorizontalAlignment(javax.swing.JTextField.CENTER);
+        identifierText.setText(org.openide.util.NbBundle.getMessage(StructureElementPicker.class, "StructureElementPicker.identifierText.text")); // NOI18N
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridx = 0;
+        gridBagConstraints.gridy = 0;
+        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
+        gridBagConstraints.weightx = 1.0;
+        gridBagConstraints.insets = new java.awt.Insets(1, 0, 1, 0);
+        add(identifierText, gridBagConstraints);
+
+        pickButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/selection.png"))); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(pickButton, org.openide.util.NbBundle.getMessage(StructureElementPicker.class, "StructureElementPicker.pickButton.text")); // NOI18N
+        pickButton.setMargin(new java.awt.Insets(1, 2, 1, 2));
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridx = 1;
+        gridBagConstraints.gridy = 0;
+        gridBagConstraints.fill = java.awt.GridBagConstraints.VERTICAL;
+        gridBagConstraints.ipady = -2;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
+        add(pickButton, gridBagConstraints);
+    }// </editor-fold>//GEN-END:initComponents
+
+
+    // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JTextField identifierText;
+    private javax.swing.JToggleButton pickButton;
+    // End of variables declaration//GEN-END:variables
+}

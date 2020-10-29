@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+OpenIDE-Module: cz.caver.bioprodict
+OpenIDE-Module-Install: cz/caver/bioprodict/Installer.class
+OpenIDE-Module-Localizing-Bundle: cz/caver/bioprodict/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

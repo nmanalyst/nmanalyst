@@ -1,0 +1,26 @@
+// download a structure
+fetch -d 1cqw
+
+// open the structure
+load "1cqw.pdb"
+
+// hide default strategies
+hide 1cqw nobonds
+hide 1cqw lines
+// show balls & sticks
+show 1cqw bsticks
+
+sleep 2000
+
+hide 1cqw bsticks
+show 1cqw vdw
+
+sleep 2000
+
+hide 1cqw vdw
+show 1cqw cartoon
+
+sleep 2000
+
+hide 1cqw cartoon
+show 1cqw surface

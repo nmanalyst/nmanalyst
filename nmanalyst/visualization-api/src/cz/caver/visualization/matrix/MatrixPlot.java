@@ -1,0 +1,152 @@
+package cz.caver.visualization.matrix;
+
+import cz.caver.visualization.gui.AbstractVisPlot;
+import cz.caver.visualization.properties.PropertyValue_OLD;
+import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
+import cz.caver.visualization.shapes.RectangularDataItemShape;
+import cz.caver.visualization.shapes.SimpleDataItemShape;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
+import java.util.List;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+
+/**
+ * The general matrix visualization.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ */
+public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
+
+    /**
+     * The predefined block width.
+     */
+    private double BLOCK_WIDTH;
+    /**
+     * The predefined block height.
+     */
+    private double BLOCK_HEIGHT;
+
+    /**
+     * Constructs a new matrix plot.
+     *
+     * @param dataset the contact zone to be depicted
+     */
+    public MatrixPlot(IMatrixDataset dataset) {
+        super(dataset);
+    }
+
+    /**
+     * {@inheritDoc }
+     * <p>
+     * In addition it registers this plot as a listener to the aggregated residue datasets for both proteins.
+     */
+    @Override
+    public void setDataset(IMatrixDataset dataset) {
+        super.setDataset(dataset);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected void draw(Graphics2D g2d, Rectangle2D area) {
+        List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
+        List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+
+        float LEFT_AXIS_SIZE = 0;
+        for (PropertyValue_OLD rowKey : rowKeys) {
+            LEFT_AXIS_SIZE = Math.max(g2d.getFontMetrics().stringWidth(rowKey.stringValue()), LEFT_AXIS_SIZE);
+        }
+        float TOP_AXIS_SIZE = 0;
+        for (PropertyValue_OLD columnKey : columnKeys) {
+            TOP_AXIS_SIZE = Math.max(g2d.getFontMetrics().stringWidth(columnKey.stringValue()), TOP_AXIS_SIZE);
+        }
+        int INNER_AXIS_OFFSET = 5;
+
+        float MATRIX_WIDTH = (float) (area.getWidth() - LEFT_AXIS_SIZE - 2 * INNER_AXIS_OFFSET);
+        float MATRIX_HEIGHT = (float) (area.getHeight() - TOP_AXIS_SIZE - 2 * INNER_AXIS_OFFSET);
+        BLOCK_WIDTH = MATRIX_WIDTH / (float) columnKeys.size();
+        BLOCK_HEIGHT = MATRIX_HEIGHT / (float) rowKeys.size();
+
+        int i = 0;
+        for (PropertyValue_OLD columnKey : columnKeys) {
+            Rectangle2D columnLabelRectangle = new Rectangle2D.Double(area.getX() + i * BLOCK_WIDTH, area.getY(), BLOCK_WIDTH - 1, TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET);
+            SimpleDataItemShape<? extends Shape> columnLabelShape = getColumnLabelItemShape(dataset.getColumnKeyDataItem(columnKey), columnLabelRectangle);
+            registerDataItemShape(columnLabelShape);
+            columnLabelShape.setRenderingStyle(true, false);
+            columnLabelShape.draw(g2d);
+
+            AffineTransform oldTransform = g2d.getTransform();
+            g2d.setColor(Color.BLACK);
+            float strX = (float) (area.getX() + i * BLOCK_WIDTH + BLOCK_WIDTH / 2.f);
+            float strY = (float) (area.getY() + TOP_AXIS_SIZE + INNER_AXIS_OFFSET);
+            g2d.rotate(Math.toRadians(-90), strX, strY);
+            g2d.drawString(columnKey.stringValue(), strX, strY);
+            g2d.setTransform(oldTransform);
+
+            int j = 0;
+            for (PropertyValue_OLD rowKey : rowKeys) {
+                if (i == 0) {
+                    g2d.setColor(Color.BLACK);
+                    Rectangle2D rowLabelRectangle = new Rectangle2D.Double(area.getX() + MATRIX_WIDTH, TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET, LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET, BLOCK_HEIGHT - 1);
+                    SimpleDataItemShape<? extends Shape> rowLabelShape = getRowLabelItemShape(dataset.getRowKeyDataItem(rowKey), rowLabelRectangle);
+                    registerDataItemShape(rowLabelShape);
+                    rowLabelShape.setRenderingStyle(true, false);
+
+                    rowLabelShape.draw(g2d);
+                    g2d.drawString(rowKey.stringValue(), INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET, (float) (LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET + area.getY() + (j + 1) * BLOCK_HEIGHT - BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+                }
+                //////////////////////////////////////////////////////////////////////////////////
+                IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
+                Rectangle2D itemArea = new Rectangle2D.Double(area.getX() + i * BLOCK_WIDTH, TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET + area.getY() + j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
+                if (pair != null && pair.isVisible()) {
+                    SimpleDataItemShape<? extends Shape> itemShape = getDataItemShape(pair, itemArea);
+                    registerDataItemShape(itemShape);
+                    itemShape.setRenderingStyle(true, true);
+                    itemShape.draw(g2d);
+                } else {
+                    g2d.setColor(new Color(230, 230, 230));
+                    g2d.fill(itemArea);
+                }
+                j++;
+            }
+            i++;
+        }
+    }
+
+    /**
+     * Returns the shape that will be used to render the row axis labels.
+     *
+     * @param item the data item for which the shape is requested
+     * @param area the allocated area for the shape in the plot
+     * @return
+     */
+    protected SimpleDataItemShape<? extends Shape> getRowLabelItemShape(IDataItem_OLD item, Rectangle2D area) {
+        return new RectangularDataItemShape(item, area, new Color(255, 237, 160), true);
+    }
+
+    /**
+     * Returns the shape that will be used to render the column axis labels.
+     *
+     * @param item the data item for which the shape is requested
+     * @param area the allocated area for the shape in the plot
+     * @return
+     */
+    protected SimpleDataItemShape<? extends Shape> getColumnLabelItemShape(IDataItem_OLD item, Rectangle2D area) {
+        return new RectangularDataItemShape(item, area, new Color(224, 236, 244), true);
+    }
+
+    /**
+     * Returns the shape that will be used to render the actual data items.
+     *
+     * @param item the data item for which the shape is requested
+     * @param area the allocated area for the shape in the plot
+     * @return
+     */
+    protected SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
+        return new RectangularCrossDataItemShape(item, area, item.getColor(dataset.getZProperty(), dataset).toColor(), true);
+    }
+}

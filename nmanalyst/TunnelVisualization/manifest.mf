@@ -1,0 +1,7 @@
+Manifest-Version: 1.0
+AutoUpdate-Show-In-Client: true
+OpenIDE-Module: cz.caver.visualization.tunnel
+OpenIDE-Module-Install: cz/caver/visualization/tunnel/Installer.class
+OpenIDE-Module-Localizing-Bundle: cz/caver/visualization/tunnel/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

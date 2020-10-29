@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE module_updates PUBLIC "-//NetBeans//DTD Autoupdate Catalog 2.6//EN" "http://www.netbeans.org/dtds/autoupdate-catalog-2_6.dtd">
+<module_updates timestamp="07/43/12/23/05/2018">
+
+<module codenamebase="org.netbeans.bootstrap" distribution="org-netbeans-bootstrap.nbm" downloadsize="1116772" homepage="" license="AD9FBBC9" moduleauthor="" needsrestart="true" releasedate="2018/05/23" targetcluster="platform">
+    <manifest AutoUpdate-Show-In-Client="false" OpenIDE-Module="org.netbeans.bootstrap" OpenIDE-Module-Implementation-Version="201306052037" OpenIDE-Module-Java-Dependencies="Java &gt; 1.8" OpenIDE-Module-Module-Dependencies="org.openide.modules &gt; 7.30, org.openide.util &gt; 8.25, org.openide.util.lookup &gt; 8.0" OpenIDE-Module-Name="Bootstrap" OpenIDE-Module-Specification-Version="2.56.101"/>
+    
+</module>
+
+<module codenamebase="org.netbeans.core.startup" distribution="org-netbeans-core-startup.nbm" downloadsize="220707" homepage="" license="AD9FBBC9" moduleauthor="" needsrestart="true" releasedate="2018/04/25" targetcluster="platform">
+    <manifest AutoUpdate-Show-In-Client="false" OpenIDE-Module="org.netbeans.core.startup" OpenIDE-Module-Implementation-Version="201306052037" OpenIDE-Module-Java-Dependencies="Java &gt; 1.8" OpenIDE-Module-Module-Dependencies="org.netbeans.bootstrap/1 &gt; 2.56, org.openide.filesystems &gt; 7.59, org.openide.modules &gt; 7.25, org.openide.util &gt; 8.25, org.openide.util.lookup &gt; 8.1" OpenIDE-Module-Name="Startup" OpenIDE-Module-Specification-Version="1.47.100"/>
+    
+</module>
+
+<license name="AD9FBBC9" url="licenses/AD9FBBC9.license"/>
+</module_updates>

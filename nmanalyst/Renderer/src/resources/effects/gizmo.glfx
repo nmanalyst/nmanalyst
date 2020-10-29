@@ -1,0 +1,45 @@
+#include "/resources/shaders/include/attrib.glsl"
+
+uniform mat4 mvpMatrix;
+
+shader SolidVertex(out vec3 color) {
+    void main() {
+        color = g_Color;
+        gl_Position = mvpMatrix * vec4(g_Position, 1.0);
+    }
+}
+
+shader SolidFragment(in vec3 color, out vec4 fragColor) {
+    void main() {
+        fragColor = vec4(color, 1.0);
+    }
+}
+
+shader ZeroDepthTransparentFragment(in vec3 color, out vec4 fragColor) {
+    void main() {
+        fragColor = vec4(color, 0.33);
+        gl_FragDepth = 0.0;
+    }
+}
+
+program SolidProgram {
+    vs(130) = SolidVertex();
+    fs(130) = SolidFragment();
+};
+
+program ZeroDepthProgram {
+    vs(130) = SolidVertex();
+    fs(130) = ZeroDepthTransparentFragment();
+};
+
+technique Solid {
+    pass {
+        Program = SolidProgram;
+    }
+}
+
+technique ZeroDepth {
+    pass {
+        Program = ZeroDepthProgram;
+    }
+}

@@ -1,0 +1,32 @@
+program BasicProgram {
+    vs = loadResource("/resources/shaders/coloredSurface.vert");
+    fs = loadResource("/resources/shaders/dp/coloredSurface.frag");
+    fs = loadResource("/resources/shaders/dp/basic.frag");
+};
+
+program InitProgram {
+    vs = loadResource("/resources/shaders/coloredSurface.vert");
+    fs = loadResource("/resources/shaders/dp/coloredSurface.frag");
+    fs = loadResource("/resources/shaders/dp/init.frag");
+};
+
+program PeelProgram {
+    vs = loadResource("/resources/shaders/coloredSurface.vert");
+    fs = loadResource("/resources/shaders/dp/coloredSurface.frag");
+    fs = loadResource("/resources/shaders/dp/peel.frag");
+};
+
+technique Basic {
+    pass {
+        Program = BasicProgram;
+    }
+}
+
+technique DepthPeeling {
+    pass {
+        Program = InitProgram;
+    }
+    pass {
+        Program = PeelProgram;
+    }
+}

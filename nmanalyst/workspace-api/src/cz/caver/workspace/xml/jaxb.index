@@ -1,0 +1,11 @@
+DeadTypeNode
+FieldNode
+MemberNode
+MigrationNode
+SchemaMigrationNode$TypeAddedNode
+SchemaMigrationNode$TypeNameChangedNode
+TypeMigrationNode$FieldAddedNode
+#TypeMigrationNode$FieldOrderChangedNode
+TypeMigrationNode$FieldTypeChangedNode
+TypeNode
+WorkspaceRoot

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mode version="2.4">
+    <name unique="settings"/>
+    <kind type="view"/>
+    <state type="joined"/>
+    <constraints>
+        <path orientation="vertical" number="0" weight="0.7684210526315789"/>
+        <path orientation="horizontal" number="60" weight="0.78"/>
+        <path orientation="vertical" number="40" weight="0.7684210526315789"/>
+        <path orientation="horizontal" number="80" weight="0.35"/>
+        <path orientation="vertical" number="80" weight="0.5"/>
+    </constraints>
+    <bounds x="1024" y="413" width="204" height="236"/>
+    <frame state="0"/>
+    
+    <empty-behavior permanent="true"/>
+</mode>

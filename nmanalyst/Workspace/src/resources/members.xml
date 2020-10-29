@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<members-metadata>
+    <members>
+        <member>
+            <uuid>3da6b677-6ff1-4ef4-af9a-c60d8731ffcc</uuid>
+            <type>cz.caver.renderer.display.DisplayManager</type>
+        </member>
+        <member>
+            <uuid>13b2a6ba-f1ce-46fa-9adf-3b65fdbb938e</uuid>
+            <type>cz.caver.gui.structure.algorithm.ClipPlaneOldTopComponent</type>
+        </member>
+        <member>
+            <uuid>bc12d7ef-3577-4f99-b307-d9647847162f</uuid>
+            <type>com.caversoft.tunnel.controller.TunnelController</type>
+        </member>
+        <member>
+            <uuid>673204f1-0130-49a4-af8b-c67262c552e7</uuid>
+            <type>cz.caver.gui.statistics.StatisticsTopComponent</type>
+        </member>
+        <member>
+            <uuid>7b6507c7-dae7-4e38-bb74-a9c7857100b4</uuid>
+            <type>cz.caver.controller.settings.SettingsController</type>
+        </member>
+        <member>
+            <uuid>474bd871-801f-4a5c-a0f7-faed7c1e41a5</uuid>
+            <type>com.caversoft.structure.site.SiteController</type>
+        </member>
+        <member>
+            <uuid>642fdd8a-4eed-4820-bad1-c81a0992483c</uuid>
+            <type>com.caversoft.loader.LoaderController</type>
+        </member>
+        <member>
+            <uuid>abbb13f8-51a0-4bfd-a8d6-b378255c802e</uuid>
+            <type>cz.caver.gui.structure.algorithm.ClipPlaneTopComponent</type>
+        </member>
+        <member>
+            <uuid>b531083c-a845-447c-93de-7ec29a4c5ddd</uuid>
+            <type>cz.caver.controller.selection.SelectionController</type>
+        </member>
+        <member>
+            <uuid>db85e4b3-c56a-40cf-b612-de43535038e2</uuid>
+            <type>cz.caver.renderer.RenderManager</type>
+        </member>
+    </members>
+</members-metadata>

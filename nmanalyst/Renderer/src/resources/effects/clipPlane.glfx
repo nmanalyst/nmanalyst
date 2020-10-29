@@ -1,0 +1,98 @@
+#include "/resources/shaders/include/attrib.glsl"
+#include "/resources/shaders/include/transform.glsl"
+
+shader ColoredVertex() {
+    void main() {
+        gl_Position = g_ProjectionMatrix * vec4(g_Position, 1.0);
+    }
+}
+
+shader TexturedVertex(out vec2 texCoord) {
+    void main() {
+        texCoord = g_TexCoord;
+        gl_Position = g_ProjectionMatrix * vec4(g_Position, 1.0);
+    }
+}
+
+shader ColoredFragment() {
+    uniform vec3 color;
+    uniform float opacity = 1.0;
+
+    vec4 shadeFragment() {
+        return vec4(color, opacity);
+    }
+}
+
+shader TexturedFragment(in vec2 texCoord) {
+    uniform sampler2D imageTex;
+
+    vec4 shadeFragment() {
+        return texture(imageTex, texCoord);
+    }
+}
+
+program BasicColoredProgram {
+    vs(130) = ColoredVertex();
+    fs(130) = ColoredFragment();
+    fs = loadResource("/resources/shaders/dp/basic.frag");
+};
+
+program BasicTexturedProgram {
+    vs(130) = TexturedVertex();
+    fs(130) = TexturedFragment();
+    fs = loadResource("/resources/shaders/dp/basic.frag");
+};
+
+program InitColoredProgram {
+    vs(130) = ColoredVertex();
+    fs(130) = ColoredFragment();
+    fs = loadResource("/resources/shaders/dp/init.frag");
+};
+
+program InitTexturedProgram {
+    vs(130) = TexturedVertex();
+    fs(130) = TexturedFragment();
+    fs = loadResource("/resources/shaders/dp/init.frag");
+};
+
+program PeelColoredProgram {
+    vs(130) = ColoredVertex();
+    fs(130) = ColoredFragment();
+    fs = loadResource("/resources/shaders/dp/peel.frag");
+};
+
+program PeelTexturedProgram {
+    vs(130) = TexturedVertex();
+    fs(130) = TexturedFragment();
+    fs = loadResource("/resources/shaders/dp/peel.frag");
+};
+
+technique BasicColored {
+    pass {
+        Program = BasicColoredProgram;
+    }
+}
+
+technique BasicTextured {
+    pass {
+        Program = BasicTexturedProgram;
+    }
+}
+
+technique DepthPeelingColored {
+    pass {
+        Program = InitColoredProgram;
+    }
+    pass {
+        Program = PeelColoredProgram;
+    }
+}
+
+technique DepthPeelingTextured {
+    pass {
+        Program = InitTexturedProgram;
+    }
+    pass {
+        Program = PeelTexturedProgram;
+    }
+}

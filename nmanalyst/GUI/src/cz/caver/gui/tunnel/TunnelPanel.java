@@ -1,0 +1,1152 @@
+package cz.caver.gui.tunnel;
+
+import com.caversoft.caverapi.caver2.importexport.Exporter;
+import com.caversoft.caverapi.caver2.importexport.PDBTunnelExporter;
+import com.caversoft.caverapi.caver2.importexport.PyMolExporter;
+import com.caversoft.caverapi.caver2.importexport.TXTExporter;
+import com.caversoft.caverapi.caver3.api.Caver3Params;
+import com.caversoft.caverapi.caver3.api.TunnelMerger;
+import com.caversoft.color.Color;
+import com.caversoft.color.gui.ColorChooser;
+import com.caversoft.color.gui.ColorableComponent;
+import com.caversoft.color.strategy.ColoringStrategy;
+import com.caversoft.core.gui.dialog.Dialogs;
+import com.caversoft.core.utilities.file.FileUtilities;
+import com.caversoft.graph.GraphController;
+import com.caversoft.graph.GraphListener;
+import com.caversoft.loader.stl.STLStructureExporterDlg;
+import com.caversoft.loader.stl.STLStructureFileFilter;
+import com.caversoft.loader.txt.TXTFileFilter;
+import com.caversoft.structure.Structure;
+import com.caversoft.tunnel.color.TunnelColorController;
+import com.caversoft.tunnel.color.strategy.TunnelSimpleUniformColoringStrategy;
+import com.caversoft.tunnel.controller.TunnelController;
+import com.caversoft.tunnel.controller.TunnelEvent;
+import com.caversoft.tunnel.controller.TunnelListener;
+import com.caversoft.tunnel.model.Tunnel;
+import com.caversoft.tunnel.model.TunnelResult;
+import com.caversoft.tunnel.util.TunnelUtils;
+import cz.caver.asymmetric.renderer.AsymmetricRenderingType;
+import cz.caver.controller.info.ChannelInfoDialog;
+import cz.caver.gui.functions.Functions;
+import cz.caver.gui.structure.StructureTopComponent;
+import cz.caver.gui.utilities.RenameDialog;
+import cz.caver.renderer.RenderManager;
+import cz.caver.renderer.RenderingRefresher;
+import cz.caver.renderer.RenderingType;
+import cz.caver.renderer.TunnelRenderingListener;
+import cz.caver.renderer.TunnelRenderingType;
+import cz.caver.renderer.renderable.RenderableChannelStateListener;
+import cz.caver.tunnelgraph.tunnels.GraphTunnelEvent;
+import cz.caver.tunnelgraph.tunnels.GraphTunnelListener;
+import cz.caver.tunnelgraph.tunnels.TunnelGraphController;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import javax.swing.*;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
+import javax.swing.filechooser.FileFilter;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.vecmath.Vector4f;
+import org.openide.util.Exceptions;
+import org.openide.util.Lookup;
+import org.openide.windows.TopComponent;
+import org.openide.windows.WindowManager;
+
+/**
+ * Panel which represents and controls a set of tunnels computed for a single structure and binding site (starting
+ * position).
+ * <p>
+ * TODO implement context menu using designer
+ */
+public class TunnelPanel extends javax.swing.JPanel implements ColorableComponent,
+        GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
+
+    private TunnelController tunnelController;
+    private RenderManager renderManager;
+    private GraphController graphController;
+    private TunnelGraphController tunnelGraphController;
+    private TunnelColorController tunnelColorController;
+    /**
+     * Related channel set panel.
+     */
+    TunnelResultPanel parentTunnelSetPanel;
+    /**
+     * Related tunnel.
+     */
+    private Tunnel tunnel;
+    /**
+     * Map of currently active channel rendering types and related menu items.
+     */
+    private Map<RenderingType, JMenuItem> tunnelRenderingMenuItems;
+    /**
+     * Selected flag.
+     */
+    private boolean selected;
+    /**
+     * Visibility flag.
+     */
+    private boolean visible;
+    /**
+     * Tunnel graph is on.
+     */
+    private boolean graphOn;
+    /**
+     * Pop-up menu.
+     */
+    private JPopupMenu popupMenu;
+    private JMenuItem renameMenuItem;
+    private JMenuItem mergeMenuItem;
+    private JMenuItem propertiesMenuItem;
+    private JMenuItem removeMenuItem;
+    private JMenuItem exportMenuItem;
+    /**
+     * Visualization pop-up menu.
+     */
+    private JPopupMenu visualizationPopupMenu;
+    private JCheckBoxMenuItem channelDotsViewItem;
+    private JCheckBoxMenuItem channelCenterlineViewItem;
+    private JCheckBoxMenuItem channelPointsViewItem;
+    private JCheckBoxMenuItem channelSpheresViewItem;
+    //private JCheckBoxMenuItem channelReducedSurfaceViewItem;
+    //private JCheckBoxMenuItem tunnelSurfaceItem;
+    //private JCheckBoxMenuItem tunnelSubdivisionSurfaceItem;
+    private JCheckBoxMenuItem tunnelDetailedSurfaceItem;
+    private JCheckBoxMenuItem tunnelClusterCenterlineItem;
+    private JCheckBoxMenuItem tunnelAsymmetricItem;
+    /**
+     * Icons paths.
+     */
+    static final String VISIBLE_ICON_PATH = "/resources/visible.png";
+    static final String INVISIBLE_ICON_PATH = "/resources/invisible.png";
+    static final String RENAME_ICON_PATH = "/resources/rename.png";
+    static final String PROPERTIES_ICON_PATH = "/resources/properties.png";
+    static final String CHANNEL_DOTS_ICON_PATH = "/resources/tunnel_points.png";
+    static final String CHANNEL_CENTERLINE_ICON_PATH = "/resources/channel_centerline.png";
+    static final String CHANNEL_POINTS_ICON_PATH = "/resources/channel_points.png";
+    static final String CHANNEL_SPHERES_ICON_PATH = "/resources/channel_spheres.png";
+    static final String CHANNEL_DETAILED_SURFACE_ICON_PATH = "/resources/tunnel_detailed_surface.png";
+    static final String CHANNEL_SUBDIVISION_SURFACE_ICON_PATH = "/resources/channel_subdivision.png";
+    //static final String CHANNEL_TUBE_ICON_PATH = "/resources/channel_subdivision.png";
+    static final String CHANNEL_CLUSTERS_ICON_PATH = "/resources/tunnel_clusters.png";
+    static final String CHANNEL_ASYMMETRIC_ICON_PATH = "/resources/channel_subdivision.png";
+    static final String GRAPH_OFF_ICON_PATH = "/resources/graph_off.png";
+    static final String GRAPH_ON_ICON_PATH = "/resources/graph_on.png";
+    /**
+     * Icons.
+     */
+    private final Icon invisibleIcon = new ImageIcon(this.getClass().getResource(INVISIBLE_ICON_PATH));
+    private final Icon visibleIcon = new ImageIcon(this.getClass().getResource(VISIBLE_ICON_PATH));
+    private final Icon graphOffIcon = new ImageIcon(this.getClass().getResource(GRAPH_OFF_ICON_PATH));
+    private final Icon graphOnIcon = new ImageIcon(this.getClass().getResource(GRAPH_ON_ICON_PATH));
+
+    public TunnelPanel(final Tunnel tunnel, TunnelResultPanel parent) {
+        tunnelController = Lookup.getDefault().lookup(TunnelController.class);
+        renderManager = Lookup.getDefault().lookup(RenderManager.class);
+        graphController = Lookup.getDefault().lookup(GraphController.class);
+        tunnelGraphController = Lookup.getDefault().lookup(TunnelGraphController.class);
+        tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
+
+        this.tunnel = tunnel;
+        this.parentTunnelSetPanel = parent;
+
+        initComponents();
+        nameLabel.setText(tunnel.toString());
+        colorSwitch.setBackground(TunnelUtils.getColor(tunnel).toColor());
+        refreshToolTip();
+
+        tunnelRenderingMenuItems = new HashMap<>();
+
+        visible = true;
+        graphOn = false;
+        visibleSwitch.setToolTipText("Hide");
+
+        popupMenu = new JPopupMenu();
+        mergeMenuItem = new JMenuItem("Merge");
+        exportMenuItem = new JMenuItem("Export \"" + this.tunnel.getName() + "\"");
+        renameMenuItem = new JMenuItem("Rename...", new ImageIcon(this.getClass().getResource(RENAME_ICON_PATH)));
+        propertiesMenuItem = new JMenuItem("Properties...", new ImageIcon(this.getClass().getResource(PROPERTIES_ICON_PATH)));
+        removeMenuItem = new JMenuItem("Remove");
+
+        visualizationPopupMenu = new JPopupMenu();
+        visualizationPopupMenu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                if (tunnelController.getActiveTunnelCount() > 1 && tunnelController.isActive(tunnel)) {
+                    channelPointsViewItem.setEnabled(false);
+                    //tunnelSurfaceItem.setEnabled(false);
+                    tunnelDetailedSurfaceItem.setEnabled(false);
+                } else {
+                    channelPointsViewItem.setEnabled(true);
+                    //tunnelSurfaceItem.setEnabled(true);
+                    tunnelDetailedSurfaceItem.setEnabled(true);
+                }
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        channelDotsViewItem = new JCheckBoxMenuItem("Points", new ImageIcon(this.getClass().getResource(CHANNEL_DOTS_ICON_PATH)));
+        channelCenterlineViewItem = new JCheckBoxMenuItem("Centerline", new ImageIcon(this.getClass().getResource(CHANNEL_CENTERLINE_ICON_PATH)));
+        channelPointsViewItem = new JCheckBoxMenuItem("Dots", new ImageIcon(this.getClass().getResource(CHANNEL_POINTS_ICON_PATH)));
+        channelSpheresViewItem = new JCheckBoxMenuItem("Spheres", new ImageIcon(this.getClass().getResource(CHANNEL_SPHERES_ICON_PATH)));
+        //channelReducedSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Reduced Surface", new ImageIcon(this.getClass().getResource(CHANNEL_REDUCED_SURFACE_ICON_PATH)));
+        //tunnelSurfaceItem = new JCheckBoxMenuItem("Tube Surface", new ImageIcon(this.getClass().getResource(CHANNEL_TUBE_ICON_PATH)));
+        //tunnelSubdivisionSurfaceItem = new JCheckBoxMenuItem("Tunnel Subdivision Surface", new ImageIcon(this.getClass().getResource(CHANNEL_SUBDIVISION_SURFACE_ICON_PATH)));
+        tunnelDetailedSurfaceItem = new JCheckBoxMenuItem("Detailed Surface", new ImageIcon(this.getClass().getResource(CHANNEL_DETAILED_SURFACE_ICON_PATH)));
+        tunnelClusterCenterlineItem = new JCheckBoxMenuItem("Clusters (all snapshots in one)", new ImageIcon(this.getClass().getResource(CHANNEL_CLUSTERS_ICON_PATH)));
+        tunnelAsymmetricItem = new JCheckBoxMenuItem("Asymmetric Surface", new ImageIcon(this.getClass().getResource(CHANNEL_ASYMMETRIC_ICON_PATH)));
+
+        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_DOTS, channelDotsViewItem);
+        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_CENTERLINE, channelCenterlineViewItem);
+        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_POINTS, channelPointsViewItem);
+        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_SPHERES, channelSpheresViewItem);
+        //activeChannelViewMenuItems.put(ChannelRenderingType.CHANNEL_REDUCED_SURFACE, channelReducedSurfaceViewItem);
+        //tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_SURFACE, tunnelSurfaceItem);
+        //activeChannelViewMenuItems.put(ChannelRenderingType.TUNNEL_SUBDIVISION_SURFACE, tunnelSubdivisionSurfaceItem);
+        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_DETAILED_SURFACE, tunnelDetailedSurfaceItem);
+        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE, tunnelClusterCenterlineItem);
+        tunnelRenderingMenuItems.put(AsymmetricRenderingType.TUNNEL_ASYMMETRIC, tunnelAsymmetricItem);
+
+        channelDotsViewItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(channelDotsViewItem.isSelected(), TunnelRenderingType.TUNNEL_DOTS);
+            }
+        });
+
+        channelCenterlineViewItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(channelCenterlineViewItem.isSelected(), TunnelRenderingType.TUNNEL_CENTERLINE);
+            }
+        });
+
+        channelPointsViewItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(channelPointsViewItem.isSelected(), TunnelRenderingType.TUNNEL_POINTS);
+            }
+        });
+
+        channelSpheresViewItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(channelSpheresViewItem.isSelected(), TunnelRenderingType.TUNNEL_SPHERES);
+            }
+        });
+
+//        channelReducedSurfaceViewItem.addActionListener(new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e) {
+//                if (channelReducedSurfaceViewItem.isSelected()) {
+//                    renderManager.activateTunnelRenderingType(tunnel, ChannelRenderingType.CHANNEL_REDUCED_SURFACE);
+//                } else {
+//                    renderManager.deactivateTunnelRenderingType(tunnel, ChannelRenderingType.CHANNEL_REDUCED_SURFACE);
+//                }
+//            }
+//        });
+//        tunnelSurfaceItem.addActionListener(new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e) {
+//                changeTunnelRenderingStrategy(tunnelSurfaceItem.isSelected(), TunnelRenderingType.TUNNEL_SURFACE);
+//            }
+//        });
+//        tunnelSubdivisionSurfaceItem.addActionListener(new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e) {
+//                if (tunnelSubdivisionSurfaceItem.isSelected()) {
+//                    renderManager.activateTunnelRenderingType(tunnel, ChannelRenderingType.TUNNEL_SUBDIVISION_SURFACE);
+//                } else {
+//                    renderManager.deactivateTunnelRenderingType(tunnel, ChannelRenderingType.TUNNEL_SUBDIVISION_SURFACE);
+//                }
+//            }
+//        });
+        tunnelDetailedSurfaceItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(tunnelDetailedSurfaceItem.isSelected(), TunnelRenderingType.TUNNEL_DETAILED_SURFACE);
+            }
+        });
+
+        tunnelClusterCenterlineItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(tunnelClusterCenterlineItem.isSelected(), TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE);
+            }
+        });
+
+        tunnelAsymmetricItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                changeTunnelRenderingStrategy(tunnelAsymmetricItem.isSelected(), AsymmetricRenderingType.TUNNEL_ASYMMETRIC);
+            }
+        });
+
+        exportMenuItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                try {
+                    exportActionPerformed(evt);
+                } catch (IOException ex) {
+                    Exceptions.printStackTrace(ex);
+                }
+            }
+        });
+
+        // AJ: tunnel merging disabled
+        // probably Ondra's multi site functionality, ask Bara for more info
+//        mergeMenuItem.addActionListener(new ActionListener() {
+//            @Override
+//            public void actionPerformed(java.awt.event.ActionEvent evt) {
+//                mergeActionPerformed(evt);
+//            }
+//        });
+        renameMenuItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                renameActionPerformed(evt);
+            }
+        });
+
+        propertiesMenuItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                propertiesActionPerformed(evt);
+            }
+        });
+
+        removeMenuItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                closeButtonActionPerformed(evt);
+            }
+        });
+
+        renderManager.addTunnelStateListener(tunnel, new RenderableChannelStateListener() {
+            @Override
+            public void visibleChanged(boolean visible) {
+                updateVisible(visible);
+            }
+        });
+
+        visualizationPopupMenu.add(channelDotsViewItem);
+        visualizationPopupMenu.add(channelCenterlineViewItem);
+        visualizationPopupMenu.add(channelPointsViewItem);
+        visualizationPopupMenu.add(channelSpheresViewItem);
+        //visualizationPopupMenu.add(channelReducedSurfaceViewItem);
+        //visualizationPopupMenu.add(tunnelSurfaceItem);
+        //visualizationPopupMenu.add(tunnelSubdivisionSurfaceItem);
+        visualizationPopupMenu.add(tunnelDetailedSurfaceItem);
+        if (!tunnel.isPore()) {
+            visualizationPopupMenu.add(tunnelAsymmetricItem);
+        }
+        if (parentTunnelSetPanel.getStructure().isDynamic()) {
+            visualizationPopupMenu.add(tunnelClusterCenterlineItem);
+        }
+        popupMenu.add(exportMenuItem);
+        popupMenu.addSeparator();
+        // AJ: tunnel merging disabled
+        // probably Ondra's multi site functionality, ask Bara for more info
+//        popupMenu.add(mergeMenuItem);
+        popupMenu.add(renameMenuItem);
+        //popupMenu.add(propertiesMenuItem);
+        popupMenu.addSeparator();
+        popupMenu.add(removeMenuItem);
+
+        updateVisualizationMenu();
+
+        init();
+    }
+
+    private void init() {
+        graphController.addListener(this);
+        //tunnelController.addTunnelEventListener(this);
+        tunnelGraphController.addListener(this);
+        renderManager.addTunnelRenderingListener(this);
+    }
+
+    private void changeTunnelRenderingStrategy(boolean state, RenderingType type) {
+        if (state) {
+            if (tunnelController.isActive(tunnel)) {
+                renderManager.activateTunnelRenderingType(tunnelController.getActiveTunnels(), type);
+            } else {
+                renderManager.activateTunnelRenderingType(tunnel, type);
+            }
+        } else {
+            if (tunnelController.isActive(tunnel)) {
+                renderManager.deactivateTunnelRenderingType(tunnelController.getActiveTunnels(), type);
+            } else {
+                renderManager.deactivateTunnelRenderingType(tunnel, type);
+            }
+        }
+    }
+
+    private void refreshToolTip() {
+        wrapperPanel.setToolTipText(tunnelController.getToolTipText(tunnel));
+    }
+
+    public boolean getVisibility() {
+        return visible;
+    }
+
+    public boolean isGraphOn() {
+        return graphOn;
+    }
+
+    public Map<RenderingType, JMenuItem> getActiveChannelViewMenuItems() {
+        return Collections.unmodifiableMap(tunnelRenderingMenuItems);
+    }
+
+    @Override
+    public void applyColor(Color color) {
+        ColoringStrategy uniform = tunnelColorController.getColoringStrategy(
+                TunnelColorController.getDefault().UNIFORM_COLORING_TYPE,
+                TunnelSimpleUniformColoringStrategy.NAME);
+
+        if (tunnelController.isActive(tunnel)) {
+            tunnelColorController.applyColoringStrategy(uniform);
+            for (Tunnel t : tunnelController.getActiveTunnels()) {
+                tunnelColorController.setColoringStrategy(uniform, t);
+                tunnelColorController.setColor(t, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE, t.getId(), color);
+            }
+        } else {
+            tunnelColorController.setColoringStrategy(uniform, tunnel);
+            tunnelColorController.setColor(tunnel, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE, tunnel.getId(), color);
+        }
+
+        if (tunnel.getTunnelResult().getTunnels().indexOf(tunnel) == 0) {
+            parentTunnelSetPanel.setColorSwitchColor(color);
+        }
+    }
+
+    public Color refreshColorSwitch() {
+        Color color = TunnelUtils.getColor(tunnel);
+        colorSwitch.setBackground(color.toColor());
+        return color;
+    }
+
+    public void setSelected(boolean selected) {
+        this.selected = selected;
+        channelPanel.setBackground(selected ? Color.LIGHT_ORANGE_BACKGROUND : Color.LIGHT_GRAY);
+        closeButton.setBackground(selected ? Color.LIGHT_ORANGE_BACKGROUND : Color.LIGHT_GRAY);
+        // xjurc - never visible (bug), but caused slowness when removing hundreds of tunnel
+//        parentTunnelSetPanel.getParentStructurePanel().clearAllTunnelBorderHighlights();
+    }
+
+    private void updateVisible(boolean visible) {
+        this.visible = visible;
+        if (visible) {
+            visibleSwitch.setIcon(visibleIcon);
+            visibleSwitch.setToolTipText("Hide");
+        } else {
+            visibleSwitch.setIcon(invisibleIcon);
+            visibleSwitch.setToolTipText("Show");
+        }
+        parentTunnelSetPanel.markVisibility();
+    }
+
+    public boolean showGraph(boolean visibility) {
+        if (!prepareGraph()) {
+            return false;
+        }
+        //If graph wasn't already active and we want it to be, send request.
+        if (!graphOn && visibility) {
+            if (tunnelGraphController != null) {
+                // TODO ensure call on EDT, remove invoke
+                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    TopComponent tgtc = WindowManager.getDefault().findTopComponent("TunnelGraphTopComponent");
+                    if (!tgtc.isOpened()) {
+                        tgtc.open();
+                    }
+                    tgtc.requestActive();
+                });
+                //graphController.requestGraphTopComponentOpen();
+            }
+        }
+
+        if (visibility) {
+            if (tunnelGraphController != null) {
+                tunnelGraphController.addTunnel(tunnel.getStructure(), tunnel);
+            }
+            graphController.addTunnel(tunnel);
+        } else {
+            if (tunnelGraphController != null) {
+                tunnelGraphController.removeTunnel(tunnel);
+            }
+            graphController.removeTunnel(tunnel);
+        }
+
+        parentTunnelSetPanel.markGraphVisibility(parentTunnelSetPanel.hasAllGraphsOn());
+
+        return true;
+    }
+
+    private void mergeActionPerformed(java.awt.event.ActionEvent evt) {
+        List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
+
+        Tunnel mergedTunnel = TunnelMerger.merge(tunnels.get(0), tunnels.get(1));
+
+        if (mergedTunnel != null) {
+            Caver3Params params = tunnelController.getParams(tunnel.getTunnelResult());
+            //tunnelController.removeTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult());
+            //tunnelController.addTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult(), params);
+            tunnelController.refreshTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult(), params);
+
+            RenderingRefresher.requestRefresh();
+        }
+    }
+
+    /**
+     * Invoked when a user clicks on the export tunnel pop-up menu item. When invoked the method exports the tunnel to PDB.
+     *
+     * @param evt the event responsible for invocation of this method.
+     */
+    private void exportActionPerformed(java.awt.event.ActionEvent evt) throws IOException {
+        Structure structure = this.parentTunnelSetPanel.getStructure();
+
+        String filename = structure.getName() + "_" + this.tunnel.getName().replace(" ", "");
+
+        JFileChooser chooser = new JFileChooser();
+        chooser.setSelectedFile(new File(filename));
+
+        FileNameExtensionFilter pdbFilter = new FileNameExtensionFilter("PDB - protein databank file (*.pdb)", "pdb");
+        chooser.addChoosableFileFilter(pdbFilter);
+        FileNameExtensionFilter pyMolFilter = new FileNameExtensionFilter("PyMol - PyMol scripts (*.py)", "py");
+        chooser.addChoosableFileFilter(pyMolFilter);
+        FileFilter txtFilter = new TXTFileFilter().asChooserFilter();
+        chooser.addChoosableFileFilter(txtFilter);
+        FileFilter stlFilter = new STLStructureFileFilter().asChooserFilter();
+        chooser.addChoosableFileFilter(stlFilter);
+
+        chooser.setFileFilter(pdbFilter);
+
+        if (chooser.showDialog(this, "Export") == JFileChooser.APPROVE_OPTION) {
+            if ((chooser.getCurrentDirectory().isDirectory()) && (chooser.getCurrentDirectory().canWrite())) {
+                FileFilter filter = chooser.getFileFilter();
+                File selectedFile = chooser.getSelectedFile();
+
+                String extension;
+                if (filter.equals(pyMolFilter)) {
+                    extension = "py";
+                } else if (filter.equals(txtFilter)) {
+                    extension = "txt";
+                } else if (filter.equals(stlFilter)) {
+                    extension = "stl";
+                } else {
+                    extension = "pdb";
+                }
+
+                if (!selectedFile.getName().contains(".")) {
+                    selectedFile = new File(selectedFile.getAbsoluteFile() + "." + extension);
+                }
+
+                if (FileUtilities.rewriteFileConfirm(selectedFile)) {
+                    filename = chooser.getSelectedFile().getAbsolutePath();
+
+                    if (!chooser.getSelectedFile().getAbsolutePath().endsWith(extension)) {
+                        filename += "." + extension;
+                    }
+
+                    File file = new File(filename);
+
+                    if (!file.exists()) {
+                        file.createNewFile();
+                    }
+
+                    int currSnap = this.tunnel.getStructure().getCurrentKeyframe();
+
+                    Exporter exporter = null;
+                    if (chooser.getSelectedFile().getName().contains(".py") || chooser.getFileFilter().equals(pyMolFilter)) {
+                        exporter = new PyMolExporter(file);
+
+                        ((PyMolExporter) exporter).exportChannel(this.tunnel.getTunnelSnapshotById(currSnap));
+
+                    } else if (chooser.getSelectedFile().getName().contains(".txt") || chooser.getFileFilter().equals(txtFilter)) {
+                        exporter = new TXTExporter(file);
+
+                        TunnelResult result = this.parentTunnelSetPanel.getTunnelResult();
+
+                        ((TXTExporter) exporter).exportStatic(this.tunnel, this.tunnel.getStructure(), result.getIncludedItems(), result.getBindingSite().getPosition());
+                    } else if (chooser.getSelectedFile().getName().contains(".stl") || chooser.getFileFilter().equals(stlFilter)) {
+                        List<Vector4f> spheres = this.tunnel.getTunnelSnapshots().get(0).getSpheres();
+
+                        STLStructureExporterDlg dlg = new STLStructureExporterDlg(null, true);
+                        dlg.setVisible(true);
+
+                        if (dlg.getDialogResult() == 1) {
+                            Functions.exportTunnelSurfaceToSTL(file, tunnel.getStructure(), spheres, dlg.getScale());
+                        }
+                    } else if (chooser.getSelectedFile().getName().contains(".pdb") || chooser.getFileFilter().equals(pdbFilter)) {
+                        exporter = new PDBTunnelExporter(file);
+                        ((PDBTunnelExporter) exporter).saveToFile(this.tunnel);
+                    }
+
+                    if (exporter != null) {
+                        exporter.close();
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks if a tunnel with the same name already exists.
+     *
+     * @param name
+     *
+     * @return
+     */
+    private boolean isValidTunnelName(String name) {
+        for (Tunnel t : tunnel.getTunnelResult().getTunnels()) {
+            if (t.getName().toLowerCase().equals(name.toLowerCase())) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void propertiesActionPerformed(java.awt.event.ActionEvent evt) {
+        ChannelInfoDialog dialog = new ChannelInfoDialog(WindowManager.getDefault().getMainWindow(), this.parentTunnelSetPanel.getStructure());
+        dialog.setChannel(this.tunnel.getTunnelSnapshotById(0));
+        dialog.setVisible(true);
+    }
+
+    private void renameActionPerformed(java.awt.event.ActionEvent evt) {
+        RenameDialog dialog = new RenameDialog(WindowManager.getDefault().getMainWindow(), true, "Rename Channel", "resources/rename.png", "New name:");
+        dialog.setText(tunnel.getName());
+        dialog.setVisible(true);
+        if (dialog.getReturnStatus() == 1) {
+            if (isValidTunnelName(dialog.getText())) {
+                tunnel.setName(dialog.getText());
+                tunnelController.fireActiveTunnelsChangedEvent(tunnel.getTunnelResult(), tunnel);
+            } else {
+                Dialogs.tunnelWithTheSameNameAlreadyExists(dialog.getText());
+            }
+        }
+    }
+
+    public void updateNameLabel() {
+        nameLabel.setText(tunnel.getName());
+        refreshToolTip();
+    }
+
+    /**
+     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
+     * content of this method is always regenerated by the Form Editor.
+     */
+    @SuppressWarnings("unchecked")
+    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
+    private void initComponents() {
+
+        wrapperPanel = new javax.swing.JPanel();
+        channelPanel = new javax.swing.JPanel();
+        closeButton = new javax.swing.JButton();
+        nameLabel = new javax.swing.JLabel();
+        visibleSwitch = new javax.swing.JLabel();
+        treeLabel = new javax.swing.JLabel();
+        colorSwitch = new javax.swing.JPanel();
+        visualizationButton = new javax.swing.JLabel();
+        tunnelGraphSwitch = new javax.swing.JLabel();
+
+        setBackground(new java.awt.Color(255, 255, 255));
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(1, 0, 0, 0));
+
+        wrapperPanel.setBackground(Color.LIGHT_GRAY);
+        wrapperPanel.setBorder(javax.swing.BorderFactory.createLineBorder(Color.LIGHT_GRAY));
+        wrapperPanel.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mousePressed(java.awt.event.MouseEvent evt) {
+                wrapperPanelMousePressed(evt);
+            }
+        });
+
+        channelPanel.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, 7, 2, 2));
+
+        closeButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/close.png"))); // NOI18N
+        closeButton.setToolTipText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.closeButton.toolTipText")); // NOI18N
+        closeButton.setMaximumSize(new java.awt.Dimension(17, 17));
+        closeButton.setMinimumSize(new java.awt.Dimension(17, 17));
+        closeButton.setPreferredSize(new java.awt.Dimension(17, 17));
+        closeButton.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+        closeButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                closeButtonActionPerformed(evt);
+            }
+        });
+
+        nameLabel.setFont(new java.awt.Font("Tahoma", 2, 10)); // NOI18N
+        nameLabel.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/channel_subdivision.png"))); // NOI18N
+        nameLabel.setText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.nameLabel.text")); // NOI18N
+        nameLabel.setMaximumSize(new java.awt.Dimension(500, 17));
+        nameLabel.setMinimumSize(new java.awt.Dimension(100, 17));
+        nameLabel.setPreferredSize(new java.awt.Dimension(100, 17));
+        nameLabel.setVerticalTextPosition(javax.swing.SwingConstants.BOTTOM);
+
+        visibleSwitch.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visible.png"))); // NOI18N
+        visibleSwitch.setText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.visibleSwitch.text")); // NOI18N
+        visibleSwitch.setMaximumSize(new java.awt.Dimension(18, 16));
+        visibleSwitch.setMinimumSize(new java.awt.Dimension(18, 16));
+        visibleSwitch.setPreferredSize(new java.awt.Dimension(18, 16));
+        visibleSwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mousePressed(java.awt.event.MouseEvent evt) {
+                visibleSwitchMousePressed(evt);
+            }
+        });
+
+        treeLabel.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        treeLabel.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/tree.png"))); // NOI18N
+        treeLabel.setVerticalAlignment(javax.swing.SwingConstants.BOTTOM);
+        treeLabel.setMaximumSize(new java.awt.Dimension(500, 17));
+        treeLabel.setMinimumSize(new java.awt.Dimension(100, 14));
+        treeLabel.setPreferredSize(new java.awt.Dimension(100, 14));
+
+        colorSwitch.setBorder(javax.swing.BorderFactory.createLineBorder(Color.DARK_GRAY));
+        colorSwitch.setToolTipText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.colorSwitch.toolTipText")); // NOI18N
+        colorSwitch.setMaximumSize(new java.awt.Dimension(13, 13));
+        colorSwitch.setMinimumSize(new java.awt.Dimension(13, 13));
+        colorSwitch.setPreferredSize(new java.awt.Dimension(13, 13));
+        colorSwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                colorSwitchMouseClicked(evt);
+            }
+        });
+
+        javax.swing.GroupLayout colorSwitchLayout = new javax.swing.GroupLayout(colorSwitch);
+        colorSwitch.setLayout(colorSwitchLayout);
+        colorSwitchLayout.setHorizontalGroup(
+            colorSwitchLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 11, Short.MAX_VALUE)
+        );
+        colorSwitchLayout.setVerticalGroup(
+            colorSwitchLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 11, Short.MAX_VALUE)
+        );
+
+        visualizationButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/channel_subdivision.png"))); // NOI18N
+        visualizationButton.setText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.visualizationButton.text")); // NOI18N
+        visualizationButton.setToolTipText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.visualizationButton.toolTipText")); // NOI18N
+        visualizationButton.setMaximumSize(new java.awt.Dimension(18, 16));
+        visualizationButton.setMinimumSize(new java.awt.Dimension(18, 16));
+        visualizationButton.setPreferredSize(new java.awt.Dimension(18, 16));
+        visualizationButton.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mousePressed(java.awt.event.MouseEvent evt) {
+                visualizationButtonMousePressed(evt);
+            }
+        });
+
+        tunnelGraphSwitch.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/graph_off.png"))); // NOI18N
+        tunnelGraphSwitch.setText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.tunnelGraphSwitch.text")); // NOI18N
+        tunnelGraphSwitch.setToolTipText(org.openide.util.NbBundle.getMessage(TunnelPanel.class, "TunnelPanel.tunnelGraphSwitch.toolTipText")); // NOI18N
+        tunnelGraphSwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                tunnelGraphSwitchMouseClicked(evt);
+            }
+        });
+
+        javax.swing.GroupLayout channelPanelLayout = new javax.swing.GroupLayout(channelPanel);
+        channelPanel.setLayout(channelPanelLayout);
+        channelPanelLayout.setHorizontalGroup(
+            channelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(channelPanelLayout.createSequentialGroup()
+                .addComponent(treeLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 9, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(nameLabel, javax.swing.GroupLayout.DEFAULT_SIZE, 116, Short.MAX_VALUE)
+                .addGap(18, 36, Short.MAX_VALUE)
+                .addComponent(visualizationButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(2, 2, 2)
+                .addComponent(colorSwitch, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(5, 5, 5)
+                .addComponent(tunnelGraphSwitch)
+                .addGap(3, 3, 3)
+                .addComponent(visibleSwitch, javax.swing.GroupLayout.PREFERRED_SIZE, 16, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(3, 3, 3)
+                .addComponent(closeButton, javax.swing.GroupLayout.PREFERRED_SIZE, 17, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(1, 1, 1))
+        );
+        channelPanelLayout.setVerticalGroup(
+            channelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(nameLabel, javax.swing.GroupLayout.Alignment.CENTER, javax.swing.GroupLayout.PREFERRED_SIZE, 17, javax.swing.GroupLayout.PREFERRED_SIZE)
+            .addComponent(visibleSwitch, javax.swing.GroupLayout.Alignment.CENTER, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+            .addComponent(colorSwitch, javax.swing.GroupLayout.Alignment.CENTER, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+            .addComponent(visualizationButton, javax.swing.GroupLayout.Alignment.CENTER, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+            .addComponent(tunnelGraphSwitch, javax.swing.GroupLayout.Alignment.CENTER)
+            .addComponent(closeButton, javax.swing.GroupLayout.Alignment.CENTER, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+            .addComponent(treeLabel, javax.swing.GroupLayout.Alignment.CENTER, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+        );
+
+        javax.swing.GroupLayout wrapperPanelLayout = new javax.swing.GroupLayout(wrapperPanel);
+        wrapperPanel.setLayout(wrapperPanelLayout);
+        wrapperPanelLayout.setHorizontalGroup(
+            wrapperPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(channelPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+        );
+        wrapperPanelLayout.setVerticalGroup(
+            wrapperPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(channelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+        );
+
+        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
+        this.setLayout(layout);
+        layout.setHorizontalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(wrapperPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+        );
+        layout.setVerticalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(wrapperPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+        );
+    }// </editor-fold>//GEN-END:initComponents
+
+    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
+        Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
+
+        if (tunnelController.getActiveTunnelCount() > 0 && tunnelController.isActive(tunnel)) {
+            if (parentTunnelSetPanel.hasAllChannelsActive()) {
+                tunnelController.removeTunnelResult(parentTunnelSetPanel.getStructure(), parentTunnelSetPanel.getTunnelResult());
+            }
+            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
+
+            for (int i = tunnels.size() - 1; i >= 0; i--) {
+                Tunnel t = tunnels.get(i);
+                // remove only tunnels within the same result
+                if (tunnel.getTunnelResult().equals(t.getTunnelResult())) {
+                    tunnelsToRemove.put(t.getPriority(), t);
+                }
+            }
+        } else {
+            tunnelsToRemove.put(tunnel.getPriority(), tunnel);
+        }
+
+        // find merged tunnels if exist and remove them if necessary
+        for (Tunnel merged : tunnel.getTunnelResult().getMergedTunnels()) {
+            boolean remove = false;
+            for (Integer priority : merged.getMergedTunnelsPriorities()) {
+                if (tunnelsToRemove.containsKey(priority)) {
+                    if (remove || Dialogs.removeMergedTunnelConfirmation(tunnel.getTunnelResult().getTunnelByPriority(priority).toString(), merged.toString())) {
+                        tunnelsToRemove.put(merged.getPriority(), merged);
+                        remove = true;
+                    } else {
+                        tunnelsToRemove.remove(priority);
+                    }
+                }
+            }
+        }
+
+        // removes all tunnels
+        for (Tunnel t : tunnelsToRemove.values()) {
+            tunnelController.removeTunnel(parentTunnelSetPanel.getStructure(), parentTunnelSetPanel.getTunnelResult(), t);
+        }
+    }//GEN-LAST:event_closeButtonActionPerformed
+
+    private void wrapperPanelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_wrapperPanelMousePressed
+        // if left mouse button is pressed, chanel is selected/deselected
+        if (evt.getButton() == 1) {
+            if (!selected) {
+                if (evt.isControlDown()) {
+                    tunnelController.addActiveTunnel(tunnel);
+                    //channelController.addActiveTunnels(structure);
+                } else if (evt.isShiftDown()) {
+                    List<Tunnel> tunnelsToActivate = tunnelController.getTunnelsToActivate(tunnel);
+                    if (tunnelsToActivate != null) {
+                        tunnelController.addActiveTunnels(tunnelsToActivate);
+                    }
+                } else {
+                    tunnelController.setActiveTunnel(tunnel);
+                }
+            } else {
+                if ((tunnelController.getActiveTunnelCount() > 1) && (!evt.isControlDown())) {
+                    tunnelController.setActiveTunnel(tunnel);
+                } else {
+                    tunnelController.removeActiveTunnel(tunnel);
+                }
+            }
+        } else if (evt.getButton() == 3) {
+
+            String tooltipMessage = isMergeAvailable();
+
+            if (tooltipMessage == null || tooltipMessage.isEmpty()) {
+                mergeMenuItem.setEnabled(true);
+            } else {
+                mergeMenuItem.setEnabled(false);
+                mergeMenuItem.setToolTipText(tooltipMessage);
+            }
+
+            popupMenu.show(this, evt.getX(), evt.getY());
+        }
+    }//GEN-LAST:event_wrapperPanelMousePressed
+
+    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
+        if (evt.getButton() == 1) {
+            boolean state = !visible;
+            if (tunnelController.isActive(tunnel)) {
+                for (Tunnel t : tunnelController.getActiveTunnels()) {
+                    renderManager.setRenderableTunnelVisible(t, state);
+                }
+            } else {
+                renderManager.setRenderableTunnelVisible(tunnel, state);
+            }
+        }
+    }//GEN-LAST:event_visibleSwitchMousePressed
+
+    private void colorSwitchMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_colorSwitchMouseClicked
+        if (evt.getButton() == 1) {
+            ColorChooser dialog = new ColorChooser("Set color for " + tunnel.toString(), this, colorSwitch.getBackground());
+            dialog.setVisible(true);
+            if (dialog.getReturnStatus() == 1) {
+                if (tunnelController.isActive(tunnel)) {
+                    StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.ID);
+                    for (Tunnel t : tunnelController.getActiveTunnels()) {
+                        TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
+                        tp.applyColor(dialog.getColor());
+                    }
+                } else {
+                    applyColor(dialog.getColor());
+                }
+            }
+        }
+    }//GEN-LAST:event_colorSwitchMouseClicked
+
+    private void visualizationButtonMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visualizationButtonMousePressed
+        if (evt.getButton() == 1) {
+            //updateVisualizationMenu();
+            visualizationPopupMenu.show(visualizationButton, evt.getX(), evt.getY());
+            highlightPanel();
+        }
+    }//GEN-LAST:event_visualizationButtonMousePressed
+
+    private void tunnelGraphSwitchMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tunnelGraphSwitchMouseClicked
+        if (evt.getButton() == 1) {
+            boolean state = !graphOn;
+            if (tunnelController.isActive(tunnel)) {
+                StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+                Tunnel foreignTunnel = null;
+                for (Tunnel t : tunnelController.getActiveTunnels()) {
+                    if (t.getStructure() == tunnel.getStructure()) {
+                        TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
+                        tp.showGraph(state);
+                    } else {
+                        foreignTunnel = t;
+                    }
+                }
+                if (foreignTunnel != null) {
+                    TunnelPanel ftp = tc.getStructurePanel(foreignTunnel.getStructure()).getTunnelResultPanel(foreignTunnel.getTunnelResult()).getTunnelPanel(foreignTunnel);
+                    ftp.showGraph(state);
+                }
+            } else {
+                this.showGraph(state);
+            }
+        }
+    }//GEN-LAST:event_tunnelGraphSwitchMouseClicked
+    // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JPanel channelPanel;
+    private javax.swing.JButton closeButton;
+    private javax.swing.JPanel colorSwitch;
+    private javax.swing.JLabel nameLabel;
+    private javax.swing.JLabel treeLabel;
+    private javax.swing.JLabel tunnelGraphSwitch;
+    private javax.swing.JLabel visibleSwitch;
+    private javax.swing.JLabel visualizationButton;
+    private javax.swing.JPanel wrapperPanel;
+    // End of variables declaration//GEN-END:variables
+
+    public void toggleBorderHighlight(boolean highlight) {
+        if (highlight) {
+            wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.DARK_GRAY, 1));
+        } else {
+            wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.LIGHT_GRAY, 1));
+        }
+    }
+
+    private void highlightPanel() {
+        // xjurc - never visible (bug), but could cause slowness (see above)
+//        parentTunnelSetPanel.getParentStructurePanel().clearAllTunnelBorderHighlights();
+        toggleBorderHighlight(true);
+    }
+
+    @Override
+    public void tunnelsAddedToGraph(List<Tunnel> tunnels) {
+        if (tunnels.contains(tunnel)) {
+            setGraphIconEnabled(true);
+        }
+    }
+
+    @Override
+    public void tunnelsRemovedFromGraph(List<Tunnel> tunnels) {
+        if (tunnels.contains(tunnel)) {
+            setGraphIconEnabled(false);
+        }
+    }
+
+    private boolean prepareGraph() {
+        //Check whether the new tunnel belongs to same structure as the ones already in graph
+        Structure structure = tunnelGraphController.getCurrentStruture();
+        if (structure == null || structure == parentTunnelSetPanel.getStructure()) {
+            return true;
+        }
+        JOptionPane.showMessageDialog(null, "Tip: For comparsion of tunnels from different structures use the Freeze button.",
+                "Information", JOptionPane.INFORMATION_MESSAGE);
+        return false;
+    }
+
+    private void setGraphIconEnabled(boolean enable) {
+        tunnelGraphSwitch.setIcon(enable ? graphOnIcon : graphOffIcon);
+        tunnelGraphSwitch.setToolTipText(enable ? "Hide tunnel graph" : "Show tunnel graph");
+        parentTunnelSetPanel.markGraphVisibility(parentTunnelSetPanel.hasAllGraphsOn());
+        graphOn = enable;
+    }
+
+    /**
+     * Activates items corresponding to active rendering strategies.
+     */
+    private void updateVisualizationMenu() {
+        for (JMenuItem item : tunnelRenderingMenuItems.values()) {
+            item.setSelected(false);
+        }
+        for (RenderingType rt : renderManager.getRenderableTunnel(tunnel).getRenderingTypes()) {
+            if (tunnelRenderingMenuItems.containsKey(rt)) {
+                tunnelRenderingMenuItems.get(rt).setSelected(true);
+            }
+        }
+    }
+
+    @Override
+    public void tunnelRenderingTypeActivated(Collection<Tunnel> tunnels, RenderingType type) {
+        if (tunnelRenderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
+            tunnelRenderingMenuItems.get(type).setSelected(true);
+        }
+    }
+
+    private void deactivateAllTunnelRenderingMenuItems() {
+        for (RenderingType renderingType : tunnelRenderingMenuItems.keySet()) {
+            tunnelRenderingMenuItems.get(renderingType).setSelected(false);
+        }
+    }
+
+    @Override
+    public void tunnelRenderingTypeSet(Collection<Tunnel> tunnels, RenderingType type) {
+        if (tunnelRenderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
+            deactivateAllTunnelRenderingMenuItems();
+            tunnelRenderingMenuItems.get(type).setSelected(true);
+            //updateVisualizationMenu();
+        }
+    }
+
+    @Override
+    public void tunnelRenderingTypeDeactivated(Collection<Tunnel> tunnels, RenderingType type) {
+        if (tunnelRenderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
+            tunnelRenderingMenuItems.get(type).setSelected(false);
+        }
+    }
+
+    @Override
+    public void tunnelRenderingTypesChanged() {
+        // no reaction
+    }
+
+    @Override
+    public void tunnelRenderingStarted() {
+        // no reaction
+    }
+
+    @Override
+    public void tunnelRenderingFinished() {
+        // no reaction
+    }
+
+    @Override
+    public void tunnelAdded(GraphTunnelEvent event) {
+        if (event.getTunnel() == tunnel) {
+            setGraphIconEnabled(true);
+        }
+    }
+
+    @Override
+    public void tunnelRemoved(GraphTunnelEvent event) {
+        if (event.getTunnel() == tunnel) {
+            setGraphIconEnabled(false);
+        }
+    }
+
+    @Override
+    public void tunnelChanged(GraphTunnelEvent event) {
+        // nothing
+    }
+
+    @Override
+    public void tunnelResultAdded(TunnelEvent e) {
+        // nothing
+    }
+
+    @Override
+    public void tunnelResultRemoved(TunnelEvent e) {
+        // nothing
+    }
+
+    @Override
+    public void tunnelRemoved(TunnelEvent e) {
+        // nothing
+    }
+
+    @Override
+    public void activeTunnelsChanged(TunnelEvent e) {
+        setSelected(tunnelController.isActive(tunnel));
+        updateNameLabel();
+    }
+
+    @Override
+    public void activeTunnelSetsChanged() {
+        // nothing
+    }
+
+    /**
+     * Test whether tunnels merging is possible. Merged can be only two tunnels from within one tunnel result.
+     *
+     * @return
+     */
+    public String isMergeAvailable() {
+        Set<TunnelResult> results = new HashSet<>();
+        Set<Tunnel> tunnels = tunnelController.getActiveTunnels();
+
+        for (Tunnel t : tunnels) {
+            results.add(t.getTunnelResult());
+        }
+
+        for (Tunnel t : tunnels) {
+            if (t.isMerged()) {
+                return "Tunnels cannot be merged! A tunnel created by merging cannot be merged again.";
+            }
+        }
+
+        if (results.size() > 1) {
+            return "Tunnels cannot be merged! Only tunnels from within one set can be merged.";
+        }
+
+        if (tunnels.size() != 2) {
+            return "You have to select exactly two tunnels.";
+        }
+
+        return "";
+    }
+
+    @Override
+    public void refreshTunnelResultEvent(TunnelEvent e) {
+        // nothing
+    }
+
+}

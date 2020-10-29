@@ -1,0 +1,17 @@
+#version 130
+
+in vec4 aoPosition;
+in vec4 aoTexCoord;
+
+out vec4 tc0;
+out vec4 tc1;
+out vec2 sourceCoord;
+
+void main() {
+    gl_Position = vec4(aoPosition.xy, 0.0, 1.0);
+    
+    tc0 = vec4(aoPosition.zw, 0.0, 1.0);
+    tc1 = aoTexCoord;
+    
+    sourceCoord = 0.5 * aoPosition.xy + 0.5;
+}

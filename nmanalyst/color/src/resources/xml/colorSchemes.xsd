@@ -1,0 +1,77 @@
+<?xml version="1.0"?>
+<xs:schema version="1.0"
+           xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           elementFormDefault="qualified">
+    
+<xs:simpleType name="colorIdVal">
+    <xs:restriction base="xs:integer">
+        <xs:minInclusive value="0" />
+    </xs:restriction>
+</xs:simpleType>
+
+<xs:simpleType name="colorRGBVal">
+    <xs:restriction base="xs:decimal">
+        <xs:minInclusive value="0" />
+        <xs:maxInclusive value="1" />
+    </xs:restriction>
+</xs:simpleType>
+
+<!-- deprecated, breaks extensibility
+<xs:simpleType name="schemeType">
+    <xs:restriction base="xs:string">
+        <xs:enumeration value="Atoms" />
+        <xs:enumeration value="Residues" />
+        <xs:enumeration value="Chains" />
+        <xs:enumeration value="Secondary structures" />
+        <xs:enumeration value="All" />
+        <xs:enumeration value="Geometric" />
+        <xs:enumeration value="Physical" />
+    </xs:restriction>
+</xs:simpleType>
+-->
+
+<!-- deprecated, breaks extensibility
+<xs:simpleType name="schemeStrategy">
+    <xs:restriction base="xs:string">
+        <xs:enumeration value="Atom element" />
+        <xs:enumeration value="Residue type" />
+        <xs:enumeration value="Hydrophobicity" />
+        <xs:enumeration value="Chain identifier" />
+        <xs:enumeration value="Partial charge" />
+        <xs:enumeration value="B-factor" />
+        <xs:enumeration value="Temperature factor" />
+        <xs:enumeration value="Secondary structure type" />
+        <xs:enumeration value="Bottleneck" />
+        <xs:enumeration value="Donors and Acceptors" />
+        <xs:enumeration value="Cluster" />
+        <xs:enumeration value="Rank" />
+    </xs:restriction>
+</xs:simpleType>
+-->
+
+<xs:element name="root">
+    <xs:complexType>
+        <xs:sequence>
+            <xs:element name="scheme" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="color" minOccurs="0" maxOccurs="unbounded">
+                             <xs:complexType>
+                                <xs:attribute name="id" type="colorIdVal" use="required" />
+                                <xs:attribute name="r" type="colorRGBVal" use="required" />
+                                <xs:attribute name="g" type="colorRGBVal" use="required" />
+                                <xs:attribute name="b" type="colorRGBVal" use="required" />
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                    <xs:attribute name="type" type="xs:string" use="required" />
+                    <xs:attribute name="strategy" type="xs:string" use="required" />
+                    <xs:attribute name="name" type="xs:string" use="required" />
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+        <xs:attribute name="version" type="xs:string" use="optional" />
+    </xs:complexType>
+</xs:element>
+
+</xs:schema>

@@ -1,0 +1,224 @@
+/*
+ * To change this template, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package cz.caver.bioprodict.gui;
+
+import cz.caver.bioprodict.Article3dm;
+import cz.caver.bioprodict.BioprodictVisualizationHelper;
+import cz.caver.bioprodict.Position3dm;
+import com.caversoft.structure.primary.Residue;
+import com.caversoft.structure.Structure;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.JLabel;
+import javax.swing.JTable;
+import javax.swing.table.TableModel;
+
+/**
+ *
+ * @author Ondrej Strnad <author07@nmanalyst.invalid>
+ */
+public class BioprodictPanel extends javax.swing.JPanel {
+
+    private JLabel titleLabel = null;
+    private boolean preventCallback = false;
+    private List<Position3dm> positions;
+    private List<Article3dm> articles;
+    private Structure structure;
+    private String propName;
+    private TableModel currentModel = null;
+
+    /**
+     * Creates new form StatisticsPanel
+     */
+    public BioprodictPanel() {
+        initComponents();
+
+        this.dataTable.setAutoCreateRowSorter(true);
+        this.dataTable.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+        
+        this.dataTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+
+                if (e.getClickCount() > 1) {
+                    onRowDoubleClickHandler(e);
+                }
+
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                onRowClickHandler(e);
+            }
+        });
+
+        this.dataTable.addKeyListener(
+                new KeyAdapter() {
+                    @Override
+                    public void keyReleased(KeyEvent e) {
+                        if ((e.isControlDown() && e.getKeyCode() == KeyEvent.VK_A)
+                                || e.getKeyCode() == KeyEvent.VK_UP
+                                || e.getKeyCode() == KeyEvent.VK_DOWN) {
+                            onRowClickHandler(new MouseEvent(dataTablePane, e.getID(), e.getWhen(), e.getModifiers(), 0, 0, e.getKeyLocation(), false));
+                        }
+                    }
+                });
+
+        this.setEnabled(false); // enabling is done after contact atoms/residues are computed
+    }
+
+    public void setTitleLabel(JLabel label) {
+        this.titleLabel = label;
+    }
+
+    public JLabel getTitleLabel() {
+        return this.titleLabel;
+    }
+
+    public Structure getStructure() {
+        return this.structure;
+    }
+
+    public String getPropName() {
+        return this.propName;
+    }
+
+    public List<Position3dm> getPositions() {
+        return this.positions;
+    }
+
+    /**
+     *
+     * @param structure
+     * @param positions
+     * @param residues
+     */
+    public void setData(Structure structure, String propName, List<Position3dm> positions, List<Residue> residues) {
+        this.structure = structure;
+        this.positions = positions;
+        this.propName = propName;
+
+        // create a header
+        List<String> header = new ArrayList<>();
+        header.add("align pos");
+        header.add("residue");
+        header.add("value");
+
+        this.currentModel = new Position3dmTableModel(header, positions, residues);
+
+        this.dataTable.setModel(this.currentModel);  
+        this.dataTable.setDefaultRenderer(Position3dm.class, new BioprodictTableCellRenderer(positions));
+    }
+
+    public void setData(Structure structure, String propName, List<Article3dm> articles) {
+        this.structure = structure;
+        this.articles = articles;
+        this.propName = propName;
+
+        // create a header
+        List<String> header = new ArrayList<>();
+        header.add("publication");
+        header.add("idef");
+        //header.add("value");
+
+        //List<Mutation3dm> mutations = new ArrayList<>();
+        
+        
+        this.currentModel = new Article3dmTableModel(header, articles);
+
+        this.dataTable.setModel(this.currentModel);
+    }
+
+    /**
+     *
+     * @param evt
+     */
+    private void onRowDoubleClickHandler(MouseEvent evt) {
+        JTable table = (JTable) evt.getSource();
+        int[] rows = table.getSelectedRows();
+
+        if (rows.length == 0) {
+            return;
+        }
+
+        if (this.currentModel instanceof Position3dmTableModel) {
+            //Position3dm position = this.currentModel.getPositions().get(rows[0]);
+            //Residue residue = this.currentModel.getResidues().get(rows[0]);
+
+            //Comm3dm comm = new Comm3dm();
+            //comm.openInWebBrowser(position);
+        } else {
+            // TODO:
+        }
+    }
+
+    /**
+     * This method is called from within the constructor to initialize the form.
+     * WARNING: Do NOT modify this code. The content of this method is always
+     * regenerated by the Form Editor.
+     */
+    @SuppressWarnings("unchecked")
+    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
+    private void initComponents() {
+
+        dataTablePane = new javax.swing.JScrollPane();
+        dataTable = new javax.swing.JTable();
+
+        dataTable.setModel(new javax.swing.table.DefaultTableModel(
+            new Object [][] {
+                {},
+                {},
+                {},
+                {}
+            },
+            new String [] {
+
+            }
+        ));
+        dataTablePane.setViewportView(dataTable);
+
+        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
+        this.setLayout(layout);
+        layout.setHorizontalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(dataTablePane, javax.swing.GroupLayout.DEFAULT_SIZE, 551, Short.MAX_VALUE)
+        );
+        layout.setVerticalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(dataTablePane, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, 296, Short.MAX_VALUE)
+        );
+    }// </editor-fold>//GEN-END:initComponents
+    // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JTable dataTable;
+    private javax.swing.JScrollPane dataTablePane;
+    // End of variables declaration//GEN-END:variables
+
+    /**
+     *
+     * @param evt
+     */
+    private void onRowClickHandler(MouseEvent evt) {
+        JTable table = (JTable) evt.getSource();
+        int[] rows = table.getSelectedRows();
+
+        if (rows.length == 0) {
+            return;
+        }
+
+        List<Residue> residues = new ArrayList<>();
+        for (int i = 0; i < rows.length; i++) {
+            //Position3dm position = this.currentModel.getPositions().get(rows[i]);
+            //Residue residue = this.currentModel.getResidues().get(rows[i]);
+
+            //residues.add(residue);
+        }
+
+        BioprodictVisualizationHelper.selectResidues(residues);
+    }
+}

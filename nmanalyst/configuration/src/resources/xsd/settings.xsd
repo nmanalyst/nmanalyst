@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified"
+           vc:minVersion="1.1" xmlns:vc="http://www.w3.org/2007/XMLSchema-versioning">
+    <!-- Basic Java types definitions -->
+    <xs:element name="string" type="xs:string"/>
+    <xs:element name="boolean" type="xs:boolean"/>
+    <xs:element name="char">
+        <xs:simpleType>
+            <xs:restriction base="xs:string">
+                <xs:length value="1"/>
+            </xs:restriction>
+        </xs:simpleType>
+    </xs:element>
+    <xs:element name="double" type="xs:double"/>
+    <xs:element name="float" type="xs:float"/>
+    <xs:element name="long" type="xs:long"/>
+    <xs:element name="int" type="xs:int"/>
+    <xs:element name="short" type="xs:short"/>
+    <xs:element name="byte" type="xs:byte"/>
+
+    <!-- Structure -->
+    <xs:element name="entry">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:any processContents="lax"/>
+            </xs:sequence>
+            <xs:attribute name="key" type="xs:string" use="required"/>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="configuration">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element ref="entry" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+        <xs:unique name="entryKey">
+            <xs:selector xpath="./entry"/>
+            <xs:field xpath="./@key"/>
+        </xs:unique>
+    </xs:element>
+</xs:schema>

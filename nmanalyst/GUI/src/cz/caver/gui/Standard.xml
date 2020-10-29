@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE Configuration PUBLIC "-//NetBeans IDE//DTD toolbar//EN" "http://www.netbeans.org/dtds/toolbar.dtd">
+<Configuration>
+    <!--
+    This file is provided as a workaround of missing (dragabble) toolbars/groups
+    when the "Core - IDE" module dependency was removed from CAVER Analyst. This
+    module provided its own configurations Standard.xml and Debugging.xml.
+    -->
+    <Row>
+        <Toolbar name="File"/>
+        <!--
+        All other Analyst toolbars are excluded on purpose since combining this
+        configuration with positions assigned in layer.xml did not work for,
+        e.g., Cavities GUI module.
+        -->
+        <!-- <Toolbar name="Workspace"/>
+        <Toolbar name="Computation"/>
+        <Toolbar name="Structure Visualization"/>
+        <Toolbar name="Tunnel Visualization"/>
+        <Toolbar name="Tools"/> -->
+    </Row>
+</Configuration>

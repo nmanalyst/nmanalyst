@@ -1,0 +1,543 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workspace-metadata version="0">
+    <types>
+        <type uuid="de2b1cd1-e5f0-4f64-9762-cecd64eb5c0e" kind="CLASS">
+            <alias>com.caversoft.structure.primary.Atom</alias>
+            <type>com.caversoft.structure.primary.Atom</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="serialNumber" type="int"/>
+                <field name="element" type="byte"/>
+                <field name="name" type="[C"/>
+                <field name="alternateLocation" type="char"/>
+                <field name="occupancy" type="float"/>
+                <field name="temperatureFactor" type="float"/>
+                <field name="segmentID" type="[C"/>
+                <field name="charge" type="[C"/>
+                <field name="partialCharge" type="float"/>
+                <field name="hetero" type="boolean"/>
+                <field name="alphaCarbon" type="boolean"/>
+                <field name="customRadius" type="java.lang.Float"/>
+                <field name="residue" type="com.caversoft.structure.primary.Residue"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="234815ff-8bac-4713-9898-fd6ed8d063f4" kind="CLASS">
+            <alias>com.caversoft.structure.secondary.SecondaryStructure</alias>
+            <type>com.caversoft.structure.secondary.SecondaryStructure</type>
+            <interfaces/>
+            <fields>
+                <field name="elements" type="java.util.List"/>
+                <field name="chain" type="com.caversoft.structure.primary.Chain"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="e2f40997-df6a-4fe7-96af-4f4d3bc3bd47" kind="CLASS">
+            <alias>com.caversoft.structure.site.Site</alias>
+            <type>com.caversoft.structure.site.Site</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="type" type="com.caversoft.structure.site.SiteType"/>
+                <field name="source" type="com.caversoft.structure.site.SiteSource"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="structure" type="com.caversoft.structure.Structure"/>
+                <field name="atoms" type="java.util.List"/>
+                <field name="residues" type="java.util.List"/>
+                <field name="position" type="javax.vecmath.Vector3f"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="c320df62-cc23-41a6-af38-a2fbe3d1d5d5" kind="CLASS">
+            <alias>com.caversoft.structure.controller.StorableStructure</alias>
+            <type>com.caversoft.structure.controller.StorableStructure</type>
+            <interfaces/>
+            <fields>
+                <field name="name" type="java.lang.String"/>
+                <field name="sources" type="java.util.List"/>
+                <field name="colorProfile" type="com.caversoft.structure.color.ColorProfile"/>
+                <field name="curFrame" type="float"/>
+                <field name="active" type="boolean"/>
+                <field name="surfaceOpacity" type="float"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="5c18c2a9-9a27-4659-82a3-b9f428045141" kind="CLASS">
+            <alias>cz.caver.gui.statistics.StoreablePanel</alias>
+            <type>cz.caver.gui.statistics.StoreablePanel</type>
+            <interfaces/>
+            <fields>
+                <field name="type" type="cz.caver.gui.statistics.StoreablePanel$PanelType"/>
+                <field name="structureName" type="java.lang.String"/>
+                <field name="tunnelResult" type="com.caversoft.structure.tunnel.TunnelResult"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="eaea3df1-06ad-4732-be70-3d5be334265b" kind="INTERFACE">
+            <alias>cz.caver.renderer.StructureVisualization</alias>
+            <type>cz.caver.renderer.StructureVisualization</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="55765d7e-7580-452a-beeb-d7c74841ed6e" kind="CLASS">
+            <alias>com.caversoft.structure.tunnel.Gate</alias>
+            <type>com.caversoft.structure.tunnel.Gate</type>
+            <interfaces/>
+            <fields>
+                <field name="vertices" type="[I"/>
+                <field name="gp" type="javax.vecmath.Vector4f"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="3d102b28-d9b2-41c5-8e13-112783e83984" kind="INTERFACE">
+            <alias>com.caversoft.structure.tertiary.AtomPositions</alias>
+            <type>com.caversoft.structure.tertiary.AtomPositions</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="04be4d6e-8608-49ea-866c-7cf209ac2d96" kind="ENUM">
+            <alias>cz.caver.gui.statistics.StoreablePanel$PanelType</alias>
+            <type>cz.caver.gui.statistics.StoreablePanel$PanelType</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="034c462d-6905-40d8-a58d-569411ba373e" kind="CLASS">
+            <alias>cz.caver.renderer.StoreableRendering</alias>
+            <type>cz.caver.renderer.StoreableRendering</type>
+            <interfaces/>
+            <fields>
+                <field name="structures" type="java.util.Map"/>
+                <field name="tunnels" type="java.util.Map"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="77456ebe-3c7a-437a-a6f6-5d4448729108" kind="CLASS">
+            <alias>cz.caver.controller.selection.StorableSelection</alias>
+            <type>cz.caver.controller.selection.StorableSelection</type>
+            <interfaces/>
+            <fields>
+                <field name="globalSelection" type="cz.caver.controller.selection.GlobalSelection"/>
+                <field name="structureSelections" type="java.util.Map"/>
+                <field name="wasActive" type="boolean"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="933fc5f2-efc7-4ee4-9c0d-abd21499e70c" kind="CLASS">
+            <alias>cz.caver.controller.clipplane.ClipPlane</alias>
+            <type>cz.caver.controller.clipplane.ClipPlane</type>
+            <interfaces/>
+            <fields>
+                <field name="lockedFixingRotation" type="javax.vecmath.Matrix4f"/>
+                <field name="unlockedFixingRotation" type="javax.vecmath.Matrix4f"/>
+                <field name="fixtrans" type="javax.vecmath.Vector3f"/>
+                <field name="planeEquation" type="javax.vecmath.Vector4f"/>
+                <field name="distance" type="float"/>
+                <field name="drawing" type="boolean"/>
+                <field name="negative" type="boolean"/>
+                <field name="clippingTunnels" type="boolean"/>
+                <field name="clippingSelections" type="boolean"/>
+                <field name="locked" type="boolean"/>
+                <field name="active" type="boolean"/>
+                <field name="wasActive" type="boolean"/>
+                <field name="color" type="javax.vecmath.Vector3f"/>
+                <field name="activeWhenSaved" type="boolean"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="804950cc-4206-47fa-93ba-e79d2ddd3a27" kind="CLASS">
+            <alias>com.caversoft.structure.color.Material</alias>
+            <type>com.caversoft.structure.color.Material</type>
+            <interfaces/>
+            <fields>
+                <field name="r" type="float"/>
+                <field name="g" type="float"/>
+                <field name="b" type="float"/>
+                <field name="transparency" type="byte"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="3ac13b1c-09cb-4aab-9d8f-c81da4197fa2" kind="CLASS">
+            <alias>cz.caver.renderer.StoreableTunnels</alias>
+            <type>cz.caver.renderer.StoreableTunnels</type>
+            <interfaces/>
+            <fields>
+                <field name="channelRenderingTypes" type="java.util.List"/>
+                <field name="visible" type="boolean"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="d732f555-28ea-46d9-8e30-f990c6002d7b" kind="CLASS">
+            <alias>com.caversoft.structure.color.ColorProfile</alias>
+            <type>com.caversoft.structure.color.ColorProfile</type>
+            <interfaces/>
+            <fields>
+                <field name="coloringType" type="com.caversoft.structure.color.ColoringType"/>
+                <field name="singleColor" type="javax.vecmath.Vector3f"/>
+                <field name="atomColors" type="[F"/>
+                <field name="residueColors" type="[F"/>
+                <field name="unknownResidueColors" type="java.util.Map"/>
+                <field name="moleculeColors" type="[F"/>
+                <field name="secondaryStructureColors" type="[F"/>
+                <field name="atomColorScheme" type="com.caversoft.structure.color.ColorScheme"/>
+                <field name="residueColorScheme" type="com.caversoft.structure.color.ColorScheme"/>
+                <field name="chainColorScheme" type="com.caversoft.structure.color.ColorScheme"/>
+                <field name="secondaryStructureColorScheme" type="com.caversoft.structure.color.ColorScheme"/>
+                <field name="atomsCustomColors" type="java.util.HashMap"/>
+                <field name="residuesCustomColors" type="java.util.HashMap"/>
+                <field name="chainsCustomColors" type="java.util.HashMap"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="5716ff10-da26-49e6-96cd-b20e88636613" kind="CLASS">
+            <alias>com.caversoft.tunnel.controller.StorableTunnels</alias>
+            <type>com.caversoft.tunnel.controller.StorableTunnels</type>
+            <interfaces/>
+            <fields>
+                <field name="tunnels" type="java.util.Map"/>
+                <field name="caverConfig" type="java.lang.String"/>
+                <field name="activeTunnels" type="java.util.Set"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="2aebc826-1f74-4a59-978c-8f6f5fcfa7de" kind="CLASS">
+            <alias>com.caversoft.structure.tertiary.BufferedAtomPositions</alias>
+            <type>com.caversoft.structure.tertiary.BufferedAtomPositions</type>
+            <interfaces>
+                <interface>3d102b28-d9b2-41c5-8e13-112783e83984</interface>
+            </interfaces>
+            <fields>
+                <field name="snapshots" type="java.util.List"/>
+                <field name="buffer" type="[[Ljavax.vecmath.Vector3f;"/>
+                <field name="bufferingThread" type="com.caversoft.structure.tertiary.BufferedAtomPositionsThread"/>
+                <field name="lockedSnapshots" type="java.util.Set"/>
+                <field name="sparsity" type="int"/>
+                <field name="structure" type="com.caversoft.structure.Structure"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="3a079282-8d3f-48b8-8715-8932270fd0df" kind="CLASS">
+            <alias>com.caversoft.structure.tertiary.FastAtomPositions</alias>
+            <type>com.caversoft.structure.tertiary.FastAtomPositions</type>
+            <interfaces>
+                <interface>3d102b28-d9b2-41c5-8e13-112783e83984</interface>
+            </interfaces>
+            <fields>
+                <field name="positions" type="java.util.ArrayList"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="3d8271a0-bd55-4c13-bee6-dee6c17e355a" kind="CLASS">
+            <alias>cz.caver.controller.settings.StoreableSettings</alias>
+            <type>cz.caver.controller.settings.StoreableSettings</type>
+            <interfaces/>
+            <fields>
+                <field name="backgroundColor" type="javax.vecmath.Vector3f"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="629cfbd4-6cbc-49a9-a5d4-2e96669fa206" kind="CLASS">
+            <alias>com.caversoft.structure.comparators.SequenceResidueComparator</alias>
+            <type>com.caversoft.structure.comparators.SequenceResidueComparator</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="55e20761-880c-464d-8bbb-14d8a91bbbcf" kind="CLASS">
+            <alias>com.caversoft.structure.color.ColorScheme</alias>
+            <type>com.caversoft.structure.color.ColorScheme</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="elementMaterials" type="java.util.Map"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="69b7dbf6-bc34-4706-b928-38ed7f81b5ed" kind="CLASS">
+            <alias>com.caversoft.structure.secondary.SecondaryStructureElement</alias>
+            <type>com.caversoft.structure.secondary.SecondaryStructureElement</type>
+            <interfaces/>
+            <fields>
+                <field name="startIndex" type="int"/>
+                <field name="endIndex" type="int"/>
+                <field name="type" type="com.caversoft.structure.secondary.SecondaryStructureElementType"/>
+                <field name="typeFamily" type="com.caversoft.structure.secondary.SecondaryStructureTypeFamily"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="353cac37-6f6a-46b9-b8d7-f2d7e02b5637" kind="CLASS">
+            <alias>com.caversoft.structure.Structure</alias>
+            <type>com.caversoft.structure.Structure</type>
+            <interfaces/>
+            <fields>
+                <field name="presentAtomElements" type="java.util.Map"/>
+                <field name="presentResidueTypes" type="java.util.Map"/>
+                <field name="presentUnknownResidueTypes" type="java.util.List"/>
+                <field name="presentChainTypes" type="java.util.Map"/>
+                <field name="id" type="int"/>
+                <field name="pdbId" type="java.lang.String"/>
+                <field name="uniprotId" type="java.lang.String"/>
+                <field name="modelId" type="int"/>
+                <field name="classification" type="java.lang.String"/>
+                <field name="source" type="java.util.List"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="chainIdCounter" type="int"/>
+                <field name="residueIdCounter" type="int"/>
+                <field name="atomIdCounter" type="int"/>
+                <field name="residues" type="java.util.List"/>
+                <field name="chains" type="java.util.Map"/>
+                <field name="atomHydrogenBonds" type="java.util.Map"/>
+                <field name="hydrogenBonds" type="java.util.Set"/>
+                <field name="atomPositions" type="com.caversoft.structure.tertiary.AtomPositions"/>
+                <field name="minTemperatureFactor" type="float"/>
+                <field name="maxTemperatureFactor" type="float"/>
+                <field name="minPartialCharge" type="float"/>
+                <field name="maxPartialCharge" type="float"/>
+                <field name="remarks" type="java.util.Map"/>
+                <field name="internallyModified" type="boolean"/>
+                <field name="currentFrame" type="float"/>
+                <field name="animationStep" type="int"/>
+                <field name="animationShift" type="int"/>
+                <field name="interpolationEnabled" type="boolean"/>
+                <field name="colorProfile" type="com.caversoft.structure.color.ColorProfile"/>
+                <field name="testingSpheres" type="java.util.List"/>
+                <field name="testingSpheresColors" type="java.util.List"/>
+                <field name="atomsColors" type="java.util.Map"/>
+                <field name="surfaceOpacity" type="float"/>
+                <field name="locked" type="boolean"/>
+                <field name="removedResidues" type="java.util.Set"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="87f0e3ec-3535-4ebb-a9b5-5fc0953bbe9c" kind="CLASS">
+            <alias>com.caversoft.structure.tunnel.TunnelResult</alias>
+            <type>com.caversoft.structure.tunnel.TunnelResult</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="bindingSite" type="com.caversoft.structure.site.Site"/>
+                <field name="includedItems" type="java.util.Set"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="tunnels" type="java.util.List"/>
+                <field name="caver3ConfigData" type="java.lang.String"/>
+                <field name="computationDirectory" type="java.io.File"/>
+                <field name="externalConfigFile" type="java.io.File"/>
+                <field name="filenames" type="java.util.List"/>
+                <field name="loadedFrames" type="java.util.Set"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="3a236dfa-6709-4f68-a2f4-73a95e3436ff" kind="CLASS">
+            <alias>com.caversoft.structure.Remark</alias>
+            <type>com.caversoft.structure.Remark</type>
+            <interfaces/>
+            <fields>
+                <field name="remarkId" type="int"/>
+                <field name="text" type="java.lang.String"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="5aaf3153-8862-4878-a505-90488307fd0c" kind="CLASS">
+            <alias>com.caversoft.structure.tunnel.Tunnel</alias>
+            <type>com.caversoft.structure.tunnel.Tunnel</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="priority" type="int"/>
+                <field name="internalId" type="int"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="tunnelSnapshots" type="java.util.List"/>
+                <field name="tunnelResult" type="com.caversoft.structure.tunnel.TunnelResult"/>
+                <field name="colorProfile" type="com.caversoft.structure.color.ColorProfile"/>
+                <field name="highlightedSpheres" type="java.util.List"/>
+                <field name="highlightedSphereColors" type="java.util.List"/>
+                <field name="includedItems" type="java.util.Set"/>
+                <field name="mergedTunnelsPriorities" type="java.util.List"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="ab49a00a-a5fa-4d85-b72e-468a6884cbf9" kind="CLASS">
+            <alias>cz.caver.controller.selection.StructureSelection</alias>
+            <type>cz.caver.controller.selection.StructureSelection</type>
+            <interfaces/>
+            <fields>
+                <field name="presentAtomElements" type="java.util.Map"/>
+                <field name="presentResidueTypes" type="java.util.Map"/>
+                <field name="presentUnknownResidueTypes" type="java.util.List"/>
+                <field name="presentChainTypes" type="java.util.Map"/>
+                <field name="selectedAtoms" type="java.util.Set"/>
+                <field name="selectedResidues" type="java.util.Set"/>
+                <field name="selectedChains" type="java.util.Set"/>
+                <field name="partiallySelectedResidues" type="java.util.Set"/>
+                <field name="partiallySelectedChains" type="java.util.Set"/>
+                <field name="selectionChanged" type="boolean"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="c6543d78-8191-434e-92f5-27e6c25ad660" kind="CLASS">
+            <alias>cz.caver.renderer.display.Camera</alias>
+            <type>cz.caver.renderer.display.Camera</type>
+            <interfaces/>
+            <fields>
+                <field name="center" type="javax.vecmath.Vector3f"/>
+                <field name="invZcenter" type="javax.vecmath.Vector3f"/>
+                <field name="up" type="javax.vecmath.Vector3f"/>
+                <field name="right" type="javax.vecmath.Vector3f"/>
+                <field name="look" type="javax.vecmath.Vector3f"/>
+                <field name="matrix" type="javax.vecmath.Matrix4f"/>
+                <field name="rotationMatrix" type="javax.vecmath.Matrix4f"/>
+                <field name="invertedRotationMatrix" type="javax.vecmath.Matrix4f"/>
+                <field name="projMatrix" type="javax.vecmath.Matrix4f"/>
+                <field name="fovy" type="float"/>
+                <field name="aspect" type="float"/>
+                <field name="near" type="float"/>
+                <field name="far" type="float"/>
+                <field name="horizontalAngle" type="float"/>
+                <field name="verticalAngle" type="float"/>
+                <field name="centerDistance" type="float"/>
+                <field name="ortho" type="boolean"/>
+                <field name="orthoYdiv2" type="float"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="6701ff27-aae1-41d8-8bd2-c578a61026f5" kind="CLASS">
+            <alias>com.caversoft.structure.primary.Chain</alias>
+            <type>com.caversoft.structure.primary.Chain</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="identifier" type="java.lang.String"/>
+                <field name="atoms" type="java.util.Map"/>
+                <field name="atomBonds" type="java.util.Map"/>
+                <field name="bonds" type="java.util.Set"/>
+                <field name="residues" type="java.util.List"/>
+                <field name="secondaryStructure" type="java.util.Map"/>
+                <field name="alphaCarbons" type="java.util.List"/>
+                <field name="structure" type="com.caversoft.structure.Structure"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="6b5dee39-7d19-479c-980c-d4f34ac2e5d5" kind="CLASS">
+            <alias>com.caversoft.structure.tunnel.TunnelSnapshot</alias>
+            <type>com.caversoft.structure.tunnel.TunnelSnapshot</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="snapshotId" type="int"/>
+                <field name="spheres" type="java.util.List"/>
+                <field name="gates" type="java.util.List"/>
+                <field name="bottleneckRadius" type="float"/>
+                <field name="contactAtoms" type="java.util.List"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="filename" type="java.lang.String"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="84e8d8e4-6db6-4ce3-b71e-a7d3665dd67c" kind="ENUM">
+            <alias>com.caversoft.structure.secondary.SecondaryStructureTypeFamily</alias>
+            <type>com.caversoft.structure.secondary.SecondaryStructureTypeFamily</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="6d0322b0-96b1-44c0-a371-4a46bae1c93f" kind="ENUM">
+            <alias>com.caversoft.structure.site.SiteSource</alias>
+            <type>com.caversoft.structure.site.SiteSource</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="9e5e3c77-7cef-4960-9aef-bc6b74380bb7" kind="CLASS">
+            <alias>com.caversoft.structure.site.StorableSiteController</alias>
+            <type>com.caversoft.structure.site.StorableSiteController</type>
+            <interfaces/>
+            <fields>
+                <field name="sites" type="java.util.Map"/>
+                <field name="lastUsedSites" type="java.util.Map"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="91c56969-f37d-4404-86c4-a1979d01d98f" kind="CLASS">
+            <alias>cz.caver.renderer.StoreableTransformation</alias>
+            <type>cz.caver.renderer.StoreableTransformation</type>
+            <interfaces/>
+            <fields>
+                <field name="transformation" type="javax.vecmath.Vector3f"/>
+                <field name="rotation" type="javax.vecmath.Matrix4f"/>
+                <field name="structureRenderingTypes" type="java.util.List"/>
+                <field name="selectionRenderingTypes" type="java.util.List"/>
+                <field name="visible" type="boolean"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="30499bbe-c367-418e-9d76-066f6b783375" kind="CLASS">
+            <alias>com.caversoft.structure.primary.Residue</alias>
+            <type>com.caversoft.structure.primary.Residue</type>
+            <interfaces/>
+            <fields>
+                <field name="id" type="int"/>
+                <field name="sequenceNumber" type="int"/>
+                <field name="sequenceIdef" type="java.lang.String"/>
+                <field name="insertionCode" type="char"/>
+                <field name="identifier" type="[C"/>
+                <field name="preferredAlternateLocation" type="char"/>
+                <field name="removedAlternateLocations" type="java.util.List"/>
+                <field name="secondaryStructureFamily" type="com.caversoft.structure.secondary.SecondaryStructureTypeFamily"/>
+                <field name="protonationChanged" type="boolean"/>
+                <field name="atoms" type="java.util.List"/>
+                <field name="chain" type="com.caversoft.structure.primary.Chain"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="8829b899-d832-4cfb-95b9-cb76ac93169a" kind="CLASS">
+            <alias>com.caversoft.structure.primary.Bond</alias>
+            <type>com.caversoft.structure.primary.Bond</type>
+            <interfaces/>
+            <fields>
+                <field name="firstAtom" type="com.caversoft.structure.primary.Atom"/>
+                <field name="secondAtom" type="com.caversoft.structure.primary.Atom"/>
+                <field name="arity" type="byte"/>
+                <field name="predefined" type="boolean"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="a4414fc8-97ea-4a0c-96f5-5b54fc9ba814" kind="ENUM">
+            <alias>com.caversoft.structure.site.SiteType</alias>
+            <type>com.caversoft.structure.site.SiteType</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="21096dca-a3a2-4c7f-aa89-69a467e9840f" kind="ENUM">
+            <alias>com.caversoft.structure.color.ColoringType</alias>
+            <type>com.caversoft.structure.color.ColoringType</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+        <type uuid="3930763d-9c5c-4838-ba51-04d565b4b33f" kind="CLASS">
+            <alias>cz.caver.controller.selection.GlobalSelection</alias>
+            <type>cz.caver.controller.selection.GlobalSelection</type>
+            <interfaces/>
+            <fields>
+                <field name="locked" type="boolean"/>
+                <field name="id" type="int"/>
+                <field name="name" type="java.lang.String"/>
+                <field name="visible" type="boolean"/>
+                <field name="colorProfile" type="com.caversoft.structure.color.ColorProfile"/>
+            </fields>
+            <version>0</version>
+        </type>
+        <type uuid="08e17ca9-0b11-451c-a832-0a651821cd87" kind="ENUM">
+            <alias>com.caversoft.structure.secondary.SecondaryStructureElementType</alias>
+            <type>com.caversoft.structure.secondary.SecondaryStructureElementType</type>
+            <interfaces/>
+            <fields/>
+            <version>0</version>
+        </type>
+    </types>
+</workspace-metadata>

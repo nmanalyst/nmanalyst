@@ -1,0 +1,813 @@
+package com.caversoft.structure.controller;
+
+import com.caversoft.core.utilities.file.FileUtilities;
+import com.caversoft.log.Log;
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.symmetry.SymmetryController;
+import com.caversoft.structure.algorithm.BondComputation;
+import com.caversoft.structure.algorithm.HydrogenComputation;
+import com.caversoft.structure.algorithm.PartialChargeComputation;
+import cz.caver.workspace.WorkspaceController;
+import java.awt.EventQueue;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import net.tascalate.concurrent.CompletableTask;
+import net.tascalate.concurrent.Promise;
+import net.tascalate.concurrent.Promises;
+import org.netbeans.api.progress.ProgressHandle;
+import org.openide.util.Lookup;
+import org.openide.util.RequestProcessor;
+import org.openide.util.lookup.ServiceProvider;
+
+/**
+ * Singleton class for controlling structures and related events.
+ */
+@ServiceProvider(service = StructureController.class)
+public class StructureController {
+
+    /**
+     * Log.
+     */
+    private Log log = new Log(getClass().getName());
+    private WorkspaceController workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
+    /**
+     * Unique ID of currently loaded structure.
+     */
+    private int structureIdCounter;
+    /**
+     * Registered listeners for basic structure events.
+     */
+    private final List<StructureListener> structureListeners;
+    /**
+     * Registered listeners for structure activity events.
+     */
+    private final List<StructureActivityListener> structureActivityListeners;
+    /**
+     * Registered listeners for structure change events.
+     */
+    private final List<StructureModificationListener> structureModificationListeners;
+    /**
+     * Registered listeners for structure lock events.
+     */
+    private final List<StructureLockListener> structureLockListeners;
+    /**
+     * Registered listeners for structures order events.
+     */
+    private final List<StructuresOrderListener> structureOrderListeners;
+    /**
+     * Stored structures.
+     */
+    private final List<Structure> structures = new ArrayList<>();
+    private final Map<Structure, String> originalNames = new HashMap<>();
+    /**
+     * Active structures.
+     */
+    private final Set<Structure> activeStructures;
+    /**
+     * External structure data synchronization.
+     */
+    private final Map<Structure, ReentrantReadWriteLock> locks;
+    /**
+     * Request processor for post-processing structures.
+     */
+    private final RequestProcessor rp = new RequestProcessor("CA-Structure-Post-Processor", 1, true);
+
+    /**
+     * Returns the default instance of the controller using the lookup API.
+     *
+     * @return the singleton instance
+     */
+    public final static StructureController getDefault() {
+        return Lookup.getDefault().lookup(StructureController.class);
+    }
+
+    public StructureController() {
+        structureIdCounter = 0;
+        activeStructures = new HashSet<>();
+        structureListeners = new ArrayList<>();
+        structureActivityListeners = new ArrayList<>();
+        structureModificationListeners = new ArrayList<>();
+        structureLockListeners = new ArrayList<>();
+        structureOrderListeners = new ArrayList<>();
+        locks = Collections.synchronizedMap(new HashMap<>()); // TODO is sync needed and is it safe?
+    }
+
+    /**
+     * Generates a new unique structure ID.
+     *
+     * @return ID for new structure
+     */
+    private int generateStructureId() {
+        return ++structureIdCounter;
+    }
+
+    public void resetStructureIdCounter() {
+        structureIdCounter = 0;
+    }
+
+    /**
+     * Finds loaded structure by given name.
+     *
+     * @param name name of desired structure
+     *
+     * @return structure with given name or null in case of such structure was not found
+     */
+    public Structure getStructure(String name) {
+        for (Structure structure : structures) {
+            if (structure.getName().equalsIgnoreCase(name)) {
+                return structure;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Rename existing structure.
+     *
+     * @param structure     loaded structure
+     * @param structureName desired name of structure
+     *
+     * @return true if successful or false if structure with such name (ignoring case) is present
+     */
+    public boolean renameStructure(Structure structure, String structureName) {
+        for (Structure other : structures) {
+            if (other.getId() != structure.getId()
+                    && // only check for same name in other structures
+                    other.getName().equalsIgnoreCase(structureName)) {
+                return false;
+            }
+        }
+        structure.setName(structureName);
+        fireStructureChanged(structure, false);
+        return true;
+    }
+
+    /**
+     * Returns all existing structures.
+     *
+     * @return all structures
+     */
+    public List<Structure> getStructures() {
+        return structures;
+    }
+
+    public int getStructureCount() {
+        return structures.size();
+    }
+
+    public Structure getFirstStructure() {
+        return structures.isEmpty() ? null : structures.get(0);
+    }
+
+    /**
+     * Can be used to checked whether the structure really exists. Dependant controllers (e.g. RenderManager) can be out
+     * of sync when a structure is removed.
+     *
+     * @param structure
+     *
+     * @return whether the structure exists or not
+     */
+    public boolean structureExists(Structure structure) {
+        return structures.contains(structure);
+    }
+
+    /**
+     * Gets all active structures.
+     *
+     * @return active structures
+     */
+    public Set<Structure> getActiveStructures() {
+        return activeStructures;
+    }
+
+    public int getActiveStructureCount() {
+        return activeStructures.size();
+    }
+
+    public Structure getFirstActiveStructure() {
+        return activeStructures.isEmpty() ? null : activeStructures.iterator().next();
+    }
+
+    /**
+     * Adds structure to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
+     * is not blocked.
+     *
+     * @param structures structures to be added to the application
+     * @param ph         progress handle
+     *
+     * @return promise which can be used to chain async operations or to wait
+     */
+    public Promise<Void> addStructure(Structure structure) {
+        return addStructures(Collections.singletonList(structure), null);
+    }
+
+    /**
+     * Adds structures to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
+     * is not blocked.
+     *
+     * @param structures structures to be added to the application
+     * @param ph         progress handle
+     *
+     * @return promise which can be used to chain async operations or to wait
+     */
+    public Promise<Void> addStructures(List<Structure> structures, ProgressHandle ph) {
+        if (structures == null || structures.isEmpty()) {
+            return Promises.success(null);
+        }
+
+        return CompletableTask
+                .supplyAsync(() -> preprocessStructures(structures, ph), rp)
+                .thenAcceptAsync(sme -> addStructuresImpl(structures, sme), EventQueue::invokeLater);
+    }
+
+    /**
+     * Assigns structure ID, validates name and computes, .e.g, bonds.
+     */
+    private Map<Structure, Set<StructureElement>> preprocessStructures(
+            List<Structure> structures, ProgressHandle ph) {
+
+        Map<Structure, Set<StructureElement>> modifications = new HashMap<>();
+
+        for (Structure s : structures) {
+            if ((s.getId() == 0) || (s.getId() <= structureIdCounter)) {
+                s.setId(generateStructureId());
+            } else {
+                // AJ: proably this is used when loading workspace
+                // FIXME structure controller should store this for itself
+                structureIdCounter = s.getId();
+            }
+
+            // if structure is MD simulation, its name is set according to parent directory
+            if (s.isDynamic()) {
+                List<File> sources = s.getSources();
+                String firstSourceName = sources.get(0).getName();
+                if ("pdb".equals(FileUtilities.getFileExtension(firstSourceName))) {
+                    boolean sameSource = true;
+                    for (int i = 1; i < sources.size(); i++) {
+                        if (!sources.get(i).getName().startsWith(firstSourceName)) {
+                            sameSource = false;
+                            break;
+                        }
+                    }
+
+                    if (sameSource) {
+                        // dynamics was loaded from multiple MODELs
+                        s.setName(FileUtilities.getFileName(sources.get(0).getName()));
+                    } else {
+                        s.setName(sources.get(0).getParentFile().getName());
+                    }
+                }
+            }
+
+            // load symmetries
+            Set<StructureElement> modifiedElements = null;
+            try {
+                boolean symmetries = s.getSymmetries().size() > 1;
+                if (symmetries) {
+                    // WARNING toggling structure symmetry fires events before structure addition
+                    SymmetryController sc = Lookup.getDefault().lookup(SymmetryController.class);
+                    modifiedElements = sc.toggleAllStructureSymmetry(s, true);
+                }
+            } catch (Exception ex) {
+                log.error("Enabling symmetries failed", ex);
+            }
+            if (modifiedElements != null) {
+                modifications.put(s, modifiedElements);
+            }
+
+            // structure is postprocessed
+            postprocessStructure(s, ph);
+        }
+
+        return modifications;
+    }
+
+    /**
+     * Adds preprocessed structures and fires events.
+     */
+    private void addStructuresImpl(List<Structure> structures, Map<Structure, Set<StructureElement>> modifications) {
+        for (Structure s : structures) {
+            String originalName = s.getName();
+
+            // structure's unique name is ensured
+            long similar = getStructures().stream()
+                    .filter(s2 -> s.getName().equals(originalNames.get(s2))).count();
+
+            if (similar > 0) { // if a structure with similar name has been found
+                // structure might not have PDB ID, i.e., may be null
+                long similarPDBId = getStructures().stream()
+                        .filter(s2 -> Objects.equals(s.getPDBId(), s2.getPDBId())).count();
+
+                if (s.getPDBId() != null && similarPDBId > 0) {
+                    if (s.isDynamic()) {
+                        File firstSnapshotSource = s.getTopologySource();
+                        if (firstSnapshotSource == null) {
+                            firstSnapshotSource = s.getSources().get(0);
+                        }
+                        s.setName(firstSnapshotSource.getParentFile().getName() + " (" + (similarPDBId + 1) + ")");
+                    } else {
+                        s.setName(s.getPDBId() + " (" + (similarPDBId + 1) + ")");
+                    }
+                } else {
+                    s.setName(s.getName() + " (" + (similar + 1) + ")");
+                }
+            }
+
+            // structure is added
+            this.structures.add(s);
+            originalNames.put(s, originalName);
+            locks.put(s, new ReentrantReadWriteLock());
+
+            // listeners are notified about structure addition
+            fireStructureAdded(s);
+
+            // fire elements added if some
+            Set<StructureElement> modifiedElements = modifications.get(s);
+            if (modifiedElements != null) {
+                fireStructureElementsAdded(s, new ArrayList<>(modifiedElements));
+            }
+
+            // logs are performed, events fired
+            log.info("Structure " + s.getName() + " (" + s.getSourceFileName() + ") opened.");
+        }
+
+        // sets last structure as active
+        if (!this.structures.isEmpty()) {
+            Structure last = this.structures.get(this.structures.size() - 1);
+            setActiveStructure(last);
+        }
+    }
+
+    /**
+     * Performs all postprocessing algorithms on loaded structure.
+     *
+     * @param structure loaded structure to be postprocessed
+     * @param ph        progress handle for custom message displaying
+     */
+    private void postprocessStructure(Structure structure, ProgressHandle ph) {
+        // missing C-terminus oxygen is added
+        HydrogenComputation hc = new HydrogenComputation();
+        hc.addOxygensToCTerms(structure);
+        // computation of bonds which were not present in the PDB file
+//        if (ph != null) {
+//            if (structure.getSnapshotCount() == 1) {
+//                ph.setDisplayName("Computing bonds " + structure.getPDBId() + "...");
+//            } else {
+//                ph.setDisplayName("Computing bonds for " + structure.getSource().get(0).getParentFile().getName() + "...");
+//            }
+//        }
+        try {
+            BondComputation.computeBonds(structure);
+        } catch (Exception ex) {
+            log.error("Bond computation failed", ex);
+        }
+        // computation of partial charges
+//        if (ph != null) {
+//            ph.setDisplayName("Computing partial charges for structure " + structure.getName() + "...");
+//        }
+        try {
+            if (structure.getMaxPartialCharge() <= 0f && structure.getMinPartialCharge() <= 0f) {
+                PartialChargeComputation.computePartialCharges(structure);
+            }
+        } catch (Exception ex) {
+            log.error("Partial charge computation failed", ex);
+        }
+
+        // compute B-factor statistics, B-factor is -1 if it is not defined for atom
+        double minBFactor = structure.getAtoms().stream()
+                .mapToDouble(a -> a.getTemperatureFactor())
+                .filter(bf -> bf > 0.0)
+                .min().orElse(Double.NaN);
+        double maxBFactor = structure.getAtoms().stream()
+                .mapToDouble(a -> a.getTemperatureFactor())
+                .filter(bf -> bf > 0.0)
+                .max().orElse(Double.NaN);
+        if (!Double.isNaN(minBFactor) /* && !Double.isNaN(maxBFactor) */) {
+            structure.setMinTemperatureFactor((float) minBFactor);
+            structure.setMaxTemperatureFactor((float) maxBFactor);
+        }
+
+        structure.refreshPresentElementTypes();
+    }
+
+    /**
+     * Determines whether given structure is active.
+     *
+     * @param structure
+     *
+     * @return true if structure is active, false otherwise
+     */
+    public boolean isActive(Structure structure) {
+        return activeStructures.contains(structure);
+    }
+
+    /**
+     * Sets given structure as the only active structure.
+     *
+     * @param strucutre
+     */
+    public void setActiveStructure(Structure strucutre) {
+        if (!activeStructures.isEmpty()) {
+            List<Structure> structuresToRemove = new ArrayList<>(activeStructures);
+            for (Structure str : structuresToRemove) {
+                removeActiveStructure(str);
+            }
+        }
+        addActiveStructure(strucutre);
+    }
+
+    /**
+     * Adds given structure to active structures.
+     *
+     * @param structure
+     */
+    public void addActiveStructure(Structure structure) {
+        if (!activeStructures.contains(structure)) {
+            activeStructures.add(structure);
+            fireActiveStructureAdded(structure);
+        }
+    }
+
+    public void addActiveStructures(List<Structure> structuresToActivate) {
+        for (Structure structure : structuresToActivate) {
+            if (!activeStructures.contains(structure)) {
+                activeStructures.add(structure);
+            }
+        }
+        fireActiveStructuresAdded(structuresToActivate);
+    }
+
+    /**
+     * Sets all structures as active.
+     */
+    public void setAllStructuresActive() {
+        List<Structure> addedStructures = new ArrayList<>();
+        for (Structure structure : structures) {
+            if (!activeStructures.contains(structure)) {
+                activeStructures.add(structure);
+                addedStructures.add(structure);
+            }
+        }
+        if (!addedStructures.isEmpty()) {
+            fireActiveStructuresAdded(addedStructures);
+        }
+    }
+
+    /**
+     * Inverts the current selection.
+     */
+    public void invertSelection() {
+        List<Structure> notSelectedStructure = new ArrayList<>();
+        List<Structure> selectedStructure = new ArrayList<>();
+        for (Structure structure : structures) {
+            if (!activeStructures.contains(structure)) {
+                activeStructures.add(structure);
+                notSelectedStructure.add(structure);
+            } else {
+                activeStructures.remove(structure);
+                selectedStructure.add(structure);
+            }
+        }
+        if (!notSelectedStructure.isEmpty()) {
+            fireActiveStructuresAdded(notSelectedStructure);
+        }
+        if (!selectedStructure.isEmpty()) {
+            fireActiveStructuresRemoved(selectedStructure);
+        }
+    }
+
+    public void removeActiveStructures(List<Structure> structures) {
+        activeStructures.removeAll(structures);
+        fireActiveStructuresRemoved(structures);
+    }
+
+    /**
+     * Removes given structure from active structures.
+     *
+     * @param structure
+     */
+    public void removeActiveStructure(Structure structure) {
+        activeStructures.remove(structure);
+        fireActiveStructureRemoved(structure);
+    }
+
+    /**
+     * The method is shortcut to {@link #updateStructure(com.caversoft.structure.Structure, false)}.
+     *
+     * @param structure
+     */
+    public void updateStructure(Structure structure) {
+        updateStructure(structure, false);
+    }
+
+    /**
+     * The method provides API to change the structure data outside the controller and to reflect these changes by
+     * firing a structure change event.
+     *
+     * @param structure
+     * @param secondaryStructure
+     */
+    public void updateStructure(Structure structure, boolean secondaryStructure) {
+        lockStructureRead(structure);
+        try {
+            fireStructureChanged(structure, secondaryStructure);
+        } finally {
+            unlockStructureRead(structure);
+        }
+    }
+
+    public void updateStructureAddedElements(Structure structure, List<? extends StructureElement> elements) {
+        lockStructureRead(structure);
+        try {
+            fireStructureElementsAdded(structure, elements);
+        } finally {
+            unlockStructureRead(structure);
+        }
+    }
+
+    public void updateStructureRemovedElements(Structure structure, List<? extends StructureElement> elements) {
+        lockStructureRead(structure);
+        try {
+            fireStructureElementsRemoved(structure, elements);
+        } finally {
+            unlockStructureRead(structure);
+        }
+    }
+
+    public void removeStructures(List<Structure> structures) {
+        this.structures.removeAll(structures);
+        locks.keySet().removeAll(structures);
+
+        // if structure was active
+        removeActiveStructures(structures);
+
+        // close atom positions resource
+        for (Structure structure : structures) {
+            closeAtomPositions(structure);
+        }
+
+        if (isEmpty()) {
+            workspaceController.setStructuresModified(false);
+        }
+
+        for (Structure structure : structures) {
+            log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
+            fireStructureRemoved(structure);
+        }
+    }
+
+    /**
+     * Closes loaded structure (removes given structure from the structure controller).
+     *
+     * @param structure removed structure
+     */
+    public void removeStructure(Structure structure) {
+        structures.remove(structure);
+
+        // if structure was active
+        if (activeStructures.contains(structure)) {
+            removeActiveStructure(structure);
+            // if no structure is active and some structures are left
+            if (activeStructures.isEmpty() && !structures.isEmpty()) {
+                // first structure is set as active
+                setActiveStructure(structures.iterator().next());
+            }
+        }
+
+        // close atom positions resource
+        closeAtomPositions(structure);
+
+        if (isEmpty()) {
+            workspaceController.setStructuresModified(false);
+        }
+
+        log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
+        fireStructureRemoved(structure);
+    }
+
+    /**
+     * Removes all structures from the structure controller.
+     */
+    public void clearStructures() {
+        clearActiveStructures();
+        List<Structure> structuresToRemove = new ArrayList<>(structures);
+        for (Structure structure : structuresToRemove) {
+            structures.remove(structure);
+            // close atom positions resource
+            closeAtomPositions(structure);
+            fireStructureRemoved(structure);
+        }
+        workspaceController.setStructuresModified(false);
+    }
+
+    /**
+     * Clears the list of active structures.
+     */
+    public void clearActiveStructures() {
+        List<Structure> structuresToDeactivate = new ArrayList<>(activeStructures);
+        activeStructures.clear();
+        fireActiveStructuresRemoved(structuresToDeactivate);
+    }
+
+    public void lockStructureRead(Structure structure) {
+        locks.get(structure).readLock().lock();
+    }
+
+    public void lockStructureWrite(Structure structure) {
+        locks.get(structure).writeLock().lock();
+    }
+
+    public boolean tryLockStructureRead(Structure structure) {
+        return locks.get(structure).readLock().tryLock();
+    }
+
+    public void unlockStructureRead(Structure structure) {
+        locks.get(structure).readLock().unlock();
+    }
+
+    public void unlockStructureWrite(Structure structure) {
+        locks.get(structure).writeLock().unlock();
+    }
+
+    private void closeAtomPositions(Structure structure) {
+        try {
+            structure.getAtomPositions().close();
+        } catch (Exception ex) {
+            log.warn("Error closing atom positions for " + structure.getName() + ". " + ex.getMessage());
+        }
+    }
+
+    // Event Listeners Management *********************************************
+    /**
+     * Adds a structure event listener to the collection of listeners.
+     *
+     * @param listener given structure event listener to be added
+     */
+    public void addStructureListener(StructureListener listener) {
+        structureListeners.add(listener);
+    }
+
+    public void removeStructureListener(StructureListener listener) {
+        structureListeners.remove(listener);
+    }
+
+    /**
+     * Adds a structure activity event listener to the collection of listeners.
+     *
+     * @param listener given structure activity event listener to be added
+     */
+    public void addStructureActivityListener(StructureActivityListener listener) {
+        structureActivityListeners.add(listener);
+    }
+
+    public void removeStructureActivityListener(StructureActivityListener listener) {
+        structureActivityListeners.remove(listener);
+    }
+
+    /**
+     * Adds a structure activity event listener to the collection of listeners.
+     *
+     * @param listener given structure activity event listener to be added
+     */
+    public void addStructureModificationListener(StructureModificationListener listener) {
+        structureModificationListeners.add(listener);
+    }
+
+    public void addStructuresOrderChangedListener(StructuresOrderListener listener) {
+        structureOrderListeners.add(listener);
+    }
+
+    /**
+     * Lets all the registered event listeners know, that a structure has been added.
+     *
+     * @param structure currently added structure
+     */
+    private void fireStructureAdded(Structure structure) {
+        if (!structureListeners.isEmpty()) {
+            StructureEvent event = new StructureEvent(this, structure);
+            for (int i = 0; i < structureListeners.size(); i++) {
+                structureListeners.get(i).structureAdded(event);
+            }
+        }
+    }
+
+    /**
+     * Lets all the registered event listeners know, that a structure has been removed.
+     *
+     * @param structure currently removed structure
+     */
+    private void fireStructureRemoved(Structure structure) {
+        if (!structureListeners.isEmpty()) {
+            StructureEvent event = new StructureEvent(this, structure);
+            for (int i = 0; i < structureListeners.size(); i++) {
+                structureListeners.get(i).structureRemoved(event);
+            }
+        }
+    }
+
+    public void fireStructureOrderChangedEvent(List<Structure> structures) {
+        if (!structureOrderListeners.isEmpty()) {
+            StructuresEvent event = new StructuresEvent(this, structures);
+            // xjurc: FIXME this is incorrect
+            // elimination of concurency exception!!!
+            //for (StructureListener structureEventListener : structureListeners) {
+            for (int i = 0; i < structureOrderListeners.size(); i++) {
+                structureOrderListeners.get(i).structuresOrderChanged(event);
+            }
+        }
+    }
+
+    /**
+     * Lets all the registered event listeners know, that a structure has been changed.
+     *
+     * @param structure currently changed structure
+     */
+    private void fireStructureChanged(Structure structure, boolean secondaryStructure) {
+        if (!structureListeners.isEmpty()) {
+            StructureEvent event = new StructureEvent(this, structure, secondaryStructure);
+            // xjurc: FIXME this is incorrect
+            // elimination of concurency exception!!!
+            //for (StructureListener structureEventListener : structureListeners) {
+            for (int i = 0; i < structureListeners.size(); i++) {
+                structureListeners.get(i).structureChanged(event);
+            }
+        }
+    }
+
+    /**
+     * Lets all the registered event listeners know, that active structure(s) have been added.
+     *
+     * @param structures added active structure(s)
+     */
+    private void fireActiveStructuresAdded(List<Structure> structures) {
+        for (StructureActivityListener listener : structureActivityListeners) {
+            listener.activeStructuresAdded(structures);
+        }
+    }
+
+    private void fireActiveStructureAdded(Structure structure) {
+        fireActiveStructuresAdded(Collections.singletonList(structure));
+    }
+
+    /**
+     * Lets all the registered event listeners know, that active structure(s) have been removed.
+     *
+     * @param structures removed active structure(s)
+     */
+    private void fireActiveStructuresRemoved(final List<Structure> structures) {
+        for (StructureActivityListener listener : structureActivityListeners) {
+            listener.activeStructuresRemoved(structures);
+        }
+    }
+
+    private void fireActiveStructureRemoved(Structure structure) {
+        fireActiveStructuresRemoved(Collections.singletonList(structure));
+    }
+
+    /**
+     * Indicates whether there are any structures loaded.
+     *
+     * @return true if any structures are loaded, false otherwise
+     */
+    public boolean isEmpty() {
+        return structures.isEmpty();
+    }
+
+    /**
+     * Lets all the registered event listeners know, that structure's elements have been added.
+     *
+     * @param structure     related structure
+     * @param addedElements removed elements
+     */
+    private void fireStructureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
+        structure.setInternallyModified(true);
+        workspaceController.setStructuresModified(true);
+        for (StructureModificationListener listener : structureModificationListeners) {
+            listener.structureElementsAdded(structure, addedElements);
+        }
+    }
+
+    /**
+     * Lets all the registered event listeners know, that structure's elements have been removed.
+     *
+     * @param structure       related structure
+     * @param removedElements removed elements
+     */
+    private void fireStructureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
+        structure.setInternallyModified(true);
+        workspaceController.setStructuresModified(true);
+        for (StructureModificationListener listener : structureModificationListeners) {
+            listener.structureElementsRemoved(structure, removedElements);
+        }
+    }
+
+}
