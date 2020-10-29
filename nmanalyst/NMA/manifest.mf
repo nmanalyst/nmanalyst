@@ -1,0 +1,7 @@
+Manifest-Version: 1.0
+AutoUpdate-Show-In-Client: true
+OpenIDE-Module: cz.caver.nma
+OpenIDE-Module-Install: cz/caver/nma/Installer.class
+OpenIDE-Module-Localizing-Bundle: cz/caver/nma/Bundle.properties
+OpenIDE-Module-Specification-Version: 1.0
+

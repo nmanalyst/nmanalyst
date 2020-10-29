@@ -1,0 +1,422 @@
+/*
+ * To change this license header, choose License Headers in Project Properties.
+ * To change this template file, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package cz.caver.nma.model;
+
+import com.caversoft.caverapi.caver3.api.IncompleteDataException;
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataset;
+import cz.caver.nma.compnma.api.CompnmaSettings;
+import cz.caver.nma.gui.NMATopComponent;
+import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.vecmath.Vector3f;
+import org.openide.util.Lookup;
+import org.openide.windows.WindowManager;
+
+/**
+ *
+ * @author Guest
+ */
+public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparable<NMA> {
+
+    /**
+     * private number.
+     */
+    private int number;
+    /**
+     * Counter for generating of unique ID's.
+     */
+    private static int idCounter = 0;
+    /**
+     * Internal ID of mode
+     */
+    private final int internalId;
+
+    /**
+     * Tunnel name.
+     */
+    private String name;
+    /**
+     * NMA constructor
+     *
+     * @param id
+     */
+    private transient CompnmaSettings cs_;
+    private List<Vector3f> modeArray;
+    private Map<Atom, Vector3f> modeAtomMap;
+    private Universe universe;
+    private Boolean isVibrational = Boolean.FALSE;
+    private List<Vector3f> vibrationalArray;
+    private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+    private Map<Atom, Vector3f> vibrationalAtomMap;
+    private double temperature = 300.;
+    private final NMAs nmas;
+
+    public NMA(int number, NMAs nmas) throws IncompleteDataException {
+        //super(NMAPropertyID.MODE);
+        this.number = number;
+        this.name = "Mode#" + (number + 1);
+        this.modeArray = new ArrayList<>();
+        this.modeAtomMap = new HashMap<>();
+        this.internalId = ++idCounter;
+        this.universe = new Universe();
+        this.vibrationalArray = new ArrayList<>();
+        this.vibrationalAtomMap = new HashMap<>();
+        this.nmas = nmas;
+    }
+
+    /**
+     * Returns an public ID.
+     */
+    public int getNumber() {
+        return number;
+    }
+
+    /**
+     * Returns an public ID.
+     */
+    public int getInternalId() {
+        return internalId;
+    }
+
+    /**
+     * Returns a name of the tunnel.
+     */
+    public String getName() {
+        return name;
+    }
+
+    public static NMA getModeByNameByStruct(Structure struct, String name) {
+        for (NMA nma : NMAController.getNmaListByStruct(struct)) {
+            if (nma.name.equals(name)) {
+                return nma;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Sets new name for tunnel.
+     *
+     * @param name
+     */
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setCalculationSettings(CompnmaSettings cs) {
+        cs_ = cs;
+    }
+
+    public Map<Atom, Vector3f> getModeAtomMap() {
+        return modeAtomMap;
+    }
+
+    public void setModeAtomMap(Map<Atom, Vector3f> modeAtomMap) {
+        this.modeAtomMap = modeAtomMap;
+    }
+
+    public void initModeAtomMap(List<String> AaLetters) {
+        Residue res = null;
+        for (String aaletters : AaLetters) {
+            String chainStr = aaletters.split("\\.")[0];
+            String resSeqNb = aaletters.replaceAll("\\D+", "");
+            String resLetters = aaletters.split("\\.")[1].replaceAll("\\d", "");
+            Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+            if (struct != null) {
+                res = struct.getChain(chainStr).getResidue(resSeqNb);
+            } else {
+                res = this.getStructure().getChain(chainStr).getResidue(resSeqNb);
+            }
+            if (res.getIdentifier().equalsIgnoreCase(resLetters)) {
+                modeAtomMap.put(res.getAlphaCarbon(), new Vector3f());
+            }
+        }
+    }
+
+    public void setModeArray(List<Vector3f> array) {
+        this.modeArray = array;
+    }
+
+    public void setVibrationalArray(List<Vector3f> array) {
+        this.vibrationalArray = array;
+    }
+
+    public void initModeArray(int size) {
+        List<Vector3f> myModeArray = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            myModeArray.add(new Vector3f());
+        }
+        this.modeArray = myModeArray;
+    }
+
+    public List<Vector3f> getModeArrayList() {
+        return this.modeArray;
+    }
+
+    public List<Vector3f> getVibrationalArrayList() {
+        return this.vibrationalArray;
+    }
+
+    public int getModeArraySize() {
+        return this.modeArray.size();
+    }
+
+    public void addModeArray(Vector3f vec) {
+        this.modeArray.add(vec);
+    }
+
+    public void setX(int residueIndex, float value) {
+        this.modeArray.get(residueIndex).x = value;
+        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Atom atom = struct
+                .getResiduesById(residueIndex).getAlphaCarbon();
+        if (atom != null) {
+            this.modeAtomMap.get(atom).x = value;
+        }
+    }
+
+    public void setY(int residueIndex, float value) {
+        this.modeArray.get(residueIndex).y = value;
+        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Atom atom = struct
+                .getResiduesById(residueIndex).getAlphaCarbon();
+        if (atom != null) {
+            this.modeAtomMap.get(atom).y = value;
+        }
+    }
+
+    public void setZ(int residueIndex, float value) {
+        this.modeArray.get(residueIndex).z = value;
+        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Atom atom = struct
+                .getResiduesById(residueIndex).getAlphaCarbon();
+        if (atom != null) {
+            this.modeAtomMap.get(atom).z = value;
+        }
+    }
+
+    public float getX(int residueIndex) {
+        return this.modeArray.get(residueIndex).x;
+    }
+
+    public float getY(int residueIndex) {
+        return this.modeArray.get(residueIndex).y;
+    }
+
+    public float getZ(int residueIndex) {
+        return this.modeArray.get(residueIndex).z;
+    }
+
+    public float getAtomX(int residueIndex) {
+        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        return this.modeAtomMap.get(struct
+                .getResiduesById(residueIndex).getAlphaCarbon()).x;
+    }
+
+    public float getAtomY(int residueIndex) {
+        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        return this.modeAtomMap.get(struct
+                .getResiduesById(residueIndex).getAlphaCarbon()).y;
+    }
+
+    public float getAtomZ(int residueIndex) {
+        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        return this.modeAtomMap.get(struct
+                .getResiduesById(residueIndex).getAlphaCarbon()).z;
+    }
+
+    public Map<Atom, Vector3f> getVibrationalAtomMap() {
+        return vibrationalAtomMap;
+    }
+
+    public void setVibrationalAtomMap(Map<Atom, Vector3f> vibrationalAtomMap) {
+        this.vibrationalAtomMap = vibrationalAtomMap;
+    }
+
+    public float getVibrationalX(int residueIndex) {
+        return this.vibrationalArray.get(residueIndex).x;
+    }
+
+    public float getVibrationalY(int residueIndex) {
+        return this.vibrationalArray.get(residueIndex).y;
+    }
+
+    public float getVibrationalZ(int residueIndex) {
+        return this.vibrationalArray.get(residueIndex).z;
+    }
+
+    public float getVibrationalAtomX(Atom calphaAtom) {
+        return this.vibrationalAtomMap.get(calphaAtom).x;
+    }
+
+    public float getVibrationalAtomY(Atom calphaAtom) {
+        return this.vibrationalAtomMap.get(calphaAtom).y;
+    }
+
+    public float getVibrationalAtomZ(Atom calphaAtom) {
+        return this.vibrationalAtomMap.get(calphaAtom).z;
+    }
+
+    public Universe getUniverse() {
+        return this.universe;
+    }
+
+    public void setUniverse(Universe uni) {
+        this.universe = uni;
+    }
+
+    public Boolean getIsVibrational() {
+        return this.isVibrational;
+    }
+
+    public void setIsVibrational(Boolean b) {
+        this.isVibrational = b;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (!(obj instanceof NMA)) {
+            return false;
+        }
+
+        NMA other = (NMA) obj;
+
+        return !(number != other.getNumber() || internalId != other.internalId);
+    }
+
+    // Override multiplication for NMA objects
+    public List<Vector3f> scalar_mul(float scalar) {
+        if (this.modeArray.size() > 0) {
+            this.modeArray.stream().forEach((Vector3f vec) -> {
+                vec.scale(scalar);
+            });
+            return this.modeArray;
+        }
+        return null;
+    }
+
+    public ArrayList<Double> omegaSqToLambda(ArrayList<Float> omegaSq) {
+        ArrayList<Double> lambda = new ArrayList<>();
+        for (Float omgsq : omegaSq) {
+            lambda.add(Math.sqrt(Math.abs(omgsq)) / (2 * Math.PI));
+        }
+        return lambda;
+    }
+
+    public void rawModeToVibrational() throws IOException {
+        double unitskB = (1.3806513e-23) * (6.0221367e23) / (1.0e3) / 1.;
+        ArrayList<Float> eigen = this.getNmas().getEigenvalues();
+        ArrayList<Double> lamb = omegaSqToLambda(eigen);
+        double ampl = Math.sqrt(2. * this.temperature * unitskB) / (2 * Math.PI * lamb.get(this.getNumber()));
+        List<Vector3f> newMode = new ArrayList<>();
+        Map<Atom, Vector3f> newModeAtomMap = new HashMap<>();
+        //for (Vector3f modeVec : this.getModeArrayList()) {
+        for (Map.Entry<Atom, Vector3f> entry : this.getModeAtomMap().entrySet()) {
+            float x = (float) (entry.getValue().x * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
+            float y = (float) (entry.getValue().y * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
+            float z = (float) (entry.getValue().z * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
+            Vector3f wModeVec = new Vector3f(x, y, z);
+            newModeAtomMap.put(entry.getKey(), wModeVec);
+        }
+        newMode = newModeAtomMap.entrySet().stream()
+                .sorted(Comparator.comparing(Map.Entry::getKey))
+                .map(Map.Entry::getValue)
+                .collect(Collectors.toList());
+        this.setVibrationalArray(newMode);
+        this.setVibrationalAtomMap(newModeAtomMap);
+        this.setIsVibrational(Boolean.TRUE);
+    }
+
+    public double getTemperature() {
+        return this.temperature;
+    }
+
+    public void setTemperature(double temp) {
+        this.temperature = temp;
+    }
+
+    public NMAs getNmas() {
+        return nmas;
+    }
+
+    public Structure getStructure() {
+        return this.getNmas().getNMAResult().getStructure();
+    }
+
+    @Override
+    public int hashCode() {
+        int hash = 7;
+        hash = 79 * hash + number;
+        hash = 79 * hash + internalId;
+        return hash;
+    }
+
+    @Override
+    public int compareTo(NMA o) {
+        int result = Integer.compare(internalId, o.internalId);
+
+        return result;
+    }
+
+    @Override
+    public Iterator<NMA> iterator() {
+        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public String toString() {
+        return name;
+    }
+
+    @Override
+    protected void onSelectionChanged() {
+        super.onSelectionChanged();
+//        System.out.println((isSelected() ? "selected: " : "deselected: ") + this.toString());
+        //NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
+        if (nmaController.getFirstActiveModeExplorationByStruct(this.getStructure()) != null) {
+            NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
+                    .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(this.getStructure())));
+            if (nmaDataset != null) {
+                if (isSelected()) {
+                    nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
+                        d.setSelected(true, true);
+                    });
+                    nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
+                    List<NMA> tempList = new ArrayList<>();
+                    tempList.add(this);
+                    nmaController.addModeInActiveCombination(this.getStructure(), tempList);
+                } else {
+                    nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
+                        d.setSelected(false, true);
+                    });
+                    nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
+                    List<NMA> tempList = new ArrayList<>();
+                    tempList.add(this);
+                    nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
+                }
+//            if (nmaController.getActiveCombinationNMACount() == 1) {
+//                nmaController.setActiveNMAByStruct(this);
+//            }
+                NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (ntc != null) {
+                    ntc.setGUIEnabled(true);
+                }
+            }
+        }
+    }
+
+}

@@ -28,19 +28,17 @@ import org.openide.util.NbPreferences;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * Service managing the application's global settings. <<singleton>> Each
- * component of a program can store or retrieve an arbitrary value accessible by
- * its identifier string which must be unique across all components. It loads
- * the settings at startup from settings.xml file located in CAVER_HOME/settings
- * directory and stores it at program exit. It is possible to register multiple
- * listeners which are updated when some settings changes.
+ * Service managing the application's global settings. <<singleton>> Each component of a program can store or retrieve
+ * an arbitrary value accessible by its identifier string which must be unique across all components. It loads the
+ * settings at startup from settings.xml file located in CAVER_HOME/settings directory and stores it at program exit. It
+ * is possible to register multiple listeners which are updated when some settings changes.
  *
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Jiří Novotný <author20@nmanalyst.invalid>
  */
 @ServiceProvider(service = Configuration.class)
 public final class Configuration {
-    
+
     /**
      * Parameter names.
      */
@@ -53,7 +51,7 @@ public final class Configuration {
     public static final String PARAM_LAST_SOURCE_DIRECTORY = "LAST_SOURCE_DIRECTORY";
     public static final String PARAM_SCREENSHOT_DIRECTORY = "SCREENSHOT_DIRECTORY";
     public static final String PARAM_SCRIPT_DIR = "SCRIPT_DIR";
-    
+
     /**
      * Settings.
      */
@@ -82,11 +80,11 @@ public final class Configuration {
     public static Configuration getDefault() {
         return Lookup.getDefault().lookup(Configuration.class);
     }
-    
+
     public Configuration() {
         parameters = new HashMap<>();
         listeners = new ArrayList<>();
-        
+
         // reload CAVER home dir from preferences
         Preferences pref = NbPreferences.forModule(FileUtilities.class);
         pref.addPreferenceChangeListener(new PreferenceChangeListener() {
@@ -137,13 +135,11 @@ public final class Configuration {
     }
 
     /**
-     * If the configuration parameter based on given identification string is
-     * not present, then it creates one and sets its value. Otherwise no action
-     * performed. It permits null identifier.
+     * If the configuration parameter based on given identification string is not present, then it creates one and sets
+     * its value. Otherwise no action performed. It permits null identifier.
      *
-     * @param identifier identification string of introduced configuration
-     * parameter
-     * @param value default parameter value
+     * @param identifier identification string of introduced configuration parameter
+     * @param value      default parameter value
      */
     public void introduceParameter(String identifier, Object value) {
         if (!parameters.containsKey(identifier) && identifier != null) {
@@ -153,12 +149,10 @@ public final class Configuration {
     }
 
     /**
-     * Sets a new value to a configuration parameter based on given
-     * identification string. It permits null identifier.
+     * Sets a new value to a configuration parameter based on given identification string. It permits null identifier.
      *
-     * @param identifier identification string of changed configuration
-     * parameter
-     * @param value new parameter value
+     * @param identifier identification string of changed configuration parameter
+     * @param value      new parameter value
      */
     public void setParameter(String identifier, Object value) {
         if (!parameters.containsKey(identifier) && identifier != null) {
@@ -170,10 +164,10 @@ public final class Configuration {
     }
 
     /**
-     * Returns value of a configuration parameter based on given identification
-     * string.
+     * Returns value of a configuration parameter based on given identification string.
      *
      * @param identifier identification string of the configuration parameter
+     *
      * @return desired value
      */
     public Object getParameter(String identifier) {
@@ -190,8 +184,7 @@ public final class Configuration {
     }
 
     /**
-     * Lets all the registered listeners know, that global configuration has
-     * changed.
+     * Lets all the registered listeners know, that global configuration has changed.
      *
      * @param identifier identification string of changed parameter
      */
@@ -202,8 +195,7 @@ public final class Configuration {
     }
 
     /**
-     * Reads settings from existing XML file located in
-     * PARAM_CAVER_CONFIG_FILE.
+     * Reads settings from existing XML file located in PARAM_CAVER_CONFIG_FILE.
      *
      * @return Map with read settings represented as identifier-value pairs.
      */
@@ -253,5 +245,5 @@ public final class Configuration {
             log.log(Level.SEVERE, "Cannot perform output", ex);
         }
     }
-    
+
 }

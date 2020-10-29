@@ -6,31 +6,34 @@ import cz.caver.caver2.math.Distance;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import javax.vecmath.Vector4f;
 
 /**
- * Representation of a tunnel in a single snapshot. Contains the geometry and
- * the tetrahedra.
+ * Representation of a tunnel in a single snapshot. Contains the geometry and the tetrahedra.
  *
  * @author Petr Beneš <author17@nmanalyst.invalid>
  * @author Ondřej Strnad <author07@nmanalyst.invalid>
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @author Matúš Kotry <author16@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="author02@nmanalyst.invalid">Pierre Bedoucha</a>
  */
-public class TunnelSnapshot {
+public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
 
     /**
      * TODO Why do we have two ID?
+     * Snapshot id starting from 1.
      */
-    private final int id;
+    private int id;
     /**
-     * Snapshot number.
+     * Snapshot number starting from 0.
      */
-    private final int snapshotId;
+    private int snapshotId;
     /*
      * Spheres of the snapshot.
      */
@@ -44,8 +47,7 @@ public class TunnelSnapshot {
      */
     private float bottleneckRadius = Float.MAX_VALUE;
     /**
-     * Atoms of the molecule that are in contact with the tunnel in the current
-     * snapshot.
+     * Atoms of the molecule that are in contact with the tunnel in the current snapshot.
      */
     private List<Set<Atom>> contactAtoms = null;
     /**
@@ -138,9 +140,14 @@ public class TunnelSnapshot {
         return this.filename;
     }
 
+    public void setSnapshotId(int id, int snapshotId) {
+        this.id = id;
+        this.snapshotId = snapshotId;
+    }
+
     /**
-     * Add a sphere to the tunnel snapshot. Modifies the bottleneck radius if
-     * the sphere being added has smaller radius than current bottleneck radius
+     * Add a sphere to the tunnel snapshot. Modifies the bottleneck radius if the sphere being added has smaller radius
+     * than current bottleneck radius
      *
      * @param sphere to be added
      */
@@ -212,11 +219,11 @@ public class TunnelSnapshot {
     }
 
     /**
-     * Returns list of spheres with radius limit (for visualization purposes).
-     * After sphere with radius greater than limit is encountered, no other
-     * spheres are returned.
+     * Returns list of spheres with radius limit (for visualization purposes). After sphere with radius greater than
+     * limit is encountered, no other spheres are returned.
      *
      * @param radiusLimit
+     *
      * @return
      */
 //    public List<Vector4f> getSpheres(float radiusLimit) {
@@ -231,11 +238,11 @@ public class TunnelSnapshot {
 //        return limitedSpheres;
 //    }
     /**
-     * Returns spheres filling the whole computed chanel, when a sphere of
-     * bigger radius than radiusLimit is detected, it is cut away along with the
-     * following spheres leading outside the molecule.
+     * Returns spheres filling the whole computed chanel, when a sphere of bigger radius than radiusLimit is detected,
+     * it is cut away along with the following spheres leading outside the molecule.
      *
      * @param radiusLimit limit value for cutting spheres
+     *
      * @return list of spheres
      */
     public List<Vector4f> getSpheres(float radiusLimit) {
@@ -260,7 +267,6 @@ public class TunnelSnapshot {
         // OS: WTF!!! - removing all spheres from the tunnel???
         //spheres.clear();
         //spheres.addAll(cuttedSpheres);
-
         return cuttedSpheres;
     }
 
@@ -296,8 +302,8 @@ public class TunnelSnapshot {
      *
      * @param firstSphere
      * @param secondSphere
-     * @return true if firstSphere and secondSphere are overlapping or touching,
-     * false otherwise
+     *
+     * @return true if firstSphere and secondSphere are overlapping or touching, false otherwise
      */
     private boolean checkSphereDistance(Vector4f firstSphere, Vector4f secondSphere) {
         double dist = (((secondSphere.x - firstSphere.x) * (secondSphere.x - firstSphere.x))
@@ -314,12 +320,12 @@ public class TunnelSnapshot {
     }
 
     /**
-     * Adds filling sphere when two adjacent spheres are not overlapping or
-     * touching. Center and radius of such sphere are computed as an average
-     * values taken from firstSphere and secondSphere.
+     * Adds filling sphere when two adjacent spheres are not overlapping or touching. Center and radius of such sphere
+     * are computed as an average values taken from firstSphere and secondSphere.
      *
      * @param firstSphere
      * @param secondSphere
+     *
      * @return vector representing the filling sphere
      */
     private Vector4f addFillingSphere(Vector4f firstSphere, Vector4f secondSphere) {
@@ -332,14 +338,13 @@ public class TunnelSnapshot {
     }
 
     /**
-     * Filtering of spheres - spheres are traversed from the active site towards
-     * the outer environment and their radius is compared with the radiusLimit
-     * parameter. When some sphere of bigger radius than the radiusLimit is
-     * detected, it is cut away along with the rest of the spheres heading to
-     * the outside environment.
+     * Filtering of spheres - spheres are traversed from the active site towards the outer environment and their radius
+     * is compared with the radiusLimit parameter. When some sphere of bigger radius than the radiusLimit is detected,
+     * it is cut away along with the rest of the spheres heading to the outside environment.
      *
      * @param allSpheres
      * @param radiusLimit
+     *
      * @return list of spheres without too large ones
      */
     private List<Vector4f> checkSpheresRadii(List<Vector4f> allSpheres, float radiusLimit) {
@@ -368,16 +373,20 @@ public class TunnelSnapshot {
 
         return length;
     }
-    
+
     private float cost = 0f;
-    
+
     // FIXME cost is probably not implemented
     public float getCost() {
         return cost;
     }
-    
+
     public float getThroughput() {
         return (float) Math.pow(Math.E, -cost);
     }
 
+//    @Override
+//    public int compareTo(TunnelSnapshot o) {
+//        return Comparator.comparing(TunnelSnapshot::getSnapshotId).compare(this, o);
+//    }
 }

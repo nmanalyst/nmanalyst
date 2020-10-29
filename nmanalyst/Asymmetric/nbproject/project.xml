@@ -185,6 +185,7 @@
                 <package>cz.caver.asymmetric.macrogrid</package>
                 <package>cz.caver.asymmetric.mesh</package>
                 <package>cz.caver.asymmetric.renderer</package>
+                <package>cz.caver.asymmetric.search</package>
                 <package>cz.caver.asymmetric.tools</package>
             </public-packages>
             <class-path-extension>
