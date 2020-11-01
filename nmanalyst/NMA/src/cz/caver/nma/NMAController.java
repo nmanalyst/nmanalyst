@@ -309,7 +309,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
 
     /**
-     * Constructs a new controller with one asynchronous request allowed to run in parallel.
+     * Constructs a new controller with one asynchronous request allowed to run
+     * in parallel.
      */
     public NMAController() {
 //        super(1);
@@ -379,7 +380,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * load a normal mode file for a structure.
      *
      * @param structure the structure object?
-     * @param file      getSelectedFile from JFileChooser
+     * @param file getSelectedFile from JFileChooser
      */
     public Promise<Void> loadFile(Structure structure, File file) {
         System.err.println("\n\n ======= FILE LOADED ========");
@@ -1902,9 +1903,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                     List<Residue> remain = new ArrayList<>(residues);
                     // Get corresponding positions
                     for (Residue res : remain) {
-                        for (Atom at : res.getAtoms()) {
-                            // Be careful! getPosition() gets the current played Snapshot atom positions
-                            posInitTunnel.put(at, at.getPosition(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
+                        if (res.isAminoAcid()) {
+                            for (Atom at : res.getAtoms()) {
+                                // Be careful! getPosition() gets the current played Snapshot atom positions
+                                posInitTunnel.put(at, at.getPosition(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
+                            }
                         }
                     }
                 }
@@ -2540,8 +2543,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Standardization rescales the data to have a mean(mu) of 0 and standard deviation(omega) of 1 (unit variance). See
-     * Cauchy-Schwartz inequality for correlations and sqrt of variances product relationship
+     * Standardization rescales the data to have a mean(mu) of 0 and standard
+     * deviation(omega) of 1 (unit variance). See Cauchy-Schwartz inequality for
+     * correlations and sqrt of variances product relationship
      *
      * @param correlations
      *
@@ -3429,7 +3433,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         Point beforeNewPoint = new Point(sphereBeforeNewCenter.x, sphereBeforeNewCenter.y, sphereBeforeNewCenter.z);
         Point afterNewPoint = new Point(sphereAfterNewCenter.x, sphereAfterNewCenter.y, sphereAfterNewCenter.z);
         /**
-         * Number of node in voronoi diagram is a key. Value is vector computed from actual node and his parent
+         * Number of node in voronoi diagram is a key. Value is vector computed
+         * from actual node and his parent
          */
         Map<Integer, Vector3f> vectorMap = new HashMap<>();
 
@@ -4518,7 +4523,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             Map<Integer, List<PoreLinePoint>> radiusMap = new HashMap<>();
             List<Sphere> spheres = new ArrayList<>();
             /**
-             * Number of node in voronoi diagram is a key. Value is vector computed from actual node and his parent
+             * Number of node in voronoi diagram is a key. Value is vector
+             * computed from actual node and his parent
              */
             Map<Integer, Vector3f> vectorMap = new HashMap<>();
             Set<Integer> visited = new HashSet<>();
@@ -6030,7 +6036,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @param NMA
      */
-    public void setActiveNMAByStruct(Structure struct, NMA nma) {
+    public void setActiveModeByStruct(Structure struct, NMA nma) {
         if (activeModeStructMap.get(struct) != null) {
             activeModeStructMap.replace(struct, nma);
         } else {
@@ -6598,7 +6604,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Lets all the registered listeners know, that tunnels have been computed or recomputed.
+     * Lets all the registered listeners know, that tunnels have been computed
+     * or recomputed.
      *
      * @param structure structure for which the computation has been performed
      * @param result
@@ -7132,23 +7139,25 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public double getFluctuationByStruct(Structure struct, Residue residue) {
-        if (getActiveModeByStruct(struct) != null && getFluctMapByStruct(struct).containsKey(getActiveModeByStruct(struct))) {
-            Double d = getFluctMapByStruct(struct).get(getActiveModeByStruct(struct)).get(residue);
-            if (d != null) {
-                return d;
-            }
-        } else if (getActiveCombinationByStruct(struct) != null) {
-            if (getFluctMapByStruct(struct).keySet().containsAll(getActiveCombinationByStruct(struct).getNmalist())) {
-                Double dAdd = 0d;
-                for (NMA nma : getActiveCombinationByStruct(struct).getNmalist()) {
-                    dAdd += getFluctMapByStruct(struct).get(nma).get(residue);
+        if (residue.isAminoAcid()) {
+            if (getActiveModeByStruct(struct) != null && getFluctMapByStruct(struct).containsKey(getActiveModeByStruct(struct))) {
+                Double d = getFluctMapByStruct(struct).get(getActiveModeByStruct(struct)).get(residue);
+                if (d != null) {
+                    return d;
                 }
-                return dAdd;
-            }
-        } else if (!getFluctMapAllByStruct(struct).isEmpty()) {
-            Double d = getFluctMapAllByStruct(struct).get(residue);
-            if (d != null) {
-                return d;
+            } else if (getActiveCombinationByStruct(struct) != null) {
+                if (getFluctMapByStruct(struct).keySet().containsAll(getActiveCombinationByStruct(struct).getNmalist())) {
+                    Double dAdd = 0d;
+                    for (NMA nma : getActiveCombinationByStruct(struct).getNmalist()) {
+                        dAdd += getFluctMapByStruct(struct).get(nma).get(residue);
+                    }
+                    return dAdd;
+                }
+            } else if (!getFluctMapAllByStruct(struct).isEmpty()) {
+                Double d = getFluctMapAllByStruct(struct).get(residue);
+                if (d != null) {
+                    return d;
+                }
             }
         }
         return 0;
@@ -7395,5 +7404,5 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setSelTunnelChartMapByStruct(Map<Structure, Tunnel> selTunnelChartMapByStruct) {
         this.selTunnelChartMapByStruct = selTunnelChartMapByStruct;
     }
-   
+
 }

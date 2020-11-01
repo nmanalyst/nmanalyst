@@ -91,8 +91,7 @@ import org.openide.util.Exceptions;
 @TopComponent.Registration(mode = "tools", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_NMATopComponent" + "." + NMATopComponent.UNIQUE_NAME)
 @ActionReferences({
-    @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6)
-    , 
+    @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6),
     @ActionReference(path = "Toolbars/Computation", position = 5)})
 @TopComponent.OpenActionRegistration(displayName = "#CTL_NMATopComponent", preferredID = NMATopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
@@ -1223,7 +1222,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (nmaListSel.getModel().getSize() > 0) {
                 NMA value = nmaListSel.getModel().getElementAt(0);
                 if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                    nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                    nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                 }
             }
         }
@@ -1237,12 +1236,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaListSelMapByStruct.put(nmaController.getSelectedStructure(), listSel);
             if (nmaListSel.getSelectedValuesList().size() == 1) {
                 if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                    nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                    nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                 }
             } else {
                 NMA firstMode = (NMA) nmaListSel.getModel().getElementAt(Collections.min(listSel));
                 if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), firstMode)) {
-                    nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), firstMode);
+                    nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), firstMode);
                 }
             }
         } else {
@@ -1275,19 +1274,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         //        if (nmaListSel.getModel().getSize() == 1) {
         //            if (nmaController.getActiveModeByStruct() != null) {
         //                if (!nmaController.isCombinationActiveByStruct(value)) {
-        //                    nmaController.setActiveNMAByStruct(value);
+        //                    nmaController.setActiveModeByStruct(value);
         //                }
         //            } else {
-        //                nmaController.setActiveNMAByStruct(value);
+        //                nmaController.setActiveModeByStruct(value);
         //            }
         //        } else if (nmaListSel.getModel().getSize() > 1) {
         //            NMA valueDefault = nmaListSel.getModel().getElementAt(0);
         //            if (nmaController.getActiveModeByStruct() != null) {
         //                if (!nmaController.isCombinationActiveByStruct(valueDefault)) {
-        //                    nmaController.setActiveNMAByStruct(valueDefault);
+        //                    nmaController.setActiveModeByStruct(valueDefault);
         //                }
         //            } else {
-        //                nmaController.setActiveNMAByStruct(valueDefault);
+        //                nmaController.setActiveModeByStruct(valueDefault);
         //            }
         //        }
     }//GEN-LAST:event_addModeButtonActionPerformed
@@ -1718,7 +1717,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     .toArray());
                             NMA value = nmaListSel.getModel().getElementAt(alreadySelectedIndex.get(0));
                             if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                                nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                                nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                             }
                         } else if (nmaListSel.getModel().getSize() > 0) {
                             nmaListSel.setSelectedIndex(0);
@@ -1727,7 +1726,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             nmaListSelMapByStruct.put(nmaController.getSelectedStructure(), tempNmaListSel);
                             NMA value = nmaListSel.getModel().getElementAt(0);
                             if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                                nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                                nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                             }
                         } else {
                             nmaListSel.setSelectedIndex(0);
@@ -1745,7 +1744,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     if (nmaListSel.getModel().getSize() > 0) {
                         NMA value = nmaListSel.getModel().getElementAt(0);
                         if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                            nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                            nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                         }
                     }
                 }
@@ -2183,10 +2182,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         }
                     }
                     if (alreadySelectedIndex.size() > 0 && alreadySelectedIndex.get(0) <= nmaListSel.getModel().getSize() - 1) {
-                        nmaListSel.setSelectedIndices(alreadySelectedIndex.stream().mapToInt(Integer::intValue).toArray());
-                        NMA value = nmaListSel.getModel().getElementAt(alreadySelectedIndex.get(0));
-                        if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                            nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                        NMA alreadyValue = nmaListSel.getModel().getElementAt(alreadySelectedIndex.get(0));
+                        if (nmaController.getActiveModeByStruct(nmaController.getSelectedStructure()).equals(alreadyValue)) {
+                            nmaListSel.setSelectedIndices(alreadySelectedIndex.stream().mapToInt(Integer::intValue).toArray());
+                            if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), alreadyValue)) {
+                                nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), alreadyValue);
+                            }
+                        } else if (e.getNMA().getNmalist().contains(nmaController.getActiveModeByStruct(nmaController.getSelectedStructure()))) {
+                            // removed mode is before activeMode
+                            int newIndex = nmaListSelModel.indexOf(nmaController.getActiveModeByStruct(nmaController.getSelectedStructure()));
+                            nmaListSel.setSelectedIndex(newIndex);
+                            ArrayList<Integer> tempNmaListSel = new ArrayList();
+                            tempNmaListSel.add(newIndex);
+                            nmaListSelMapByStruct.put(nmaController.getSelectedStructure(), tempNmaListSel);
+                        } else if (!e.getNMA().getNmalist().contains(nmaController.getActiveModeByStruct(nmaController.getSelectedStructure()))) {
+                            nmaListSel.setSelectedIndex(0);
+                            ArrayList<Integer> tempNmaListSel = new ArrayList();
+                            tempNmaListSel.add(0);
+                            nmaListSelMapByStruct.put(nmaController.getSelectedStructure(), tempNmaListSel);
                         }
                     } else if (nmaListSel.getModel().getSize() > 0) {
                         nmaListSel.setSelectedIndex(0);
@@ -2195,7 +2208,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         nmaListSelMapByStruct.put(nmaController.getSelectedStructure(), tempNmaListSel);
                         NMA value = nmaListSel.getModel().getElementAt(0);
                         if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                            nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                            nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                         }
                     } else {
                         nmaListSel.setSelectedIndex(0);
@@ -2212,7 +2225,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 if (nmaListSel.getModel().getSize() > 0) {
                     NMA value = nmaListSel.getModel().getElementAt(0);
                     if (!nmaController.isActiveByStruct(nmaController.getSelectedStructure(), value)) {
-                        nmaController.setActiveNMAByStruct(nmaController.getSelectedStructure(), value);
+                        nmaController.setActiveModeByStruct(nmaController.getSelectedStructure(), value);
                     }
                 }
             }

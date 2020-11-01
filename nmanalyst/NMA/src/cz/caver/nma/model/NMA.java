@@ -409,7 +409,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
                 }
 //            if (nmaController.getActiveCombinationNMACount() == 1) {
-//                nmaController.setActiveNMAByStruct(this);
+//                nmaController.setActiveModeByStruct(this);
 //            }
                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                 if (ntc != null) {
