@@ -1133,7 +1133,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.computeFluctuations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        setGUIEnabled(true);
+                        // Color change for FLuctuations
+                        StructureColorController.getDefault().fireColoringChanged();
+                    });
                 });
     }//GEN-LAST:event_fluctButtonActionPerformed
 

@@ -1125,9 +1125,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Get corresponding positions
                 HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
                 for (Residue res : remain) {
-                    for (Atom at : res.getAtoms()) {
-                        // Be careful! getPosition() gets the current played Snapshot atom positions                      
-                        tempTunnelAtomMap.put(at, at.getPosition(referenceSnapshotCount));
+                    if (res.isAminoAcid()) {
+                        for (Atom at : res.getAtoms()) {
+                            // Be careful! getPosition() gets the current played Snapshot atom positions                      
+                            tempTunnelAtomMap.put(at, at.getPosition(referenceSnapshotCount));
+                        }
                     }
                 }
                 posInitTunnelMapByStruct.put(tunnel.getStructure(), tempTunnelAtomMap);
@@ -6014,6 +6016,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void removeModeInActiveModeStructMap(Structure struct) {
         activeModeStructMap.remove(struct);
+        // Color change for FLuctuations
+        StructureColorController.getDefault().fireColoringChanged();
     }
 
     /**
