@@ -513,7 +513,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 if (getActiveCombinationByStruct(getSelectedStructure()) != null) {
                     try {
-                        computeCombineFromChart(this::progress);
+                        computeCombineFromChart(modeTraj, this::progress);
                     } catch (InterruptedException | IOException | IncompleteDataException ex) {
                         Exceptions.printStackTrace(ex);
                     }
@@ -639,7 +639,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         setActiveInitialSnapshotId(modeTraj.getStructure());
     }
 
-    private void computeCombineFromChart(Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
+    private void computeCombineFromChart(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
         // Support for cancellation
         if (Thread.interrupted()) {
             throw new InterruptedException();
@@ -648,7 +648,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             progress.accept(1);
         }
         Structure structure = getSelectedStructure();
-        ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
+        //ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
         if (getActiveModeByStruct(getSelectedStructure()).getNmas().getResidueMassMap().isEmpty()) {
             getActiveModeByStruct(getSelectedStructure()).getNmas().getMassesData();
         }

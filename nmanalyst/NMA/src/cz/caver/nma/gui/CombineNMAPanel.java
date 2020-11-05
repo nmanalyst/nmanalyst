@@ -11,6 +11,7 @@ import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import java.awt.event.MouseEvent;
+import org.jfree.chart.ChartPanel;
 import org.jfree.chart.plot.Plot;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
@@ -90,6 +91,13 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
                         }
                     });
         }
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent e) {
+        ((ChartPanel) this).setDismissDelay(3000);
+        ((ChartPanel) this).setReshowDelay(1000);
+        return super.getToolTipText(e);
     }
 
     /**
