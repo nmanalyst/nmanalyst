@@ -31,6 +31,7 @@ import java.util.Map.Entry;
 import java.util.stream.Collectors;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import org.jfree.chart.ChartPanel;
 import org.jfree.chart.plot.Plot;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
@@ -288,6 +289,13 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         } else {
             // JFreeChart not supported yet
         }
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent e) {
+        ((ChartPanel) this).setDismissDelay(3000);
+        ((ChartPanel) this).setReshowDelay(1000);
+        return super.getToolTipText(e);
     }
 
     /**

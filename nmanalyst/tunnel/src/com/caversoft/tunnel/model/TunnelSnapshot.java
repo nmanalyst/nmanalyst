@@ -13,7 +13,8 @@ import java.util.TreeSet;
 import javax.vecmath.Vector4f;
 
 /**
- * Representation of a tunnel in a single snapshot. Contains the geometry and the tetrahedra.
+ * Representation of a tunnel in a single snapshot. Contains the geometry and
+ * the tetrahedra.
  *
  * @author Petr Beneš <author17@nmanalyst.invalid>
  * @author Ondřej Strnad <author07@nmanalyst.invalid>
@@ -23,11 +24,10 @@ import javax.vecmath.Vector4f;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="author02@nmanalyst.invalid">Pierre Bedoucha</a>
  */
-public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
+public class TunnelSnapshot implements Comparable<TunnelSnapshot> {
 
     /**
-     * TODO Why do we have two ID?
-     * Snapshot id starting from 1.
+     * TODO Why do we have two ID? Snapshot id starting from 1.
      */
     private int id;
     /**
@@ -47,7 +47,8 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
      */
     private float bottleneckRadius = Float.MAX_VALUE;
     /**
-     * Atoms of the molecule that are in contact with the tunnel in the current snapshot.
+     * Atoms of the molecule that are in contact with the tunnel in the current
+     * snapshot.
      */
     private List<Set<Atom>> contactAtoms = null;
     /**
@@ -146,8 +147,8 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
     }
 
     /**
-     * Add a sphere to the tunnel snapshot. Modifies the bottleneck radius if the sphere being added has smaller radius
-     * than current bottleneck radius
+     * Add a sphere to the tunnel snapshot. Modifies the bottleneck radius if
+     * the sphere being added has smaller radius than current bottleneck radius
      *
      * @param sphere to be added
      */
@@ -219,8 +220,9 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
     }
 
     /**
-     * Returns list of spheres with radius limit (for visualization purposes). After sphere with radius greater than
-     * limit is encountered, no other spheres are returned.
+     * Returns list of spheres with radius limit (for visualization purposes).
+     * After sphere with radius greater than limit is encountered, no other
+     * spheres are returned.
      *
      * @param radiusLimit
      *
@@ -238,8 +240,9 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
 //        return limitedSpheres;
 //    }
     /**
-     * Returns spheres filling the whole computed chanel, when a sphere of bigger radius than radiusLimit is detected,
-     * it is cut away along with the following spheres leading outside the molecule.
+     * Returns spheres filling the whole computed chanel, when a sphere of
+     * bigger radius than radiusLimit is detected, it is cut away along with the
+     * following spheres leading outside the molecule.
      *
      * @param radiusLimit limit value for cutting spheres
      *
@@ -303,7 +306,8 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
      * @param firstSphere
      * @param secondSphere
      *
-     * @return true if firstSphere and secondSphere are overlapping or touching, false otherwise
+     * @return true if firstSphere and secondSphere are overlapping or touching,
+     * false otherwise
      */
     private boolean checkSphereDistance(Vector4f firstSphere, Vector4f secondSphere) {
         double dist = (((secondSphere.x - firstSphere.x) * (secondSphere.x - firstSphere.x))
@@ -320,8 +324,9 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
     }
 
     /**
-     * Adds filling sphere when two adjacent spheres are not overlapping or touching. Center and radius of such sphere
-     * are computed as an average values taken from firstSphere and secondSphere.
+     * Adds filling sphere when two adjacent spheres are not overlapping or
+     * touching. Center and radius of such sphere are computed as an average
+     * values taken from firstSphere and secondSphere.
      *
      * @param firstSphere
      * @param secondSphere
@@ -338,9 +343,11 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
     }
 
     /**
-     * Filtering of spheres - spheres are traversed from the active site towards the outer environment and their radius
-     * is compared with the radiusLimit parameter. When some sphere of bigger radius than the radiusLimit is detected,
-     * it is cut away along with the rest of the spheres heading to the outside environment.
+     * Filtering of spheres - spheres are traversed from the active site towards
+     * the outer environment and their radius is compared with the radiusLimit
+     * parameter. When some sphere of bigger radius than the radiusLimit is
+     * detected, it is cut away along with the rest of the spheres heading to
+     * the outside environment.
      *
      * @param allSpheres
      * @param radiusLimit
@@ -385,8 +392,8 @@ public class TunnelSnapshot /*implements Comparable<TunnelSnapshot>*/ {
         return (float) Math.pow(Math.E, -cost);
     }
 
-//    @Override
-//    public int compareTo(TunnelSnapshot o) {
-//        return Comparator.comparing(TunnelSnapshot::getSnapshotId).compare(this, o);
-//    }
+    @Override
+    public int compareTo(TunnelSnapshot o) {
+        return Comparator.comparing(TunnelSnapshot::getSnapshotId).compare(this, o);
+    }
 }
