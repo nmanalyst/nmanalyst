@@ -1,6 +1,10 @@
 package cz.caver.visualization.newAPI.properties.values;
 
+import cz.caver.visualization.newAPI.dataitem.IDataItem;
+import cz.caver.visualization.newAPI.properties.IPropertyID;
 import java.util.Objects;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -13,7 +17,7 @@ public class BindablePropertyValue extends PropertyValue {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link BindableScalarValue} with a specific supplier.
+     * Constructs a new {@link BindablePropertyValue} with a specific supplier that provides the actual value.
      *
      * @param supplier that will be used to obtain the actual value
      */

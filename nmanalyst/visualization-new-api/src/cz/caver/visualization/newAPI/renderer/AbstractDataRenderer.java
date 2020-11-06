@@ -1,7 +1,10 @@
 package cz.caver.visualization.newAPI.renderer;
 
 import cz.caver.visualization.newAPI.dataitem.IDataItem;
+import cz.caver.visualization.newAPI.dataview.DefaultDataView;
 import cz.caver.visualization.newAPI.dataview.IDataView;
+import cz.caver.visualization.newAPI.editable.variables.EditableProperty;
+import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
 import lombok.NonNull;
 
 /**
@@ -20,6 +23,14 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      * The data view that is currently rendered by this renderer.
      */
     protected T view;
+    /**
+     * The property used for coloring the data items.
+     */
+    protected final EditableProperty colorBy = new EditableProperty(SpecialPropertyID.ID, "Color By", this::getView);
+    /**
+     * The property used for labeling the data items.
+     */
+    protected final EditableProperty labelBy = new EditableProperty(SpecialPropertyID.NONE, "Label By", this::getView, true);
 
 //==============================================================================
 // Constructors
@@ -35,6 +46,8 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
         super(name);
         this.view = view;
         exposeVariable(active);
+        exposeVariable(this.colorBy);
+        exposeVariable(this.labelBy);
     }
 
 //==============================================================================
@@ -45,6 +58,8 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      */
     @Override
     public T getView() {
+        ((DefaultDataView) view).updateFromSource();
+
         return this.view;
     }
 }

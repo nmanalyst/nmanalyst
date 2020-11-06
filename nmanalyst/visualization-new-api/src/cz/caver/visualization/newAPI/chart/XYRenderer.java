@@ -38,25 +38,9 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
 // Variables
 //==============================================================================
     /**
-     * The settings defining the domainAxisSettings axis.
-     */
-    //protected final EditableAxisSettings domainAxisSettings = new EditableAxisSettings(SpecialPropertyID.ID, "Domain Axis", this::getView, false);
-    /**
-     * The settings defining the rangeAxisSettings axis.
-     */
-    //protected final EditableAxisSettings rangeAxisSettings = new EditableAxisSettings(SpecialPropertyID.ID, "Range Axis", this::getView, false);
-    /**
      * The series property used to split the data into series.
      */
     protected EditableProperty series = new EditableProperty(SpecialPropertyID.NONE, "Series Property", this::getView, true);
-    /**
-     * The property used for coloring the data items.
-     */
-    protected final EditableProperty colorBy = new EditableProperty(SpecialPropertyID.ID, "Color By", this::getView);
-    /**
-     * The property used for labeling the data items.
-     */
-    protected final EditableProperty labelBy = new EditableProperty(SpecialPropertyID.NONE, "Label By", this::getView, true);
     /**
      * The shape that will be used to represent individual data items.
      */
@@ -70,13 +54,11 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
      * range axes that will be used to define the location of the rendered data items. Additionally it enables to set a
      * property that will be used for coloring the data items.
      *
-     * @param view   the data view that will be rendered
-     * @param domain the property defining the domain axis
-     * @param range  the property defining the range axis
-     * @param color  the property that will be used to determine the color of data items
+     * @param view  the data view that will be rendered
+     * @param color the property that will be used to determine the color of data items
      */
-    public XYRenderer(@NonNull XYDataView view, @NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID color) {
-        this(view, "XYRenderer", domain, range, color);
+    public XYRenderer(@NonNull XYDataView view, @NonNull IPropertyID color) {
+        this(view, "XYRenderer", color);
     }
 
     /**
@@ -84,24 +66,16 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
      * the domain and range axes that will be used to define the location of the rendered data items. Additionally it
      * enables to set a property that will be used for coloring the data items.
      *
-     * @param view   the data view that will be rendered
-     * @param domain the property defining the domain axis
-     * @param range  the property defining the range axis
-     * @param color  the property that will be used to determine the color of data items
+     * @param view  the data view that will be rendered
+     * @param color the property that will be used to determine the color of data items
      */
-    public XYRenderer(@NonNull XYDataView view, String name, @NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID color) {
+    public XYRenderer(@NonNull XYDataView view, String name, @NonNull IPropertyID color) {
         super(view, name);
 
-        //setDomainProperty(domain);
-        //setRangeProperty(range);
         this.colorBy.set(color);
 
-        //exposeVariable(this.domainAxisSettings);
-        //exposeVariable(this.rangeAxisSettings);
         exposeVariable(view.getEditableDomainProperty());
         exposeVariable(view.getEditableRangeProperty());
-        exposeVariable(this.colorBy);
-        exposeVariable(this.labelBy);
         exposeVariable(this.series);
     }
 

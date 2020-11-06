@@ -41,7 +41,7 @@ public class AxisView extends DefaultDataView<IDataItem> implements IEditableVar
      * @param property the property associated with the data view
      */
     public AxisView(@NonNull IDataSource<IDataItem> source, @NonNull IPropertyID property) {
-        super(source);
+        super(source, IDataItem.class);
         this.property.set(property);
         this.property.registerListener(this);
     }
@@ -85,9 +85,9 @@ public class AxisView extends DefaultDataView<IDataItem> implements IEditableVar
      * The method unfolds the data items based on the property lined with this view. The data items that do not posses
      * the property are ignored.
      */
-    @Override
+    /*@Override
     protected Set<IDataItem> preprocess() {
-        Set<IDataItem> data = super.preprocess();
+        Set<IDataItem> data = super.getDataSource().getUnsorted();
         Set<IDataItem> unfolded = new HashSet<>();
 
         for (IDataItem item : data) {
@@ -106,7 +106,7 @@ public class AxisView extends DefaultDataView<IDataItem> implements IEditableVar
             }
         }
         return unfolded;
-    }
+    }*/
 
 //==============================================================================
 // IEditableVariableEventListener

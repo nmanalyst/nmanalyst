@@ -1,10 +1,12 @@
 package cz.caver.visualization.newAPI.dataview;
 
+import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.newAPI.axis.ContinuousAxis;
 import cz.caver.visualization.newAPI.data.DefaultDataContainer;
 import cz.caver.visualization.newAPI.data.IDataContainer;
 import cz.caver.visualization.newAPI.data.IDataContainerEventListener;
 import cz.caver.visualization.newAPI.data.source.IDataSource;
+import cz.caver.visualization.newAPI.dataitem.ComposedDataItem;
 import cz.caver.visualization.newAPI.dataitem.IDataItem;
 import cz.caver.visualization.newAPI.properties.IPropertyID;
 import cz.caver.visualization.newAPI.properties.Property;
@@ -16,10 +18,17 @@ import cz.caver.visualization.newAPI.filter.FilterType;
 import cz.caver.visualization.newAPI.filter.PropertyFilter;
 import cz.caver.visualization.newAPI.filter.PropertyRangeFilter;
 import cz.caver.visualization.newAPI.filter.PropertyValuesFilter;
+import cz.caver.visualization.newAPI.filter.system.ClassFilter;
+import cz.caver.visualization.newAPI.properties.values.ComposedValue;
+import cz.caver.visualization.newAPI.properties.values.PropertyValue;
+import cz.caver.visualization.newAPI.properties.values.ValueCombination;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.NonNull;
 
@@ -37,7 +46,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
     /**
      * The data source.
      */
-    protected IDataSource<T> source;
+    protected IDataSource<IDataItem> source;
     /**
      * The list of currently set filters.
      */
@@ -46,6 +55,10 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * The set of selected data items.
      */
     protected final Set<T> selected = new HashSet<>();
+    /**
+     * The required class for data items stored in this view.
+     */
+    protected final Class<T> clazz;
 
 //==============================================================================
 // Constructors
@@ -54,19 +67,21 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * Constructs a new {@link DefaultDataView} for a specified data source.
      *
      * @param source the data source from which this data view will be generated
+     * @param clazz  the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<T> source) {
-        this(source, new ArrayList<>(), true);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Class<T> clazz) {
+        this(source, new ArrayList<>(), clazz, true);
     }
 
     /**
      * Constructs a new {@link DefaultDataView} for a specified data source and one particular filter.
      *
-     * @param source  the data source from which this data view will be generated
-     * @param filters the collection of filters
+     * @param source the data source from which this data view will be generated
+     * @param filter the filter to use
+     * @param clazz  the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<T> source, @NonNull Filter filter) {
-        this(source, Arrays.asList(filter), true);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Filter filter, @NonNull Class<T> clazz) {
+        this(source, Arrays.asList(filter), clazz, true);
     }
 
     /**
@@ -74,36 +89,39 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source  the data source from which this data view will be generated
      * @param filters the collection of filters
+     * @param clazz   the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<T> source, @NonNull Collection<Filter> filters) {
-        this(source, filters, true);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz) {
+        this(source, filters, clazz, true);
     }
 
     /**
      * Constructs a new {@link DefaultDataView} for a specified data source and predefined collection of filters. This
      * constructor also allows to decide if the data view should be automatically updated from the source.
      *
-     * @param source the data source from which this data view will be generated
-     * @param filter the collection of filters
-     * @param update if {@code true} the data view will be updated from the source
+     * @param source  the data source from which this data view will be generated
+     * @param filters the collection of filters
+     * @param clazz   the required class of data items
+     * @param update  if {@code true} the data view will be updated from the source
      */
-    public DefaultDataView(@NonNull IDataSource<T> source, @NonNull Collection<Filter> filters, boolean update) {
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz, boolean update) {
         this.source = source;
         this.source.registerListener(this);
         this.filters.addAll(filters);
+        this.clazz = clazz;
         if (!update) {
             updateFromSource();
         }
     }
-
 //==============================================================================
 // IDataView
 //==============================================================================
+
     /**
      * {@inheritDoc}
      */
     @Override
-    public IDataSource<T> getDataSource() {
+    public IDataSource<IDataItem> getDataSource() {
         return source;
     }
 
@@ -162,30 +180,47 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      */
     @Override
     public void addFilter(@NonNull Filter filter) {
+        // We require only one property filter for each property - thus we mark the existing filters for removal.      
         Set<Filter> remove = new HashSet<>();
         if (filter instanceof PropertyFilter) {
             for (Filter f : filters) {
                 if (f instanceof PropertyFilter) {
                     if (((PropertyFilter) f).getProperty().equals(((PropertyFilter) filter).getProperty())) {
-                        remove.add(f); // we require only one property filter
+                        remove.add(f);
                     }
                 }
             }
         }
+        // Removes the obsolete filters.
         for (Filter f : remove) {
             filters.remove(f);
         }
 
+        // Checks if there is a class filter already defined, as only one class fitler at a time is allowed.
+        if (filter instanceof ClassFilter) {
+            for (Filter f : filters) {
+                if (f instanceof ClassFilter) {
+                    throw new IllegalStateException("There can be only one class filter.");
+                }
+            }
+        }
+
+        // Inserts the filter at the correct position in the list of filters.
         if (filter.getOperation() == FilterOperation.FIX) {
             filters.add(0, filter);
         } else {
             filters.add(filter);
         }
+
+        // Updates the data items and notifies the listenres.
         updateFromSource(); // TODO consider to require a manual call
+        fireOnFiltersModified(this);
     }
 
     /**
      * Removes all system filters.
+     *
+     * @param update the flag determining if the data items in this view should be updated
      */
     public void removeSystemFilters(boolean update) {
         for (Filter filter : new HashSet<>(filters)) {
@@ -196,11 +231,13 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         if (update) {
             updateFromSource();
         }
+        fireOnFiltersModified(this);
     }
 
     /**
      * {@inheritDoc}
      */
+    @Override
     public void removePropertyFilters() {
         boolean removed = false;
         for (Filter filter : new HashSet<>(filters)) {
@@ -211,6 +248,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         if (removed) {
             updateFromSource();
         }
+        fireOnFiltersModified(this);
     }
 
     /**
@@ -253,31 +291,43 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 // Methods
 //==============================================================================
     /**
-     * Updates the data view using all data items from the data source that pass the filter rules.
-     * TODO make protected
+     * Updates the data view using all data items from the data source that pass the filter rules. TODO make protected
      */
     public void updateFromSource() {
         setNotify(false);
         Set<T> current = new HashSet<>(getUnsorted());
         Set<T> toAdd = new HashSet<>();
         Set<T> toRemove = new HashSet<>();
-        
-        // Gets data from source (or any other place if the method is overriden).
-        Set<T> data = preprocess();
 
-        for (T item : data) {
-            boolean visible = testFilters(item);
-            if (!current.contains(item) && visible) {
-                toAdd.add(item);
+        // Gets data from source.
+        Set<IDataItem> data = getDataSource().getUnsorted();
+
+        // We extract only the required data items.
+        if (clazz != IDataItem.class) {
+            data = extract(data, new HashSet<>());
+        }
+
+        // In case there is a {@link ClassFilter} defined we extract data items of this class.
+//        for (Filter filter : filters) {
+//            if (filter instanceof ClassFilter) {
+//                data = extract(data, ((ClassFilter) filter).getClazz());
+//            }
+//        }
+        for (IDataItem item : data) {
+            if (clazz.isInstance(item)) { // ensure the data type
+                boolean visible = testFilters(item);
+                if (!current.contains(item) && visible) {
+                    toAdd.add((T) item);
+                }
+                if (current.contains(item) && !visible) {
+                    toRemove.add((T) item);
+                }
+                current.remove(item);
             }
-            if (current.contains(item) && !visible) {
-                toRemove.add(item);
-            }
-            current.remove(item);
         }
         // Marks leftovers for removal.
         toRemove.addAll(current);
-                
+
         add(toAdd);
         remove(toRemove);
 
@@ -286,13 +336,131 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
     }
 
     /**
+     * Unfolds a specified data items along the specified properties.
+     *
+     * @param data       the input set of data items to unfold
+     * @param properties the set of properties
+     *
+     * @return the set of unfolded data items
+     */
+    protected Set<IDataItem> unfold(Set<IDataItem> data, Set<IPropertyID> properties) {
+        // safe-check
+        if (properties.isEmpty()) {
+            return data;
+        }
+
+        List<IPropertyID> ordered = new ArrayList<>(properties);
+        Set<IDataItem> unfolded = new HashSet<>();
+
+        Map<IPropertyID, ArrayList<PropertyValue>> values = new HashMap<>();
+        Map<IPropertyID, Integer> pointers = new HashMap<>();
+
+        Map<ValueCombination, ComposedDataItem> items = new HashMap<>();
+
+        for (IDataItem item : data) {
+            if (testFilters(item) && item.hasProperties(properties)) { // we process only the data items that pass the filters in the first place
+                //if (item.hasProperties(properties)) {
+                // extracts the property values from the data item
+                values.clear();
+                pointers.clear();
+                for (IPropertyID property : properties) {
+                    PropertyValue value = item.getPropertyValue(property);
+                    if (value instanceof ComposedValue) {
+                        CodeUtils.addToMapOfArrayLists(values, property, ((ComposedValue) value).values());
+                    } else {
+                        CodeUtils.addToMapOfArrayLists(values, property, value);
+                    }
+                    pointers.put(property, 0);
+                }
+
+                boolean done = false;
+
+                while (!done) {
+                    // build a key
+                    ValueCombination combination = new ValueCombination();
+                    for (IPropertyID property : properties) {
+                        combination.put(property, values.get(property).get(pointers.get(property)));
+                    }
+
+                    // Checks if the combination is valid.
+                    boolean validCombination = true;
+                    if (item instanceof ComposedDataItem) {
+                        validCombination = ((ComposedDataItem) item).isValueCombinationValid(combination);
+                    }
+
+                    // Build the actual composed item if needed.
+                    if (validCombination) {
+                        if (!items.containsKey(combination)) {
+                            ComposedDataItem composed = new ComposedDataItem();
+                            for (IPropertyID property : properties) {
+                                composed.setPropertyValue(property, values.get(property).get(pointers.get(property)));
+                            }
+                            unfolded.add(composed);
+                            items.put(combination, composed);
+                        }
+                        items.get(combination).expose(item);
+                    }
+
+                    // Updates variables for the next loop.
+                    int prop = 0;
+                    boolean increased = false;
+                    while (!increased) {
+                        IPropertyID property = ordered.get(prop);
+                        if (pointers.get(property) + 1 == values.get(property).size()) {
+                            pointers.put(property, 0);
+                            prop++;
+                        } else {
+                            pointers.put(property, pointers.get(property) + 1);
+                            break;
+                        }
+                        if (prop == properties.size()) {
+                            done = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return unfolded;
+    }
+
+    /**
+     * Extracts a data items of a particular class from a given set. If any of the data items is instance of
+     * {@link ComposedDataItem} also the source data items are considered during the extraction.
+     *
+     * @param data      the input set of data items from which the specified data items will be extracted
+     * @param processed the set of already processed data items to break up the possible cycles
+     *
+     * @return the set of extracted data items
+     */
+    public Set<IDataItem> extract(Set<? extends IDataItem> data, Set<IDataItem> processed) {
+        Set<IDataItem> extracted = new HashSet<>();
+
+        for (IDataItem item : data) {
+            if (!processed.contains(item)) {
+                processed.add(item);
+
+                if (testFilters(item)) { // we extract items only from data items that passes the filters
+                    if (clazz.isInstance(item)) {
+                        extracted.add((T) item);
+                    }
+                    if (item instanceof ComposedDataItem) {
+                        extracted.addAll(extract(((ComposedDataItem) item).getSources(), processed));
+                    }
+                }
+            }
+        }
+
+        return extracted;
+    }
+
+    /**
      * The method allowing to preprocess the data items before they will be used in {@link #updateFromSource} method.
      * The default implementation returns the unsorted set of data items from source.
      */
-    protected Set<T> preprocess() {
-        return getDataSource().getUnsorted();
-    }
-
+//    protected Set<T> preprocess() {
+//        return getDataSource().getUnsorted();
+//    }
     /**
      * Test if a data item from the data source should be included in this data view during the update.
      *

@@ -26,7 +26,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
     /**
      * The data container supplier. The container is used to generate the acceptable values.
      */
-    protected Supplier<IDataContainer<IDataItem>> container;
+    protected Supplier<IDataContainer<? extends IDataItem>> container;
     /**
      * Required class of the property values.
      */
@@ -48,7 +48,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
      * @param name     the variable name
      * @param supplier the data container supplier
      */
-    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<IDataContainer<IDataItem>> supplier) {
+    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier) {
         this(value, name, supplier, Property.class, false);
     }
 
@@ -62,7 +62,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
      * @param supplier the data container supplier
      * @param nullable if {@code true} the variable can be also null
      */
-    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<IDataContainer<IDataItem>> supplier, boolean nullable) {
+    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier, boolean nullable) {
         this(value, name, supplier, Property.class, nullable);
     }
 
@@ -85,7 +85,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
     public EditableProperty(
             @NonNull IPropertyID value,
             @NonNull String name,
-            @NonNull Supplier<IDataContainer<IDataItem>> supplier,
+            @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier,
             @NonNull Class<? extends Property> clazz,
             boolean nullable) {
         super(PropertyController.getDefault().requireSpecificProperty(value, clazz), name);

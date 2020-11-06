@@ -27,9 +27,10 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
 
     /**
      * Returns a current data source.
+     *
      * @return the data source
      */
-    public IDataSource<T> getDataSource();
+    public IDataSource<? extends IDataItem> getDataSource();
 
     /**
      * Returns a set of selected data items stored in this data view.
@@ -120,6 +121,22 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
             getSpecificListeners(IDataViewEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataItemsSelectionModified(view, items);
+                    });
+        }
+    }
+
+    /**
+     * Notifies all listeners that the filters used by in this data view were modified.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} returns {@code true}).
+     *
+     * @param view the data view whose filters were modified
+     */
+    public default void fireOnFiltersModified(@NonNull IDataView<T> view) {
+        if (getNotify()) {
+            getSpecificListeners(IDataViewEventListener.class)
+                    .forEach((listener) -> {
+                        listener.onFiltersModified(view);
                     });
         }
     }

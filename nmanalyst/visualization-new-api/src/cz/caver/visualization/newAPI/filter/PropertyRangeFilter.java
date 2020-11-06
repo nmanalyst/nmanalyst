@@ -43,6 +43,10 @@ public class PropertyRangeFilter extends PropertyFilter {
 //==============================================================================
     /**
      * {@inheritDoc}
+     * <p>
+     * In case that the property value stored in the data item is instance of {@link ComposedValue} the filter checks if
+     * at least one of the "composed" values is inside the filtered range - if so, the item is considered to be affected
+     * by the filter.
      */
     @Override
     public boolean affects(@NonNull IDataItem item) {

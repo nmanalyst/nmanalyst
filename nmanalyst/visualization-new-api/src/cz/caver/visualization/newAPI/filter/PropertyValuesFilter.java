@@ -43,6 +43,9 @@ public class PropertyValuesFilter extends PropertyFilter {
 //==============================================================================
     /**
      * {@inheritDoc}
+     * <p>
+     * In case that the property value stored in the data item is instance of {@link ComposedValue} the filter checks if
+     * at least one of the values is in the defined set - if so, the item is considered to be affected by the filter.
      */
     @Override
     public boolean affects(@NonNull IDataItem item) {

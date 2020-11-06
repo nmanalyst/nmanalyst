@@ -3,6 +3,7 @@ package cz.caver.visualization.newAPI.filter.gui;
 import com.caversoft.color.Color;
 import cz.caver.visualization.newAPI.data.IDataContainer;
 import cz.caver.visualization.newAPI.data.IDataContainerEventListener;
+import cz.caver.visualization.newAPI.data.source.IDataSource;
 import java.awt.Dimension;
 import java.util.Collection;
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JPanel;
 import cz.caver.visualization.newAPI.dataitem.IDataItem;
 import cz.caver.visualization.newAPI.dataview.IDataView;
+import cz.caver.visualization.newAPI.dataview.IDataViewEventListener;
 import cz.caver.visualization.newAPI.properties.CategoricalProperty;
 import cz.caver.visualization.newAPI.properties.IPropertyID;
 import cz.caver.visualization.newAPI.properties.Property;
@@ -27,7 +29,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class PropertyFilterPanel extends JPanel implements IDataContainerEventListener {
+public class PropertyFilterPanel extends JPanel implements IDataViewEventListener {
 
 //==============================================================================
 // Variables
@@ -61,7 +63,7 @@ public class PropertyFilterPanel extends JPanel implements IDataContainerEventLi
      * Constructs a new {@link PropertyFilterPanel} that can control visibility of data items inside a collection of
      * data views.
      *
-     * @param view the view controlled by this panel
+     * @param views the views controlled by this panel
      */
     public PropertyFilterPanel(@NonNull Collection<IDataView<? extends IDataItem>> views) {
         initComponents();
@@ -71,7 +73,10 @@ public class PropertyFilterPanel extends JPanel implements IDataContainerEventLi
         filterContentPanel.setBackground(Color.white);
 
         for (IDataView<? extends IDataItem> view : views) {
+            // We need to register the listeners on both the data source and the view itself. 
             view.getDataSource().registerListener(this);
+            view.registerListener(this);
+
             this.views.add(view);
         }
         update();
@@ -81,11 +86,12 @@ public class PropertyFilterPanel extends JPanel implements IDataContainerEventLi
 // Methods
 //==============================================================================    
     /**
-     * Disposes the panel by unregistering the data source listeners.
+     * Unregisters the view and data source listeners.
      */
     public void dispose() {
         for (IDataView<? extends IDataItem> view : views) {
             view.getDataSource().removeListener(this);
+            view.removeListener(this);
         }
     }
 
@@ -158,10 +164,46 @@ public class PropertyFilterPanel extends JPanel implements IDataContainerEventLi
     }
 
 //==============================================================================
-// IDataContainerEventListener
+// IDataViewEventListener
 //==============================================================================    
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When the container is a data source we update the filters since they are computed from the source data items.
+     */
     @Override
     public void onDataContainerModified(@NonNull IDataContainer<? extends IDataItem> container, @NonNull Collection<? extends IDataItem> added, @NonNull Collection<? extends IDataItem> removed) {
+        // here we need to updated only if the container is a data source
+        if (container instanceof IDataSource) {
+            update();
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * No reaction mapped to this event yet.
+     */
+    @Override
+    public void onDataItemsVisibilityModified(IDataView<? extends IDataItem> view, Collection<? extends IDataItem> items) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * No reaction mapped to this event yet.
+     */
+    @Override
+    public void onDataItemsSelectionModified(IDataView<? extends IDataItem> view, Collection<? extends IDataItem> items) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the UI is updated to reflect the changes.
+     */
+    @Override
+    public void onFiltersModified(IDataView<? extends IDataItem> view) {
         update();
     }
 

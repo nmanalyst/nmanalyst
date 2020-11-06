@@ -18,7 +18,7 @@ public class EditablePropertyCollection extends AbstractEditableCollection<IProp
     /**
      * The data view supplier.
      */
-    protected Supplier<IDataContainer<IDataItem>> view;
+    protected Supplier<IDataContainer<? extends IDataItem>> view;
 
 //==============================================================================
 // Constructors
@@ -31,7 +31,7 @@ public class EditablePropertyCollection extends AbstractEditableCollection<IProp
      * @param supplier the data view supplier
      * @param name     the variable name
      */
-    public EditablePropertyCollection(@NonNull Collection<IPropertyID> values, @NonNull String name, @NonNull Supplier<IDataContainer<IDataItem>> supplier) {
+    public EditablePropertyCollection(@NonNull Collection<IPropertyID> values, @NonNull String name, @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier) {
         super(values, name);
         this.view = supplier;
     }

@@ -41,42 +41,54 @@ public class ChartPanel extends CanvasPanel {
      */
     public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
         super(new ChartLayout(), "Chart Panel");
+        initRenderers(domain, range, colorBy);
+    }
 
-        registerRenderer(new AxisRenderer(new AxisView(source, domain), AxisType.HORIZONTAL), RenderHook.DOMAIN_AXIS_AREA);
-        registerRenderer(new AxisRenderer(new AxisView(source, range), AxisType.VERTICAL), RenderHook.RANGE_AXIS_AREA);
+//==============================================================================
+// CanvasPanel
+//==============================================================================
+    /**
+     * Creates a data view and initializes the default renderers.
+     *
+     * @param domain  the property defining the domain axis
+     * @param range   the property defining the ranges axis
+     * @param colorBy the property that will be used to determine the color of data items
+     */
+    protected void initRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
+        XYDataView view = new XYDataView(source, domain, range);
+
+        registerRenderer(new AxisRenderer(view, view.getEditableDomainProperty(), AxisType.HORIZONTAL), RenderHook.DOMAIN_AXIS_AREA);
+        registerRenderer(new AxisRenderer(view, view.getEditableRangeProperty(), AxisType.VERTICAL), RenderHook.RANGE_AXIS_AREA);
 
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA);
         registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);  // WARNING: The guide lines rendere has to be registered after the axis renderers.
 
-        registerRenderer(new XYRenderer(new XYDataView(source, domain, range), domain, range, colorBy), RenderHook.DATA_AREA);
-        registerRenderer(new BarRenderer(new XYDataView(source, domain, range), domain, range, colorBy), RenderHook.DATA_AREA);
+        registerRenderer(new XYRenderer(view, colorBy), RenderHook.DATA_AREA);
+        registerRenderer(new BarRenderer(view, colorBy), RenderHook.DATA_AREA);
 
         registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA);
 
-        linkRenderers();
-
+        //linkRenderers();
         setBackground(Color.white);
-
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
-    /**
-     * Updates the links between the axis renderers and the data renderers.
-     */
-    protected void linkRenderers() {
-        // link properties
-        for (XYRenderer dataRenderer : layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class)) {
-            for (AxisRenderer domainAxisRenderer : layout.getRenderers(RenderHook.DOMAIN_AXIS_AREA, AxisRenderer.class)) {
-                domainAxisRenderer.getView().getEditableProperty().link(dataRenderer.getView().getEditableDomainProperty());
-            }
-            for (AxisRenderer rangeAxisRenderer : layout.getRenderers(RenderHook.RANGE_AXIS_AREA, AxisRenderer.class)) {
-                rangeAxisRenderer.getView().getEditableProperty().link(dataRenderer.getView().getEditableRangeProperty());
-            }
-        }
-    }
-
+//    /**
+//     * Updates the links between the axis renderers and the data renderers.
+//     */
+//    protected void linkRenderers() {
+//        // link properties
+//        for (XYRenderer dataRenderer : layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class)) {
+//            for (AxisRenderer domainAxisRenderer : layout.getRenderers(RenderHook.DOMAIN_AXIS_AREA, AxisRenderer.class)) {
+//                domainAxisRenderer.getView().getEditableProperty().link(dataRenderer.getView().getEditableDomainProperty());
+//            }
+//            for (AxisRenderer rangeAxisRenderer : layout.getRenderers(RenderHook.RANGE_AXIS_AREA, AxisRenderer.class)) {
+//                rangeAxisRenderer.getView().getEditableProperty().link(dataRenderer.getView().getEditableRangeProperty());
+//            }
+//        }
+//    }
     /**
      * Updates the links between the domainAxisSettings axis renderer and the data renderer.
      *
