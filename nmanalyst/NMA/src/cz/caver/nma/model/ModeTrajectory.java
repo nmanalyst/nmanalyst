@@ -531,7 +531,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     /**
      *
-     * @param atom    Tunnel atom
+     * @param atom Tunnel atom
      * @param nmaList List of selected modes (can be only atomRefs single Mode)
      *
      * @return List of Mode Vector per selected atom
@@ -556,7 +556,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     /**
      *
      * @param nmaVecList List of Normal Mode vectors
-     * @param coeffList  List of the associated amplitudes for each Normal Mode for actual linear combination
+     * @param coeffList List of the associated amplitudes for each Normal Mode
+     * for actual linear combination
      *
      * @return Vector3f Linear combination
      */
@@ -731,14 +732,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return currSnapTrans;
     }
 
-    public HashMap<Atom, Vector3f> localRebuildSC(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException {
-        Atom[] refs = null;
+    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException {
+        Atom[] refs;
         int id = 0;
         Residue res;
         Vector3f[] ref = new Vector3f[20];
         Vector3f[] ref2 = new Vector3f[20];
         HashMap<Atom, Vector3f> resultVecMap = new HashMap<>();
-        AtomPositions ap = this.getStructure().getAtomPositions();
+
         // Change 02022020: Get first after removing them all
         List<Atom> cAlphaAtomList = structure.getCAlphaAtoms();
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
@@ -859,7 +860,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     /**
-     * Notes: The ap.snapshots aremoved in calling method, using reference snapshot as 0 is mandatory here:
+     * Notes: The ap.snapshots aremoved in calling method, using reference
+     * snapshot as 0 is mandatory here:
      *
      * @param calphaModePosMap
      *

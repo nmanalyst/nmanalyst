@@ -136,6 +136,7 @@ import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;
+import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import one.util.streamex.StreamEx;
 import org.apache.commons.lang3.ArrayUtils;
@@ -382,12 +383,9 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param structure the structure object?
      * @param file getSelectedFile from JFileChooser
      */
-    public Promise<Void> loadFile(Structure structure, File file) {
+    public Promise<Void> loadFile(@NonNull Structure structure, @NonNull File file) {
         System.err.println("\n\n ======= FILE LOADED ========");
-        CodeUtils.requireNonNull(file, "modes");
-        files.put(
-                CodeUtils.requireNonNull(structure, "structure"),
-                CodeUtils.requireNonNull(file, "file"));
+        files.put(structure, file);
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
             @Override
@@ -595,7 +593,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             } else {
                 Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
                 HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
-                for (Atom atom : getTunnelPosInitMap(structureController.getFirstActiveStructure(), getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())).get(modeTraj.getStructure()).keySet()) {
+                for (Atom atom : getInitialPositionMapByStruct(structureController.getFirstActiveStructure(), getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())).get(modeTraj.getStructure()).keySet()) {
                     snapTunnelMap.put(atom, snap.get(atom));
                 }
 //                                    List<Vector4f> tunnelSpheres = compSphereVec(activeTunnel,
@@ -837,7 +835,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 List<NMA> modeList = new ArrayList<>();
                 modeList.add(mode);
                 // Single mode is applied in Local SC Rebuild with amplitude=1f
-                HashMap<Atom, Vector3f> allAtomSnapTunnelMap = modeTraj.localRebuildSC(calphaTunnelAtomList, modeList, floatList);
+                HashMap<Atom, Vector3f> allAtomSnapTunnelMap = modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, modeList, floatList);
                 sphereCpt.set(0);
                 double temp_ol = 0;
                 Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
@@ -887,13 +885,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         return sortedResultMap;
     }
 
+    @Deprecated
     public void computeSuggestOverlap2(List<NMA> nma1, List<Atom> calphaTunnelAtomList, List<Float> floatList, ModeTrajectory modeTraj,
             Tunnel tunnel) throws IOException {
 //        List<Vector3f> caSnap = modeTraj.computeSnapshot(calphaTunnelAtomList, nma1, floatList);
 //        Map<Atom, Vector3f> caDispMap = IntStream.range(0, calphaTunnelAtomList.size())
 //            .boxed()
 //            .collect(Collectors.toMap(i -> calphaTunnelAtomList.get(i), i -> caSnap.get(i)));
-        HashMap<Atom, Vector3f> allAtomSnapTunnelMap = modeTraj.localRebuildSC(calphaTunnelAtomList, nma1, floatList);
+        HashMap<Atom, Vector3f> allAtomSnapTunnelMap = modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, nma1, floatList);
         double overlap = 0d;
         HashMap<Atom, Vector3f> sphereOptVecMap = new HashMap<>();
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())).getSpheres()) {
@@ -910,7 +909,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 //            HashMap<Atom, Vector3f> mwModeCombVecMap = _mass_weight_normalize_vector(nma1.get(0), allAtomSnapTunnelMap);
 //            HashMap<Atom, Vector3f> mwSphereOptVecMap = _mass_weight_normalize_vector(nma1.get(0), sphereOptVecMap);
-            // Be careful, mwModeCombVec has all atoms / spereOptVecList only the sphere atoms
+            // Be careful, mwModeCombVec has all structureAllAtoms / spereOptVecList only the sphere structureAllAtoms
 //            double temp_ol = massWeightedDotProduct(nma1.get(0), mwSphereOptVecMap, mwModeCombVecMap);
 //            overlap += temp_ol * temp_ol;
         }
@@ -957,7 +956,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
 //            HashMap<Atom, Vector3f> mwModeCombVecMap = _mass_weight_normalize_vector(nma1.get(0), unitCompDispMap);
-            // Be careful, mwModeCombVec has all atoms / spereOptVecList only the sphere atoms
+            // Be careful, mwModeCombVec has all structureAllAtoms / spereOptVecList only the sphere structureAllAtoms
 //            double temp_ol = massWeightedDotProduct(nma1.get(0), sphereOptVecMap, mwModeCombVecMap);
 //            overlap += temp_ol * temp_ol;
         }
@@ -1116,18 +1115,18 @@ public class NMAController extends AbstractVisController implements StructureLis
                 GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
                 // find residues
                 LiningResidues liningResidues = new LiningResidues();
-                //Set<Atom> atoms = liningResidues.getAtoms(structure, tunnel, 0);
+                //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
                 Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, referenceSnapshotCount);
                 for (Residue element : residues) {
                     ge.select(element);
                 }
                 List<Residue> remain = new ArrayList<>(residues);
-                // Get corresponding positions
+                // Get corresponding initialStructurePositions
                 HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
                 for (Residue res : remain) {
                     if (res.isAminoAcid()) {
                         for (Atom at : res.getAtoms()) {
-                            // Be careful! getPosition() gets the current played Snapshot atom positions                      
+                            // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
                             tempTunnelAtomMap.put(at, at.getPosition(referenceSnapshotCount));
                         }
                     }
@@ -1146,13 +1145,13 @@ public class NMAController extends AbstractVisController implements StructureLis
             GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
             // find residues
             LiningResidues liningResidues = new LiningResidues();
-            //Set<Atom> atoms = liningResidues.getAtoms(structure, tunnel, 0);
+            //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
             Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, 0);
             for (Residue element : residues) {
                 ge.select(element);
             }
             List<Residue> remain = new ArrayList<>(residues);
-            // Get corresponding positions
+            // Get corresponding initialStructurePositions
             for (Residue res : remain) {
                 if (res.getAlphaCarbon() != null) {
                     Atom calpha = res.getAlphaCarbon();
@@ -1181,8 +1180,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestEnhanceChartTunnel(NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> suggestEnhanceChartTunnel(@NonNull NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
         ModeTrajectory modeTraj = getFirstActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -1279,8 +1277,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestCompositionChartTunnel(NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> suggestCompositionChartTunnel(@NonNull NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
         ModeTrajectory modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -1409,8 +1406,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @throws IllegalArgumentException
      */
     @Deprecated
-    public Promise<Void> suggestCompositionChart(NMAResult nmaRes, List<String> chains, List<NMA> nmaList, Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> suggestCompositionChart(@NonNull NMAResult nmaRes, List<String> chains, List<NMA> nmaList, Tunnel tunnel) throws IllegalArgumentException {
         ModeTrajectory modeTraj = getFirstActiveModeExplorationByStruct(nmaRes.getStructure());
 
         ListenableRunnable runnable;
@@ -1654,8 +1650,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @throws IllegalArgumentException
      */
-    public Promise<Void> computeCompositionChart_2(NMAResult nmaRes, List<String> chains, List<NMA> nmaList, Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> computeCompositionChart_2(@NonNull NMAResult nmaRes, List<String> chains, List<NMA> nmaList, Tunnel tunnel) throws IllegalArgumentException {
         ModeExploration modeTraj = getTopCompModeExploration(nmaRes.getStructure(), true);
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -1797,9 +1792,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
-    public HashMap<Structure, HashMap<Atom, Vector3f>> getTunnelPosInitMap(Structure struct, int referenceSnapshotCount) {
+    public HashMap<Structure, HashMap<Atom, Vector3f>> getInitialPositionMapByStruct(Structure struct, int referenceSnapshotCount) {
         if (posInitMapByStruct.get(struct) == null) {
-            HashMap<Atom, Vector3f> newTunnelPosInit = new HashMap<>();
+            HashMap<Atom, Vector3f> newInitialPositions = new HashMap<>();
             List<Atom> allAtoms = null;
             if (getIsStructAlternateMap().get(struct)) {
                 allAtoms = new ArrayList<>(struct.getAllAtoms());
@@ -1810,9 +1805,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             allAtoms.stream().filter(a -> a.getResidue().isAminoAcid()
                     && !a.getResidue().isSolvent()
                     && a.getAlternateLocation() == a.getResidue().getPreferredAlternateLocation()).forEach((ato) -> {
-                newTunnelPosInit.put(ato, ato.getPosition(referenceSnapshotCount));
+                newInitialPositions.put(ato, ato.getPosition(referenceSnapshotCount));
             });
-            posInitMapByStruct.put(struct, newTunnelPosInit);
+            posInitMapByStruct.put(struct, newInitialPositions);
         }
         return posInitMapByStruct;
     }
@@ -1850,6 +1845,265 @@ public class NMAController extends AbstractVisController implements StructureLis
         return tunnelChartResultTest;
     }
 
+    public Promise<Void> computeLocalSpheresChart(@NonNull NMAResult nmaRes, List<String> chains, @NonNull Tunnel tunnel, Boolean isWholeVectorSet,
+            Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
+        ModeExploration modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
+        ListenableRunnable runnable;
+        runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException, IOException {
+                NMADataset mergedSphereDataset = new NMADataset();
+                Structure struct = nmaRes.getStructure();
+                AtomPositions ap = struct.getAtomPositions();
+                final List<Vector3f> initialStructurePositions;
+                if (getActiveInitialSnapshotIdByStruct(modeTraj.getStructure()) < ap.getSnapshotCount()) {
+                    initialStructurePositions = new ArrayList<>(ap.getSnapshot(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
+                } else {
+                    initialStructurePositions = new ArrayList<>(0);
+                }
+                TunnelChartResult tunnelChartresult = null;
+                posInitMapByStruct = getInitialPositionMapByStruct(struct, firstSnapshot);
+                NMAs nma_s = nmaRes.getNMAs();
+                modeTraj.setChains(chains);
+                if (nma_s.getResidueMassMap().isEmpty()) {
+                    nma_s.getMassesData();
+                }
+                // Tunnel selection
+                selectionController.removeEmptySelections();
+                GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
+                // find residues
+                LiningResidues liningResidues = new LiningResidues();
+                //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
+                Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialSnapshotIdByStruct(modeTraj.getStructure()));
+                for (Residue element : residues) {
+                    ge.select(element);
+                }
+                List<Residue> remain = new ArrayList<>(residues);
+                // Get corresponding initialStructurePositions
+                HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
+                for (Residue res : remain) {
+                    if (res.isAminoAcid()) {
+                        for (Atom at : res.getAtoms()) {
+                            // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
+                            tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
+                        }
+                    }
+                }
+                posInitTunnelMapByStruct.put(tunnel.getStructure(), tempTunnelAtomMap);
+                //final HashMap<Atom, Vector3f> posInitTunnel = tunnelInitialSelection(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure()), tunnel);
+                float amplitude = (float) modeTraj.getAmplitude();
+                tunnelChartresult = getTunnelChartResult(modeTraj);
+                if (!tunnelPrecomputedDatasets.containsKey(tunnelChartresult)) {
+                    List<NMADataItem> dataItems = new ArrayList<>();
+                    // Reset shape QuadTree
+                    if (getQuad() != null) {
+                        getQuad().cleanse();
+                    }
+                    final List<Atom> posInitTunnelCalphasList = tempTunnelAtomMap.keySet().stream().filter(x
+                            -> x.isAlphaCarbon()
+                            && x.getAlternateLocation() == x.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+                    final AtomicInteger i = new AtomicInteger(1);
+                    final AtomicDouble d = new AtomicDouble();
+                    //==========================================================
+                    //================= forEach NMA STREAM LOOP ================
+                    //==========================================================
+                    nma_s.getNMAList().stream().skip(6).limit(modeTraj.getModeRange() - 6).forEach((NMA nma) -> {
+                        i.getAndAdd(1);
+                        List<Float> coeffArrayInit = new ArrayList<>();
+                        coeffArrayInit.add((float) amplitude);
+                        List<NMA> modeArrayInit = new ArrayList<>();
+                        modeArrayInit.add(nma);
+                        try {
+                            final HashMap<Atom, Vector3f> snapMap = modeTraj.localCompSnapshotRebuildSC(posInitTunnelCalphasList, modeArrayInit, coeffArrayInit);
+
+                            //=========== Reconsctruct spheres =================
+                            //==================================================
+                            ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, snapMap);
+                            HashMap<Atom, Vector3f> nmaVibrationalMap = new HashMap<>();
+                            for (Atom ato : snapMap.keySet()) {
+                                if (ato.getResidue().isAminoAcid()
+                                        && ato.getAlternateLocation() == ato.getResidue().getPreferredAlternateLocation()) {
+                                    if (ato.isAlphaCarbon()) {
+                                        if (isRawModes) {
+                                            nmaVibrationalMap.put(ato, nma.getModeAtomMap().get(ato));
+                                        } else {
+                                            nmaVibrationalMap.put(ato, nma.getVibrationalAtomMap().get(ato));
+                                        }
+                                    } else if (!isOnlyCalphas) {
+                                        Vector3f displaced = snapMap.get(ato);
+                                        Vector3f original = initialStructurePositions.get(ato.getId());
+                                        nmaVibrationalMap.put(ato, new Vector3f(displaced.x - original.x, displaced.y - original.y, displaced.z - original.z));
+                                    } else {
+                                        nmaVibrationalMap.put(ato, new Vector3f(0.0f, 0.0f, 0.0f));
+                                    }
+                                }
+                            }
+                            for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())).getSpheres()) {
+                                if (tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())).getSpheres().indexOf(sphere) <= 93) {
+                                    // Get the neutral sphere radius (Or not if total scale)
+                                    d.addAndGet(sphere.getW());
+                                    NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
+                                    result.setMode(nma);
+
+                                    int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())).getSpheres().indexOf(sphere);
+                                    SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
+                                    SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
+                                            - sphere.getW());
+                                    result.setSphereR(inSphereRadius);
+                                    result.setSphereD(inSphereRadiusChange);
+                                    // Set sphere Overlap
+                                    double overlap = 0d;
+                                    double temp_ol = 0d;
+                                    Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
+                                    HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
+                                    for (Atom at : snapMap.keySet()) {
+                                        if (at.getResidue().isAminoAcid()) {
+                                            if (getSphereAtomMap().get(sphere).contains(at)) {
+                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
+                                                sphereOptimalVec.sub(sphereCenter);
+                                                if (!isMassWeighted) {
+                                                    sphereOptimalVec.normalize();
+                                                }
+                                                mapVecSphere.put(at, sphereOptimalVec);
+                                            } else {
+                                                mapVecSphere.put(at, new Vector3f(0.0f, 0.0f, 0.0f));
+                                            }
+                                        }
+                                    }
+                                    if (!isWholeVectorSet) {
+                                        for (Atom at : getSphereAtomMap().get(sphere)) {
+                                            if (at.getResidue().isAminoAcid()) {
+                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
+                                                sphereOptimalVec.sub(sphereCenter);
+                                                if (isMassWeighted) {
+                                                    sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
+                                                } else {
+                                                    sphereOptimalVec.normalize();
+                                                }
+                                                if (at.isAlphaCarbon()) {
+                                                    if (isMassWeighted) {
+                                                        if (isRawModes) {
+                                                            temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                                    _mass_weight_normalize_vector(nma, at, nma.getModeArrayList().get(at.getResidue().getId())));
+                                                        } else {
+                                                            temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                                    _mass_weight_normalize_vector(nma, at, nma.getVibrationalArrayList().get(at.getResidue().getId())));
+                                                        }
+                                                    } else {
+                                                        if (isRawModes) {
+                                                            Vector3f displacedVec = new Vector3f(nma.getModeAtomMap().get(at));
+                                                            if (isNmNormalized) {
+                                                                displacedVec.normalize();
+                                                            }
+                                                            temp_ol = sphereOptimalVec.dot(displacedVec);
+                                                        } else {
+                                                            Vector3f displacedVec = new Vector3f(nma.getVibrationalAtomMap().get(at));
+                                                            if (isNmNormalized) {
+                                                                displacedVec.normalize();
+                                                            }
+                                                            temp_ol = sphereOptimalVec.dot(displacedVec);
+                                                        }
+                                                    }
+                                                } else if (!isOnlyCalphas) {
+                                                    Vector3f displacedAtom = snapMap.get(at);
+                                                    Vector3f originalAtom = initialStructurePositions.get(at.getId());
+                                                    if (isMassWeighted) {
+                                                        temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                                _mass_weight_normalize_vector(nma, at, new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z)));
+                                                    } else {
+                                                        Vector3f displacedVec = new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z);
+                                                        if (isNmNormalized) {
+                                                            displacedVec.normalize();
+                                                        }
+                                                        temp_ol = sphereOptimalVec.dot(displacedVec);
+                                                    }
+                                                }
+                                                overlap += temp_ol * temp_ol;
+                                            }
+                                        }
+                                    } else {
+                                        overlap = 0d;
+                                        temp_ol = 0d;
+                                        if (isMassWeighted) {
+                                            HashMap<Atom, Vector3f> mapVecNMA_sphere = _mass_weight_normalize_vector(nma, mapVecSphere, false);
+                                            HashMap<Atom, Vector3f> mapVecNMA = _mass_weight_normalize_vector(nma, nmaVibrationalMap, true);
+                                            HashMap<Atom, Vector3f> myMap = mapVecNMA.entrySet().stream()
+                                                    .filter(e -> e.getKey().isAlphaCarbon() && e.getKey().getSerialNumber() == 2)
+                                                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                            HashMap<Atom, Vector3f> myMap2 = mapVecNMA_sphere.entrySet().stream()
+                                                    .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
+                                                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                            overlap = massWeightedDotProduct(nma, mapVecNMA, mapVecNMA_sphere, false);
+                                            overlap = overlap * overlap;
+                                        } else {
+//                                    HashMap<Atom, Vector3f> myMap = mapVecSphere.entrySet().stream()
+//                                            .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
+//                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                            for (Atom allAt : struct.getAllAtoms()) {
+                                                if (allAt.getResidue().isAminoAcid()) {
+                                                    Vector3f nmVec = new Vector3f(nmaVibrationalMap.get(allAt));
+                                                    if (isNmNormalized) {
+                                                        nmVec.normalize();
+                                                    }
+                                                    temp_ol = mapVecSphere.get(allAt).dot(nmVec);
+                                                    overlap += temp_ol * temp_ol;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    // Normalized by Atom sphere number
+                                    overlap = overlap / getSphereAtomMap().get(sphere).size();
+                                    SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
+                                    result.setSphereO(inSphereOverlap);
+                                    // Set sphere Fluctuations
+                                    if (getFluctMapByStruct(struct).isEmpty()) {
+                                        try {
+                                            compFlucts(nmaRes);
+                                        } catch (IOException ex) {
+                                            Exceptions.printStackTrace(ex);
+                                        }
+                                    }
+                                    double fluctSum = 0d;
+                                    for (Residue res : getSphereResidueMap().get(sphere)) {
+                                        if (res.isAminoAcid()
+                                                && chains.contains(res.getChain().getIdentifier())) {
+                                            fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
+                                        }
+                                    }
+                                    // Normalized by Residue sphere number
+                                    fluctSum = fluctSum / getSphereResidueMap().get(sphere).size();
+                                    SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
+                                    result.setSphereF(inSphereFluct);
+
+                                    dataItems.add(result);
+                                }
+                            }
+                        } catch (IOException ex) {
+                            Exceptions.printStackTrace(ex);
+                        }
+                    });
+                    // Set neutral sphere radius value (averaged here)
+//                    double neutralRadius = d.get() / i.get();
+//                    PropertyHelper.getQuantitativeProperty(NMAPropertyID.SPHERE_RADIUS).setNeutralValue(neutralRadius);
+                    NMADataset sphereDataset = new NMADataset();
+
+                    sphereDataset.addDataItems(dataItems);
+
+                    tunnelPrecomputedDatasets.put(tunnelChartresult, sphereDataset);
+                } else {
+                    // dataset is already computed
+                    progress(nmaRes.getStructure().getKeyframeCount());
+                }
+                mergedSphereDataset.addDataItems(tunnelPrecomputedDatasets.get(tunnelChartresult).getDataItems());
+                setDataset(NMADataType.NMA, mergedSphereDataset);
+            }
+        };
+        // TODO replace with runAsyncTask or change result type
+        return computeAsyncTask(
+                "Computing Mode trajectory.", runnable)
+                .thenApply(r -> null);
+    }
+
     public Promise<Void> computeSpheresChart(NMAResult nmaRes, List<String> chains, Tunnel tunnel, Boolean isWholeVectorSet,
             Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
         CodeUtils.requireNonNull(nmaRes, "modes");
@@ -1875,7 +2129,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     atoms = struct.getAtoms();
                 }
                 Map<Atom, Vector3f> posAtomMap = modeTraj.zipToMap(atoms, positions);
-                posInitMapByStruct = getTunnelPosInitMap(struct, firstSnapshot);
+                posInitMapByStruct = getInitialPositionMapByStruct(struct, firstSnapshot);
                 NMAs nma_s = nmaRes.getNMAs();
                 modeTraj.setChains(chains);
                 if (nma_s.getResidueMassMap().isEmpty()) {
@@ -2206,8 +2460,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         tunnelSphereListBySnapId.put(struct.getAtomPositions().getSnapshotCount() - 1, sphereVecListTest);
     }
 
-    public Promise<Void> computeChart(NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> computeChart(@NonNull NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
 
         ModeExploration modeTraj = getFirstActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
@@ -2241,16 +2494,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                    GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
                     // find residues
                     LiningResidues liningResidues = new LiningResidues();
-                    //Set<Atom> atoms = liningResidues.getAtoms(structure, tunnel, 0);
+                    //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
                     Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, 0);
 //                    for (Residue element : residues) {
 //                        ge.select(element);
 //                    }
                     List<Residue> remain = new ArrayList<>(residues);
-                    // Get corresponding positions
+                    // Get corresponding initialStructurePositions
                     for (Residue res : remain) {
                         for (Atom at : res.getAtoms()) {
-                            // Be careful! getPosition() gets the current played Snapshot atom positions
+                            // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions
                             posInitTunnel.put(at, at.getPosition(getActiveInitialSnapshotIdByStruct(modeTraj.getStructure())));
                         }
                     }
@@ -2307,7 +2560,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             NMADataItem result = new NMADataItem(0., new HashMap<>(), amp, new Vector4f(), new HashMap<>(), new HashMap<>());
                             result.setMode(nma);
                             if (tunnel != null) {
-                                // Small jitter for all tunnel atoms
+                                // Small jitter for all tunnel structureAllAtoms
 //                                List<Vector3f> currSnap = tunnelAtomsJittering(modeTraj, ap, snap, posInitTunnel);
                                 List<Vector3f> currSnap = snap;
 
@@ -2363,7 +2616,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                            newTunSnap.addSphere(sphereVecList.get(10));
 //                            sphereRadiusSum += sphereVecList.get(10).getZ();
 //                            sphereCpt += 1;
-                                // Selct atoms for sphere id 10
+                                // Selct structureAllAtoms for sphere id 10
 //                            selectionController.removeEmptySelections();
 //                            GlobalSelection gs = new GlobalSelection(selectionController.generateSelectionId(), "Residues of " + tunnel.getName());
 //                            for (Atom at : getSphereAtomMap().get(tunnel.getTunnelSnapshotById(0).getSphere(10))) {
@@ -2497,8 +2750,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return myResultEntry;
     }
 
-    public Promise<Void> computeCorrelations(NMAResult nmaRes, List<String> chains) {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> computeCorrelations(@NonNull NMAResult nmaRes, List<String> chains) {
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
             @Override
@@ -2636,8 +2888,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return temp_matrix.getData();
     }
 
-    public Promise<Void> computeFluctuations(NMAResult nmaRes, List<String> chains) {
-        CodeUtils.requireNonNull(nmaRes, "modes");
+    public Promise<Void> computeFluctuations(@NonNull NMAResult nmaRes, List<String> chains) {
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
             @Override
@@ -2766,7 +3017,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(tunnel.getStructure())).getSpheres()) {
             // Compute the distance from the sphere to know which atom position belong to which sphere
             Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
@@ -2789,7 +3040,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
             sphereResidueMap.put(sphere, resSet);
-            // Get sphere atoms and compute there local avg displacemnt
+            // Get sphere structureAllAtoms and compute there local avg displacemnt
             double vecX = 0.;
             double vecY = 0.;
             double vecZ = 0.;
@@ -2867,7 +3118,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         compSphereAtomList = new ArrayList<>();
         HashMap<Vector4f, List<Atom>> sphereAtomListMap = new HashMap<>();
         ArrayList<Vector4f> sphereList = new ArrayList<>();
@@ -2895,7 +3146,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             sphereAtomListMap.put(sphere, sphereAtomList);
             sphereResidueMap.put(sphere, resSet);
-            // Get sphere atoms and compute there local avg displacemnt
+            // Get sphere structureAllAtoms and compute there local avg displacemnt
             double vecX = 0.;
             double vecY = 0.;
             double vecZ = 0.;
@@ -2912,7 +3163,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         visualizeVoronoiDiagram(struct, struct.getAtomPositions().getSnapshotCount() - 1);
         List<Integer> selectedActualNodeList = new ArrayList<>();
         for (Vector4f sphere : compSphereCenterMap.keySet()) {
-            // newRadius: Re-identify atoms closest to the newly placed sphere
+            // newRadius: Re-identify structureAllAtoms closest to the newly placed sphere
             // Here tpoDist has limit(1)
             Vector3f newCenter = compSphereCenterMap.get(sphere);
             float minDist = Float.MAX_VALUE;
@@ -3231,7 +3482,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         Point afterNewPoint = new Point(sphereAfterNewCenter.x, sphereAfterNewCenter.y, sphereAfterNewCenter.z);
         int closeBeforeNode = voronoi.getClosestNode(beforeNewPoint);
         int closeAfterNode = voronoi.getClosestNode(afterNewPoint);
-// Convert Atom, Vector3f snapTunnelMap to Vecotr3f[] positions
+// Convert Atom, Vector3f snapTunnelMap to Vecotr3f[] initialStructurePositions
         List<Vector3f> listVec = snapMap.entrySet().stream().filter(o -> atomList.contains(o.getKey())).map(Map.Entry::getValue).collect(Collectors.toList());
         Vector3f[] positions = new Vector3f[listVec.size()];
         positions = listVec.toArray(positions);
@@ -3258,7 +3509,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 endNode = n;
             }
         }
-//        List<List<NodeDijkstra>> pp = AdaptiveComputation.compute(g, ns, positions, activeSiteNode, endNode);
+//        List<List<NodeDijkstra>> pp = AdaptiveComputation.compute(g, ns, initialStructurePositions, activeSiteNode, endNode);
         AStarSearch<NodeDijkstra, EdgeWeighted> astar = new AStarSearch<NodeDijkstra, EdgeWeighted>();
         List<NodeDijkstra> path = astar.search(g, null, positions, activeSiteNode, endNode);
         List<Vector4f> listSpheres = new ArrayList<>();
@@ -3606,7 +3857,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         compSphereAtomList = new ArrayList<>();
         HashMap<Vector4f, List<Atom>> sphereAtomListMap = new HashMap<>();
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(struct)).getSpheres()) {
@@ -3633,7 +3884,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             sphereAtomListMap.put(sphere, sphereAtomList);
             sphereResidueMap.put(sphere, resSet);
-            // Get sphere atoms and compute there local avg displacemnt
+            // Get sphere structureAllAtoms and compute there local avg displacemnt
             double vecX = 0.;
             double vecY = 0.;
             double vecZ = 0.;
@@ -3667,7 +3918,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .limit(1)
                     .collect(Collectors.toMap(
                             Map.Entry::getKey, Map.Entry::getValue, (e1, e2) -> e1, LinkedHashMap::new));
-            // newRadius: Re-identify atoms closest to the newly placed sphere
+            // newRadius: Re-identify structureAllAtoms closest to the newly placed sphere
             // Here tpoDist has limit(1)
             for (Entry<Vector4f, Double> entryMap : topDist.entrySet()) {
                 if (entryMap.getValue() <= vertexThreshold) {
@@ -3933,7 +4184,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         compSphereAtomList = new ArrayList<>();
         HashMap<Vector4f, List<Atom>> sphereAtomListMap = new HashMap<>();
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(struct)).getSpheres()) {
@@ -3960,7 +4211,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             sphereAtomListMap.put(sphere, sphereAtomList);
             sphereResidueMap.put(sphere, resSet);
-            // Get sphere atoms and compute there local avg displacemnt
+            // Get sphere structureAllAtoms and compute there local avg displacemnt
             double vecX = 0.;
             double vecY = 0.;
             double vecZ = 0.;
@@ -3993,7 +4244,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .limit(1)
                     .collect(Collectors.toMap(
                             Map.Entry::getKey, Map.Entry::getValue, (e1, e2) -> e1, LinkedHashMap::new));
-            // newRadius: Re-identify atoms closest to the newly placed sphere
+            // newRadius: Re-identify structureAllAtoms closest to the newly placed sphere
             // Here tpoDist has limit(1)
             for (Entry<Vector4f, Double> entryMap : topDist.entrySet()) {
                 Vector3f newCenter = new Vector3f(entryMap.getKey().x, entryMap.getKey().y, entryMap.getKey().z);
@@ -4050,7 +4301,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         compSphereAtomList = new ArrayList<>();
         HashMap<Vector4f, List<Atom>> sphereAtomListMap = new HashMap<>();
         HashMap<Vector4f, List<Atom>> sphereClosestAtomMap = new HashMap<>();
@@ -4113,12 +4364,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .limit(3)
                     .collect(Collectors.toMap(
                             Map.Entry::getKey, Map.Entry::getValue, (e1, e2) -> e1, LinkedHashMap::new));
-            // Loop over the 3 closest atoms to the vdVertex and test if they are 3 in the sphere closest atoms
+            // Loop over the 3 closest structureAllAtoms to the vdVertex and test if they are 3 in the sphere closest structureAllAtoms
             vertexClosestAtomMap.put(vdVertex, new ArrayList<>(topDistAtom.keySet()));
             HashMap<Vector4f, Float> sphereVertexDistMap = new HashMap<>();
             for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(struct)).getSpheres()) {
                 if (sphereClosestAtomMap.get(sphere).containsAll(topDistAtom.keySet())) {
-                    // Best Match, all 3 atoms closest to current vdVertex are also closest to given sphere
+                    // Best Match, all 3 structureAllAtoms closest to current vdVertex are also closest to given sphere
                     Vector3f newCenter = new Vector3f(vdVertex.x, vdVertex.y, vdVertex.z);
                     Float radius = calculateRadiusFromCenter(newCenter, snapTempMap);
                     sphereList.add(new Vector4f(vdVertex.x, vdVertex.y, vdVertex.z, radius));
@@ -4126,7 +4377,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     int actualNode = getVoronoiDiagramMap().get(struct.getAtomPositions().getSnapshotCount() - 1).getClosestNode(point);
                     selectedActualNodeList.add(actualNode);
                 } else {
-                    // Find the 2 closest atoms VD vertex to the newCenter
+                    // Find the 2 closest structureAllAtoms VD vertex to the newCenter
                     // Get average sphere center displacement
                     double vecX = 0.;
                     double vecY = 0.;
@@ -4198,7 +4449,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         compSphereAtomList = new ArrayList<>();
         HashMap<Vector4f, List<Atom>> sphereClosestAtomMap = new HashMap<>();
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(struct)).getSpheres()) {
@@ -4250,7 +4501,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 double dist3 = Math.abs(VecmathUtils.distance(vdVertexVec, snapTempMap.get(sphereClosestAtomMap.get(sphere).get(2))));
                 vertexToAtomDistMap.put(vdVertex, dist1 + dist2 + dist3);
             }
-            // Get the VDvertex closest to the 3 tracked atoms
+            // Get the VDvertex closest to the 3 tracked structureAllAtoms
             Map<Vector4f, Double> topDistVertex = vertexToAtomDistMap.entrySet().stream()
                     //                        .sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
                     .sorted(Map.Entry.comparingByValue())
@@ -4259,7 +4510,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             Map.Entry::getKey, Map.Entry::getValue, (e1, e2) -> e1, LinkedHashMap::new));
             Vector4f firstVDvertex = topDistVertex.entrySet().iterator().next().getKey();
             Vector3f newCenter = new Vector3f(firstVDvertex.x, firstVDvertex.y, firstVDvertex.z);
-            // Get closest atoms to this newCenter
+            // Get closest structureAllAtoms to this newCenter
             HashMap<Atom, Float> atomDistMap = new HashMap<>();
             for (Atom atom : compSphereAtomList) {
                 float dist = Math.abs(VecmathUtils.distance(newCenter, snapTempMap.get(atom)));
@@ -4292,7 +4543,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Float calculateRadiusFromCenter(Vector3f newCenter, HashMap<Atom, Vector3f> snapTempMap) {
-        // Get closest atoms to this newCenter
+        // Get closest structureAllAtoms to this newCenter
         HashMap<Atom, Float> atomDistMap = new HashMap<>();
         for (Atom atom : compSphereAtomList) {
             float dist = Math.abs(VecmathUtils.distance(newCenter, snapTempMap.get(atom)));
@@ -4325,7 +4576,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         compSphereAtomList = new ArrayList<>();
         HashMap<Vector4f, List<Atom>> sphereAtomListMap = new HashMap<>();
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(struct)).getSpheres()) {
@@ -4352,7 +4603,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             sphereAtomListMap.put(sphere, sphereAtomList);
             sphereResidueMap.put(sphere, resSet);
-            // Get sphere atoms and compute there local avg displacemnt
+            // Get sphere structureAllAtoms and compute there local avg displacemnt
             double vecX = 0.;
             double vecY = 0.;
             double vecZ = 0.;
@@ -4401,7 +4652,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                    sphereList.add(newSphereNext);
 //                }
 //            }
-            // newRadius: Re-identify atoms closest to the newly placed sphere
+            // newRadius: Re-identify structureAllAtoms closest to the newly placed sphere
             // Here tpoDist has limit(1)
             for (Entry<Vector4f, Double> entryMap : topDist.entrySet()) {
                 Vector3f newCenter = new Vector3f(entryMap.getKey().x, entryMap.getKey().y, entryMap.getKey().z);
@@ -4829,7 +5080,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             displMap.put(atom, temp);
         }
         // Becareful, tunnelSnapshot is a Lsit for Trajectories!
-        // Once the displaced sphere sphere is obtained, recalculate the closest atoms for the new tunnel (sphere fitting)
+        // Once the displaced sphere sphere is obtained, recalculate the closest structureAllAtoms for the new tunnel (sphere fitting)
         Vector3f newCenter;
         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialSnapshotIdByStruct(tunnel.getStructure())).getSpheres()) {
             // compute the distance from the sphere to know which atom position belong to which sphere
@@ -4871,7 +5122,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 //            sphereAtomMap.put(sphere, atomList);
             sphereResidueMap.put(sphere, resSet);
-            // Get sphere atoms and compute there local avg displacemnt
+            // Get sphere structureAllAtoms and compute there local avg displacemnt
             double vecX = 0.;
             double vecY = 0.;
             double vecZ = 0.;
@@ -5826,7 +6077,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     mapPosChain.put(at, snapMap.get(at));
                 }
             }
-            // compute RMSD for sub list of Tunnel positions
+            // compute RMSD for sub list of Tunnel initialStructurePositions
             for (Atom atInit : posInitTunnel.keySet()) {
                 if (mapPosChain.containsKey(atInit)) {
                     mapPosTunnel.put(atInit, mapPosChain.get(atInit));
@@ -5848,7 +6099,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         double rmsdTunnel = 0.;
         double rmsd = 0.;
         if (!posInitTunnel.isEmpty()) {
-            // Need to remove non-AA atoms in tunnel surrounding
+            // Need to remove non-AA structureAllAtoms in tunnel surrounding
             Iterator<Map.Entry<Atom, Vector3f>> itr = posInitTunnel.entrySet().iterator();
             while (itr.hasNext()) {
                 Map.Entry<Atom, Vector3f> entry = itr.next();
@@ -5873,7 +6124,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     mapPosChain.put(at, snapMap.get(at));
                 }
             }
-            // compute RMSD for sub list of Tunnel positions
+            // compute RMSD for sub list of Tunnel initialStructurePositions
             for (Atom atInit : posInitTunnel.keySet()) {
                 if (mapPosChain.containsKey(atInit)) {
                     mapPosTunnel.put(atInit, mapPosChain.get(atInit));
@@ -5937,7 +6188,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         for (Map.Entry<Entry<NMA, Double>, List<Vector3f>> entry : snaps.entrySet()) {
             List<Vector3f> tunnelSnapList = new ArrayList<>();
-            // compute RMSD for sub list of Tunnel positions
+            // compute RMSD for sub list of Tunnel initialStructurePositions
             for (int i = 0; i < entry.getValue().size(); i++) {
                 if (posMap.containsKey(i)) {
                     tunnelSnapList.add(entry.getValue().get(i));

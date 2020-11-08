@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.vecmath.Vector4f;
+import lombok.NonNull;
 import org.jfree.data.DomainOrder;
 import org.jfree.data.xy.XYZDataset;
 
@@ -69,8 +70,8 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
      *
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
-    public NMADataset(Collection<NMADataItem> data) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(data, "data"));
+    public NMADataset(@NonNull Collection<NMADataItem> data) throws IllegalArgumentException {
+        super(data);
 //        nmaController.registerListener(this);
     }
 
