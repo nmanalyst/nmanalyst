@@ -108,7 +108,7 @@ public class Universe {
             this._objects_structure.forEach((structure) -> {
                 this.ap = structure.getAtomPositions();
             });
-            List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialSnapshotIdByStruct(nmaController.getSelectedStructure())));
+            List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(nmaController.getSelectedStructure())));
             return positions;
         } else {
             List<Vector3f> positions = new ArrayList<>();

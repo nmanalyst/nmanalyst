@@ -108,8 +108,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 //                        if (p1 == null || p2 == null) {
 //                            continue;
 //                        }
-                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialSnapshotIdByStruct(structure)),
-                            r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialSnapshotIdByStruct(structure))) > 8) {
+                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
+                            r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
 //                            Vertex start = new Vertex(p1);
 //                            Vertex end = new Vertex(p2);
 //                            Face line = new Face(si, si + 1, 0);

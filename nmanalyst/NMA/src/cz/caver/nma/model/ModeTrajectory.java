@@ -209,9 +209,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
             ap.removeSnapshot(ap.getSnapshotCount() - 1 - shift);
         }
-        nmaController.setActiveInitialSnapshotId(structure);
+        nmaController.setActiveInitialStructureSnapshotId(structure);
         // Change 02022020: Get first after removing them all
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialSnapshotIdByStruct(structure)));
+        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
         List<Atom> allAtoms = null;
         if (nmaController.getIsStructAlternateMap().get(structure)) {
             allAtoms = new ArrayList<>(structure.getAllAtoms());
@@ -274,7 +274,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (ap.getSnapshotCount() == trajRange + 2) {
             ap.removeSnapshot(0);
         }
-        nmaController.setActiveInitialSnapshotId(structure);
+        nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
+        nmaController.setActiveInitialStructureSnapshotId(structure);
     }
 
     public void compCombineTrajectory() {
@@ -291,9 +292,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
             ap.removeSnapshot(ap.getSnapshotCount() - 1 - shift);
         }
-        nmaController.setActiveInitialSnapshotId(structure);
+        nmaController.setActiveInitialStructureSnapshotId(structure);
         // Change 02022020: Get first after removing them all
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialSnapshotIdByStruct(structure)));
+        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
         List<Atom> allAtoms = null;
         if (nmaController.getIsStructAlternateMap().get(structure)) {
             allAtoms = new ArrayList<>(structure.getAllAtoms());
@@ -357,7 +358,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (ap.getSnapshotCount() == trajRange + 2) {
             ap.removeSnapshot(0);
         }
-        nmaController.setActiveInitialSnapshotId(structure);
+        nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
+        nmaController.setActiveInitialStructureSnapshotId(structure);
     }
 
     public void compTrajectory(NMA nma) throws IncompleteDataException {
@@ -384,9 +386,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
             ap.removeSnapshot(ap.getSnapshotCount() - 1 - shift);
         }
-        nmaController.setActiveInitialSnapshotId(structure);
-        // Change 02022020: Get first after removing them all
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialSnapshotIdByStruct(structure)));
+        nmaController.setActiveInitialStructureSnapshotId(structure);
+        // Change 12112020: Get first after removing them all
+        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
         // Change 31082018: Empty snapshots from previous computations
 //        if (ap.getSnapshotCount() > 1){
 //            int currSnapCount = ap.getSnapshotCount();
@@ -456,8 +458,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (ap.getSnapshotCount() == trajRange + 2) {
             ap.removeSnapshot(0);
         }
+        nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
         structure.setSources(files);
-        nmaController.setActiveInitialSnapshotId(structure);
+        nmaController.setActiveInitialStructureSnapshotId(structure);
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
@@ -503,7 +506,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public double computeRMSD2(HashMap<Atom, Vector3f> atoms, HashMap<Atom, Vector3f> reconstructed) {
         List<Float> dist = new ArrayList<>();
         for (Atom atom : atoms.keySet()) {
-            Vector3f p1 = atom.getPosition(nmaController.getActiveInitialSnapshotIdByStruct(structure));
+            Vector3f p1 = atom.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure));
             Vector3f p2 = reconstructed.get(atom);
             dist.add(VecmathUtils.distance(p1, p2));
         }
@@ -590,7 +593,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> listModeVec = getAtomModeVecList(at, nmaList);
             Vector3f modeDispl = compLinearCombVec(listModeVec, coeffList);
             //TODO : at.getPosition(X) per atom is slow? Fix for performance
-            Vector3f tempVec = new Vector3f(at.getPosition(nmaController.getActiveInitialSnapshotIdByStruct(structure)));
+            Vector3f tempVec = new Vector3f(at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
             Vector3f displTempVec = new Vector3f((tempVec.x * 0.1f + modeDispl.x) / 0.1f,
                     (tempVec.y * 0.1f + modeDispl.y) / 0.1f,
                     (tempVec.z * 0.1f + modeDispl.z) / 0.1f);
@@ -743,7 +746,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // Change 02022020: Get first after removing them all
         List<Atom> cAlphaAtomList = structure.getCAlphaAtoms();
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
-        int initialSnapId = nmaController.getActiveInitialSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
         for (Atom atom : selCalphaTunnelList) {
             res = atom.getResidue();
             if (!res.isSolvent() && res.isAminoAcid()
@@ -886,7 +889,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         Residue resPrev = Residue.newInstance(allAtoms.get(allAtoms.size() - 1)
                 .getResidue(), allAtoms.get(allAtoms.size() - 1).getChain());
-        int initialSnapId = nmaController.getActiveInitialSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
             if (atom.isAlphaCarbon()) {
@@ -1033,7 +1036,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // Change 14062020: The first residue for residue previous test
         Residue resPrev = Residue.newInstance(allAtoms.get(allAtoms.size() - 1)
                 .getResidue(), allAtoms.get(allAtoms.size() - 1).getChain());
-        int initialSnapId = nmaController.getActiveInitialSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
 
@@ -1205,7 +1208,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     Vector3f[] modeCaPos = new Vector3f[ref.size()];
                     for (int i = 0; i < ref.size(); i++) {
                         // Change 02022020: Get first after removing them all
-                        refCaPos[i] = new Vector3f(ref.get(i).getPosition(nmaController.getActiveInitialSnapshotIdByStruct(structure)));
+                        refCaPos[i] = new Vector3f(ref.get(i).getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
                         modeCaPos[i] = new Vector3f(ref2.get(i));
                     }
                     StructureAlignment sa = ce.align(modeCaPos, refCaPos);

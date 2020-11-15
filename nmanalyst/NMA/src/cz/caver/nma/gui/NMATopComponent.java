@@ -1200,7 +1200,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
         this.testModeExploration(false);
         nmaController.setBoolSR(true);
-        nmaController.computeSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
             (Tunnel) tunnelComboBoxModel.getSelectedItem(), isWholeSetRadioButton.isSelected(), isMassWeightedRadioButton.isSelected(),
             isRawModesRadioButton.isSelected(), isOnlyCalphasRadioButton.isSelected(), isNmVecNormalizedRadioButton.isSelected())
         .whenComplete((r, t) -> {
@@ -1212,7 +1212,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void tunnelComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_tunnelComboBoxActionPerformed
         if (tunnelComboBoxModel.getSelectedItem() != null) {
-            nmaController.setActiveTunnel((Tunnel) tunnelComboBoxModel.getSelectedItem());
+            Tunnel tunnel = (Tunnel) tunnelComboBoxModel.getSelectedItem();
+            if (nmaController.getActiveInitialTunnelSnapshotIdMapByTunnel().get(tunnel) == null){
+                nmaController.setActiveInitialTunnelSnapshotId(tunnel);
+            }
+            nmaController.setActiveTunnel(tunnel);
         }
     }//GEN-LAST:event_tunnelComboBoxActionPerformed
 

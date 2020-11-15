@@ -81,7 +81,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     public double getSphereId() {
-        int currentInitialSnap = nmaController.getActiveInitialSnapshotIdByStruct(nmaController.getActiveTunnel().getStructure());
+        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnel());
         return (double) nmaController.getActiveTunnel().getTunnelSnapshotById(currentInitialSnap).getSpheres().indexOf(sphere);
     }
 
