@@ -2783,6 +2783,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                 mode.rawModeToVibrational();
             }
         }
+        if (corrMapByStruct.get(nmaRes.getStructure()) == null){
+            Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
+            corrMapByStruct.put(nmaRes.getStructure(), tempCorrMap);
+        }
         int natoms = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
         double[][] corr = _expected_inner_product(nmaRes);
         double[][] correlations = _standardize(corr, natoms);
