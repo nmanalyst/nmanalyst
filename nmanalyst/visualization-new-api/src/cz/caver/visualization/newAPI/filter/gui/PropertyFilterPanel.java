@@ -272,7 +272,7 @@ public class PropertyFilterPanel extends JPanel implements IDataViewEventListene
         );
 
         resetButton.setBackground(new java.awt.Color(255, 255, 255));
-        org.openide.awt.Mnemonics.setLocalizedText(resetButton, org.openide.util.NbBundle.getMessage(PropertyFilterPanel.class, "PropertyFilterPanel2.resetButton.text_1")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(resetButton, org.openide.util.NbBundle.getMessage(PropertyFilterPanel.class, "PropertyFilterPanel2.resetButton.text")); // NOI18N
         resetButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 resetButtonActionPerformed(evt);

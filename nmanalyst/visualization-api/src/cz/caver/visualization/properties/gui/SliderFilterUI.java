@@ -216,7 +216,7 @@ public class SliderFilterUI extends AbstractFilterUI<QuantitativeProperty_OLD<ID
         maximumLabel = new javax.swing.JLabel();
         exactValuePanel = new javax.swing.JPanel();
         propertyNameLabel = new javax.swing.JLabel();
-        controllsPanel = new javax.swing.JPanel();
+        controlsPanel = new javax.swing.JPanel();
         minValueSpinner = new javax.swing.JSpinner();
         maxValueSpinner = new javax.swing.JSpinner();
         invertCheckBox = new javax.swing.JCheckBox();
@@ -261,27 +261,28 @@ public class SliderFilterUI extends AbstractFilterUI<QuantitativeProperty_OLD<ID
         org.openide.awt.Mnemonics.setLocalizedText(propertyNameLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.propertyNameLabel.text")); // NOI18N
         exactValuePanel.add(propertyNameLabel);
 
-        controllsPanel.setBackground(new java.awt.Color(255, 255, 255));
-        controllsPanel.setToolTipText(org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.controllsPanel.toolTipText")); // NOI18N
-        controllsPanel.setMinimumSize(new java.awt.Dimension(0, 0));
-        controllsPanel.setLayout(new javax.swing.BoxLayout(controllsPanel, javax.swing.BoxLayout.LINE_AXIS));
+        controlsPanel.setBackground(new java.awt.Color(255, 255, 255));
+        controlsPanel.setToolTipText(org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.controlsPanel.toolTipText")); // NOI18N
+        controlsPanel.setMinimumSize(new java.awt.Dimension(0, 0));
+        controlsPanel.setLayout(new javax.swing.BoxLayout(controlsPanel, javax.swing.BoxLayout.LINE_AXIS));
 
         minValueSpinner.setModel(new javax.swing.SpinnerNumberModel(0.0d, null, null, 0.10000000149011612d));
-        controllsPanel.add(minValueSpinner);
+        controlsPanel.add(minValueSpinner);
 
         maxValueSpinner.setModel(new javax.swing.SpinnerNumberModel(0.0d, null, null, 1.0d));
-        controllsPanel.add(maxValueSpinner);
+        controlsPanel.add(maxValueSpinner);
 
         invertCheckBox.setBackground(new java.awt.Color(255, 255, 255));
         org.openide.awt.Mnemonics.setLocalizedText(invertCheckBox, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.invertCheckBox.text")); // NOI18N
+        invertCheckBox.setToolTipText(org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.invertCheckBox.toolTipText")); // NOI18N
         invertCheckBox.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
                 invertCheckBoxStateChanged(evt);
             }
         });
-        controllsPanel.add(invertCheckBox);
+        controlsPanel.add(invertCheckBox);
 
-        exactValuePanel.add(controllsPanel);
+        exactValuePanel.add(controlsPanel);
 
         add(exactValuePanel, java.awt.BorderLayout.PAGE_START);
     }// </editor-fold>//GEN-END:initComponents
@@ -302,7 +303,7 @@ public class SliderFilterUI extends AbstractFilterUI<QuantitativeProperty_OLD<ID
     }//GEN-LAST:event_invertCheckBoxStateChanged
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JPanel controllsPanel;
+    private javax.swing.JPanel controlsPanel;
     private javax.swing.JPanel exactValuePanel;
     private javax.swing.JCheckBox invertCheckBox;
     private javax.swing.JSpinner maxValueSpinner;
