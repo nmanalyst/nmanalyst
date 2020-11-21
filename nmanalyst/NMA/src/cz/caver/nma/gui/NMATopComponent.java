@@ -251,9 +251,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         vectorfieldRadioButton = new javax.swing.JRadioButton();
         corrButton = new javax.swing.JButton();
         correlationStrategyButton = new javax.swing.JToggleButton();
-        correlationSlider = new javax.swing.JSlider();
-        correlationsLabel = new javax.swing.JLabel();
         correlationsSpinner = new javax.swing.JSpinner();
+        jLabel3 = new javax.swing.JLabel();
         nmaTunnelPanel = new javax.swing.JPanel();
         amplitudeSlider2 = new javax.swing.JSlider();
         amplitudeLabel2 = new javax.swing.JLabel();
@@ -457,7 +456,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
 
         chainList.setModel(chainListModel);
-        chainList.setPreferredSize(new java.awt.Dimension(150, 50));
+        chainList.setAutoscrolls(false);
+        chainList.setCursor(new java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR));
+        chainList.setPreferredSize(new java.awt.Dimension(90, 50));
         jScrollPane1.setViewportView(chainList);
 
         javax.swing.GroupLayout nmaTrajectoryPanelLayout = new javax.swing.GroupLayout(nmaTrajectoryPanel);
@@ -473,8 +474,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(amplitude))
                     .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 160, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addContainerGap(85, Short.MAX_VALUE))
+                    .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 92, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addContainerGap())
         );
         nmaTrajectoryPanelLayout.setVerticalGroup(
             nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -489,7 +490,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGap(18, 18, 18)
                 .addComponent(nmaChainSelectionLabel)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 53, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
+                .addContainerGap())
         );
 
         nmaSlider.getAccessibleContext().setAccessibleName(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.AccessibleContext.accessibleName")); // NOI18N
@@ -528,25 +530,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
-        correlationSlider.setMinimum(98);
-        correlationSlider.setPaintTicks(true);
-        correlationSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.correlationSlider.toolTipText")); // NOI18N
-        correlationSlider.setName("Modes"); // NOI18N
-        correlationSlider.setPreferredSize(new java.awt.Dimension(200, 25));
-        correlationSlider.addChangeListener(new javax.swing.event.ChangeListener() {
-            public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                correlationSliderStateChanged(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(correlationsLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.correlationsLabel.text")); // NOI18N
-        correlationsLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.correlationsLabel.toolTipText")); // NOI18N
-
         correlationsSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
                 correlationsSpinnerStateChanged(evt);
             }
         });
+
+        org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel3.text")); // NOI18N
 
         javax.swing.GroupLayout nmaVisualizationPanelLayout = new javax.swing.GroupLayout(nmaVisualizationPanel);
         nmaVisualizationPanel.setLayout(nmaVisualizationPanelLayout);
@@ -559,17 +549,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(fluctButton))
                 .addGap(42, 42, 42)
                 .addGroup(nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(nmaVisualizationPanelLayout.createSequentialGroup()
-                        .addComponent(correlationSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(correlationsLabel)
-                        .addGap(18, 18, 18)
-                        .addComponent(correlationsSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(nmaVisualizationPanelLayout.createSequentialGroup()
-                        .addComponent(corrButton)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(correlationStrategyButton)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addComponent(corrButton)
+                    .addComponent(jLabel3))
+                .addGap(10, 10, 10)
+                .addGroup(nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(correlationStrategyButton)
+                    .addComponent(correlationsSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 40, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addContainerGap(175, Short.MAX_VALUE))
         );
 
         nmaVisualizationPanelLayout.linkSize(javax.swing.SwingConstants.HORIZONTAL, new java.awt.Component[] {corrButton, correlationStrategyButton});
@@ -582,13 +568,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(corrButton)
                     .addComponent(correlationStrategyButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGroup(nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(vectorfieldRadioButton)
-                    .addComponent(correlationSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addGroup(nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(correlationsLabel)
-                        .addComponent(correlationsSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGap(0, 4, Short.MAX_VALUE))
+                    .addComponent(correlationsSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel3))
+                .addGap(0, 7, Short.MAX_VALUE))
         );
 
         nmaVisualizationPanelLayout.linkSize(javax.swing.SwingConstants.VERTICAL, new java.awt.Component[] {corrButton, correlationStrategyButton});
@@ -797,26 +781,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaSingleChartPanelLayout.setHorizontalGroup(
             nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
-                .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
-                    .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
-                        .addComponent(colorByAverageOverlapCheckBox2)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(sortByAverageOverlapCheckBox4))
+                .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(colorByAverageOverlapCheckBox2)
+                    .addComponent(computeSuggestButton))
+                .addGap(45, 45, 45)
+                .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
                         .addComponent(computeSuggestEnhanceButton)
-                        .addGap(18, 18, 18)
-                        .addComponent(computeSuggestButton)
-                        .addGap(27, 27, 27)
-                        .addComponent(sortCheckBox3)))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(sortCheckBox3))
+                    .addComponent(sortByAverageOverlapCheckBox4))
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         nmaSingleChartPanelLayout.setVerticalGroup(
             nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(computeSuggestEnhanceButton)
                     .addComponent(computeSuggestButton)
-                    .addComponent(sortCheckBox3))
+                    .addComponent(sortCheckBox3)
+                    .addComponent(computeSuggestEnhanceButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(colorByAverageOverlapCheckBox2)
@@ -1000,9 +983,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addGroup(nmaNMAPanelLayout.createSequentialGroup()
                         .addGroup(nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
                             .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                            .addGroup(nmaNMAPanelLayout.createSequentialGroup()
-                                .addContainerGap()
-                                .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 604, Short.MAX_VALUE)))
+                            .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 614, Short.MAX_VALUE))
                         .addGap(1, 1, 1)))
                 .addContainerGap())
         );
@@ -1030,7 +1011,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 355, Short.MAX_VALUE))
-                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 637, Short.MAX_VALUE))
+                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 637, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(210, 210, 210))
         );
         nmaComputationPanelLayout.setVerticalGroup(
@@ -1052,7 +1033,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 705, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 540, Short.MAX_VALUE)
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1061,252 +1042,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         jScrollPane4.getAccessibleContext().setAccessibleName(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jScrollPane4.AccessibleContext.accessibleName")); // NOI18N
     }// </editor-fold>//GEN-END:initComponents
-
-    private void motionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_motionButtonActionPerformed
-        if (!nmaController.getVoronoiSpheresSnapMap().isEmpty()) {
-            nmaController.setEmptyVoronoiSpheresSnapMap();
-        }
-        //        nmaController.motionModelling();
-        renderManager.activateStructureRenderingType(WaterArrowsRenderingType.WATER_ARROW_3D);
-        renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI_VERTICES);
-        renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI);
-        renderManager.refresh();
-        RenderingRefresher.requestRefresh();
-    }//GEN-LAST:event_motionButtonActionPerformed
-
-    private void secondSnapshotJSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_secondSnapshotJSpinnerStateChanged
-        nmaController.setSecondSnapshotForComparison((Integer) secondSnapshotJSpinner.getValue());
-    }//GEN-LAST:event_secondSnapshotJSpinnerStateChanged
-
-    private void firstSnapshotJSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_firstSnapshotJSpinnerStateChanged
-        nmaController.setFirstSnapshotForComparison((Integer) firstSnapshotJSpinner.getValue());
-    }//GEN-LAST:event_firstSnapshotJSpinnerStateChanged
-
-    private void vertexThresholdSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_vertexThresholdSpinnerStateChanged
-        nmaController.setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
-    }//GEN-LAST:event_vertexThresholdSpinnerStateChanged
-
-    private void solutionComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_solutionComboBoxActionPerformed
-        nmaController.setActiveTunnelSolution(solutionComboBox.getSelectedItem());
-    }//GEN-LAST:event_solutionComboBoxActionPerformed
-
-    private void ClearVoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ClearVoronoiButtonActionPerformed
-        nmaController.clearVoronoiDiagram(getSelectedStructure(), getSelectedStructure().getCurrentKeyframe());
-    }//GEN-LAST:event_ClearVoronoiButtonActionPerformed
-
-    private void selectionComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_selectionComboBoxActionPerformed
-        // TODO add your handling code here:
-    }//GEN-LAST:event_selectionComboBoxActionPerformed
-
-    private void VoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_VoronoiButtonActionPerformed
-        Tunnel tunnel = (Tunnel) tunnelComboBox.getSelectedItem();
-        nmaController.clearVoronoiBuffers();
-        GlobalSelection sel = (GlobalSelection) selectionComboBox.getSelectedItem();
-        nmaController.computeVoronoiDiagram(getSelectedStructure(), new ArrayList<>(sel.getAtoms()));
-        nmaController.visualizeVoronoiDiagram(getSelectedStructure(), getSelectedStructure().getCurrentKeyframe()/*, tunnel.getTunnelSnapshotById(0).getSpheres()*/);
-    }//GEN-LAST:event_VoronoiButtonActionPerformed
-
-    private void chartButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartButtonActionPerformed
-        // disable all GUI components
-        setGUIEnabled(false);
-        nmaController.setBoolSR(false);
-        this.testModeExploration(false);
-        nmaController.computeChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(previousStructure), (List<String>) chainList.getSelectedValuesList(),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                });
-        refresh();
-    }//GEN-LAST:event_chartButtonActionPerformed
-
-    private void colorByAverageOverlapCheckBox2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_colorByAverageOverlapCheckBox2ActionPerformed
-        nmaController.setColoringByAverageOverlap(colorByAverageOverlapCheckBox2.isSelected());
-    }//GEN-LAST:event_colorByAverageOverlapCheckBox2ActionPerformed
-
-    private void sortByAverageOverlapCheckBox4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortByAverageOverlapCheckBox4ActionPerformed
-        nmaController.setSortingByAverageOverlap(sortByAverageOverlapCheckBox4.isSelected());
-    }//GEN-LAST:event_sortByAverageOverlapCheckBox4ActionPerformed
-
-    private void sortCheckBox3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortCheckBox3ActionPerformed
-        nmaController.setSorting(sortCheckBox3.isSelected());
-    }//GEN-LAST:event_sortCheckBox3ActionPerformed
-
-    private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
-        // Gather modeTrajectory object state
-        this.testModeExploration(false);
-
-        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                });
-    }//GEN-LAST:event_computeSuggestEnhanceButtonActionPerformed
-
-    private void computeSuggestButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestButtonActionPerformed
-        // Gather modeTrajectory object state
-        this.testModeExploration(false);
-
-        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                });
-
-        //        nmaController.suggestCompositionChart((NMAResult) nmaController.getNMAResults(getSelectedStructure()).get(0), (List<String>) chainList.getSelectedValuesList(),
-        //                (List<NMA>) nmaList.getSelectedValuesList(),
-        //                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-        //                .whenComplete((r, t) -> {
-        //                    // either fnished or failed, re-enable all GUI components
-        //                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-        //                });
-    }//GEN-LAST:event_computeSuggestButtonActionPerformed
-
-    private void compositionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_compositionButtonActionPerformed
-        this.testModeExploration(true);
-        List<NMA> stockList = new ArrayList<>();
-        for (Object o : ((DefaultListModel<NMA>) nmaListSel.getModel()).toArray()) {
-            stockList.add((NMA) o);
-        }
-        nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
-                stockList,
-                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                });
-    }//GEN-LAST:event_compositionButtonActionPerformed
-
-    private void combinedChartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_combinedChartComboBoxActionPerformed
-        if (combinedChartComboBoxModel.getSelectedItem() != null) {
-            GenericProperty pro = (GenericProperty) combinedChartComboBoxModel.getSelectedItem();
-            nmaController.setActiveCombinationChart(pro);
-        }
-
-        //        testUpdateLegendandChart();
-        if (nmaController.getDataset(NMADataType.COMBINE) != null) {
-            nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
-        }
-    }//GEN-LAST:event_combinedChartComboBoxActionPerformed
-
-    private void chartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartComboBoxActionPerformed
-        if (chartComboBoxModel.getSelectedItem() != null) {
-            GenericProperty pro = (GenericProperty) chartComboBoxModel.getSelectedItem();
-            nmaController.setActiveChart(pro);
-        }
-
-        //        testUpdateLegendandChart();
-        if (nmaController.getDataset(NMADataType.NMA) != null) {
-            nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
-        }
-    }//GEN-LAST:event_chartComboBoxActionPerformed
-
-    private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
-        this.testModeExploration(false);
-        nmaController.setBoolSR(true);
-        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem(), isWholeSetRadioButton.isSelected(), isMassWeightedRadioButton.isSelected(),
-                isRawModesRadioButton.isSelected(), isOnlyCalphasRadioButton.isSelected(), isNmVecNormalizedRadioButton.isSelected())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                });
-        refresh();
-    }//GEN-LAST:event_spheresButtonActionPerformed
-
-    private void tunnelComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_tunnelComboBoxActionPerformed
-        if (tunnelComboBoxModel.getSelectedItem() != null) {
-            Tunnel tunnel = (Tunnel) tunnelComboBoxModel.getSelectedItem();
-            if (nmaController.getActiveInitialTunnelSnapshotIdMapByTunnel().get(tunnel) == null) {
-                nmaController.setActiveInitialTunnelSnapshotId(tunnel);
-            }
-            nmaController.setActiveTunnel(tunnel);
-        }
-    }//GEN-LAST:event_tunnelComboBoxActionPerformed
-
-    private void nmaSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSlider2StateChanged
-        this.modeLabel.setText(String.format("%d", this.getModeSliderValue()));
-    }//GEN-LAST:event_nmaSlider2StateChanged
-
-//    private void testUpdateLegendandChart() {
-//        if (nmaController.getDataset(NMADataType.NMA) != null) {
-//            XYPlot myPlot = (XYPlot) nMAPanel1.getChart().getPlot();
-//            XYBlockRenderer rend = (XYBlockRenderer) myPlot.getRenderer();
-//            Title t = (Title) nMAPanel1.getChart().getSubtitles().get(0);
-//            String activeChart = nmaController.getActiveChart().toString();
-//            ((PaintScaleLegend) t).getAxis().setLabel(activeChart);
-//            double min = nmaController.getDataset(NMADataType.NMA).getPropertyValuesRange((QuantitativeProperty<IDataItem_OLD>) nmaController.getActiveChart(), false).getLowerBound();
-//            double max = nmaController.getDataset(NMADataType.NMA).getPropertyValuesRange((QuantitativeProperty<IDataItem_OLD>) nmaController.getActiveChart(), false).getUpperBound();
-//            ((PaintScaleLegend) t).getAxis().setRange(min, max);
-//            if (nmaController.getBoolSR() && activeChart.contains("SPHERE")) {
-//                myPlot.getRangeAxis().setLabel("Sphere Id#");
-//            } else {
-//                myPlot.getRangeAxis().setLabel("Amplitude");
-//            }
-//        }
-//    }
-
-    private void amplitudeSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_amplitudeSlider2StateChanged
-        this.amplitudeLabel2.setText(String.format("%.2f", this.getAmplitudeSlider2Value()));
-    }//GEN-LAST:event_amplitudeSlider2StateChanged
-
-    private void correlationsSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationsSpinnerStateChanged
-        NMAController.getDefault().setCorrelationThreshold((float) getPreciseDoubleValue(correlationsSpinner) / 100f);
-    }//GEN-LAST:event_correlationsSpinnerStateChanged
-
-    private void isAChainFilterRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isAChainFilterRadioButtonActionPerformed
-        nmaController.setIsAChainFilter(isAChainFilterRadioButton.isSelected());
-    }//GEN-LAST:event_isAChainFilterRadioButtonActionPerformed
-
-    private void correlationSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationSliderStateChanged
-        NMAController.getDefault().setCorrelationThreshold(correlationSlider.getValue() / 100.0f);
-        this.correlationsLabel.setText(String.format("%f", this.getCorrelationsSliderValue()));
-    }//GEN-LAST:event_correlationSliderStateChanged
-
-    private void correlationStrategyButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationStrategyButtonActionPerformed
-        if (correlationStrategyButton.isSelected()) {
-            renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-        }
-    }//GEN-LAST:event_correlationStrategyButtonActionPerformed
-
-    private void corrButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButtonActionPerformed
-        // disable all GUI components
-        setGUIEnabled(false);
-        nmaController.computeCorrelations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(previousStructure), (List<String>) chainList.getSelectedValuesList())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                });
-    }//GEN-LAST:event_corrButtonActionPerformed
-
-    private void vectorfieldRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_vectorfieldRadioButtonActionPerformed
-        if (vectorfieldRadioButton.isSelected()) {
-            //renderManager.activateStructureRenderingType(NMARenderingType.NMA_VECTORFIELD);
-            renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-        } else {
-            //renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_VECTORFIELD);
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-        }
-        nmaController.setIsVectorField(vectorfieldRadioButton.isSelected());
-    }//GEN-LAST:event_vectorfieldRadioButtonActionPerformed
-
-    private void fluctButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_fluctButtonActionPerformed
-        // disable all GUI components
-        setGUIEnabled(false);
-        nmaController.computeFluctuations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                        setGUIEnabled(true);
-                        // Color change for FLuctuations
-                        StructureColorController.getDefault().fireColoringChanged();
-                    });
-                });
-    }//GEN-LAST:event_fluctButtonActionPerformed
 
     private void nmaSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSliderStateChanged
         this.amplitude.setText(String.format("%d", this.getAmplitudeSliderValue()));
@@ -1465,6 +1200,247 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }//GEN-LAST:event_importButtonActionPerformed
 
+    private void isAChainFilterRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isAChainFilterRadioButtonActionPerformed
+        nmaController.setIsAChainFilter(isAChainFilterRadioButton.isSelected());
+    }//GEN-LAST:event_isAChainFilterRadioButtonActionPerformed
+
+    private void motionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_motionButtonActionPerformed
+        if (!nmaController.getVoronoiSpheresSnapMap().isEmpty()) {
+            nmaController.setEmptyVoronoiSpheresSnapMap();
+        }
+        //        nmaController.motionModelling();
+        renderManager.activateStructureRenderingType(WaterArrowsRenderingType.WATER_ARROW_3D);
+        renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI_VERTICES);
+        renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI);
+        renderManager.refresh();
+        RenderingRefresher.requestRefresh();
+    }//GEN-LAST:event_motionButtonActionPerformed
+
+    private void secondSnapshotJSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_secondSnapshotJSpinnerStateChanged
+        nmaController.setSecondSnapshotForComparison((Integer) secondSnapshotJSpinner.getValue());
+    }//GEN-LAST:event_secondSnapshotJSpinnerStateChanged
+
+    private void firstSnapshotJSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_firstSnapshotJSpinnerStateChanged
+        nmaController.setFirstSnapshotForComparison((Integer) firstSnapshotJSpinner.getValue());
+    }//GEN-LAST:event_firstSnapshotJSpinnerStateChanged
+
+    private void vertexThresholdSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_vertexThresholdSpinnerStateChanged
+        nmaController.setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
+    }//GEN-LAST:event_vertexThresholdSpinnerStateChanged
+
+    private void solutionComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_solutionComboBoxActionPerformed
+        nmaController.setActiveTunnelSolution(solutionComboBox.getSelectedItem());
+    }//GEN-LAST:event_solutionComboBoxActionPerformed
+
+    private void ClearVoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ClearVoronoiButtonActionPerformed
+        nmaController.clearVoronoiDiagram(getSelectedStructure(), getSelectedStructure().getCurrentKeyframe());
+    }//GEN-LAST:event_ClearVoronoiButtonActionPerformed
+
+    private void selectionComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_selectionComboBoxActionPerformed
+        // TODO add your handling code here:
+    }//GEN-LAST:event_selectionComboBoxActionPerformed
+
+    private void VoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_VoronoiButtonActionPerformed
+        Tunnel tunnel = (Tunnel) tunnelComboBox.getSelectedItem();
+        nmaController.clearVoronoiBuffers();
+        GlobalSelection sel = (GlobalSelection) selectionComboBox.getSelectedItem();
+        nmaController.computeVoronoiDiagram(getSelectedStructure(), new ArrayList<>(sel.getAtoms()));
+        nmaController.visualizeVoronoiDiagram(getSelectedStructure(), getSelectedStructure().getCurrentKeyframe()/*, tunnel.getTunnelSnapshotById(0).getSpheres()*/);
+    }//GEN-LAST:event_VoronoiButtonActionPerformed
+
+    private void chartButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartButtonActionPerformed
+        // disable all GUI components
+        setGUIEnabled(false);
+        nmaController.setBoolSR(false);
+        this.testModeExploration(false);
+        nmaController.computeChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(previousStructure), (List<String>) chainList.getSelectedValuesList(),
+            (Tunnel) tunnelComboBoxModel.getSelectedItem())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+        });
+        refresh();
+    }//GEN-LAST:event_chartButtonActionPerformed
+
+    private void colorByAverageOverlapCheckBox2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_colorByAverageOverlapCheckBox2ActionPerformed
+        nmaController.setColoringByAverageOverlap(colorByAverageOverlapCheckBox2.isSelected());
+    }//GEN-LAST:event_colorByAverageOverlapCheckBox2ActionPerformed
+
+    private void sortByAverageOverlapCheckBox4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortByAverageOverlapCheckBox4ActionPerformed
+        nmaController.setSortingByAverageOverlap(sortByAverageOverlapCheckBox4.isSelected());
+    }//GEN-LAST:event_sortByAverageOverlapCheckBox4ActionPerformed
+
+    private void sortCheckBox3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortCheckBox3ActionPerformed
+        nmaController.setSorting(sortCheckBox3.isSelected());
+    }//GEN-LAST:event_sortCheckBox3ActionPerformed
+
+    private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
+        // Gather modeTrajectory object state
+        this.testModeExploration(false);
+
+        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+            (Tunnel) tunnelComboBoxModel.getSelectedItem())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+        });
+    }//GEN-LAST:event_computeSuggestEnhanceButtonActionPerformed
+
+    private void computeSuggestButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestButtonActionPerformed
+        // Gather modeTrajectory object state
+        this.testModeExploration(false);
+
+        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+            (Tunnel) tunnelComboBoxModel.getSelectedItem())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+        });
+
+        //        nmaController.suggestCompositionChart((NMAResult) nmaController.getNMAResults(getSelectedStructure()).get(0), (List<String>) chainList.getSelectedValuesList(),
+            //                (List<NMA>) nmaList.getSelectedValuesList(),
+            //                (Tunnel) tunnelComboBoxModel.getSelectedItem())
+        //                .whenComplete((r, t) -> {
+            //                    // either fnished or failed, re-enable all GUI components
+            //                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+            //                });
+    }//GEN-LAST:event_computeSuggestButtonActionPerformed
+
+    private void compositionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_compositionButtonActionPerformed
+        this.testModeExploration(true);
+        List<NMA> stockList = new ArrayList<>();
+        for (Object o : ((DefaultListModel<NMA>) nmaListSel.getModel()).toArray()) {
+            stockList.add((NMA) o);
+        }
+        nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+            stockList,
+            (Tunnel) tunnelComboBoxModel.getSelectedItem())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+        });
+    }//GEN-LAST:event_compositionButtonActionPerformed
+
+    private void combinedChartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_combinedChartComboBoxActionPerformed
+        if (combinedChartComboBoxModel.getSelectedItem() != null) {
+            GenericProperty pro = (GenericProperty) combinedChartComboBoxModel.getSelectedItem();
+            nmaController.setActiveCombinationChart(pro);
+        }
+
+        //        testUpdateLegendandChart();
+        if (nmaController.getDataset(NMADataType.COMBINE) != null) {
+            nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
+        }
+    }//GEN-LAST:event_combinedChartComboBoxActionPerformed
+
+    private void chartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartComboBoxActionPerformed
+        if (chartComboBoxModel.getSelectedItem() != null) {
+            GenericProperty pro = (GenericProperty) chartComboBoxModel.getSelectedItem();
+            nmaController.setActiveChart(pro);
+        }
+
+        //        testUpdateLegendandChart();
+        if (nmaController.getDataset(NMADataType.NMA) != null) {
+            nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+        }
+    }//GEN-LAST:event_chartComboBoxActionPerformed
+
+    private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
+        this.testModeExploration(false);
+        nmaController.setBoolSR(true);
+        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+            (Tunnel) tunnelComboBoxModel.getSelectedItem(), isWholeSetRadioButton.isSelected(), isMassWeightedRadioButton.isSelected(),
+            isRawModesRadioButton.isSelected(), isOnlyCalphasRadioButton.isSelected(), isNmVecNormalizedRadioButton.isSelected())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+        });
+        refresh();
+    }//GEN-LAST:event_spheresButtonActionPerformed
+
+    private void tunnelComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_tunnelComboBoxActionPerformed
+        if (tunnelComboBoxModel.getSelectedItem() != null) {
+            Tunnel tunnel = (Tunnel) tunnelComboBoxModel.getSelectedItem();
+            if (nmaController.getActiveInitialTunnelSnapshotIdMapByTunnel().get(tunnel) == null) {
+                nmaController.setActiveInitialTunnelSnapshotId(tunnel);
+            }
+            nmaController.setActiveTunnel(tunnel);
+        }
+    }//GEN-LAST:event_tunnelComboBoxActionPerformed
+
+    private void nmaSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSlider2StateChanged
+        this.modeLabel.setText(String.format("%d", this.getModeSliderValue()));
+    }//GEN-LAST:event_nmaSlider2StateChanged
+
+//    private void testUpdateLegendandChart() {
+//        if (nmaController.getDataset(NMADataType.NMA) != null) {
+//            XYPlot myPlot = (XYPlot) nMAPanel1.getChart().getPlot();
+//            XYBlockRenderer rend = (XYBlockRenderer) myPlot.getRenderer();
+//            Title t = (Title) nMAPanel1.getChart().getSubtitles().get(0);
+//            String activeChart = nmaController.getActiveChart().toString();
+//            ((PaintScaleLegend) t).getAxis().setLabel(activeChart);
+//            double min = nmaController.getDataset(NMADataType.NMA).getPropertyValuesRange((QuantitativeProperty<IDataItem_OLD>) nmaController.getActiveChart(), false).getLowerBound();
+//            double max = nmaController.getDataset(NMADataType.NMA).getPropertyValuesRange((QuantitativeProperty<IDataItem_OLD>) nmaController.getActiveChart(), false).getUpperBound();
+//            ((PaintScaleLegend) t).getAxis().setRange(min, max);
+//            if (nmaController.getBoolSR() && activeChart.contains("SPHERE")) {
+//                myPlot.getRangeAxis().setLabel("Sphere Id#");
+//            } else {
+//                myPlot.getRangeAxis().setLabel("Amplitude");
+//            }
+//        }
+//    }
+
+    private void amplitudeSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_amplitudeSlider2StateChanged
+        this.amplitudeLabel2.setText(String.format("%.2f", this.getAmplitudeSlider2Value()));
+    }//GEN-LAST:event_amplitudeSlider2StateChanged
+
+    private void correlationsSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationsSpinnerStateChanged
+        NMAController.getDefault().setCorrelationThreshold((float) getPreciseDoubleValue(correlationsSpinner) / 100f);
+    }//GEN-LAST:event_correlationsSpinnerStateChanged
+
+    private void correlationStrategyButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationStrategyButtonActionPerformed
+        if (correlationStrategyButton.isSelected()) {
+            renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+        } else {
+            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+        }
+    }//GEN-LAST:event_correlationStrategyButtonActionPerformed
+
+    private void corrButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButtonActionPerformed
+        // disable all GUI components
+        setGUIEnabled(false);
+        nmaController.computeCorrelations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(previousStructure), (List<String>) chainList.getSelectedValuesList())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+        });
+    }//GEN-LAST:event_corrButtonActionPerformed
+
+    private void vectorfieldRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_vectorfieldRadioButtonActionPerformed
+        if (vectorfieldRadioButton.isSelected()) {
+            //renderManager.activateStructureRenderingType(NMARenderingType.NMA_VECTORFIELD);
+            renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
+        } else {
+            //renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_VECTORFIELD);
+            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
+        }
+        nmaController.setIsVectorField(vectorfieldRadioButton.isSelected());
+    }//GEN-LAST:event_vectorfieldRadioButtonActionPerformed
+
+    private void fluctButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_fluctButtonActionPerformed
+        // disable all GUI components
+        setGUIEnabled(false);
+        nmaController.computeFluctuations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
+        .whenComplete((r, t) -> {
+            // either fnished or failed, re-enable all GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                setGUIEnabled(true);
+                // Color change for FLuctuations
+                StructureColorController.getDefault().fireColoringChanged();
+            });
+        });
+    }//GEN-LAST:event_fluctButtonActionPerformed
+
     public void showOpenWizard(File[] pdbFiles) {
         OpenModeWizardIterator wizardIterator = new OpenModeWizardIterator();
 
@@ -1552,9 +1528,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JButton computeTrajButton;
     private javax.swing.JLabel computedForChainsjLabel;
     private javax.swing.JButton corrButton;
-    private javax.swing.JSlider correlationSlider;
     private javax.swing.JToggleButton correlationStrategyButton;
-    private javax.swing.JLabel correlationsLabel;
     private javax.swing.JSpinner correlationsSpinner;
     private javax.swing.JSpinner firstSnapshotJSpinner;
     private javax.swing.JButton fluctButton;
@@ -1567,6 +1541,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
+    private javax.swing.JLabel jLabel3;
     private javax.swing.JPanel jPanel1;
     private javax.swing.JScrollPane jScrollPane1;
     private javax.swing.JScrollPane jScrollPane2;
@@ -1855,10 +1830,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return (List<String>) chainList.getSelectedValuesList();
     }
 
-    private float getCorrelationsSliderValue() {
-        return ((float) this.correlationSlider.getValue());
-    }
-
     /**
      * Resets all container panels and disables all GUI components.
      */
@@ -1901,7 +1872,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             computeSuggestButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getDataset(NMADataType.NMA) != null);
             addModeButton.setEnabled(enabled);
             removeModeButton.setEnabled(enabled);
-            correlationSlider.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             nmaSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             sortCheckBox3.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null);

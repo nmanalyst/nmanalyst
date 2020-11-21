@@ -2783,7 +2783,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 mode.rawModeToVibrational();
             }
         }
-        if (corrMapByStruct.get(nmaRes.getStructure()) == null){
+        if (corrMapByStruct.get(nmaRes.getStructure()) == null) {
             Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
             corrMapByStruct.put(nmaRes.getStructure(), tempCorrMap);
         }
@@ -6384,18 +6384,20 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveInitialTunnelSnapshotId(@NonNull Tunnel tunnel) {
         ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(tunnel.getStructure());
-        if (getActiveTunnel() != null && getActiveTunnel() == tunnel) {
-            if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1
-                    && modeTraj.getStructure().getSnapshotCount() == getActiveTunnel().getTunnelSnapshotCount()) {
-                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 2));
-            } else if (getActiveTunnel().getTunnelSnapshots().size() == 1) {
-                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, getActiveTunnel().getTunnelSnapshots().get(0).getSnapshotId());
-            } else {
-                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, 0);
-            }
-        } else if (modeTraj != null) {
-            if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
-                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 2));
+        if (modeTraj != null) {
+            if (getActiveTunnel() != null && getActiveTunnel() == tunnel) {
+                if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1
+                        && modeTraj.getStructure().getSnapshotCount() == getActiveTunnel().getTunnelSnapshotCount()) {
+                    activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 2));
+                } else if (getActiveTunnel().getTunnelSnapshots().size() == 1) {
+                    activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, getActiveTunnel().getTunnelSnapshots().get(0).getSnapshotId());
+                } else {
+                    activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, 0);
+                }
+            } else if (modeTraj != null) {
+                if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
+                    activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 2));
+                }
             }
         }
     }
