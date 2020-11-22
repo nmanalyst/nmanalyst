@@ -248,8 +248,7 @@ public class SliderFilterUI extends AbstractFilterUI {
         sliderPanel.setMinimumSize(new java.awt.Dimension(84, 50));
         sliderPanel.setLayout(new javax.swing.BoxLayout(sliderPanel, javax.swing.BoxLayout.LINE_AXIS));
 
-        org.openide.awt.Mnemonics.setLocalizedText(minimumLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.minimumLabel.text_1")); // NOI18N
-        minimumLabel.setToolTipText(org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.minimumLabel.toolTipText")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(minimumLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.minimumLabel.text")); // NOI18N
         sliderPanel.add(minimumLabel);
 
         rangeSliderPanel.setBackground(new java.awt.Color(255, 102, 0));
@@ -268,8 +267,7 @@ public class SliderFilterUI extends AbstractFilterUI {
 
         sliderPanel.add(rangeSliderPanel);
 
-        org.openide.awt.Mnemonics.setLocalizedText(maximumLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.maximumLabel.text_1")); // NOI18N
-        maximumLabel.setToolTipText(org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.maximumLabel.toolTipText")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(maximumLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.maximumLabel.text")); // NOI18N
         sliderPanel.add(maximumLabel);
 
         add(sliderPanel, java.awt.BorderLayout.CENTER);
@@ -277,11 +275,10 @@ public class SliderFilterUI extends AbstractFilterUI {
         exactValuePanel.setBackground(new java.awt.Color(255, 255, 255));
         exactValuePanel.setLayout(new javax.swing.BoxLayout(exactValuePanel, javax.swing.BoxLayout.Y_AXIS));
 
-        org.openide.awt.Mnemonics.setLocalizedText(propertyNameLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.propertyNameLabel.text_1")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(propertyNameLabel, org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.propertyNameLabel.text")); // NOI18N
         exactValuePanel.add(propertyNameLabel);
 
         controlsPanel.setBackground(new java.awt.Color(255, 255, 255));
-        controlsPanel.setToolTipText(org.openide.util.NbBundle.getMessage(SliderFilterUI.class, "SliderFilterUI.controlsPanel.toolTipText")); // NOI18N
         controlsPanel.setMinimumSize(new java.awt.Dimension(0, 0));
         controlsPanel.setLayout(new javax.swing.BoxLayout(controlsPanel, javax.swing.BoxLayout.LINE_AXIS));
 

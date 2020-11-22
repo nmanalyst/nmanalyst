@@ -12,9 +12,9 @@ import cz.caver.visualization.newAPI.dataview.IDataView;
 public interface IDataRenderer<T extends IDataView<? extends IDataItem>> extends IRenderer {
 
     /**
-     * Returns a data view that is currently rendered by this renderer.
+     * Returns a data view that is currently rendered by this renderer.return the data view
      *
-     * return the data view
+     * @return the data view
      */
     public T getView();
 }

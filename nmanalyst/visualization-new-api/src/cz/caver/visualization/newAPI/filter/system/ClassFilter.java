@@ -1,5 +1,6 @@
 package cz.caver.visualization.newAPI.filter.system;
 
+import cz.caver.visualization.newAPI.dataitem.ComposedDataItem;
 import cz.caver.visualization.newAPI.dataitem.IDataItem;
 import cz.caver.visualization.newAPI.filter.Filter;
 import cz.caver.visualization.newAPI.filter.FilterOperation;
@@ -29,8 +30,7 @@ public class ClassFilter extends Filter {
      * Constructs a new {@link ClassFilter} for a specified class. This constructor uses
      * {@link FilterOperation.REMOVE_COMPLEMENT} as the filter operation.
      *
-     * @param clazz     the item class
-     * @param operation the filter operation type
+     * @param clazz the item class
      */
     public ClassFilter(@NonNull Class<? extends IDataItem> clazz) {
         super(FilterType.SYSTEM, FilterOperation.REMOVE_COMPLEMENT);
@@ -54,10 +54,22 @@ public class ClassFilter extends Filter {
     /**
      * {@inheritDoc}
      * <p>
-     * The method tests if the filter class is either the same as, or is a superclass of, the item class.
+     * The method tests if the filter class is either the same as, or is a superclass of, the item class. Note that if
+     * the item is composed of other items, also the source data items are considered. Such {@link ComposedDataItem} is
+     * considered to be affected if any of the source data items is of the specified class.
      */
     @Override
     public boolean affects(@NonNull IDataItem item) {
+        /*if (item instanceof ComposedDataItem) {
+            for (IDataItem source : ((ComposedDataItem) item).getSrouces()) {
+                if (affects(source)) {
+                    return true;
+                }
+            }
+            return false;
+        } else {
+            return clazz.isAssignableFrom(item.getClass());
+        }*/
         return clazz.isAssignableFrom(item.getClass());
     }
 
@@ -69,6 +81,18 @@ public class ClassFilter extends Filter {
     @Override
     public boolean ignore(IDataItem item) {
         return false;
+    }
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Returns a class being used by this filter.
+     *
+     * @return the class being used by this filter
+     */
+    public Class<? extends IDataItem> getClazz() {
+        return clazz;
     }
 
 }

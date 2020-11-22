@@ -131,6 +131,7 @@
                 <package>com.google.common.util.concurrent</package>
                 <package>com.google.common.xml</package>
                 <package>com.squareup.javapoet</package>
+                <package>com.sun.xml.bind.v2</package>
                 <package>com.thoughtworks.xstream</package>
                 <package>com.thoughtworks.xstream.annotations</package>
                 <package>com.thoughtworks.xstream.converters</package>
@@ -157,6 +158,12 @@
                 <package>cz.caver.core.events</package>
                 <package>javax.help</package>
                 <package>javax.vecmath</package>
+                <package>javax.xml.bind</package>
+                <package>javax.xml.bind.annotation</package>
+                <package>javax.xml.bind.annotation.adapters</package>
+                <package>javax.xml.bind.attachment</package>
+                <package>javax.xml.bind.helpers</package>
+                <package>javax.xml.bind.util</package>
                 <package>lombok</package>
                 <package>lombok.delombok.ant</package>
                 <package>lombok.experimental</package>
@@ -231,8 +238,16 @@
                 <package>weka.core.converters</package>
             </public-packages>
             <class-path-extension>
+                <runtime-relative-path>ext/javax.activation-1.2.0.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/javax.activation-1.2.0.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
                 <runtime-relative-path>ext/net.tascalate.concurrent.lib-0.6.5.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/net.tascalate.concurrent.lib-0.6.5.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
+                <runtime-relative-path>ext/jaxb-api-2.3.0.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/jaxb-api-2.3.0.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
                 <runtime-relative-path>ext/commons-logging-1.1.1.jar</runtime-relative-path>
@@ -263,6 +278,10 @@
                 <binary-origin>release/modules/ext/streamex-0.6.7.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
+                <runtime-relative-path>ext/jaxb-core-2.3.0.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/jaxb-core-2.3.0.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
                 <runtime-relative-path>ext/ml.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/ml.jar</binary-origin>
             </class-path-extension>
@@ -277,6 +296,10 @@
             <class-path-extension>
                 <runtime-relative-path>ext/javax.mail-1.5.0.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/javax.mail-1.5.0.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
+                <runtime-relative-path>ext/jaxb-impl-2.3.0.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/jaxb-impl-2.3.0.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
                 <runtime-relative-path>ext/commons-beanutils-1.9.3.jar</runtime-relative-path>

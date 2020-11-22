@@ -8,8 +8,11 @@
     <target name="compile" depends="recursive.compile"/>
     
     <!-- These targets extend app classpath with JARs in ext/platform -->
+    <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0. -->
+    <!--
     <import file="nbclasspath.xml"/>
     <target name="run" depends="nbclasspath.run"/>
     <target name="debug" depends="nbclasspath.debug"/>
     <target name="profile" depends="nbclasspath.profile"/>
+    -->
 </project>

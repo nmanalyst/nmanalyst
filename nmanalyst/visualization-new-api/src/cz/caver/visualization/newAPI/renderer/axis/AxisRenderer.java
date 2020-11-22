@@ -3,13 +3,18 @@ package cz.caver.visualization.newAPI.renderer.axis;
 import com.caversoft.color.Color;
 import cz.caver.visualization.newAPI.axis.Axis;
 import cz.caver.visualization.newAPI.axis.AxisType;
+import cz.caver.visualization.newAPI.dataitem.IDataItem;
+import cz.caver.visualization.newAPI.dataview.DefaultDataView;
+import cz.caver.visualization.newAPI.dataview.IDataView;
 import cz.caver.visualization.newAPI.editable.variables.EditableBoolean;
 import cz.caver.visualization.newAPI.gui.RenderArea;
 import cz.caver.visualization.newAPI.gui.RenderState;
 import cz.caver.visualization.newAPI.editable.variables.EditableInteger;
+import cz.caver.visualization.newAPI.editable.variables.EditableProperty;
 import cz.caver.visualization.newAPI.gui.Cursor;
 import cz.caver.visualization.newAPI.properties.IPropertyID;
 import cz.caver.visualization.newAPI.properties.PropertyController;
+import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
 import cz.caver.visualization.newAPI.renderer.AbstractDataRenderer;
 import cz.caver.visualization.newAPI.renderer.IRenderer;
 import java.awt.Font;
@@ -24,15 +29,15 @@ import org.jfree.ui.TextAnchor;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class AxisRenderer extends AbstractDataRenderer<AxisView> {
+public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
 
 //==============================================================================
 // Variables
 //==============================================================================
     /**
-     * The axis settings.
+     * The property that should be rendered by this renderer.
      */
-    // protected final EditableAxisSettings settings = new EditableAxisSettings(SpecialPropertyID.ID, "Axis Settings", this::getView, false);
+    protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getView);
     /**
      * The flag determining if the axis should be always be considered as {@link CategoricalAxis}.
      */
@@ -58,15 +63,19 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link AxisRenderer} for a specified data view. This constructor allows to set the type (i.e.,
-     * orientation) of the axis.
+     * Constructs a new {@link AxisRenderer} for a specified data view. This constructor allows to set the property that
+     * will be depicted on the axis as well as the type of the axis (i.e., its orientation).
      *
-     * @param view the data view that will be rendered
-     * @param type the axis type
+     * @param view     the data view that will be rendered
+     * @param property the property that will be depicted on the axis (the property should be one of the properties used
+     *                 in the data view)
+     * @param type     the axis type (i.e., its orientation)
      */
-    public AxisRenderer(@NonNull AxisView view, @NonNull AxisType type) {
+    public AxisRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull EditableProperty property, @NonNull AxisType type) {
         super(view, "Axis " + type.getName());
         axisType = type;
+        this.property = property;
+
         switch (type) {
             case HORIZONTAL:
                 setRequiredInsets(new Insets(0, 20, 0, 20)); // TODO automatically detect
@@ -80,11 +89,14 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
             default:
                 break;
         }
-        
+
         exposeVariable(baseline);
-        exposeVariable(view.getEditableProperty());
+        exposeVariable(property);
         exposeVariable(discrete);
         exposeVariable(tickLineLength);
+
+        // we do not use labels with axis renderer
+        removeVariable(labelBy);
     }
 
 //==============================================================================
@@ -99,7 +111,7 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
         g2d.fill(area);
         
         if (!view.isEmpty()) {
-            Axis axis = view.getAxis(view.getEditableProperty().get(), false);
+            Axis axis = view.getAxis(property.get(), false);
             // Draws the axis line.
             drawBaseLine(g2d, area);
             // Draws the axis ticks.
@@ -116,7 +128,7 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
     public RenderArea getMinimumRequiredArea(@NonNull Graphics2D g2d, @NonNull RenderState state) {
         RenderArea area = super.getMinimumRequiredArea(g2d, state);
         double size = baseline.get() + tickLineLength.get() + estimateTickSize() + estimateLabelSize();
-        
+
         if (axisType == AxisType.HORIZONTAL) {
             area.ensureHeightAtLeast(size);
         } else if (axisType == AxisType.VERTICAL) {
@@ -154,7 +166,7 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
             case CIRCULAR:
                 double size = /*Math.min(area.getWidth(), area.getHeight())*/ baseline.get() * 2 - 1.0; // -1.0 to account for the size of the brush
                 double halfSize = Math.floor(size / 2);
-                
+
                 g2d.drawOval(
                         (int) ((area.getCenterX() - halfSize) - 0.5f), // -0.5 to account for the size of the brush
                         (int) ((area.getCenterY() - halfSize) - 0.5f), // -0.5 to account for the size of the brush
@@ -164,7 +176,7 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
             default:
                 throw new UnsupportedOperationException("The provided axis type is not supported yet.");
         }
-        
+
     }
 
     /**
@@ -176,11 +188,11 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
      * @param state the render state where the computed axis ticks will be stored
      */
     protected void drawTicks(@NonNull Graphics2D g2d, @NonNull Axis axis, @NonNull RenderArea area, @NonNull RenderState state) {
-        state.ticks.put(axisType, axis.computeTicks(g2d, area, axisType, /*settings.getSortByProperty()*/ view.getEditableProperty().get()));
-        
+        state.ticks.put(axisType, axis.computeTicks(g2d, area, axisType, /*settings.getSortByProperty()*/ property.get()));
+
         g2d.setFont(DEFAULT_TICK_LABEL_FONT);
         g2d.setColor(Color.black);
-        
+
         state.ticks.get(axisType).forEach(tick -> {
             // Draws the tick lines.
             int baseX = 0, baseY = 0, endX = 0, endY = 0;
@@ -227,12 +239,12 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
                     double radius = baseline.get() + tickLineLength.get() + 5;
                     labelX = (int) (area.getCenterX() + radius * Math.cos(angle));
                     labelY = (int) (area.getCenterY() + radius * Math.sin(angle));
-                    
+
                     if (angle < Math.PI / 2) {
                         anchor = TextAnchor.CENTER_LEFT;
                     } else if (angle < Math.PI) {
                         anchor = TextAnchor.CENTER_RIGHT;
-                    } else if (angle < Math.PI * 3 / 2) {                        
+                    } else if (angle < Math.PI * 3 / 2) {
                         anchor = TextAnchor.CENTER_RIGHT;
                     } else {
                         anchor = TextAnchor.CENTER_LEFT;
@@ -276,8 +288,8 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
             default:
                 throw new UnsupportedOperationException("Not supported yet.");
         }
-        
-        String label = PropertyController.getDefault().getProperty(view.getEditableProperty().get()).getName();
+
+        String label = PropertyController.getDefault().getProperty(property.get()).getName();
         TextUtilities.drawRotatedString(label, g2d, labelX, labelY, anchor, angle, anchor);
     }
 
@@ -287,7 +299,7 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
      * @return the tick bounding box size
      */
     private int estimateTickSize() {
-        
+
         switch (axisType) {
             case HORIZONTAL:
                 break;
@@ -326,7 +338,7 @@ public class AxisRenderer extends AbstractDataRenderer<AxisView> {
      * @param property the new property
      */
     public void setProperty(@NonNull IPropertyID property) {
-        this.view.setProperty(property);
+        this.property.set(property);
     }
 
 //    /**

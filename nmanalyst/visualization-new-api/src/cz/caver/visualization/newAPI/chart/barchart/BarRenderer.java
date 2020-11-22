@@ -32,12 +32,10 @@ public class BarRenderer extends XYRenderer {
      * property that will be used for coloring the bars.
      *
      * @param view    the data view that will be rendered
-     * @param domain  the property defining the domain axis
-     * @param range   the property defining the range axis
      * @param colorBy the property that will be used to determine the color of data items
      */
-    public BarRenderer(@NonNull XYDataView view, @NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
-        super(view, "Bar Renderer", domain, range, colorBy);
+    public BarRenderer(@NonNull XYDataView view, @NonNull IPropertyID colorBy) {
+        super(view, "Bar Renderer", colorBy);
         deactivate();
     }
 

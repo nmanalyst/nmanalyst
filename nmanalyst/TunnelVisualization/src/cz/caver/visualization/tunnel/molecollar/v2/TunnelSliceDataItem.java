@@ -54,7 +54,7 @@ public class TunnelSliceDataItem extends ComposedDataItem {
         for (ResidueDataItem residue : residues) {
             TunnelSliceResidueDataItem sliceResidue = new TunnelSliceResidueDataItem(residue, this, residue.getResidue().getSequenceNumber());
             //this.residues.add(sliceResidue);
-            compose(sliceResidue);
+            expose(sliceResidue);
         }
 
     }

@@ -101,8 +101,7 @@ import org.openide.windows.WindowManager;
  * @author Adam Jurčík <author06@nmanalyst.invalid>
  */
 @ServiceProviders({
-    @ServiceProvider(service = WorkspaceController.class)
-    ,
+    @ServiceProvider(service = WorkspaceController.class),
     @ServiceProvider(service = WorkspaceControllerImpl.class)
 })
 public class WorkspaceControllerImpl implements WorkspaceController {

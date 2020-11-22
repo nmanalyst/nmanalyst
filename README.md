@@ -12,7 +12,7 @@ Currently, version 2.0 is being released and the development takes place on the 
 
 ##### Requirements:
 - Java 1.8 JDK (Oracle or OpenJDK).
-- NetBeans 7.3.1 Platform ([here](https://netbeans.org/downloads/7.3.1/zip.html) - for building, javase is ok).
+- NetBeans 7.3.1 Platform ([here](https://netbeans.org/downloads/7.3.1/zip.html) - for building, Java SE is ok).
 - NetBeans 8.2 IDE ([here](https://netbeans.org/downloads/index.html) - for development, Java SE is ok).
 
 ##### Git:

@@ -12,7 +12,7 @@ import java.util.Collection;
 public interface IDataViewEventListener extends IDataContainerEventListener {
 
     /**
-     * Invoked when visibility of one or more data items in the data view were modified.
+     * Invoked when the visibility of one or more data items in the data view is modified.
      *
      * @param view  the data view that was modified
      * @param items the list of modified items
@@ -20,10 +20,17 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
     public void onDataItemsVisibilityModified(IDataView<? extends IDataItem> view, Collection<? extends IDataItem> items);
 
     /**
-     * Invoked when selection of one or more data items in the data view were modified.
+     * Invoked when the selection of one or more data items in the data view is modified.
      *
      * @param view  the data view that was modified
      * @param items the list of modified items
      */
     public void onDataItemsSelectionModified(IDataView<? extends IDataItem> view, Collection<? extends IDataItem> items);
+
+    /**
+     * Invoked when the filters used by the data view are modified.
+     *
+     * @param view the data view whose filters were modified
+     */
+    public void onFiltersModified(IDataView<? extends IDataItem> view);
 }

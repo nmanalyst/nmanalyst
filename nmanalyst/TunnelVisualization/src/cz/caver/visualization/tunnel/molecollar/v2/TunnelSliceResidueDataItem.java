@@ -1,7 +1,12 @@
 package cz.caver.visualization.tunnel.molecollar.v2;
 
 import cz.caver.visualization.newAPI.dataitem.ComposedDataItem;
+import cz.caver.visualization.newAPI.dataitem.IDataItem;
 import cz.caver.visualization.newAPI.dataitem.molecule.ResidueDataItem;
+import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
+import cz.caver.visualization.newAPI.properties.values.BindablePropertyValue;
+import cz.caver.visualization.newAPI.properties.values.PropertyValue;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
 
 /**
@@ -14,15 +19,16 @@ public class TunnelSliceResidueDataItem extends ComposedDataItem {
 //==============================================================================
 // Constructors
 //==============================================================================
-    
     /**
-     * Constructs a new {@link TunnelSliceResidueDataItem} from 
+     * Constructs a new {@link TunnelSliceResidueDataItem} from a residue and slice while defining the angle.
      *
-     */    
+     * @param residue the corresponding residue data item
+     * @param slice   the corresponding tunnel slice
+     * @param angle   the angle
+     */
     public TunnelSliceResidueDataItem(ResidueDataItem residue, TunnelSliceDataItem slice, float angle) {
-        compose(residue);
-        compose(slice);
+        copy(residue); // 'copy' as we want the residue to take priority and replace the combined values defined in the tunnel slice
+        expose(slice);
         setPropertyValue(AAMPropertyID.RESIDUE_ANGLE, angle);
     }
-
 }

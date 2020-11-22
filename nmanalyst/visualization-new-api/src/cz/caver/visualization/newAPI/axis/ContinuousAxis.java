@@ -82,7 +82,7 @@ public class ContinuousAxis extends Axis {
      *
      * @return normalized value
      */
-    public double getNoramlizedValue(@NonNull double value) {
+    public double getNoramlizedValue(double value) {
         if (Interval.IntervalHelper.getLengthDouble(range) == 0) {
             return 0.0;
         }

@@ -128,6 +128,10 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
      * The message to display if no source is available.
      */
     private String noDataMessage = "There are no data items to display, please compute some data first.";
+    /**
+     * The default dismiss timeout for the tooltip used to restore the original values.
+     */
+    private final int defaultDismissTimeout = ToolTipManager.sharedInstance().getDismissDelay();
 
 //==============================================================================
 // Constructors
@@ -175,10 +179,11 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
         // Registers this canvas to show and hide a tooltip.
         ToolTipManager.sharedInstance().registerComponent(this);
     }
-
+    
 //==============================================================================
 // Methods
 //==============================================================================
+
     /**
      * Generates a new render state that stores information about the rendering process.
      *
@@ -625,6 +630,16 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
         repaint();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * No reaction at this moment.
+     */
+    @Override
+    public void onFiltersModified(@NonNull IDataView<? extends IDataItem> view) {
+        // no repaint needed as changing filters will lead to container change (onDataContainerModified will be called if needed)
+    }
+
 //==============================================================================
 // MouseListener
 //==============================================================================
@@ -702,6 +717,7 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
      */
     @Override
     public void mouseEntered(MouseEvent event) {
+        ToolTipManager.sharedInstance().setDismissDelay(60000);
     }
 
     /**
@@ -709,6 +725,7 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
      */
     @Override
     public void mouseExited(MouseEvent event) {
+        ToolTipManager.sharedInstance().setDismissDelay(defaultDismissTimeout);
     }
 
 //==============================================================================

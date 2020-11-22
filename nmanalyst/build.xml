@@ -7,13 +7,16 @@
     <import file="nbproject/build-impl.xml"/>
     
     <!-- These targets extend app classpath with JARs in ext/platform -->
+    <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0. -->
+    <!--
     <import file="nbclasspath.xml"/>
     <target name="run" depends="nbclasspath.run"/>
     <target name="debug" depends="nbclasspath.debug"/>
     <target name="profile" depends="nbclasspath.profile"/>
+    -->
     
     <property name="boot.dir" value="${basedir}/boot"/>
-    <property name="ext.dir" value="${basedir}/../ext"/>
+    <!-- <property name="ext.dir" value="${basedir}/../ext"/> -->
     
     <!--
     <target name="run" depends="-run-init,suite.run"/>
@@ -37,12 +40,11 @@
     </target>
     -->
     
+    <!-- Builds a custom boot.jar. -->
     <target name="build-boot" depends="boot-clean, boot-build"/>
-    
     <target name="boot-clean">
         <ant antfile="${boot.dir}/build.xml" target="clean" inheritAll="false"/>
     </target>
-
     <target name="boot-build">
         <ant antfile="${boot.dir}/build.xml" target="jar" inheritAll="false"/>
     </target>
@@ -51,7 +53,7 @@
     <target name="build-zip" depends="build, build-boot, build-launchers" description="Builds a ZIP distribution of the suite, launchers, and selected modules from the platform.">
         <mkdir dir="${dist.dir}"/>
         <!-- pathfileset does not support 'prefix' and 'filemode' parameters,
-             we have to copy them to temp location -->
+        we have to copy them to temp location -->
         <tempfile property="temp.dir.nbexec" destdir="${suite.build.dir}" deleteonexit="true" prefix="nbexec"/>
         <tempfile property="temp.dir.rest" destdir="${suite.build.dir}" deleteonexit="delete" prefix="rest"/>
         <subant genericantfile="${harness.dir}/suite.xml" target="copy-cluster" inheritrefs="true">
@@ -68,23 +70,34 @@
         <!-- AJ: End of Copy custom boot.jar and nbexec -->
         
         <!-- AJ: Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
+        <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
         <copy file="${ext.dir}/patches/boot-ModuleManager.jar" todir="${temp.dir.nbexec}/platform/lib/patches"/>
         <copy file="${ext.dir}/patches/boot-JarClassLoader.jar" todir="${temp.dir.nbexec}/platform/lib/patches"/>
+        -->
         <!-- AJ: End of Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
         
         <!-- AJ: Java 9 restarting issue, copy core-ModuleLifecycleManager.jar patches -->
+        <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
         <mkdir dir="${temp.dir.nbexec}/platform/core/patches"/>
         <copy file="${ext.dir}/patches/core-ModuleLifecycleManager.jar" todir="${temp.dir.nbexec}/platform/core/patches"/>
+        -->
         <!-- AJ: End of Java 9 restarting issue, copy core-ModuleLifecycleManager.jar patches -->
         
         <!-- AJ: Java 9 JAXB + Activation, copy JARs to platform/ext -->
+        <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
         <mkdir dir="${temp.dir.rest}/platform/ext"/>
         <copy todir="${temp.dir.rest}/platform/ext">
             <fileset dir="${ext.dir}/platform" includes="*.jar"/>
         </copy>
+        -->
         <!-- AJ: End of Java 9 JAXB + Activation, copy JARs to platform/ext -->
         
         <!-- AJ: Bump Specification-Version of Bootrap (org.netbeans.bootstrap) to 2.56.101 -->
+        <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
         <copy tofile="${temp.dir.rest}/Bootstrap-MANIFEST.MF">
             <zipentry zipfile="${temp.dir.rest}/platform/lib/boot.jar" name="META-INF/MANIFEST.MF"/>
         </copy>
@@ -93,8 +106,11 @@
         </manifest>
         <jar destfile="${temp.dir.rest}/platform/lib/boot.jar" update="true" manifest="${temp.dir.rest}/Bootstrap-MANIFEST.MF"/>
         <delete file="${temp.dir.rest}/Bootstrap-MANIFEST.MF"/>
+        -->
         
         <!-- AJ: Bump Specification-Version of Startup (org.netbeans.core.startup) to 1.47.100 -->
+        <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
         <copy tofile="${temp.dir.rest}/Startup-MANIFEST.MF">
             <zipentry zipfile="${temp.dir.rest}/platform/core/core.jar" name="META-INF/MANIFEST.MF"/>
         </copy>
@@ -103,10 +119,13 @@
         </manifest>
         <jar destfile="${temp.dir.rest}/platform/core/core.jar" update="true" manifest="${temp.dir.rest}/Startup-MANIFEST.MF"/>
         <delete file="${temp.dir.rest}/Startup-MANIFEST.MF"/>
+        -->
         
         <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
-        <copy file="${ext.dir}/patches/no-Customize-ToolbarConfiguration.jar"
-              todir="${temp.dir.nbexec}/platform/modules/patches/org-netbeans-core-windows"/>
+        <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
+        <copy file="${ext.dir}/patches/no-Customize-ToolbarConfiguration.jar" todir="${temp.dir.nbexec}/platform/modules/patches/org-netbeans-core-windows"/>
+        -->
         <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
         
         <zip destfile="${dist.dir}/${app.name}.zip">
@@ -133,13 +152,18 @@
         <!-- AJ: End of Copy custom boot.jar and nbexec -->
         
         <!-- AJ: Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
+         <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
         <copy file="${ext.dir}/patches/boot-ModuleManager.jar" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib/patches"/>
         <copy file="${ext.dir}/patches/boot-JarClassLoader.jar" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/lib/patches"/>
+        -->
         <!-- AJ: End of Java 9 compatibility, copy boot-ModuleManager.jar, boot-JarClassLoader.jar patches -->
         
         <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
-        <copy file="${ext.dir}/patches/no-Customize-ToolbarConfiguration.jar"
-              todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/modules/patches/org-netbeans-core-windows"/>
+         <!-- JB: TODO: investigate if it is still necessary as we are using NB platform 12.0 -->
+        <!--
+        <copy file="${ext.dir}/patches/no-Customize-ToolbarConfiguration.jar" todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/platform/modules/patches/org-netbeans-core-windows"/>
+        -->
         <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
         
         <!-- Copied from suite.xml, just to be sure -->
@@ -218,7 +242,7 @@
     <target name="-updates-all">
         <taskdef name="xmltask" classname="com.oopsconsultancy.xmltask.ant.XmlTask">
             <classpath>
-                 <pathelement location="${basedir}/../ext/xmltask.jar"/>
+                <pathelement location="${basedir}/../ext/xmltask.jar"/>
             </classpath>
         </taskdef>
         

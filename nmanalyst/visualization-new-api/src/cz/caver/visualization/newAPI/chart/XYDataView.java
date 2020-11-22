@@ -24,7 +24,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class XYDataView extends XDataView implements IEditableVariableEventListener {
+public class XYDataView extends XDataView<IDataItem> implements IEditableVariableEventListener {
 
     /**
      * The property defining the range axis.
@@ -41,7 +41,7 @@ public class XYDataView extends XDataView implements IEditableVariableEventListe
      * @param range  the property defining the range axis
      */
     public XYDataView(@NonNull IDataSource<IDataItem> source, @NonNull IPropertyID domain, @NonNull IPropertyID range) {
-        super(source, domain);
+        super(source, domain, IDataItem.class);
 
         this.range.set(range);
 
@@ -69,119 +69,119 @@ public class XYDataView extends XDataView implements IEditableVariableEventListe
 //==============================================================================
 // DefaultDataView
 //==============================================================================
-    /**
-     * {@inheritDoc}
-     * <p>
-     * The method unfolds the data items if necessary.
-     */
-    @Override
-    protected Set<IDataItem> preprocess() {
-        Set<IDataItem> data = super.preprocess();
-        Set<IDataItem> unfolded = new HashSet<>();
-
-        Set<PropertyValue> unfoldedDomainValues = new HashSet<>();
-        Set<PropertyValue> unfoldedRangeValues = new HashSet<>();
-        Map<PropertyValue, Map<PropertyValue, ComposedDataItem>> items = new HashMap<>();
-
-        for (IDataItem item : data) {
-            if (item.hasProperty(domain.get()) && item.hasProperty(range.get())) { // take out the items that do not posses the required properties
-
-                PropertyValue domainValue = item.getPropertyValue(domain.get());
-                PropertyValue rangeValue = item.getPropertyValue(range.get());
-
-                unfoldedDomainValues.clear();
-                unfoldedRangeValues.clear();
-
-                if (domainValue instanceof ComposedValue) {
-                    unfoldedDomainValues.addAll(((ComposedValue) domainValue).values());
-                } else {
-                    unfoldedDomainValues.add(domainValue);
-                }
-                if (rangeValue instanceof ComposedValue) {
-                    unfoldedRangeValues.addAll(((ComposedValue) rangeValue).values());
-                } else {
-                    unfoldedRangeValues.add(rangeValue);
-                }
-
-                for (PropertyValue unfoldedDomainValue : unfoldedDomainValues) {
-                    for (PropertyValue unfoldedRangeValue : unfoldedRangeValues) {
-                        if (!items.containsKey(unfoldedDomainValue) || !items.get(unfoldedDomainValue).containsKey(unfoldedRangeValue)) {
-                            ComposedDataItem combination = new ComposedDataItem();
-                            combination.setPropertyValue(domain.get(), unfoldedDomainValue);
-                            combination.setPropertyValue(range.get(), unfoldedRangeValue);
-
-                            unfolded.add(combination);
-                            CodeUtils.putToMapOfHashMaps(items, unfoldedDomainValue, unfoldedRangeValue, combination);
-                        }
-                        items.get(unfoldedDomainValue).get(unfoldedRangeValue).compose(item);
-                    }
-                }
-            }
-        }
-
-        /*for (IDataItem item : data) {
-            if (item.hasProperty(domain.get()) && item.hasProperty(range.get())) { // take out the items that do not posses the required properties
-
-                List<IPropertyID> properties = new ArrayList<>();
-                if (item instanceof ComposedDataItem) {
-                    // Checks if the data has to be unfold along the domain property.
-                    if (item.getPropertyValue(domain.get()) instanceof ComposedValue) {
-                        properties.add(domain.get());
-                    }
-                    if (domain.get() != range.get()) {
-                        // Checks if the data has to be unfold along the range property.
-                        if (item.getPropertyValue(range.get()) instanceof ComposedValue) {
-                            properties.add(range.get());
-                        }
-                    }
-
-                    if (!properties.isEmpty()) {
-                        // Initiliazes all required values before computing all possible combinations.
-                        Map<IPropertyID, Integer> pointers = new HashMap<>(); // current combination pointers
-                        Map<IPropertyID, List<PropertyValue>> values = new HashMap<>();
-                        for (IPropertyID property : properties) {
-                            pointers.put(property, 0);
-                            values.put(property, new ArrayList<>());
-                            values.get(property).addAll(((ComposedValue) item.getPropertyValue(property)).values());
-                        }
-
-                        boolean done = false;
-                        while (!done) {
-                            ComposedDataItem combination = new ComposedDataItem();
-                            combination.compose(item);
-                            for (IPropertyID property : properties) {
-                                combination.setPropertyValue(property, values.get(property).get(pointers.get(property)));
-                            }
-
-                            int prop = 0;
-                            boolean increased = false;
-                            while (!increased) {
-                                IPropertyID property = properties.get(prop);
-                                if (pointers.get(property) + 1 == values.get(property).size()) {
-                                    pointers.put(property, 0);
-                                    prop++;
-                                } else {
-                                    pointers.put(property, pointers.get(property) + 1);
-                                    break;
-                                }
-                                if (prop == properties.size()) {
-                                    done = true;
-                                    break;
-                                }
-                            }
-                            unfolded.add(combination);
-                        }
-                    } else {
-                        unfolded.add(item);
-                    }
-                } else {
-                    unfolded.add(item);
-                }
-
-            }
-        }*/
-        return unfolded;
-    }
+//    /**
+//     * {@inheritDoc}
+//     * <p>
+//     * The method unfolds the data items if necessary.
+//     */
+//    @Override
+//    protected Set<IDataItem> preprocess() {
+//        Set<IDataItem> data = super.preprocess();
+//        Set<IDataItem> unfolded = new HashSet<>();
+//
+//        Set<PropertyValue> unfoldedDomainValues = new HashSet<>();
+//        Set<PropertyValue> unfoldedRangeValues = new HashSet<>();
+//        Map<PropertyValue, Map<PropertyValue, ComposedDataItem>> items = new HashMap<>();
+//
+//        for (IDataItem item : data) {
+//            if (item.hasProperty(domain.get()) && item.hasProperty(range.get())) { // take out the items that do not posses the required properties
+//
+//                PropertyValue domainValue = item.getPropertyValue(domain.get());
+//                PropertyValue rangeValue = item.getPropertyValue(range.get());
+//
+//                unfoldedDomainValues.clear();
+//                unfoldedRangeValues.clear();
+//
+//                if (domainValue instanceof ComposedValue) {
+//                    unfoldedDomainValues.addAll(((ComposedValue) domainValue).values());
+//                } else {
+//                    unfoldedDomainValues.add(domainValue);
+//                }
+//                if (rangeValue instanceof ComposedValue) {
+//                    unfoldedRangeValues.addAll(((ComposedValue) rangeValue).values());
+//                } else {
+//                    unfoldedRangeValues.add(rangeValue);
+//                }
+//
+//                for (PropertyValue unfoldedDomainValue : unfoldedDomainValues) {
+//                    for (PropertyValue unfoldedRangeValue : unfoldedRangeValues) {
+//                        if (!items.containsKey(unfoldedDomainValue) || !items.get(unfoldedDomainValue).containsKey(unfoldedRangeValue)) {
+//                            ComposedDataItem combination = new ComposedDataItem();
+//                            combination.setPropertyValue(domain.get(), unfoldedDomainValue);
+//                            combination.setPropertyValue(range.get(), unfoldedRangeValue);
+//
+//                            unfolded.add(combination);
+//                            CodeUtils.putToMapOfHashMaps(items, unfoldedDomainValue, unfoldedRangeValue, combination);
+//                        }
+//                        items.get(unfoldedDomainValue).get(unfoldedRangeValue).compose(item);
+//                    }
+//                }
+//            }
+//        }
+//
+//        /*for (IDataItem item : data) {
+//            if (item.hasProperty(domain.get()) && item.hasProperty(range.get())) { // take out the items that do not posses the required properties
+//
+//                List<IPropertyID> properties = new ArrayList<>();
+//                if (item instanceof ComposedDataItem) {
+//                    // Checks if the data has to be unfold along the domain property.
+//                    if (item.getPropertyValue(domain.get()) instanceof ComposedValue) {
+//                        properties.add(domain.get());
+//                    }
+//                    if (domain.get() != range.get()) {
+//                        // Checks if the data has to be unfold along the range property.
+//                        if (item.getPropertyValue(range.get()) instanceof ComposedValue) {
+//                            properties.add(range.get());
+//                        }
+//                    }
+//
+//                    if (!properties.isEmpty()) {
+//                        // Initiliazes all required values before computing all possible combinations.
+//                        Map<IPropertyID, Integer> pointers = new HashMap<>(); // current combination pointers
+//                        Map<IPropertyID, List<PropertyValue>> values = new HashMap<>();
+//                        for (IPropertyID property : properties) {
+//                            pointers.put(property, 0);
+//                            values.put(property, new ArrayList<>());
+//                            values.get(property).addAll(((ComposedValue) item.getPropertyValue(property)).values());
+//                        }
+//
+//                        boolean done = false;
+//                        while (!done) {
+//                            ComposedDataItem combination = new ComposedDataItem();
+//                            combination.compose(item);
+//                            for (IPropertyID property : properties) {
+//                                combination.setPropertyValue(property, values.get(property).get(pointers.get(property)));
+//                            }
+//
+//                            int prop = 0;
+//                            boolean increased = false;
+//                            while (!increased) {
+//                                IPropertyID property = properties.get(prop);
+//                                if (pointers.get(property) + 1 == values.get(property).size()) {
+//                                    pointers.put(property, 0);
+//                                    prop++;
+//                                } else {
+//                                    pointers.put(property, pointers.get(property) + 1);
+//                                    break;
+//                                }
+//                                if (prop == properties.size()) {
+//                                    done = true;
+//                                    break;
+//                                }
+//                            }
+//                            unfolded.add(combination);
+//                        }
+//                    } else {
+//                        unfolded.add(item);
+//                    }
+//                } else {
+//                    unfolded.add(item);
+//                }
+//
+//            }
+//        }*/
+//        return unfolded;
+//    }
 
 //==============================================================================
 // Getters & Setters

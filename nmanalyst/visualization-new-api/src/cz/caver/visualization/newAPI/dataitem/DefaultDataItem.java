@@ -95,10 +95,10 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     public void bindPropertyValue(IPropertyID property, Supplier<?> value) {
         setPropertyValue(property, new BindablePropertyValue(value));
     }
-
 //==============================================================================
 // IDataItem
 //==============================================================================
+
     /**
      * {@inheritDoc}
      * <p>
