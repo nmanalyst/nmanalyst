@@ -350,12 +350,20 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
     }
 
     private static void sort(List<TunnelSnapshot> list) {
-        Object[] a = list.toArray();
-        Arrays.sort(a);
+        TunnelSnapshot[] a = list.toArray(new TunnelSnapshot[list.size()]);
+        Arrays.sort(a, new SortbyId());
         ListIterator<TunnelSnapshot> i = list.listIterator();
         for (int j = 0; j < a.length; j++) {
             i.next();
             i.set((TunnelSnapshot) a[j]);
+        }
+    }
+
+    static class SortbyId implements Comparator<TunnelSnapshot> {
+
+        // Used for sorting in ascending order
+        public int compare(TunnelSnapshot a, TunnelSnapshot b) {
+            return a.getSnapshotId() - b.getSnapshotId();
         }
     }
 
