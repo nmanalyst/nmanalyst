@@ -358,9 +358,10 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         Map<ValueCombination, ComposedDataItem> items = new HashMap<>();
 
         for (IDataItem item : data) {
-            if (testFilters(item) && item.hasProperties(properties)) { // we process only the data items that pass the filters in the first place
-                //if (item.hasProperties(properties)) {
-                // extracts the property values from the data item
+             // We process only the data items that pass the filters in the first place.
+             // The item also has to posses all the required properties.
+            if (testFilters(item) && item.hasProperties(properties)) {
+                // Extracts the property values from the data item.
                 values.clear();
                 pointers.clear();
                 for (IPropertyID property : properties) {
@@ -374,9 +375,8 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                 }
 
                 boolean done = false;
-
                 while (!done) {
-                    // build a key
+                    // Builds a key.
                     ValueCombination combination = new ValueCombination();
                     for (IPropertyID property : properties) {
                         combination.put(property, values.get(property).get(pointers.get(property)));
@@ -388,7 +388,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                         validCombination = ((ComposedDataItem) item).isValueCombinationValid(combination);
                     }
 
-                    // Build the actual composed item if needed.
+                    // Builds the actual composed item if needed.
                     if (validCombination) {
                         if (!items.containsKey(combination)) {
                             ComposedDataItem composed = new ComposedDataItem();
@@ -440,7 +440,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
             if (!processed.contains(item)) {
                 processed.add(item);
 
-                if (testFilters(item)) { // we extract items only from data items that passes the filters
+                if (testFilters(item)) { // We extract items only from data items that passes the filters.
                     if (clazz.isInstance(item)) {
                         extracted.add((T) item);
                     }

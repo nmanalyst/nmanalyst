@@ -13,8 +13,6 @@ import java.util.List;
 import java.util.Map;
 import lombok.NonNull;
 import com.caversoft.log.Log;
-import cz.caver.visualization.newAPI.dataitem.IDataItem;
-import cz.caver.visualization.newAPI.dataview.IDataView;
 import cz.caver.visualization.newAPI.editable.EditableClassAdapter;
 import cz.caver.visualization.newAPI.editable.IEditableEventListener;
 import cz.caver.visualization.newAPI.editable.variables.IEditableVariable;
@@ -51,6 +49,11 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
 //==============================================================================
 // Constructors
 //==============================================================================
+    /**
+     * Constructs a new {@link DefaultLayout} with a specific name.
+     *
+     * @param name the name of the layout
+     */
     public DefaultLayout(String name) {
         super(name);
     }

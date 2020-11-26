@@ -58,8 +58,8 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      */
     @Override
     public T getView() {
-        ((DefaultDataView) view).updateFromSource();
-
+        // TODO remove after debug
+        //((DefaultDataView) view).updateFromSource();
         return this.view;
     }
 }

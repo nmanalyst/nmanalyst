@@ -3,7 +3,7 @@ package cz.caver.visualization.newAPI.gui.layout;
 import cz.caver.visualization.newAPI.gui.RenderArea;
 
 /**
- * The layout that it suitable for all basic charts. It provides support three hooks enabling to render axes and data.
+ * The layout that it suitable for all basic charts. The layout provides one hook (DATA_AREA) enabling to render the data.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -26,8 +26,8 @@ public class SimpleLayout extends DefaultLayout {
             RenderArea hookArea = new RenderArea(
                     available.getMinX(),
                     available.getMinY(),
-                    available.width,
-                    available.height
+                    available.getWidth(),
+                    available.getHeight()
             );
             return hookArea;
         });

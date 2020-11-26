@@ -14,6 +14,7 @@ import cz.caver.visualization.newAPI.renderer.shape.basic.BarMark;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.util.Collection;
+import javax.vecmath.Vector2f;
 import lombok.NonNull;
 
 /**
@@ -74,7 +75,7 @@ public class BarRenderer extends XYRenderer {
                     state.marks.add(mark);
 
                     mark.mapColorTo(colorBy.get());
-                    mark.mapSizeTo(new Dimension(width, height));
+                    mark.mapSizeTo(new Vector2f(width, height));
                     mark.translate(x, y);
                     mark.mapLabelTo(labelBy.get());
 

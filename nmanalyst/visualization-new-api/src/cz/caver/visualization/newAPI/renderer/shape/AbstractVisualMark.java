@@ -2,7 +2,6 @@ package cz.caver.visualization.newAPI.renderer.shape;
 
 import com.caversoft.color.Color;
 import cz.caver.visualization.newAPI.DefaultColors;
-import cz.caver.visualization.newAPI.dataitem.DefaultDataItem;
 import cz.caver.visualization.newAPI.dataitem.IDataItem;
 import cz.caver.visualization.newAPI.dataview.IDataView;
 import cz.caver.visualization.newAPI.gui.Cursor;
@@ -13,14 +12,15 @@ import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
 import cz.caver.visualization.newAPI.renderer.channel.ColorChannel;
 import cz.caver.visualization.newAPI.renderer.channel.LabelChannel;
 import cz.caver.visualization.newAPI.renderer.channel.SizeChannel;
-import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
 import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.List;
+import javax.vecmath.Vector2f;
 import lombok.NonNull;
 import org.openide.util.Exceptions;
 
@@ -69,7 +69,7 @@ public abstract class AbstractVisualMark {
     /**
      * The size channel.
      */
-    protected SizeChannel sizeBy = new SizeChannel(new Dimension(1, 1));
+    protected SizeChannel sizeBy = new SizeChannel(new Vector2f(1, 1));
     /**
      * The label channel.
      */
@@ -93,14 +93,17 @@ public abstract class AbstractVisualMark {
     /**
      * Renders this mark into a specified {@link Graphics2D} context.
      *
-     * @param g2d  the graphics context in which the mark should be rendered
-     * @param view the data view containing all data items
+     * @param g2d    the graphics context in which the mark should be rendered
+     * @param view   the data view containing all data items
+     * @param area   the area available for the mark
+     * @param state  the current render state
+     * @param cursor
      */
     public void paint(@NonNull Graphics2D g2d, @NonNull IDataView<IDataItem> view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         // Stores the current transformation.
         AffineTransform originalTransform = g2d.getTransform();
 
-        // Applies the color channel. This has to be done before appling the scaling.
+        // Applies the color channel.
         if (cursor.mark != null && cursor.mark.equals(this)) {
             g2d.setColor(DefaultColors.SHAPE_REMOVED.toColor());
         } else if (view.isSelected(item)) {
@@ -112,15 +115,12 @@ public abstract class AbstractVisualMark {
         // Applies the mark scaling.
         sizeBy.apply(this, view, g2d);
 
-        // Applies the mark transformation.
-        g2d.transform(transformation);
-
         // Renders the mark.
         for (RenderableShape shape : shapes) {
             shape.paint(g2d, transformation);
         }
 
-        // Applies the label visual channel.
+        // Reverts the mark scalling.
         sizeBy.revert(this, view, g2d);
 
         // Restores the previous transformation to remove the scaling.
@@ -128,14 +128,25 @@ public abstract class AbstractVisualMark {
 
         // Applies the mark transformation.
         g2d.transform(transformation);
-
         labelBy.apply(this, view, g2d);
-        // Restores the previous transformation.
 
+        // Restores the previous transformation.
         g2d.setTransform(originalTransform);
 
         // Registers the mark.
         state.marks.add(this);
+    }
+
+    /**
+     * Returns a transformation with all channels applied to it.
+     *
+     * @return the full transformation for this mark
+     */
+    private AffineTransform getFullTransformation() {
+        AffineTransform trans = new AffineTransform(transformation);
+        Vector2f scaling = sizeBy.getScalingFactor(this);
+        trans.scale(scaling.x, scaling.y);
+        return trans;
     }
 
     /**
@@ -147,6 +158,34 @@ public abstract class AbstractVisualMark {
      */
     protected void registerShape(@NonNull Shape shape, @NonNull RenderStyle style) {
         shapes.add(new RenderableShape(shape, style)); // stores the transformed shape
+    }
+
+    /**
+     * Tests if another visual mark intersects the boundary of this mark. The default implementation check again the
+     * collection of Java2D shapes stored in {@link #shapes} attributes of both visual marks.
+     *
+     * @param mark the other visual mark to test against
+     *
+     * @return {@code true} if this mark intersects the given selection shape; {@code false} otherwise}
+     */
+    public boolean intersects(@NonNull AbstractVisualMark mark) {
+        for (RenderableShape thisShape : shapes) {
+            Shape thisTransformed = getFullTransformation().createTransformedShape(thisShape.getShape());
+            for (RenderableShape otherShape : mark.shapes) {
+                Shape otherTransformed = mark.getFullTransformation().createTransformedShape(otherShape.getShape());
+                if (thisTransformed.getBounds().intersects(otherTransformed.getBounds())) {
+                    // We could move areaA above as we always only mutate the areaB shape. but  
+                    // However, we will get more perfomance this way since there is not going to be to many sub shapes anyway.
+                    Area areaA = new Area(thisTransformed);
+                    Area areaB = new Area(otherTransformed);
+                    areaB.intersect(areaA);
+                    if (!areaB.isEmpty()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -196,13 +235,6 @@ public abstract class AbstractVisualMark {
     }
 
     /**
-     * Updates the bounding box based on the current transformation.
-     */
-    private void updateBoundingShape() {
-        //setArea(transformation.createTransformedShape(notTransformedArea));
-    }
-
-    /**
      * Sets a new transformation for this visual mark.
      *
      * @param tranform the new transformation to be set
@@ -210,7 +242,6 @@ public abstract class AbstractVisualMark {
     public void setTransform(AffineTransform tranform) {
         transformation.setTransform(tranform);
         computeInverse();
-        updateBoundingShape();
     }
 
     /**
@@ -231,7 +262,6 @@ public abstract class AbstractVisualMark {
     public void translate(double tx, double ty) {
         transformation.translate(tx, ty);
         computeInverse();
-        updateBoundingShape();
     }
 
     /**
@@ -242,7 +272,6 @@ public abstract class AbstractVisualMark {
     public void rotate(double theta) {
         transformation.rotate(theta);
         computeInverse();
-        updateBoundingShape();
     }
 
     /**
@@ -255,7 +284,6 @@ public abstract class AbstractVisualMark {
     public void rotate(double theta, double x, double y) {
         transformation.rotate(theta, x, y);
         computeInverse();
-        updateBoundingShape();
     }
 
     /**
@@ -272,7 +300,14 @@ public abstract class AbstractVisualMark {
         }
         transformation.scale(sx, sy);
         computeInverse();
-        updateBoundingShape();
+    }
+
+    /**
+     * Resets the transform of this mark to identity.
+     */
+    public void resetTransform() {
+        transformation.setToIdentity();
+        inverse.setToIdentity();
     }
 
     /**
@@ -315,7 +350,7 @@ public abstract class AbstractVisualMark {
      */
     public void mapSizeTo(@NonNull IPropertyID property) {
         if (property == SpecialPropertyID.NONE) {
-            sizeBy = new SizeChannel(new Dimension(1, 1));
+            sizeBy = new SizeChannel(new Vector2f(1, 1));
         } else {
             sizeBy = new SizeChannel(property);
         }
@@ -326,7 +361,7 @@ public abstract class AbstractVisualMark {
      *
      * @param value the dimension that will be used when rendering the mark
      */
-    public void mapSizeTo(@NonNull Dimension value) {
+    public void mapSizeTo(@NonNull Vector2f value) {
         sizeBy = new SizeChannel(value);
     }
 
@@ -409,4 +444,5 @@ public abstract class AbstractVisualMark {
     public int hashCode() {
         return item.hashCode() + transformation.hashCode();
     }
+
 }

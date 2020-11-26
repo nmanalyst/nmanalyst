@@ -1,7 +1,5 @@
 package cz.caver.visualization.newAPI.editable.variables;
 
-import cz.caver.visualization.newAPI.editable.ui.AbstractVariableUI;
-import cz.caver.visualization.newAPI.editable.ui.LabeledVariableUI;
 import cz.caver.visualization.newAPI.editable.ui.SpinnerVariableUI;
 
 /**

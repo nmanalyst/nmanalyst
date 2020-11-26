@@ -38,7 +38,6 @@ public class RenderableShape {
      * that will be used when painting this shape.
      *
      * @param shape     the Java2D shape
-     * @param transform the transformation that should be applied to the shape
      * @param style     the render style
      */
     public RenderableShape(@NonNull Shape shape, @NonNull RenderStyle style) {
@@ -63,14 +62,14 @@ public class RenderableShape {
         transformed = transform.createTransformedShape(shape);
         switch (style) {
             case FILL:
-                g2d.fill(shape);
+                g2d.fill(transformed);
                 break;
             case DRAW:
-                g2d.draw(shape);
+                g2d.draw(transformed);
                 break;
             case FILL_WITH_OUTLINE:
-                g2d.fill(shape);
-                g2d.draw(shape);
+                g2d.fill(transformed);
+                g2d.draw(transformed);
                 break;
             default:
                 throw new UnsupportedOperationException("Unrecognized render style (" + style + ").");
