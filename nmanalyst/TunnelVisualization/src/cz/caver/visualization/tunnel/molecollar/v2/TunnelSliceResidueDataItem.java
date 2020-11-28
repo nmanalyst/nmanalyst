@@ -1,12 +1,7 @@
 package cz.caver.visualization.tunnel.molecollar.v2;
 
 import cz.caver.visualization.newAPI.dataitem.ComposedDataItem;
-import cz.caver.visualization.newAPI.dataitem.IDataItem;
 import cz.caver.visualization.newAPI.dataitem.molecule.ResidueDataItem;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
-import cz.caver.visualization.newAPI.properties.values.BindablePropertyValue;
-import cz.caver.visualization.newAPI.properties.values.PropertyValue;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
 
 /**

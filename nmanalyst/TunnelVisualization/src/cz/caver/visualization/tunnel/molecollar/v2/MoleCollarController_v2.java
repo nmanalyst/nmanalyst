@@ -1,6 +1,7 @@
 package cz.caver.visualization.tunnel.molecollar.v2;
 
 import com.caversoft.configuration.Configuration;
+import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
@@ -12,12 +13,15 @@ import cz.caver.visualization.newAPI.dataitem.molecule.ResidueDataItem;
 import cz.caver.visualization.newAPI.dataprovider.AbstractDataProvider;
 import cz.caver.visualization.tunnel.molecollar.VolumeComputation;
 import cz.caver.visualization.tunnel.options.TunnelVisualizationOptionsPanelController;
+import cz.visitlab.core.utils.collections.NestedHashMap;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +54,10 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      * The map of folders with precomputed volumes for each tunnel.
      */
     private final Map<Tunnel, File> folders = new HashMap<>();
+    /**
+     * The map of computed tunnel slices.
+     */
+    private final Map<Tunnel, Set<TunnelSliceDataItem>> slices = new HashMap<>(); // TODO clear on tunnel remove
 
 //==============================================================================
 // Factory
@@ -71,11 +79,189 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      */
     public MoleCollarController_v2() {
         super(Runtime.getRuntime().availableProcessors());
+
+        // Initializes the MarchingCubes on AWT thread as the async could result in unpredictable behavirour.
+        CubeConfiguration.initialize();
+    }
+
+//==============================================================================
+// IDataProvider
+//==============================================================================    
+    /**
+     * {@inheritDoc}
+     * <p>
+     * @throws IllegalStateException if the computation files to create directory for storing the volumes.
+     */
+    @Override
+    protected void compute(@NonNull MoleCollarArgs args) {
+        if (!folders.containsKey(args.getTunnel())) {
+            computeVolumes(args.getTunnel());
+        }
+        Set<TunnelSliceDataItem> items = computeCrossSections(args.getTunnel(), args.getPositions(), args.getNormals(), args.getResidues());
+        slices.put(args.getTunnel(), items);
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * Creates files with volumetric information for a specified tunnel and all its snapshots. The method splits the
+     * computation between all available processors.
+     *
+     * @param tunnel the tunnel for which the volume files should be generated
+     */
+    private void computeVolumes(@NonNull Tunnel tunnel) {
+        String caverDir = (String) Configuration.getDefault().getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+        File surfacesDir = new File(caverDir, SURFACES_DIR);
+
+        Calendar calendar = Calendar.getInstance();
+        String dateString = new SimpleDateFormat("yyyyddMMHHmmss").format(calendar.getTime());
+        File dir = new File(surfacesDir, dateString + '_' + tunnel.getStructure().getName());
+
+        if (!dir.mkdirs()) {
+            throw new IllegalStateException("Failed to create a directory (" + dir + ") for storing the volumes.");
+        }
+
+        int startFrame = 0;
+        int endFrame = tunnel.getStructure().getKeyframeCount() - 1;
+
+        // Dividies snapshots between processors.
+        int processors = Runtime.getRuntime().availableProcessors();
+        Map<Integer, ArrayList<TunnelSnapshot>> snapshotsPerProcessor = new HashMap<>();
+        tunnel.getTunnelSnapshots().forEach((ts) -> {
+            int frame = ts.getSnapshotId();
+            if (!(frame < startFrame || frame > endFrame)) {
+                // Assigns a tunnel snapshot to a processor.
+                int processor = frame % processors;
+                CodeUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, ts);
+            }
+        });
+
+        // Creates the individual tasks for each processor.
+        Set<VolumeComputation> computations = snapshotsPerProcessor.values().stream()
+                .map(snapshots -> {
+                    return new VolumeComputation(dir, tunnel, snapshots);
+                }).collect(Collectors.toSet());
+
+        String message = "Computing tunnel surfaces for " + tunnel.getTunnelSnapshotCount() + " snapshot(s) using " + snapshotsPerProcessor.size() + " processor(s).";
+
+        // Runs the volume computation on multiple processors.
+        try {
+            computeAsyncTask(message, computations).get();
+            folders.put(tunnel, dir);
+        } catch (InterruptedException ex) {
+            Exceptions.printStackTrace(ex);
+        } catch (ExecutionException ex) {
+            Exceptions.printStackTrace(ex);
+        }
+    }
+
+    /**
+     * Computes cross sections for a specified tunnel using sphere indices.
+     * <p>
+     * The method computes the normals and positions for each cutting plane using the tunnel sphere and specified sphere
+     * indices and calls {@link #computeCrossSections( Tunnel, Map, Map, Map)} method.
+     *
+     * @param tunnel   the tunnel for which the cross sections should be computed
+     * @param indices  the map of sphere indices for each snapshot
+     * @param residues the map of all residues that should be used for each snapshot (first key) and position (second
+     *                 key)
+     *
+     * @return the list of computed MoleCollar data items
+     */
+    private /*Promise<List<MoleCollarDataItem>>*/ Set<TunnelSliceDataItem> computeCrossSections(
+                    @NonNull Tunnel tunnel,
+                    @NonNull Map<Integer, Integer> indices,
+                    @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues) {
+
+        // Gets tunnel direction spheres from Application Settings.
+        int spheres = TunnelVisualizationOptionsPanelController.getTunnelDirectionSpheres();
+
+        // Computes the cutting plane normal and position for each snapshot.
+        Map<Integer, List<Point3f>> positions = new HashMap<>();
+        Map<Integer, List<Vector3f>> normals = new HashMap<>();
+        indices.keySet().forEach((snapshot) -> {
+            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(snapshot);
+
+            Point3f position = VecmathUtils.asPoint3f(ts.getSphere(indices.get(snapshot)));
+            Vector3f normal = TunnelUtils.tunnelDirection(ts, indices.get(snapshot), spheres);
+
+            positions.put(snapshot, Collections.singletonList(position));
+            normals.put(snapshot, Collections.singletonList(normal));
+        });
+
+        return computeCrossSections(tunnel, positions, normals, residues);
+    }
+
+    /**
+     * Computes cross sections for a given tunnel using custom cutting planes.
+     *
+     * @param tunnel    the tunnel for which the cross sections should be computed
+     *
+     * @param positions the map of cutting plane positions for each snapshot
+     * @param indices   the map of cutting plane normals for each snapshot
+     * @param residues  the map of all residues that should be used for each snapshot (first key) and position (second
+     *                  key)
+     *
+     * @return the list of computed MoleCollar data items
+     */
+    private /*Promise<List<MoleCollarDataItem>>*/ Set<TunnelSliceDataItem> computeCrossSections(
+                    @NonNull Tunnel tunnel,
+                    @NonNull Map<Integer, List<Point3f>> positions,
+                    @NonNull Map<Integer, List<Vector3f>> normals,
+                    @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues
+            ) {
+
+        // init visualization with empty dataset
+        //MoleCollarDataset dataset = new MoleCollarDataset();
+        //setDataset(TunnelDataType.MC, dataset);
+        Map<Integer, File> volumes = getVolumeFiles(tunnel);
+
+        // Computes a common up dir vector.
+        Set<Vector3f> allNormals = normals.values().stream().collect(HashSet::new, Set::addAll, Set::addAll);
+        Vector3f dirUp = computeCommonDir(allNormals);
+
+        // Dividies snapshots between processors.
+        int processors = Runtime.getRuntime().availableProcessors();
+        Map<Integer, ArrayList<Integer>> snapshotsPerProcessor = new HashMap<>(processors);
+        positions.keySet().stream()
+                .forEach((snapshot) -> {
+                    int processor = snapshot % processors;
+                    CodeUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, snapshot);
+                });
+
+        // Creates the individual tasks for each processor.
+        Set<ContourComputationTask> computations = snapshotsPerProcessor.values().stream()
+                .map(snapshots -> {
+                    ContourComputationTask cc = new ContourComputationTask(tunnel, snapshots, positions, normals, dirUp, residues, volumes);
+                    // add chunk listeners
+                    cc.addChunkListener(this::addContours);
+                    return cc;
+                })
+                .collect(Collectors.toSet());
+
+        // Runs the contour computation on multiple processors.
+        Set<TunnelSliceDataItem> result = null;
+        try {
+            // Computes cross-sections.
+            result = computeAsyncTask(
+                    "Computing cross-section for " + positions.keySet().size() + " snapshots.", computations)
+                    .thenApply(all -> {
+                        return all.stream()
+                                .flatMap(Collection::stream)
+                                .collect(Collectors.toSet());
+                    }).get();
+        } catch (InterruptedException | ExecutionException ex) {
+            Exceptions.printStackTrace(ex);
+        }
+
+        // Makes sure that we do not return null.
+        if (result == null) {
+            return new HashSet<>();
+        }
+        return result;
+    }
+
     /**
      * Computes a common up-vector for a set of vectors.
      *
@@ -83,8 +269,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      *
      * @return the common up-vector
      */
-    private Vector3f computeCommonDir(Collection<Vector3f> vectors) {
-        // Computes a common up dir vector.
+    private Vector3f computeCommonDir(@NonNull Collection<Vector3f> vectors) {
         BoundingCone bc = new BoundingCone(vectors);
         Vector3f commonDir = Tools.toVector3f(bc.getCone());
         Vector3f dirUp = new Vector3f(0f, 1f, 0f);
@@ -99,108 +284,19 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
     }
 
     /**
-     * Computes MoleCollar cross sections for a given tunnel.
-     *
-     * @param tunnel   the tunnel for which the cross sections should be computed
-     * @param residues the map of all residues that should be used in computation
-     * @param indices  the list of sphere indices for each keyframe
-     *
-     * @return the list of computed MoleCollar data items
-     */
-    private /*Promise<List<MoleCollarDataItem>>*/ List<MoleCollarDataItem_v2> computeCrossSections(
-                    @NonNull Tunnel tunnel,
-                    @NonNull Map<Integer, Set<ResidueDataItem>> residues,
-                    @NonNull Map<Integer, Integer> indices) {
-
-        Map<Integer, Point3f> positions = new HashMap<>();
-        Map<Integer, Vector3f> normals = new HashMap<>();
-
-        // init visualization with empty dataset
-        //MoleCollarDataset dataset = new MoleCollarDataset();
-        //setDataset(TunnelDataType.MC, dataset);
-        // Initializes the MarchingCubes on AWT thread as the async could result in unpredictable behavirour.
-        CubeConfiguration.initialize();
-
-        Map<Integer, File> volumes = getVolumeFiles(tunnel);
-
-        // Skips keyframes that we do not have a volume for.
-        List<Integer> keyframes = new ArrayList<>();
-        indices.keySet().stream().
-                filter((keyframe) -> (volumes.containsKey(keyframe))).
-                forEachOrdered((keyframe) -> {
-                    keyframes.add(keyframe);
-                });
-
-        // Get tunnel direction spheres from Application Settings
-        int spheres = TunnelVisualizationOptionsPanelController.getTunnelDirectionSpheres();
-
-        // Computes the cutting plane normal for each keyframe.
-        keyframes.forEach((keyframe) -> {
-            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(keyframe);
-            Vector3f dir = TunnelUtils.tunnelDirection(ts, indices.get(keyframe), spheres);
-            normals.put(keyframe, dir);
-            positions.put(keyframe, VecmathUtils.asPoint3f(ts.getSphere(indices.get(keyframe))));
-        });
-
-        // Computes a common up dir vector.
-        Vector3f dirUp = computeCommonDir(normals.values());
-
-        // Setups parallel computation of cross-sections.
-        int processors = Runtime.getRuntime().availableProcessors();
-        List<List<Integer>> keyframesPerProcessor = new ArrayList<>(processors);
-        for (int i = 0; i < processors; i++) {
-            keyframesPerProcessor.add(new ArrayList<>());
-        }
-
-        // Assigns a keyframe to a processor.
-        keyframes.stream().forEach((keyframe) -> {
-            int processor = keyframe % processors;
-            keyframesPerProcessor.get(processor).add(keyframe);
-        });
-
-        // Creates the individual tasks for each processor.
-        List<ContourComputation_v2> computations = keyframesPerProcessor.stream()
-                .map(kfs -> {
-                    ContourComputation_v2 cc = new ContourComputation_v2(kfs, tunnel, positions, dirUp, residues, normals);
-                    // add chunk listeners
-                    //cc.addChunkListener(this::addContours);
-                    return cc;
-                }).collect(Collectors.toList());
-
-        // Runs the computation on multiple processors.
-        List<MoleCollarDataItem_v2> list = null;
-        try {
-            // Computes cross-sections.
-            list = computeAsyncTask(
-                    "Computing cross-section for " + keyframes.size() + " snapshots.", computations)
-                    .thenApply(all -> {
-                        return all.stream()
-                                .flatMap(Collection::stream)
-                                .collect(Collectors.toList());
-                    }).get();
-        } catch (InterruptedException | ExecutionException ex) {
-            Exceptions.printStackTrace(ex);
-        }
-
-        // Makes sure that we do not return null.
-        if (list == null) {
-            return new ArrayList<>();
-        }
-        return list;
-    }
-
-    /**
      * Loads and returns the pre-computed volumes files for a given tunnel.
      *
      * @param tunnel the tunnel
+     *
+     * @return the map of volume files for each snapshot
      */
-    private HashMap<Integer, File> getVolumeFiles(Tunnel tunnel) {
+    private HashMap<Integer, File> getVolumeFiles(@NonNull Tunnel tunnel) {
         HashMap<Integer, File> files = new HashMap<>();
         for (File file : folders.get(tunnel).listFiles()) {
             if (!file.isDirectory()) {
                 String[] parts = file.getName().split("_");
-                int keyframe = Integer.parseInt(FilenameUtils.removeExtension(parts[parts.length - 1]));
-                files.put(keyframe, file);
+                int snapshot = Integer.parseInt(FilenameUtils.removeExtension(parts[parts.length - 1]));
+                files.put(snapshot, file);
             }
         }
         return files;
@@ -211,7 +307,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      *
      * @param contours the contours to be added
      */
-    private void addContours(List<MoleCollarDataItem_v2> contours) {
+    private void addContours(@NonNull List<TunnelSliceDataItem> item) {
         // TODO coallesce events, do this in a similar way as requestRefresh is done
         //EventQueue.invokeLater(() -> {
         //    this.<MoleCollarDataset>getDataset(TunnelDataType.MC).addDataItems(contours);
@@ -219,64 +315,18 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
     }
 
 //==============================================================================
-// IDataProvider
-//==============================================================================    
+// Getters & Setters
+//==============================================================================
     /**
-     * {@inheritDoc}
-     * <p>
-     * @throws IllegalStateException if the computation files to create directory for storing the volumes.
+     * Returns computed tunnel slices for a specified tunnel.
+     *
+     * @param tunnel the tunnel for which the slices are requested
      */
-    @Override
-    protected void compute(MoleCollarArgs args) {
-        if (!folders.containsKey(args.getTunnel())) {
-            String caverDir = (String) Configuration.getDefault().getParameter(Configuration.PARAM_CAVER_HOME_DIR);
-            File surfacesDir = new File(caverDir, SURFACES_DIR);
-
-            Calendar calendar = Calendar.getInstance();
-            String dateString = new SimpleDateFormat("yyyyddMMHHmmss").format(calendar.getTime());
-            File dir = new File(surfacesDir, dateString + '_' + args.getTunnel().getStructure().getName());
-
-            if (!dir.mkdirs()) {
-                throw new IllegalStateException("Failed to create a directory (" + dir + ") for storing the volumes.");
-            }
-
-            int startFrame = 0;
-            int endFrame = args.getTunnel().getStructure().getKeyframeCount() - 1;
-
-            // Setups parallel computation.
-            int processors = Runtime.getRuntime().availableProcessors();
-
-            List<List<TunnelSnapshot>> processorSnapshots = new ArrayList<>(processors);
-            for (int i = 0; i < processors; i++) {
-                processorSnapshots.add(new ArrayList<>());
-            }
-
-            args.getTunnel().getTunnelSnapshots().forEach((ts) -> {
-                int frame = ts.getSnapshotId();
-                if (!(frame < startFrame || frame > endFrame)) {
-                    // Assigns a tunnel snapshot to a processor.
-                    int processor = frame % processors;
-                    processorSnapshots.get(processor).add(ts);
-                }
-            });
-
-            Set<VolumeComputation> computations = processorSnapshots.stream()
-                    .map(tss -> new VolumeComputation(dir, args.getTunnel(), tss))
-                    .collect(Collectors.toSet());
-
-            String message = "Computing tunnel surfaces for " + args.getTunnel().getTunnelSnapshotCount() + " snapshots.";
-
-            try {
-                computeAsyncTask(message, computations).get();
-            } catch (InterruptedException ex) {
-                Exceptions.printStackTrace(ex);
-            } catch (ExecutionException ex) {
-                Exceptions.printStackTrace(ex);
-            }
-        } else {
-            // volumes are already computed
-            //List<MoleCollarDataItem_v2> items = computeCrossSections(args.getTunnel(), args.getResidues(), args.getIndices());
+    public Set<TunnelSliceDataItem> getSlices(@NonNull Tunnel tunnel) {
+        if (!slices.containsKey(tunnel)) {
+            return Collections.EMPTY_SET;
         }
+        return slices.get(tunnel);
     }
 
 //==============================================================================
@@ -292,7 +342,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //     */
 //    private static final String SURFACES_DIR = "tunnel_surfaces";
 //    /**
-//     * The map with stored volume files for each keyframe for the current tunnel.
+//     * The map with stored volume files for each snapshot for the current tunnel.
 //     */
 //    //private final SortedMap<Integer, Volume> volumes = new TreeMap<>();
 //    private final SortedMap<Integer, File> volumes = new TreeMap<>();
@@ -305,11 +355,11 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //     */
 //    private final Set<GenericProperty> contourProperties = new HashSet<>();
 //    /**
-//     * The map of cutting plane positions for each keyframe.
+//     * The map of cutting plane positions for each snapshot.
 //     */
 //    private final Map<Integer, Point3f> positions = new HashMap<>();
 //    /**
-//     * The map of cutting plane normals for each keyframe.
+//     * The map of cutting plane normals for each snapshot.
 //     */
 //    private final Map<Integer, Vector3f> normals = new HashMap<>();
 //    /**
@@ -344,13 +394,13 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //    }
 //
 //    /**
-//     * Stores a new volume for the given keyframe.
+//     * Stores a new volume for the given snapshot.
 //     *
-//     * @param keyframe the associated keyframe
+//     * @param snapshot the associated snapshot
 //     * @param volume   the new volume to store
 //     */
-////    public void addVolume(int keyframe, Volume volume) {
-////        volumes.put(keyframe, volume);
+////    public void addVolume(int snapshot, Volume volume) {
+////        volumes.put(snapshot, volume);
 ////    }
 //    /**
 //     * Sets a folder as a source for tunnel volumes.
@@ -378,8 +428,8 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //     * Computes data for MoleCollar visualization on a separate thread.
 //     *
 //     * @param tunnel              the corresponding tunnel
-//     * @param precomputedResidues the map of precomputed residues for each keyframe
-//     * @param sphereIndices       the map of sphere indices (i.e., place where to cut) for each keyframe
+//     * @param precomputedResidues the map of precomputed residues for each snapshot
+//     * @param sphereIndices       the map of sphere indices (i.e., place where to cut) for each snapshot
 //     *
 //     * @throws IOException when making of {CAVER_HOME}/tunnel_surfaces dir failed
 //     */
@@ -465,8 +515,8 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //        for (File file : folders.get(tunnel).listFiles()) {
 //            if (!file.isDirectory()) {
 //                String[] parts = file.getName().split("_");
-//                int keyframe = Integer.parseInt(FilenameUtils.removeExtension(parts[parts.length - 1]));
-//                volumes.put(keyframe, file);
+//                int snapshot = Integer.parseInt(FilenameUtils.removeExtension(parts[parts.length - 1]));
+//                volumes.put(snapshot, file);
 //            }
 //        }
 //    }
@@ -477,7 +527,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //     * @param ph                  the progress handle that will be updated in order to inform user about current status
 //     * @param tunnel              the tunnel for which the cross sections should be computed
 //     * @param precomputedResidues a map of all residues that should be used in visualization
-//     * @param sphereIndices       the list of sphereIndices for each keyframe
+//     * @param sphereIndices       the list of sphereIndices for each snapshot
 //     *
 //     * @return the list of computed MoleCollar data items
 //     */
@@ -499,23 +549,23 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //        // AJ: no more need to do it async (setVolumeFiles = fast, other is async)
 //        setVolumeFiles(tunnel);
 //
-//        // Skips keyframes that we do not have a volume for.
-//        List<Integer> keyframes = new ArrayList<>();
+//        // Skips snapshots that we do not have a volume for.
+//        List<Integer> snapshots = new ArrayList<>();
 //        sphereIndices.keySet().stream().
-//                filter((keyframe) -> (volumes.containsKey(keyframe))).
-//                forEachOrdered((keyframe) -> {
-//                    keyframes.add(keyframe);
+//                filter((snapshot) -> (volumes.containsKey(snapshot))).
+//                forEachOrdered((snapshot) -> {
+//                    snapshots.add(snapshot);
 //                });
 //
 //        // Get tunnel direction spheres from Application Settings
 //        int spheres = TunnelVisualizationOptionsPanelController.getTunnelDirectionSpheres();
 //
-//        // Computes the cutting plane normal for each keyframe.
-//        keyframes.forEach((keyframe) -> {
-//            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(keyframe);
-//            Vector3f dir = TunnelUtils.tunnelDirection(ts, sphereIndices.get(keyframe), spheres);
-//            normals.put(keyframe, dir);
-//            positions.put(keyframe, VecmathUtils.asPoint3f(ts.getSphere(sphereIndices.get(keyframe))));
+//        // Computes the cutting plane normal for each snapshot.
+//        snapshots.forEach((snapshot) -> {
+//            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(snapshot);
+//            Vector3f dir = TunnelUtils.tunnelDirection(ts, sphereIndices.get(snapshot), spheres);
+//            normals.put(snapshot, dir);
+//            positions.put(snapshot, VecmathUtils.asPoint3f(ts.getSphere(sphereIndices.get(snapshot))));
 //        });
 //
 //        // Computes a common up dir vector.
@@ -532,19 +582,19 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //
 //        // Setups parallel computation of cross-sections.
 //        int processors = Runtime.getRuntime().availableProcessors();
-//        List<List<Integer>> keyframesPerProcessor = new ArrayList<>(processors);
+//        List<List<Integer>> snapshotsPerProcessor = new ArrayList<>(processors);
 //        for (int i = 0; i < processors; i++) {
-//            keyframesPerProcessor.add(new ArrayList<>());
+//            snapshotsPerProcessor.add(new ArrayList<>());
 //        }
 //
-//        // Assigns a keyframe to a processor.
-//        keyframes.stream().forEach((keyframe) -> {
-//            int processor = keyframe % processors;
-//            keyframesPerProcessor.get(processor).add(keyframe);
+//        // Assigns a snapshot to a processor.
+//        snapshots.stream().forEach((snapshot) -> {
+//            int processor = snapshot % processors;
+//            snapshotsPerProcessor.get(processor).add(snapshot);
 //        });
 //
 //        // Creates the individual tasks for each processor.
-//        List<ContourComputation> computations = keyframesPerProcessor.stream()
+//        List<ContourComputation> computations = snapshotsPerProcessor.stream()
 //                .map(kfs -> {
 //                    ContourComputation cc = new ContourComputation(kfs, tunnel, positions, dirUp,
 //                            precomputedResidues, normals);
@@ -555,7 +605,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //
 //        // Computes cross-sections.
 //        Promise<List<MoleCollarDataItem>> promise = computeAsyncTask(
-//                "Computing cross-section for " + keyframes.size() + " snapshots.", computations)
+//                "Computing cross-section for " + snapshots.size() + " snapshots.", computations)
 //                .thenApply(all -> {
 //                    return all.stream()
 //                            .flatMap(Collection::stream)
@@ -621,7 +671,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //
 //            Structure structure = getStructure(dataset);
 //
-//            int keyframe = 0;
+//            int snapshot = 0;
 //            if (structure.isDynamic()) {
 //                int current = structure.getCurrentKeyFrameSafe();
 //                // find nearest tunnel snapshot
@@ -642,7 +692,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //
 //                DynamicsController dc = Lookup.getDefault().lookup(DynamicsController.class);
 //
-//                // update structure's keyframe
+//                // update structure's snapshot
 //                int nearest = tunnel.getTunnelSnapshotByIndex(minIdx).getSnapshotId();
 //                if (structure.equals(dc.getStructure())) {
 //                    // structure is active in DynamicsController, use it
@@ -651,10 +701,10 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //                    structure.setCurrentFrame(nearest);
 //                }
 //
-//                keyframe = nearest;
+//                snapshot = nearest;
 //            }
 //
-//            updateClipPlane(keyframe, oldEnabled == false);
+//            updateClipPlane(snapshot, oldEnabled == false);
 //        } else {
 //            if (clipPlane != null) {
 //                clipPlane.setVisible(false);
@@ -695,11 +745,11 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //
 //    /**
 //     * Constructs a clip plane in 3D corresponding to the cutting planed used for computing MoleCollar visualization a
-//     * specified keyframe.
+//     * specified snapshot.
 //     *
-//     * @param keyframe the keyframe.
+//     * @param snapshot the snapshot.
 //     */
-//    private void updateClipPlane(int keyframe, boolean updateImage) {
+//    private void updateClipPlane(int snapshot, boolean updateImage) {
 //        MoleCollarDataset dataset = getFirstDataset();
 //
 //        if (dataset != null && !dataset.isEmpty()) {
@@ -709,7 +759,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //
 //            Structure structure = getStructure(dataset);
 //
-//            if (!positions.containsKey(keyframe) || !normals.containsKey(keyframe)) {
+//            if (!positions.containsKey(snapshot) || !normals.containsKey(snapshot)) {
 //                if (clipPlane != null
 //                        && cpm.getStructureClipPlanes(structure).contains(clipPlane)) {
 //                    // hide clip plane
@@ -728,8 +778,8 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //            // TODO zoom to clip plane
 //            CenteringUtils.center(new Point3f(), 17.5f); // AJ: introduce setting or a constant is enough?
 //
-//            Point3f pos = positions.get(keyframe);
-//            Vector3f dir = normals.get(keyframe);
+//            Point3f pos = positions.get(snapshot);
+//            Vector3f dir = normals.get(snapshot);
 //            Vector3f translation = new Vector3f(pos);
 //            translation.negate();
 //            rs.setCenteringTranslation(translation); // puts bottleneck as a center of the structure

@@ -5,14 +5,13 @@ import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.caverapi.caver2.importexport.PDBImporter;
 import com.caversoft.caverapi.caver2.importexport.PyMolImporter;
 import com.caversoft.caverapi.caver2.importexport.TXTImporter;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.tunnel.controller.TunnelController;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import org.netbeans.api.annotations.common.NonNull;
+import lombok.NonNull;
 import org.openide.util.Lookup;
 
 /**
@@ -24,46 +23,37 @@ import org.openide.util.Lookup;
 public class TunnelImporter {
 
     /**
-     * Imports a tunnel from the given file.
+     * Imports a tunnel from a specified file.
      *
-     * @param file the file that contains the tunnel data
+     * @param file      the file that contains the tunnel data
      * @param structure the structure to which the tunnel will be assigned
-     * 
+     *
      * @return the list of loaded tunnels
-     * 
-     * @throws IllegalArgumentException if the {@code file} or
-     *   {@code sctructure} is {@code null}
-     * @throws Exception if the PDB code stored in the file is
-     *   different from the corresponding structure or is entirely missing
+     *
+     * @throws Exception                if the PDB code stored in the file is different from the corresponding structure
+     *                                  or is entirely missing
      */
     public static @NonNull
     List<Tunnel> importTunnel(@NonNull File file, @NonNull Structure structure)
             throws IllegalArgumentException, FileNotFoundException, IOException, Exception {
-        
-        CodeUtils.requireNonNull(file, "file");
-        
-        return importTunnels(new File[] { file }, structure);
+
+        return importTunnels(new File[]{file}, structure);
     }
 
     /**
      * Imports multiple tunnels from multiple files.
      *
-     * @param files the list of files containing the tunnel data
+     * @param files     the list of files containing the tunnel data
      * @param structure the structure to which the tunnel will be assigned
-     * 
+     *
      * @return the list of loaded tunnels
-     * 
-     * @throws IllegalArgumentException if the {@code files} or
-     *   {@code sctructure} is {@code null}
-     * @throws Exception if the PDB code stored in the file is
-     *   different from the corresponding structure or is entirely missing
+     *
+     * @throws Exception                if the PDB code stored in the file is different from the corresponding structure
+     *                                  or is entirely missing
      */
     public static @NonNull
     List<Tunnel> importTunnels(@NonNull File[] files, @NonNull Structure structure)
             throws IllegalArgumentException, FileNotFoundException, IOException, Exception {
-        
-        CodeUtils.requireNonNull(files, "files");
-        CodeUtils.requireNonNull(structure, "structure");
 
         TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
         List<Tunnel> result = new ArrayList<>();
@@ -97,8 +87,7 @@ public class TunnelImporter {
                 result.add(tunnel);
             }
         }
-        
+
         return result;
     }
-
 }

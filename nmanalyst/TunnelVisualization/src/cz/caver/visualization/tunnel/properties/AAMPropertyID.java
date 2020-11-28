@@ -19,5 +19,6 @@ public enum AAMPropertyID implements IPropertyID {
     @XStreamAlias("TUNNEL_LENGTH")       TUNNEL_LENGTH,
     @XStreamAlias("TUNNEL_MAXRADIUS")    TUNNEL_MAXRADIUS,
     @XStreamAlias("TUNNEL_ID")           TUNNEL_ID,
+    @XStreamAlias("TUNNEL_SLICE_ID")     TUNNEL_SLICE_ID,
     @XStreamAlias("TUNNEL_SLICE_RADIUS") TUNNEL_SLICE_RADIUS,
 }

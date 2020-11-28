@@ -12,6 +12,7 @@ import com.vividsolutions.jts.simplify.DouglasPeuckerSimplifier;
 import cz.caver.asymmetric.crosssection.Volume;
 import cz.caver.core.controller.ListenableCallable;
 import cz.caver.visualization.newAPI.dataitem.molecule.ResidueDataItem;
+import cz.visitlab.core.utils.collections.NestedHashMap;
 import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.io.File;
@@ -21,8 +22,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
-import java.util.TreeMap;
 import javax.vecmath.Matrix3f;
 import javax.vecmath.Point2d;
 import javax.vecmath.Point3f;
@@ -34,12 +33,13 @@ import org.apache.commons.lang3.mutable.MutableFloat;
 import org.apache.commons.lang3.mutable.MutableInt;
 
 /**
- * A helper class for computation of contours.
+ * A task for computation of tunnel slice data items with contours. The task is designed such that it enables to run
+ * multiple computation in parallel.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
-public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem_v2> {
+public class ContourComputationTask extends ListenableCallable<TunnelSliceDataItem> {
 
 //==============================================================================
 // Variables
@@ -47,36 +47,35 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
     /**
      * Log.
      */
-    private Log log = new Log(ContourComputation_v2.class);
-    /**
-     * The list of keyframes that should be evaluated by this runnable.
-     */
-    private final List<Integer> keyframes;
+    private Log log = new Log(ContourComputationTask.class);
     /**
      * The tunnel for which the contours should be computed.
      */
     private final Tunnel tunnel;
     /**
-     * The precomputed center for cutting plane for each keyframe.
+     * The list of snapshots that should be evaluated.
      */
-    private final Map<Integer, Point3f> positions;
+    private final List<Integer> snapshots;
     /**
-     * The common up vector.
+     * The map with (multiple) positions of the cutting plane for each snapshot
+     */
+    private final Map<Integer, List<Point3f>> positions;
+    /**
+     * The map of with (multiple) normals of the cutting plane for each snapshot
+     */
+    private final Map<Integer, List<Vector3f>> normals;
+    /**
+     * The common up vector for all computations.
      */
     private final Vector3f dirUp;
     /**
-     * The precomputed tunnel lining residues for each keyframe.
+     * The set of tunnel lining residues for each snapshot (first key) and position (second key).
      */
-    private final Map<Integer, Set<ResidueDataItem>> residues;
+    private final NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues;
     /**
-     * The precomputed cutting plane normals for each keyframe.
+     * The the map with files containing tunnel volumes for each snapshot.
      */
-    private final Map<Integer, Vector3f> normals;
-     /**
-     * The map with stored volume files for each keyframe for the current
-     * tunnel.
-     */
-    private final SortedMap<Integer, File> volumes = new TreeMap<>();
+    private final Map<Integer, File> volumes;
     /**
      * Lock that is used to sync access to angles in TunnelLiningResidue DI.
      */
@@ -86,31 +85,35 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ContourComputation_v2} for specified parameters.
+     * Constructs a new {@link ContourComputation_v2} for specified parameters. The tasks is capable of computing
+     * multiple positions along the tunnel per snapshots but these are computed in serial manner.
      *
-     * @param keyframes the list of keyframes that should be evaluated by this runnable
      * @param tunnel    the tunnel for which the contours should be computed
-     * @param positions the precomputed center for cutting plane for each keyframe
-     * @param dirUp     the common up vector
-     * @param residue   the precomputed tunnel lining residues for each keyframe
-     * @param normals   the precomputed cutting plane normals for each keyframe
+     * @param snapshots the list of snapshots that should be evaluated
+     * @param positions the map of with (multiple) positions of the cutting plane for each snapshot
+     * @param normals   the map of with (multiple) normals of the cutting plane for each snapshot
+     * @param dirUp     the common up vector all computations
+     * @param residues  the set of tunnel lining residues for each snapshot (first key) and position (second key)
+     * @param volumes   the map with files containing volumes for the specified tunnel for each snapshot
+     *
      */
-    public ContourComputation_v2(
-            @NonNull List<Integer> keyframes,
+    public ContourComputationTask(
             @NonNull Tunnel tunnel,
-            @NonNull Map<Integer, Point3f> positions,
+            @NonNull List<Integer> snapshots,
+            @NonNull Map<Integer, List<Point3f>> positions,
+            @NonNull Map<Integer, List<Vector3f>> normals,
             @NonNull Vector3f dirUp,
-            @NonNull Map<Integer, Set<ResidueDataItem>> residue,
-            @NonNull Map<Integer, Vector3f> normals) {
-
-        super(keyframes.size());
-
-        this.keyframes = keyframes;
+            @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues,
+            @NonNull Map<Integer, File> volumes
+    ) {
+        super(snapshots.size());
         this.tunnel = tunnel;
+        this.snapshots = snapshots;
         this.positions = positions;
-        this.dirUp = dirUp;
-        this.residues = residue;
         this.normals = normals;
+        this.dirUp = dirUp;
+        this.residues = residues;
+        this.volumes = volumes;
     }
 
     /**
@@ -119,72 +122,71 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
      * When invoked it computes the MoleCollar data items.
      */
     @Override
-    public List<MoleCollarDataItem_v2> call() throws Exception {
-        List<MoleCollarDataItem_v2> items = new ArrayList<>();
+    public List<TunnelSliceDataItem> call() throws Exception {
+        List<TunnelSliceDataItem> items = new ArrayList<>();
 
-        for (Integer keyframe : keyframes) {
+        for (Integer snapshot : snapshots) {
             // Checks for cancellation.
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
 
-            // Loads a volume from the file.
-            Volume volume = null;
-            try {
-                if (volumes.get(keyframe) != null) {
-                    volume = Volume.load(volumes.get(keyframe));
-                }
-            } catch (IOException ex) {
-                log.error(String.format("Failed to load surface of %s for snapshot %s", tunnel.getName(), keyframe), ex);
-            }
-
-            // AJ: it CAN happen that volume == null
-            // by IOException or simply by not having volume file for keyframe
-            if (volume == null) {
-                log.warn(String.format("Skipping keyframe %s. Surface not available", keyframe));
+            // Checks if the positions and normals were correctly defined.
+            if (positions.get(snapshot).size() != normals.get(snapshot).size()) {
+                log.error(String.format("Skipping snapshot %s. The amount of positions and normals was different.", snapshot));
                 continue;
             }
 
-            // TunnelSnapshot ts = tunnel.getTunnelSnapshotById(keyframe);
-            Vector3f dir = normals.get(keyframe);
+            // Loads a volume from the file.
+            Volume volume = null;
+            try {
+                if (volumes.get(snapshot) != null) {
+                    volume = Volume.load(volumes.get(snapshot));
+                }
+            } catch (IOException ex) {
+                log.error(String.format("Failed to load surface of %s for snapshot %s.", tunnel.getName(), snapshot), ex);
+            }
 
-            computeResiduesAngles(residues.get(keyframe), keyframe, dir, dirUp, positions.get(keyframe));
-            MoleCollarDataItem_v2 item = computeContour(tunnel, keyframe, volume, positions.get(keyframe), dir, dirUp, residues.get(keyframe));
-            if (item != null) {
-                // AJ: What can happen here? Could you please comment on that JB?
-                // JB: The 'computeContour' can return null in case that there is no contour found.
+            // It can happen that volume is null, e.g., an IOException can be trown or we simply do not have the volume file for the snapshot.
+            if (volume == null) {
+                log.warn(String.format("Skipping snapshot %s. Surface not available.", snapshot));
+                continue;
+            }
+
+            // Computes contour for each requested position along the tunnel.
+            for (int index = 0; index < positions.get(snapshot).size(); index++) {
+                Vector3f normal = normals.get(snapshot).get(index);
+                Point3f position = positions.get(snapshot).get(index);
+
+                computeResiduesAngles(residues.get(snapshot, index), snapshot, normal, dirUp, position);
+                
+                TunnelSliceDataItem item = computeContour(snapshot, index, volume, position, normal, dirUp, residues.get(snapshot, index));
                 items.add(item);
-            }
-
-            // report progress
-            if (item != null) {
-                // AJ: See above
-                // JB: See above :)
                 publish(Collections.singletonList(item));
+                progress(1);
             }
-            progress(1);
         }
 
         return items;
     }
 
     /**
-     * Evaluates an angle (i.e., a position around tunnel) for each residue in a given keyframe.
+     * Evaluates an angle (i.e., a position around tunnel) for each residue in a given snapshot.
      *
      * @param residues the list of precomputed residues
-     * @param keyframe the keyframe in witch we need to compute the residues
-     * @param dir      the direction vector of a cutting plane
+     * @param snapshot the snapshot in witch we need to compute the residues
+     * @param normal   the normal vector of a cutting plane
      * @param dirUp    the up vector for the cutting plane
      * @param position the position of a cutting plane
      *
      * @return the given residues with computed angles
      */
-    private void computeResiduesAngles(Set<ResidueDataItem> residues, int keyframe, Tuple3f dir, Vector3f dirUp, Tuple3f position) {
+    private void computeResiduesAngles(Set<ResidueDataItem> residues, int snapshot, Tuple3f normal, Vector3f dirUp, Tuple3f position) {
         //Vector4f bs = ts.getSphere(bottleneck);
         //Point3f pos = VecmathUtils.asPoint3f(bs);
         // Vector3f dir = TunnelUtils.tunnelDirection(ts, bottleneck, getSamples());
 
-        Plane3f plane = new Plane3f(dir, position);
+        Plane3f plane = new Plane3f(normal, position);
 
         // AJ: There was a memory race when accessing angles (HashMap) in TLRDI
         // from multiple ContourComputation-s concurrently, resulted in getting
@@ -197,7 +199,7 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
 
             // Projects a center point on the plane.
             // q_proj = q - dot(q - p, n) * n where q = center; p = s1
-            Vector3f center = StructureHelper.getCenterOfAtoms(residueDataItem.getResidue().getAtoms(), keyframe);
+            Vector3f center = StructureHelper.getCenterOfAtoms(residueDataItem.getResidue().getAtoms(), snapshot);
             Vector3f tmp = new Vector3f(center);
             tmp.sub(position);
             float dot = tmp.dot(plane.n);
@@ -231,7 +233,7 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
         synchronized (lock) {
             for (int i = 0; i < ordered.size(); i++) {
                 //ResidueDataItem rdi = ordered.get(i);
-                //rdi.setKeyframeAngle(keyframe, angles[i]);
+                //rdi.setKeyframeAngle(snapshot, angles[i]);
             }
         }
     }
@@ -240,23 +242,23 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
      * Computes a contour. It can return {@code null} if there is no cross-section.
      *
      * @param tunnel   the tunnel representation
-     * @param keyframe the keyframe
+     * @param snapshot the snapshot
      * @param volume   the precomputed tunnel volume to cut
      * @param position the position of the cutting plane
-     * @param dir      the direction vector for the cutting plane
+     * @param normal   the normal vector for the cutting plane
      * @param dirUp    the up vector for the cutting plane
      * @param residues the list of precomputed residues
      *
      * @return the computed MoleCollar data item.
      */
-    private MoleCollarDataItem_v2 computeContour(final Tunnel tunnel, final int keyframe, Volume volume, Point3f position, Vector3f dir, Vector3f dirUp, final Set<ResidueDataItem> residues) {
+    private TunnelSliceDataItem computeContour(int snapshot, int index, Volume volume, Point3f position, Vector3f normal, Vector3f dirUp, final Set<ResidueDataItem> residues) {
         MutableInt contourPoints = new MutableInt();
         MutableFloat excircleRadius = new MutableFloat();
         MutableFloat incircleRadius = new MutableFloat();
 
-        Path2D.Float contour = volume.crossSection(position, dir, dirUp, contourPoints, incircleRadius, excircleRadius);
+        Path2D.Float contour = volume.crossSection(position, normal, dirUp, contourPoints, incircleRadius, excircleRadius);
         if (contour == null) {
-            return null;
+            return new TunnelSliceDataItem(index, position, normal, snapshot, /*TODO: radius*/ 10, residues);
         }
 
         double X[] = new double[contourPoints.getValue()];
@@ -289,8 +291,7 @@ public class ContourComputation_v2 extends ListenableCallable<MoleCollarDataItem
         }
         crosssection.remove(crosssection.size() - 1);
 
-        // TODO
-        return new MoleCollarDataItem_v2(/*tunnel, crosssection, incircleRadius.getValue(), excircleRadius.getValue(), keyframe, residues*/);
+        return new TunnelSliceDataItem(index, position, normal, snapshot, /*TODO: radius*/ 10, residues);
     }
 
 }

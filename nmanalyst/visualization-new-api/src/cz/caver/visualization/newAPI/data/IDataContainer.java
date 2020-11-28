@@ -16,9 +16,9 @@ import lombok.NonNull;
  * The common super-interface for data containers that can store data items. Each data container can register listeners
  * (typically {@link IDataContainerEventListener}) that will be notified when the data container is modified.
  *
+ * @param <T> the type of data items stored in this data container
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
- * @param <T> the type of data items stored in this data container
  */
 public interface IDataContainer<T extends IDataItem> extends INotificationBroadcaster {
 

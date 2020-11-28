@@ -46,6 +46,7 @@ public class Volume {
     private Point3f min;
     private Tuple3i size;
     private BitSet data;
+    private Mesh mesh;
 
     public Volume(float cellSize, Point3f min, Tuple3i size, BitSet data) {
         this.cellSize = cellSize;
@@ -79,27 +80,26 @@ public class Volume {
     }
 
     /**
-     * The method computes cross-section of a volume using a plane which is
-     * obtained from the specified direction and up vector. The cross-section is
-     * computed by cutting a mesh which is obtained using marching cubes.
+     * The method computes cross-section of a volume using a plane which is obtained from the specified direction and up
+     * vector. The cross-section is computed by cutting a mesh which is obtained using marching cubes.
      *
-     * @param position the position of the cutting plane
-     * @param dir the direction vector for the cutting plane
-     * @param dirUp the up vector for the cutting plane
-     * @param contourPoints at the end of the method this will contain the
-     * number of contour points
-     * @param incircleRadius at the end of the method this will contain the
-     * radius of an incircle for the computed contour
-     * @param excircleRadius at the end of the method this will contain the
-     * radius of excircle for the computed contour
+     * @param position       the position of the cutting plane
+     * @param dir            the direction vector for the cutting plane
+     * @param dirUp          the up vector for the cutting plane
+     * @param contourPoints  at the end of the method this will contain the number of contour points
+     * @param incircleRadius at the end of the method this will contain the radius of an incircle for the computed
+     *                       contour
+     * @param excircleRadius at the end of the method this will contain the radius of excircle for the computed contour
      *
      * @return the contour shape as path 2D
      */
     public Path2D.Float crossSection(Point3f position, Vector3f dir, Vector3f dirUp, MutableInt contourPoints, MutableFloat incircleRadius, MutableFloat excircleRadius) {
         Plane3f plane = new Plane3f(dir, position);
 
-        MarchingCubes mc = new MarchingCubes(new BitMatrix3D(data, size), 3);
-        Mesh mesh = mc.generateMesh(cellSize, min);
+        if (mesh == null) {
+            MarchingCubes mc = new MarchingCubes(new BitMatrix3D(data, size), 3);
+            mesh = mc.generateMesh(cellSize, min);
+        }
 
         ClippableMesh clippable = new ClippableMesh(mesh);
         List<List<Point3f>> contours = clippable.generateCappings(plane);
@@ -213,7 +213,9 @@ public class Volume {
      * @param dir
      * @param tunnel
      * @param keyframe starts from 1, keeps CAVER 3.0 snapshot naming convetion
+     *
      * @return
+     *
      * @throws IOException
      */
     public static Volume load(File dir, Tunnel tunnel, int keyframe) throws IOException {
