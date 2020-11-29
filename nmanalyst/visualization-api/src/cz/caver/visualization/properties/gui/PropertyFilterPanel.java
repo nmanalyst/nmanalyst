@@ -19,6 +19,7 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
@@ -54,7 +55,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public PropertyFilterPanel(IDataset<? extends IDataItem_OLD> dataset, IPropertyID... properties) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(properties, "properties");
+         Assert.nonNull(properties, "properties");
 
         List<GenericProperty> instances = new ArrayList<>();
         for (IPropertyID propertyID : properties) {
@@ -80,7 +81,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public PropertyFilterPanel(IDataset<? extends IDataItem_OLD> dataset, Collection<GenericProperty> properties) throws IllegalArgumentException {
-        init(CodeUtils.requireNonNull(dataset, "dataset"), CodeUtils.requireNonNull(properties, "properties"));
+        init( Assert.nonNull(dataset, "dataset"),  Assert.nonNull(properties, "properties"));
     }
 
     /**
@@ -121,8 +122,8 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public final void addProperties(IDataset<? extends IDataItem_OLD> dataset, Collection<GenericProperty> properties) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(dataset, "dataset");
-        CodeUtils.requireNonNull(properties, "properties");
+         Assert.nonNull(dataset, "dataset");
+         Assert.nonNull(properties, "properties");
         dataset.registerListener(this);
 
         properties.forEach((property) -> {
@@ -144,8 +145,8 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public final void addProperties(IDataset dataset, IPropertyID... properties) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(dataset, "dataset");
-        CodeUtils.requireNonNull(properties, "properties");
+         Assert.nonNull(dataset, "dataset");
+         Assert.nonNull(properties, "properties");
         dataset.registerListener(this);
 
         for (IPropertyID propertyID : properties) {

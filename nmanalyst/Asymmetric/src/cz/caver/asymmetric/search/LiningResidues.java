@@ -1,7 +1,5 @@
 package cz.caver.asymmetric.search;
 
-import com.caversoft.core.vecmath.Intersection;
-import com.caversoft.core.vecmath.Plane3f;
 import com.caversoft.core.vecmath.Segment3f;
 import com.caversoft.core.vecmath.Sphere3f;
 import com.caversoft.core.vecmath.VecmathUtils;
@@ -13,6 +11,8 @@ import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.asymmetric.macrogrid.MacroGridController;
 import cz.caver.asymmetric.tools.Tools;
 import cz.caver.controller.algorithm.lsms.LevelSetSurface;
+import cz.visitlab.core.math.geometry.Intersection;
+import cz.visitlab.core.math.geometry.Plane3f;
 import healpix.essentials.FastMath;
 import healpix.essentials.HealpixMapFloat;
 import healpix.essentials.Pointing;

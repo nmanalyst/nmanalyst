@@ -6,7 +6,7 @@ import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import com.caversoft.tunnel.util.TunnelUtils;
-import cz.caver.asymmetric.crosssection.BoundingCone;
+import cz.visitlab.core.math.geometry.BoundingCone;
 import cz.caver.asymmetric.tools.Tools;
 import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
 import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
@@ -212,9 +212,6 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
                     @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues
             ) {
 
-        // init visualization with empty dataset
-        //MoleCollarDataset dataset = new MoleCollarDataset();
-        //setDataset(TunnelDataType.MC, dataset);
         Map<Integer, File> volumes = getVolumeFiles(tunnel);
 
         // Computes a common up dir vector.
@@ -413,8 +410,8 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //     */
 //    public void setSourceFolder(Tunnel tunnel, File folder) throws IllegalArgumentException {
 //        folders.put(
-//                CodeUtils.requireNonNull(tunnel, "tunnel"),
-//                CodeUtils.requireNonNull(folder, "folder"));
+//                 Assert.nonNull(tunnel, "tunnel"),
+//                 Assert.nonNull(folder, "folder"));
 //    }
 //
 //    /**

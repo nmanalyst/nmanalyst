@@ -11,6 +11,7 @@ import javax.swing.DefaultComboBoxModel;
 import org.openide.util.Lookup;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The extension of {@link StructureProviderTopComponent} defining the shared functionality for top components that utilize combo box of both structures and tunnels.
@@ -46,7 +47,7 @@ public abstract class StructureTunnelProviderTopComponent<T extends StructureTun
      */
     public StructureTunnelProviderTopComponent(Class<? extends T> controllerClass, String name, String toolTipText) throws IllegalArgumentException, IllegalStateException {
         super(
-                CodeUtils.requireNonNull(controllerClass, "controllerClass"),
+                 Assert.nonNull(controllerClass, "controllerClass"),
                 CodeUtils.nonEmptyString(name, "name"),
                 toolTipText
         );

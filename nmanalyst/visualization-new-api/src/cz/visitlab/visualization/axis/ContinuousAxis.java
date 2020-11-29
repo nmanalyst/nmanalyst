@@ -1,15 +1,18 @@
 package cz.visitlab.visualization.axis;
 
 import com.caversoft.color.Color;
+import cz.visitlab.core.math.MathUtils;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataitem.Interval;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
+import cz.visitlab.visualization.properties.AxisScale;
 import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.properties.values.ScalarValue;
+import cz.visitlab.visualization.renderer.axis.AngularAxisTick;
 import cz.visitlab.visualization.renderer.axis.AxisTick;
 import cz.visitlab.visualization.renderer.axis.ScalarAxisTick;
 import java.awt.Graphics2D;
@@ -141,9 +144,11 @@ public class ContinuousAxis extends Axis {
                 min = area.getMaxY();
                 break;
             case CIRCULAR:
-                double normalized = getNoramlizedValue(value.doubleValue());
-                normalized = normalized;
-                return normalized * 2 * Math.PI /*(Math.PI - 0.2) + 0.2*/;
+                double normalized = value.doubleValue();
+                if (PropertyController.getDefault().getProperty(property).getAxisScale() != AxisScale.ANGULAR) {
+                    normalized = getNoramlizedValue(normalized) * MathUtils.TWO_PI;
+                }
+                return normalized;
             default:
                 break;
         }
@@ -161,20 +166,49 @@ public class ContinuousAxis extends Axis {
 
         int tickCount = 10;
 
-        AxisRange range = getRange();
+        boolean isPropertyAngular = PropertyController.getDefault().getProperty(property).getAxisScale() == AxisScale.ANGULAR;
+
+        AxisRange range;
+        if (isPropertyAngular) {
+            range = new AxisRange(0, MathUtils.TWO_PI);
+        } else {
+            range = getRange();
+        }
+
         double lenght = Interval.IntervalHelper.getLengthDouble(range);
-        double step = lenght / (tickCount);
+        double step = lenght / tickCount;
 
         ScalarValue start = new ScalarValue(range.getStart());
-        ticks.add(new ScalarAxisTick(start, valueToJava2D(start, area, type, sortBy), 2));
+        ticks.add(generateAxisTick(start, area, type, sortBy, isPropertyAngular));
         for (int i = 0; i < tickCount; ++i) {
             ScalarValue value = new ScalarValue(range.getStart() + step * i);
-            ticks.add(new ScalarAxisTick(value, valueToJava2D(value, area, type, sortBy), 2));
+            ticks.add(generateAxisTick(value, area, type, sortBy, isPropertyAngular));
         }
-        ScalarValue end = new ScalarValue(range.getEnd());
-        ticks.add(new ScalarAxisTick(end, valueToJava2D(end, area, type, sortBy), 2));
+        if (!isPropertyAngular) {
+            ScalarValue end = new ScalarValue(range.getEnd());
+            ticks.add(generateAxisTick(end, area, type, sortBy, isPropertyAngular));
+        }
 
         return ticks;
+    }
+
+    /**
+     * A helper method that returns either {@link AngularAxisTick} or {@link ScalarAxisTick} depending on the value of
+     * {@code isPropertyAngular} parameter.
+     *
+     * @param value           the tick value
+     * @param area            the area in which the plot should be drawn
+     * @param type            the axis type
+     * @param sortBy          the property used to sort the values along the axis
+     * @param generateAngular the flag that will determine whether an {@link AngularAxisTick} (if {@code true}) or
+     *                        {@link ScalarAxisTick} (if {@code false}) will be returned
+     */
+    private AxisTick generateAxisTick(ScalarValue value, @NonNull RenderArea area, @NonNull AxisType type, @NonNull IPropertyID sortBy, boolean generateAngular) {
+        if (generateAngular) {
+            return new AngularAxisTick(value, valueToJava2D(value, area, type, sortBy), 0);
+        } else {
+            return new ScalarAxisTick(value, valueToJava2D(value, area, type, sortBy), 2);
+        }
     }
 
     /**

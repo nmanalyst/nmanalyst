@@ -1,6 +1,5 @@
 package cz.caver.visualization.properties.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.gui.rangeslider.RangeSlider;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -14,6 +13,7 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The UI for setting a single property filter.
@@ -50,7 +50,7 @@ public class SliderFilterUI extends AbstractFilterUI<QuantitativeProperty_OLD<ID
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public SliderFilterUI(final QuantitativeProperty_OLD<IDataItem_OLD> property, Set<IDataset<? extends IDataItem_OLD>> datasets) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(property, "properties"), CodeUtils.requireNonNull(datasets, "datasets"));
+        super( Assert.nonNull(property, "properties"),  Assert.nonNull(datasets, "datasets"));
 
         initComponents();
 

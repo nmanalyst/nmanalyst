@@ -1,6 +1,6 @@
 package com.caversoft.core.options;
 
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * Loader options that are accessible as global application settings.
@@ -29,8 +29,8 @@ public class OptionSupport {
     }
     
     public OptionSupport(Class<?> type, Object defaultValue) {
-        CodeUtils.requireNonNull(type, "type");
-        CodeUtils.requireNonNull(defaultValue, "defaultValue");
+         Assert.nonNull(type, "type");
+         Assert.nonNull(defaultValue, "defaultValue");
         
         this.type = type;
         this.defaultValue = defaultValue;

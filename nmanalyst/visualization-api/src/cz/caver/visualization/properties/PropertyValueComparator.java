@@ -1,9 +1,9 @@
 package cz.caver.visualization.properties;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.util.Comparator;
 import java.util.SortedSet;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The comparison function, which imposes a total ordering on some collection of
@@ -29,7 +29,7 @@ public class PropertyValueComparator<T extends IDataItem_OLD> implements Compara
      * @exception IllegalArgumentException if {@code property} is {@code null}
      */
     public PropertyValueComparator(SortedSet<GenericProperty> properties) throws IllegalArgumentException {
-        this.properties = CodeUtils.requireNonNull(properties, "properties");
+        this.properties =  Assert.nonNull(properties, "properties");
     }
 
     /**
@@ -46,8 +46,8 @@ public class PropertyValueComparator<T extends IDataItem_OLD> implements Compara
      */
     @Override
     public int compare(IDataItem_OLD firstDataItem, IDataItem_OLD secondDataItem) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(firstDataItem, "firstDataItem");
-        CodeUtils.requireNonNull(secondDataItem, "secondDataItem");
+         Assert.nonNull(firstDataItem, "firstDataItem");
+         Assert.nonNull(secondDataItem, "secondDataItem");
 
         for (GenericProperty property : properties) {
             if (property instanceof QuantitativeProperty_OLD) {

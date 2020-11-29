@@ -34,17 +34,38 @@ public class ScalarProperty extends Property {
      * @param colorScale the color scale used for this property
      */
     public ScalarProperty(IColorScale colorScale) {
-        super(colorScale);
+        this(colorScale, null, AxisScale.LINEAR);
     }
 
     /**
-     * Constructs a new {@link ScalarProperty} with a specified name and color scale.
+     * Constructs a new {@link ScalarProperty} with a specified color scale and name.
      *
      * @param colorScale the color scale used for this property
      * @param name       human-readable name of the property
      */
     public ScalarProperty(IColorScale colorScale, String name) {
-        super(colorScale, name);
+        this(colorScale, name, AxisScale.LINEAR);
+    }
+
+    /**
+     * Constructs a new {@link ScalarProperty} with a specified color scale and axis scale.
+     *
+     * @param colorScale the color scale used for this property
+     * @param axisScale  the scale that will be used for property values
+     */
+    public ScalarProperty(IColorScale colorScale, AxisScale axisScale) {
+        this(colorScale, null, axisScale);
+    }
+
+    /**
+     * Constructs a new {@link ScalarProperty} with a specified color scale, name, and axis scale.
+     *
+     * @param colorScale the color scale that will be used for this property
+     * @param name       the human-readable name of the property
+     * @param axisScale  the scale that will be used for property values
+     */
+    public ScalarProperty(IColorScale colorScale, String name, AxisScale axisScale) {
+        super(colorScale, name, axisScale);
     }
 
 //==============================================================================

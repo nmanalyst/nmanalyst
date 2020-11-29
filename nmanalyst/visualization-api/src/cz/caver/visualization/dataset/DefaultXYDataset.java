@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -14,6 +13,7 @@ import org.jfree.data.xy.XYDataset;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * An abstract base class that can be used to create new datasets that are compatible with JFreeChart {@link org.jfree.data.xy.XYDataset}.
@@ -56,7 +56,7 @@ public class DefaultXYDataset<T extends IDataItem_OLD> extends DefaultDataset<T>
      */
     public DefaultXYDataset(QuantitativeProperty_OLD<IDataItem_OLD> domainProperty, Collection<T> data) throws IllegalArgumentException {
         super(data);
-        this.domainProperty = CodeUtils.requireNonNull(domainProperty, "domainProperty");
+        this.domainProperty =  Assert.nonNull(domainProperty, "domainProperty");
 
         // if data collection is not empty we will create the lookup table
         if (!data.isEmpty()) {

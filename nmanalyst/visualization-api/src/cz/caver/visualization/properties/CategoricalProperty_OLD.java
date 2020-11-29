@@ -1,7 +1,6 @@
 package cz.caver.visualization.properties;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.Utilities;
 import java.awt.Graphics2D;
 import java.awt.Paint;
@@ -16,6 +15,7 @@ import org.jfree.chart.axis.Axis;
 import org.jfree.ui.RectangleEdge;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The base class for all properties that cannot be measured using scalar values
@@ -68,7 +68,7 @@ public abstract class CategoricalProperty_OLD<T extends IDataItem_OLD> extends G
      */
     public CategoricalProperty_OLD(Map<String, Color> values, boolean cacheable) {
         super(cacheable);
-        this.values = CodeUtils.requireNonNull(values, "values");
+        this.values =  Assert.nonNull(values, "values");
     }
 
     /**

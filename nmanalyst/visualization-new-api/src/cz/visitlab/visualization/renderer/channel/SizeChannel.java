@@ -5,7 +5,6 @@ import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.shape.AbstractVisualMark;
-import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.geom.AffineTransform;
 import javax.vecmath.Vector2f;

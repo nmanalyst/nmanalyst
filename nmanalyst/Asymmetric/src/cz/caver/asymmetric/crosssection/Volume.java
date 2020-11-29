@@ -1,8 +1,6 @@
 package cz.caver.asymmetric.crosssection;
 
 import com.caversoft.core.math.geometry.Mesh;
-import com.caversoft.core.vecmath.Plane3f;
-import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.core.vecmath.Vector3i;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
@@ -12,6 +10,8 @@ import cz.caver.controller.algorithm.lsms.LevelSetSurface;
 import cz.caver.controller.algorithm.lsms.LevelSetSurfaceMode;
 import cz.caver.controller.algorithm.marchingcubes.MarchingCubes;
 import cz.caver.renderer.util.levelsetsurf.DetailedTunnelIDAnalyzer;
+import cz.visitlab.core.math.VecmathUtils;
+import cz.visitlab.core.math.geometry.Plane3f;
 import java.awt.geom.Path2D;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;

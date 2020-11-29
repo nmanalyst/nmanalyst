@@ -7,6 +7,7 @@ import org.openide.util.*;
 import org.openide.windows.TopComponent;
 import cz.caver.core.controller.AbstractController;
 import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract top component that defines a common behavior for all top components that can send an input to a
@@ -46,7 +47,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      * @throws IllegalStateException    if the method fails to initialize the controller
      */
     public AbstractTopComponent(Class<? extends T> controllerClass, String name) throws IllegalArgumentException, IllegalStateException {
-        this(CodeUtils.requireNonNull(controllerClass, "controllerClass"), CodeUtils.nonEmptyString(name, "name"), "", false);
+        this( Assert.nonNull(controllerClass, "controllerClass"), CodeUtils.nonEmptyString(name, "name"), "", false);
     }
 
     /**
@@ -71,7 +72,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
         } else {
             setToolTipText(toolTipText);
         }
-        controller = (T) Lookup.getDefault().lookup(CodeUtils.requireNonNull(controllerClass, "controllerClass"));
+        controller = (T) Lookup.getDefault().lookup( Assert.nonNull(controllerClass, "controllerClass"));
         if (controller == null) {
             throw new IllegalStateException("The controller initialization failed. "
                     + "Check whether the controller supporsts Lookup API and there is no problem in the default "

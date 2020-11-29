@@ -1,9 +1,6 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
-import com.caversoft.core.vecmath.Plane3f;
-import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
-import com.caversoft.structure.StructureHelper;
 import com.caversoft.tunnel.model.Tunnel;
 import com.vividsolutions.jts.geom.Coordinate;
 import com.vividsolutions.jts.geom.GeometryFactory;
@@ -22,11 +19,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javax.vecmath.Matrix3f;
 import javax.vecmath.Point2d;
 import javax.vecmath.Point3f;
-import javax.vecmath.Tuple3f;
-import javax.vecmath.Vector2f;
 import javax.vecmath.Vector3f;
 import lombok.NonNull;
 import org.apache.commons.lang3.mutable.MutableFloat;
@@ -158,84 +152,14 @@ public class ContourComputationTask extends ListenableCallable<TunnelSliceDataIt
                 Vector3f normal = normals.get(snapshot).get(index);
                 Point3f position = positions.get(snapshot).get(index);
 
-                computeResiduesAngles(residues.get(snapshot, index), snapshot, normal, dirUp, position);
-                
                 TunnelSliceDataItem item = computeContour(snapshot, index, volume, position, normal, dirUp, residues.get(snapshot, index));
                 items.add(item);
                 publish(Collections.singletonList(item));
-                progress(1);
             }
+            progress(1);
         }
 
         return items;
-    }
-
-    /**
-     * Evaluates an angle (i.e., a position around tunnel) for each residue in a given snapshot.
-     *
-     * @param residues the list of precomputed residues
-     * @param snapshot the snapshot in witch we need to compute the residues
-     * @param normal   the normal vector of a cutting plane
-     * @param dirUp    the up vector for the cutting plane
-     * @param position the position of a cutting plane
-     *
-     * @return the given residues with computed angles
-     */
-    private void computeResiduesAngles(Set<ResidueDataItem> residues, int snapshot, Tuple3f normal, Vector3f dirUp, Tuple3f position) {
-        //Vector4f bs = ts.getSphere(bottleneck);
-        //Point3f pos = VecmathUtils.asPoint3f(bs);
-        // Vector3f dir = TunnelUtils.tunnelDirection(ts, bottleneck, getSamples());
-
-        Plane3f plane = new Plane3f(normal, position);
-
-        // AJ: There was a memory race when accessing angles (HashMap) in TLRDI
-        // from multiple ContourComputation-s concurrently, resulted in getting
-        // nulls (nothing found) from angles
-        List<ResidueDataItem> ordered = new ArrayList<>(residues);
-        float[] angles = new float[ordered.size()];
-
-        for (int i = 0; i < residues.size(); i++) {
-            ResidueDataItem residueDataItem = ordered.get(i);
-
-            // Projects a center point on the plane.
-            // q_proj = q - dot(q - p, n) * n where q = center; p = s1
-            Vector3f center = StructureHelper.getCenterOfAtoms(residueDataItem.getResidue().getAtoms(), snapshot);
-            Vector3f tmp = new Vector3f(center);
-            tmp.sub(position);
-            float dot = tmp.dot(plane.n);
-            tmp.set(plane.n);
-            tmp.scale(dot);
-            center.sub(tmp);
-
-            // Expresses the rojected point in the plane basis
-            Matrix3f basis = plane.getBasis(dirUp);
-            Vector3f up = new Vector3f();
-            Vector3f right = new Vector3f();
-
-            basis.getRow(0, right);
-            basis.getRow(1, up);
-
-            Vector3f centered = new Vector3f(center);
-            centered.sub(position);
-
-            float x = VecmathUtils.dot(centered, right);
-            float y = VecmathUtils.dot(centered, up);
-
-            Vector2f transformed = new Vector2f(x, y);
-            float angle = transformed.angle(new Vector2f(0, 1));
-            if (transformed.x < 0f) {
-                angle = (float) (2 * Math.PI) - angle;
-            }
-            angles[i] = angle;
-        }
-
-        // AJ: Write angles synchronously w.r.t. other ContourComputation-s
-        synchronized (lock) {
-            for (int i = 0; i < ordered.size(); i++) {
-                //ResidueDataItem rdi = ordered.get(i);
-                //rdi.setKeyframeAngle(snapshot, angles[i]);
-            }
-        }
     }
 
     /**
@@ -258,7 +182,7 @@ public class ContourComputationTask extends ListenableCallable<TunnelSliceDataIt
 
         Path2D.Float contour = volume.crossSection(position, normal, dirUp, contourPoints, incircleRadius, excircleRadius);
         if (contour == null) {
-            return new TunnelSliceDataItem(index, position, normal, snapshot, /*TODO: radius*/ 10, residues);
+            return new TunnelSliceDataItem(index, position, normal, dirUp, snapshot, /*TODO: radius*/ 10, new ArrayList<>(), residues);
         }
 
         double X[] = new double[contourPoints.getValue()];
@@ -280,7 +204,7 @@ public class ContourComputationTask extends ListenableCallable<TunnelSliceDataIt
         }
         coordinates[i] = new Coordinate(X[0], Y[0]);
 
-        // simplify the polygon
+        // Simplifies the polygon.
         GeometryFactory gf = new GeometryFactory();
         LinearRing ring = gf.createLinearRing(coordinates);
         LinearRing simplified = (LinearRing) DouglasPeuckerSimplifier.simplify(ring, 0.005);
@@ -291,7 +215,7 @@ public class ContourComputationTask extends ListenableCallable<TunnelSliceDataIt
         }
         crosssection.remove(crosssection.size() - 1);
 
-        return new TunnelSliceDataItem(index, position, normal, snapshot, /*TODO: radius*/ 10, residues);
+        return new TunnelSliceDataItem(index, position, normal, dirUp, snapshot, /*TODO: radius*/ 10, crosssection, residues);
     }
 
 }

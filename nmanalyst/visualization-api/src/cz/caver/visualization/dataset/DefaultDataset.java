@@ -41,6 +41,7 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 
@@ -118,7 +119,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultDataset(Collection<T> data) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(data, "data");
+         Assert.nonNull(data, "data");
         addDataItems(data);
         // Sorts the data if autosort is on.
         if (autosort) {
@@ -475,7 +476,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void sort(GenericProperty property) {
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNull(property, "property");
 
         SortedSet<GenericProperty> set = new TreeSet();
         set.add(property);
@@ -490,7 +491,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     @Deprecated
     @Override
     public void sort(SortedSet<GenericProperty> properties) {
-        sortingProperties = CodeUtils.requireNonNull(properties, "properties");
+        sortingProperties =  Assert.nonNull(properties, "properties");
 
         data.sort(new PropertyValueComparator(sortingProperties));
         repaintJFreeChart();
@@ -569,7 +570,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public DatasetPropertyValues getDatasetPropertyValues(GenericProperty property) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNull(property, "property");
         if (!datasetProperties.keySet().contains(property)) {
             throw new IllegalArgumentException("Not a single data item in the dataset posses the specified property (" + property.getName() + ").");
         }
@@ -592,8 +593,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public double getNormalizedPropertyValue(QuantitativeProperty_OLD<IDataItem_OLD> property, IDataItem_OLD item) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(property, "property");
-        CodeUtils.requireNonNull(item, "item");
+         Assert.nonNull(property, "property");
+         Assert.nonNull(item, "item");
 
         double value = item.getPropertyValue(property);
         Range propertyRange = getPropertyValuesRange(property, false);
@@ -740,7 +741,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void setRangeFilter(GenericProperty property, Range range) throws IllegalArgumentException {
         // Takes care of throwing exceptions.
         DatasetPropertyValues datasetPropertyValues = getDatasetPropertyValues(property);
-        CodeUtils.requireNonNull(range, "range");
+         Assert.nonNull(range, "range");
 
         // Makes sure we can used this property as a filter.
         datasetPropertyValues.isFilter = true;
@@ -881,7 +882,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void fireDatasetModifiedEvent(Collection<? extends IDataItem_OLD> items, boolean removed) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNull(items, "items");
 
         if (getNotify() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
@@ -902,7 +903,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void fireDatasetItemsVisibilityModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNull(items, "items");
 
         if (getNotify() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
@@ -923,7 +924,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void fireDatasetItemsSelectionModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNull(items, "items");
 
         if (getNotify() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
@@ -1058,8 +1059,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void synchronize(DefaultDataset<? extends IDataItem_OLD> dataset, GenericProperty property) throws IllegalArgumentException, IllegalStateException {
-        CodeUtils.requireNonNull(dataset, "dataset");
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNull(dataset, "dataset");
+         Assert.nonNull(property, "property");
 
         Map<PropertyValue_OLD, Boolean> visibilityLookupTable = new HashMap<>();
         Map<PropertyValue_OLD, Boolean> selectionLookupTable = new HashMap<>();

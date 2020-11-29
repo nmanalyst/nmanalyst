@@ -4,8 +4,6 @@ import cz.caver.visualization.tunnel.workspace.StorableMoleCollarSettings;
 import com.caversoft.clipplane.ClipPlane;
 import com.caversoft.clipplane.ClipPlaneManager;
 import com.caversoft.configuration.Configuration;
-import com.caversoft.core.utilities.CodeUtils;
-import com.caversoft.core.vecmath.Plane3f;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -14,7 +12,7 @@ import com.caversoft.structure.dynamics.DynamicsListener;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import com.caversoft.tunnel.util.TunnelUtils;
-import cz.caver.asymmetric.crosssection.BoundingCone;
+import cz.visitlab.core.math.geometry.BoundingCone;
 import cz.caver.asymmetric.tools.Tools;
 import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
 import cz.caver.renderer.RenderManager;
@@ -35,6 +33,8 @@ import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.math.geometry.Plane3f;
 import java.awt.EventQueue;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -162,8 +162,8 @@ public class MoleCollarController extends StructureTunnelProviderController impl
      */
     public void setSourceFolder(Tunnel tunnel, File folder) throws IllegalArgumentException {
         folders.put(
-                CodeUtils.requireNonNull(tunnel, "tunnel"),
-                CodeUtils.requireNonNull(folder, "folder"));
+                 Assert.nonNull(tunnel, "tunnel"),
+                 Assert.nonNull(folder, "folder"));
     }
 
     /**

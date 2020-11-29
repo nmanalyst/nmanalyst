@@ -1,8 +1,8 @@
 package cz.caver.visualization.data.molecule;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.StructureElement;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
@@ -28,7 +28,7 @@ public class StructureElementDataItem extends DefaultDataItem_OLD {
      */
     public StructureElementDataItem(StructureElement element, IPropertyID... propertyIDs) {
         super(propertyIDs);
-        this.element = CodeUtils.requireNonNull(element, "element");
+        this.element =  Assert.nonNull(element, "element");
     }
 
     /**

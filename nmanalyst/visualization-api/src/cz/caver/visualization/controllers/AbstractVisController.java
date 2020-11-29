@@ -1,6 +1,5 @@
 package cz.caver.visualization.controllers;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.core.controller.AbstractController;
 import java.io.File;
 import java.util.HashMap;
@@ -18,6 +17,7 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract class extending {@link AbstractController} with an additional functionality for dealing with various visualizations.
@@ -195,8 +195,8 @@ public abstract class AbstractVisController extends AbstractController implement
      * @throws IllegalArgumentException if {@code type} is {@code null}
      */
     public void exportDataset(File file, IDataType type) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(file, "file");
-        CodeUtils.requireNonNull(type, "type");
+         Assert.nonNull(file, "file");
+         Assert.nonNull(type, "type");
 
         runAsyncTask("Exporting dataset.", new Runnable() {
             @Override
@@ -221,9 +221,9 @@ public abstract class AbstractVisController extends AbstractController implement
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public <T extends IDataItem_OLD> IDataset<T> importDataset(File file, IDataType type, IDataset<T> dataset) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(file, "file");
-        CodeUtils.requireNonNull(type, "type");
-        CodeUtils.requireNonNull(dataset, "dataset");
+         Assert.nonNull(file, "file");
+         Assert.nonNull(type, "type");
+         Assert.nonNull(dataset, "dataset");
 
         runAsyncTask("Importing dataset.", () -> {
             dataset.importCSV(file);

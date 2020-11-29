@@ -1,7 +1,6 @@
 package cz.caver.renderer.strategy;
 
 import com.caversoft.color.ColorableRenderingStrategy;
-import com.caversoft.core.utilities.CodeUtils;
 import com.jogamp.opengl.GL2GL3;
 import com.jogamp.opengl.GLException;
 import cz.caver.renderer.buffer.BatchedGeomBuffer;
@@ -13,6 +12,7 @@ import cz.caver.renderer.effect.Effect;
 import cz.caver.renderer.effect.Pass;
 import cz.caver.renderer.effect.Technique;
 import cz.caver.renderer.glsl.GLSLProgram;
+import cz.visitlab.core.assertion.Assert;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
@@ -68,7 +68,7 @@ public abstract class AbstractRenderingStrategy extends ColorableRenderingStrate
      * @return the generated GLSL program
      */
     protected GLSLProgram generateShaders(GL2GL3 gl) {
-        CodeUtils.requireNonNull(gl, "gl");
+         Assert.nonNull(gl, "gl");
         return null;
     }
 

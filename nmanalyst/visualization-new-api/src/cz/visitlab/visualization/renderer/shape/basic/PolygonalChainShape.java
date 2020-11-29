@@ -54,8 +54,8 @@ package cz.visitlab.visualization.renderer.shape.basic;
 ////     * @throws IllegalArgumentException if {@code segments} is {@code null}
 ////     */
 ////    public PolygonalChainShape(IDataItem_OLD dataItem, LinkedHashMap<Line2D, Color> segments, boolean displayToolTip) throws IllegalArgumentException {
-////        super(CodeUtils.requireNonNull(dataItem, "dataItem"), new Rectangle2D.Double(), displayToolTip);
-////        this.segments = CodeUtils.requireNonNull(segments, "segments");
+////        super( Assert.nonNull(dataItem, "dataItem"), new Rectangle2D.Double(), displayToolTip);
+////        this.segments =  Assert.nonNull(segments, "segments");
 ////
 ////        Rectangle2D rect = new Rectangle2D.Double();
 ////        for (Line2D segment : segments.keySet()) {
@@ -101,7 +101,7 @@ package cz.visitlab.visualization.renderer.shape.basic;
 ////     */
 ////    @Override
 ////    public void drawImpl(Graphics2D g2d) throws IllegalArgumentException {
-////        CodeUtils.requireNonNull(g2d, "g2d");
+////         Assert.nonNull(g2d, "g2d");
 ////        this.drawImpl(null, g2d);
 ////    }
 ////
@@ -121,7 +121,7 @@ package cz.visitlab.visualization.renderer.shape.basic;
 ////     */
 ////    @Override
 ////    public boolean intersects(AbstractSelectionShape selectionShape) {
-////        CodeUtils.requireNonNull(selectionShape, "selectionShape");
+////         Assert.nonNull(selectionShape, "selectionShape");
 ////
 ////        if (selectionShape instanceof RectangularSelectionShape) {
 ////            Rectangle2D selectionRectangle = (Rectangle2D) selectionShape.getTransformedShape(inverseTransformation);

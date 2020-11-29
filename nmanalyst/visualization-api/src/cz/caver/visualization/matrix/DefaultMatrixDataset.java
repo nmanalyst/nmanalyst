@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The default implementation of the {@link IMatixDataset}
@@ -34,7 +35,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultMatrixDataset(Collection<T> data) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(data, "data"));
+        super( Assert.nonNull(data, "data"));
     }
 
     /**

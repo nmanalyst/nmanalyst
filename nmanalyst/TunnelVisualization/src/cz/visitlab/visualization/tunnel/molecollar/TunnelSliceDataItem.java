@@ -1,12 +1,13 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
-import com.caversoft.core.vecmath.Plane3f;
-import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.StructureHelper;
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
+import cz.visitlab.core.math.VecmathUtils;
+import cz.visitlab.core.math.geometry.Plane3f;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import javax.vecmath.Matrix3f;
@@ -15,6 +16,7 @@ import javax.vecmath.Point3f;
 import javax.vecmath.Tuple3f;
 import javax.vecmath.Vector2f;
 import javax.vecmath.Vector3f;
+import lombok.NonNull;
 
 /**
  * A data item describing a perpendicular slice of a tunnel and surrounding amino acids.
@@ -28,10 +30,6 @@ public class TunnelSliceDataItem extends ComposedDataItem {
 // Variables
 //==============================================================================
     /**
-     * The list of points defining this contour.
-     */
-    private List<Point2d> points;
-    /**
      * The position of the slice in the 3D space.
      */
     private Point3f position;
@@ -40,12 +38,39 @@ public class TunnelSliceDataItem extends ComposedDataItem {
      */
     private Vector3f normal;
     /**
+     * The up vector of the slice in the 3D space.
+     */
+    private Vector3f dirUp;
+    /**
+     * The list of points defining the tunnel slice contour.
+     */
+    private List<Point2d> points;
+    /**
      * The set of lining residues around the slice.
      */
-    private Set<ResidueDataItem> residues;
+    private Set<ResidueDataItem> residues = new HashSet<>();
+
 //==============================================================================
 // Constructors
 //==============================================================================
+    /**
+     * Constructs an empty {@link TunnelSliceDataItem}.
+     *
+     * @param sliceID  the identifier of the slice within the tunnel
+     * @param position the position of the slice in the 3D space
+     * @param normal   the normal of the slice in the 3D space
+     * @param dirUp    the up vector of the slice in the 3D space
+     */
+    public TunnelSliceDataItem(
+            int sliceID,
+            @NonNull Point3f position,
+            @NonNull Vector3f normal,
+            @NonNull Vector3f dirUp) {
+        this.position = position;
+        this.normal = normal;
+        this.dirUp = dirUp;
+        setPropertyValue(AAMPropertyID.TUNNEL_SLICE_ID, sliceID);
+    }
 
     /**
      * Constructs a new {@link TunnelSliceDataItem} from specified values.
@@ -53,26 +78,36 @@ public class TunnelSliceDataItem extends ComposedDataItem {
      * @param sliceID  the identifier of the slice within the tunnel
      * @param position the position of the slice in the 3D space
      * @param normal   the normal of the slice in the 3D space
+     * @param dirUp    the up vector of the slice in the 3D space
      * @param snapshot the snapshot from which the slice was obtained
-     * @param radius   the radius of the slice
+     * @param radius   the circular radius of the slice
+     * @param points   the list of points defining the tunnel slice contour
      * @param residues the set of residues around the slice
      */
-    public TunnelSliceDataItem(int sliceID, Point3f position, Vector3f normal, int snapshot, float radius, Set<ResidueDataItem> residues) {
+    public TunnelSliceDataItem(
+            int sliceID,
+            @NonNull Point3f position,
+            @NonNull Vector3f normal,
+            @NonNull Vector3f dirUp,
+            int snapshot,
+            float radius,
+            @NonNull List<Point2d> points,
+            @NonNull Set<ResidueDataItem> residues) {
         this.position = position;
         this.normal = normal;
+        this.dirUp = dirUp;
+        this.points = points;
+
         setPropertyValue(AAMPropertyID.TUNNEL_SLICE_ID, sliceID);
         setPropertyValue(AAMPropertyID.TUNNEL_SLICE_RADIUS, radius);
         setPropertyValue(PropertyID.TIME, snapshot);
 
-        Plane3f plane = new Plane3f(normal, position);
-        Vector3f dirUp = new Vector3f(0, 1, 0);
-
-        this.residues = residues;
         for (ResidueDataItem residue : residues) {
-            float angle = computeResidueAngle(residue, 0, plane, dirUp, position);
             TunnelSliceResidueDataItem sliceResidue = new TunnelSliceResidueDataItem(
-                    residue, this, angle);
-            //this.residues.add(sliceResidue);
+                    residue,
+                    this,
+                    computeResidueAngle(residue, 0, new Plane3f(normal, position), dirUp, position));
+            this.residues.add(residue);
             expose(sliceResidue);
         }
     }
@@ -83,7 +118,7 @@ public class TunnelSliceDataItem extends ComposedDataItem {
      * @param other the other tunnel slice item
      */
     public TunnelSliceDataItem(TunnelSliceDataItem other) {
-        this(other.getID(), other.position, other.normal, other.getSnapshot(), other.getRadius(), other.residues);
+        this(other.getID(), other.position, other.normal, other.dirUp, other.getSnapshot(), other.getRadius(), other.points, other.residues);
     }
 
 //==============================================================================
@@ -100,7 +135,7 @@ public class TunnelSliceDataItem extends ComposedDataItem {
      *
      * @return the given residues with computed angles
      */
-    float computeResidueAngle(ResidueDataItem residue, int snapshot, Plane3f plane, Vector3f dirUp, Tuple3f position) {
+    private float computeResidueAngle(ResidueDataItem residue, int snapshot, Plane3f plane, Vector3f dirUp, Tuple3f position) {
         // Projects a center point on the plane.
         // q_proj = q - dot(q - p, n) * n where q = center; p = s1
         Vector3f center = StructureHelper.getCenterOfAtoms(residue.getResidue().getAtoms(), snapshot);

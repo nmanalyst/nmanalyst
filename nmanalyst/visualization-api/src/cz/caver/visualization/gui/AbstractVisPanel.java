@@ -1,6 +1,5 @@
 package cz.caver.visualization.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.controllers.AbstractVisController;
 import cz.caver.visualization.controllers.VisualizationEventListener;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
@@ -41,6 +40,7 @@ import javax.swing.JPopupMenu.Separator;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract base class for all panels that can be used to render a visualization. The actual rendering is delegated to an {@link AbstractVisPlot}
@@ -131,7 +131,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
         this.panMask = InputEvent.SHIFT_MASK;
 
         // Initlializes the controller.
-        controller = (C) Lookup.getDefault().lookup(CodeUtils.requireNonNull(controllerClass, "controllerClass"));
+        controller = (C) Lookup.getDefault().lookup( Assert.nonNull(controllerClass, "controllerClass"));
         if (controller == null) {
             Logger.getLogger(getClass().getName()).log(Level.SEVERE, "The controller initialization failed. Check whether the controller supporsts Lookup API or whether there isn't a problem in the default constuctor of this controller!");
         } else {

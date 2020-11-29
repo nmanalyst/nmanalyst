@@ -1,8 +1,8 @@
 package cz.caver.core.controller;
 
 import cz.caver.core.events.NotificationBroadcasterAdapter;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.utilities.PromiseUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -91,8 +91,8 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      * @throws IllegalArgumentException if {@code callable} is {@code null}
      */
     protected <T> Promise<T> computeAsyncTask(String message, Callable<T> callable) {
-        CodeUtils.requireNonNull(message, "message");
-        CodeUtils.requireNonNull(callable, "callable");
+         Assert.nonNull(message, "message");
+         Assert.nonNull(callable, "callable");
 
         return computeAsyncTask(message, Collections.singleton(callable))
                 .thenApply(r -> r.get(0));
@@ -114,8 +114,8 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      * @throws IllegalArgumentException if {@code callables} is {@code null} or empty
      */
     protected <T> Promise<List<T>> computeAsyncTask(String message, Collection<? extends Callable<T>> callables) {
-        CodeUtils.requireNonNull(message, "message");
-        CodeUtils.checkNullOrEmpty(callables, "callables");
+        Assert.nonNull(message, "message");
+        Assert.nonEmpty(callables, "callables");
 
         if (!tasks.isEmpty()) {
             Logger.getLogger(getClass().getName()).log(Level.WARNING, "there is already task running");
@@ -184,8 +184,8 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      * @see #computeAsyncTask(String, Callable)
      */
     protected Promise<Void> runAsyncTask(String message, Runnable runnable) {
-        CodeUtils.requireNonNull(message, "message");
-        CodeUtils.requireNonNull(runnable, "runnable");
+         Assert.nonNull(message, "message");
+         Assert.nonNull(runnable, "runnable");
 
         return runAsyncTask(message, Collections.singleton(runnable));
     }
@@ -204,7 +204,7 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      * @see #computeAsyncTask(String, int, Collection<? extends Callable>)
      */
     protected Promise<Void> runAsyncTask(String message, Collection<? extends Runnable> runnables) {
-        CodeUtils.checkNullOrEmpty(runnables, "runnables");
+        Assert.nonEmpty(runnables, "runnables");
 
         List<Callable<List<Void>>> callables = runnables.stream()
                 .map(AbstractController::toCallable)

@@ -5,6 +5,7 @@ import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.caver.renderer.StructureRenderingListener;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.event.ActionEvent;
 import javax.swing.Action;
 import org.openide.util.HelpCtx;
@@ -61,7 +62,7 @@ public abstract class AbstractViewAction extends BooleanStateAction implements S
     public AbstractViewAction(RenderingType renderingType, String name, String description, String iconResource) throws IllegalArgumentException {
         this.description = description;
         this.name = CodeUtils.nonEmptyString(name, "name");
-        this.renderingType = CodeUtils.requireNonNull(renderingType, "renderingType");
+        this.renderingType =  Assert.nonNull(renderingType, "renderingType");
         this.iconResource = CodeUtils.nonEmptyString(iconResource, "iconResource");
     }
 

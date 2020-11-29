@@ -1,6 +1,5 @@
 package cz.caver.visualization.properties.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
@@ -16,6 +15,7 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The UI for setting a single property filter.
@@ -43,7 +43,7 @@ public class CheckBoxFilterUI extends AbstractFilterUI<CategoricalProperty_OLD<I
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public CheckBoxFilterUI(final CategoricalProperty_OLD<IDataItem_OLD> property, Set<IDataset<? extends IDataItem_OLD>> datasets) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(property, "properties"), CodeUtils.requireNonNull(datasets, "datasets"));
+        super( Assert.nonNull(property, "properties"),  Assert.nonNull(datasets, "datasets"));
 
         labelPanel = new javax.swing.JPanel();
 

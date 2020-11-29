@@ -1,10 +1,10 @@
 package cz.caver.visualization.tunnel.aam.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.tunnel.aam.data.AnimoAminoMinerDataset;
 import cz.caver.visualization.tunnel.aam.data.TunnelLiningResidueDataset;
+import cz.visitlab.core.assertion.Assert;
 import java.util.Set;
 
 /**
@@ -27,7 +27,7 @@ public class AAMFilterPanel extends PropertyFilterPanel {
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public AAMFilterPanel(AnimoAminoMinerDataset dataset, Set<GenericProperty> properties) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(dataset, "dataset"), CodeUtils.requireNonNull(properties, "properties"));
+        super( Assert.nonNull(dataset, "dataset"),  Assert.nonNull(properties, "properties"));
 
         TunnelLiningResidueDataset tunDataset = dataset.getTunnelLiningResidueDataset();
         addProperties(tunDataset, tunDataset.getDataItemsProperties());

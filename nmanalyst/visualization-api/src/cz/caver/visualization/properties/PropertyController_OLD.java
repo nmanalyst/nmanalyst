@@ -1,6 +1,5 @@
 package cz.caver.visualization.properties;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.core.controller.AbstractController;
 import cz.caver.visualization.properties.basic.AlphabeticalProperty;
 import cz.caver.visualization.properties.basic.AreaProperty;
@@ -23,6 +22,7 @@ import java.util.Set;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
@@ -94,7 +94,7 @@ public class PropertyController_OLD extends AbstractController {
             // TODO: throw an exception? Log?
             //throw new IllegalStateException("The property with the given ID (" + property.getIdentifier() + ") is already registered");
         }
-        registeredProperties.put(propertyID, CodeUtils.requireNonNull(property, "property"));
+        registeredProperties.put(propertyID,  Assert.nonNull(property, "property"));
     }
 
     /**

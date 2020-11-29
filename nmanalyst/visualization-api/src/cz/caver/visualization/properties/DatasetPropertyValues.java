@@ -1,6 +1,6 @@
 package cz.caver.visualization.properties;
 
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.util.Set;
 import org.jfree.data.Range;
 
@@ -69,7 +69,7 @@ public class DatasetPropertyValues {
      * @throws IllegalArgumentException if {@code property} is {@code null}
      */
     public DatasetPropertyValues(GenericProperty property) throws IllegalArgumentException {
-        this.property = CodeUtils.requireNonNull(property, "property");
+        this.property =  Assert.nonNull(property, "property");
     }
 
     /**

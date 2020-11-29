@@ -1,7 +1,7 @@
 package cz.caver.visualization.dataset;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.data.molecule.AtomDataItem;
+import cz.visitlab.core.assertion.Assert;
 import java.util.ArrayList;
 import java.util.Collection;
 
@@ -27,6 +27,6 @@ public class AtomDataset extends DefaultDataset<AtomDataItem> {
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public AtomDataset(Collection<AtomDataItem> data) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(data, "data"));
+        super( Assert.nonNull(data, "data"));
     }
 }

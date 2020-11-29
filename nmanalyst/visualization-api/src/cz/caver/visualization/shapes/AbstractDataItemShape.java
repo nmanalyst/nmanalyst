@@ -1,6 +1,5 @@
 package cz.caver.visualization.shapes;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import java.awt.Graphics2D;
 import java.awt.Paint;
@@ -10,6 +9,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.NoninvertibleTransformException;
 import org.jfree.chart.entity.ChartEntity;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract shape class that provides the basic functionality needed to
@@ -65,7 +65,7 @@ public abstract class AbstractDataItemShape extends ChartEntity {
     public AbstractDataItemShape(IDataItem_OLD dataItem, Shape area, boolean displayToolTip) {
         super(area);
         this.notTransformedArea = area;
-        this.dataItem = CodeUtils.requireNonNull(dataItem, "dataItem");
+        this.dataItem =  Assert.nonNull(dataItem, "dataItem");
         transformation.setToIdentity();
         this.displayToolTip = displayToolTip;
 

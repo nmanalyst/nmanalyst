@@ -16,7 +16,7 @@ public class ScalarAxisTick extends AxisTick {
     /**
      * The number of digits after the decimal point that will be used in the label.
      */
-    private int precision = 2;
+    protected int precision = 2;
 
 //==============================================================================
 // Constructors

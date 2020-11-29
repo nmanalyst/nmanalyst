@@ -1,6 +1,5 @@
 package cz.caver.visualization.tunnel.molecollar;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.visualization.tunnel.aam.AnimoAminoMinerController;
 import cz.caver.visualization.tunnel.aam.data.TunnelLiningResidueDataItem;
@@ -16,6 +15,7 @@ import cz.caver.visualization.dataitem.interfaces.IAreaDataItem;
 import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The MoleCollar data item, i.e., a representation of a closed curve surrounded
@@ -60,10 +60,10 @@ public class MoleCollarDataItem extends AAMMCDataItem implements IAreaDataItem {
      */
     public MoleCollarDataItem(Tunnel tunnel, List<Point2d> points, float incircleRadius, float excircleRadius, int keyframe, Set<TunnelLiningResidueDataItem> residues) throws IllegalArgumentException {
         super(tunnel, keyframe, PropertyID.TIME, PropertyID.AREA);
-        this.points = CodeUtils.requireNonNull(points, "points");
+        this.points =  Assert.nonNull(points, "points");
         this.excircleRadius = excircleRadius;
         this.incircleRadius = incircleRadius;
-        this.residues = CodeUtils.requireNonNull(residues, "residues");
+        this.residues =  Assert.nonNull(residues, "residues");
 
         // Computes the contour area using constrained DT
         PolygonPoint[] polypoints = new PolygonPoint[points.size()];

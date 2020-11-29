@@ -23,10 +23,7 @@ public class BarMark extends AbstractVisualMark {
      */
     public BarMark(@NonNull IDataItem item) {
         super(item);
-        registerShape(new Rectangle2D.Double(-0.5, 0, 1, 1), RenderStyle.FILL);
+        registerShape(new Rectangle2D.Double(-0.5, 0.0, 1.0, 1.0), RenderStyle.FILL);
         labelLocation.setLocation(0, -10);
     }
-    
-    
-    
 }

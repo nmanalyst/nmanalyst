@@ -25,35 +25,32 @@ public abstract class Property /*implements Comparable<Property>*/ {
      * The human-readable name of the property (can be {@code null}).
      */
     protected String name = null;
+    /**
+     * The axis scale that will be used for property values.
+     */
+    protected AxisScale scale = AxisScale.LINEAR;
+
 //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
-     * Constructs a new {@link Property} with a specified color scale.
+     * Constructs a new {@link Property} with a specified color scale, name, and axis scale.
      *
-     * @param colorScale the color scale used for this property
+     * @param colorScale the color scale that will be used for this property
+     * @param name       the human-readable name of the property
+     * @param axisScale  the axis scale that will be used for property values
      */
-    public Property(@NonNull IColorScale colorScale) {
-        this.colorScale = colorScale;
-    }
-
-    /**
-     * Constructs a new {@link Property} with a specified name and color scale.
-     *
-     * @param colorScale the color scale used for this property
-     * @param name       human-readable name of the property
-     */
-    public Property(@NonNull IColorScale colorScale, @NonNull String name) {
+    public Property(@NonNull IColorScale colorScale, String name, @NonNull AxisScale axisScale) {
         this.colorScale = colorScale;
         this.name = name;
+        this.scale = axisScale;
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
     /**
-     * Returns the name of the property.
+     * Returns a name of this property.
      *
      * @return the property name
      */
@@ -74,12 +71,21 @@ public abstract class Property /*implements Comparable<Property>*/ {
     }
 
     /**
-     * Returns the color scale associated with this property.
+     * Returns a color scale associated with this property.
      *
      * @return the color scale
      */
     public IColorScale getColorScale() {
         return this.colorScale;
+    }
+
+    /**
+     * Returns a current axis scale that should be used for property values.
+     *
+     * @return the current axis scale
+     */
+    public AxisScale getAxisScale() {
+        return scale;
     }
 
 //==============================================================================

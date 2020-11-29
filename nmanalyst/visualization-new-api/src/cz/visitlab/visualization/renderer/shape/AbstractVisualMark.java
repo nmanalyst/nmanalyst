@@ -142,7 +142,7 @@ public abstract class AbstractVisualMark {
      *
      * @return the full transformation for this mark
      */
-    private AffineTransform getFullTransformation() {
+    protected AffineTransform getFullTransformation() {
         AffineTransform trans = new AffineTransform(transformation);
         Vector2f scaling = sizeBy.getScalingFactor(this);
         trans.scale(scaling.x, scaling.y);

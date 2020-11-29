@@ -1,6 +1,5 @@
 package cz.caver.visualization.dataitem;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.properties.DatasetPropertyValues;
@@ -21,6 +20,7 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.HashSet;
 
@@ -175,7 +175,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     @Override
     public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items, boolean removed) {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNull(items, "items");
         if (getNotify() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetModified(this, items, removed);
@@ -196,7 +196,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNull(items, "items");
         if (getNotify() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
@@ -217,7 +217,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNull(items, "items");
         if (getNotify() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsSelectionModified(this, items);

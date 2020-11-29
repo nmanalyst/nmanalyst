@@ -11,7 +11,6 @@ import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.configuration.Configuration;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.log.Log;
 import com.caversoft.statistics.table.StatisticsTableClickedEvent;
 import com.caversoft.statistics.table.StatisticsTableClickedListener;
@@ -23,6 +22,7 @@ import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.WorkspaceUtils;
 import cz.caver.workspace.annotation.WorkspaceMember;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.Component;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -106,8 +106,8 @@ public final class StatisticsTopComponent extends TopComponent implements Tunnel
      * @param result
      */
     public TunnelStatisticsPanel addTunnelStatisticsPanel(Structure structure, TunnelResult result) {
-        CodeUtils.requireNonNull(structure, "structure");
-        CodeUtils.requireNonNull(result, "result");
+         Assert.nonNull(structure, "structure");
+         Assert.nonNull(result, "result");
         
         if (result.getTunnelCount() == 0) {
             return null;
@@ -128,8 +128,8 @@ public final class StatisticsTopComponent extends TopComponent implements Tunnel
     }
     
     public ResiduesStatisticsPanel addResiduesStatisticsPanel(Structure structure, TunnelResult result) {
-        CodeUtils.requireNonNull(structure, "structure");
-        CodeUtils.requireNonNull(result, "result");
+         Assert.nonNull(structure, "structure");
+         Assert.nonNull(result, "result");
         
         if (result.getTunnelCount() == 0) {
             return null;
@@ -153,8 +153,8 @@ public final class StatisticsTopComponent extends TopComponent implements Tunnel
     }
     
     public BottlenecksStatisticsPanel addBottlenecksStatisticsPanel(Structure structure, TunnelResult result) {
-        CodeUtils.requireNonNull(structure, "structure");
-        CodeUtils.requireNonNull(result, "result");
+         Assert.nonNull(structure, "structure");
+         Assert.nonNull(result, "result");
         
         if (result.getTunnelCount() == 0) {
             return null;

@@ -1,7 +1,6 @@
 package cz.caver.visualization.dataitem;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.core.events.NotificationBroadcasterAdapter;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -21,6 +20,7 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 
@@ -173,7 +173,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * @throws UnsupportedOperationException if (@code property) is not instance of either {@link QuantitativeProperty_OLD} or {@link CategoricalProperty_OLD}
      */
     private void checkConsistency(GenericProperty property) throws IllegalArgumentException, UnsupportedOperationException {
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNull(property, "property");
 
         String message = "The data item (" + getClass().getSimpleName() + ") does not posses the specified property (" + property.getName() + ").";
         if (property instanceof QuantitativeProperty_OLD) {
@@ -270,7 +270,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public PropertyValue_OLD getPropertyValue(IPropertyID propertyID) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(propertyID, "propertyID");
+         Assert.nonNull(propertyID, "propertyID");
         return getPropertyValue(PropertyController_OLD.getDefault().getProperty(propertyID));
     }
 
@@ -347,8 +347,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public Color getColor(IPropertyID propertyID, IDataset<? extends IDataItem_OLD> dataset) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(propertyID, "propertyID");
-        CodeUtils.requireNonNull(dataset, "dataset");
+         Assert.nonNull(propertyID, "propertyID");
+         Assert.nonNull(dataset, "dataset");
 
         // Throws exception if the property ID is not registerd.
         GenericProperty property = PropertyController_OLD.getDefault().getDefault().getProperty(propertyID);
@@ -371,8 +371,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     @Deprecated
     @Override
     public Color getColor(GenericProperty property, IDataset<? extends IDataItem_OLD> dataset) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(property, "property");
-        CodeUtils.requireNonNull(dataset, "dataset");
+         Assert.nonNull(property, "property");
+         Assert.nonNull(dataset, "dataset");
 
         return getColor(PropertyController_OLD.getDefault().getDefault().getIdentifier(property), dataset);
     }
@@ -385,8 +385,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public Color getColor(IPropertyID propertyID, Range range) throws IllegalArgumentException, UnsupportedOperationException {
-        CodeUtils.requireNonNull(propertyID, "propertyID");
-        CodeUtils.requireNonNull(range, "range");
+         Assert.nonNull(propertyID, "propertyID");
+         Assert.nonNull(range, "range");
 
         // Throws exception if the property ID is not registerd.
         GenericProperty property = PropertyController_OLD.getDefault().getDefault().getProperty(propertyID);
@@ -413,8 +413,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     @Deprecated
     @Override
     public Color getColor(GenericProperty property, Range range) throws IllegalArgumentException, UnsupportedOperationException {
-        CodeUtils.requireNonNull(property, "property");
-        CodeUtils.requireNonNull(range, "range");
+         Assert.nonNull(property, "property");
+         Assert.nonNull(range, "range");
 
         return getColor(PropertyController_OLD.getDefault().getDefault().getIdentifier(property), range);
 

@@ -1,6 +1,6 @@
 package cz.caver.renderer.util;
 
-import com.caversoft.core.vecmath.Plane3f;
+import cz.visitlab.core.math.geometry.Plane3f;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashMap;

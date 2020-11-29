@@ -1,7 +1,7 @@
 package cz.caver.visualization;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.Paint;
 import org.jfree.chart.renderer.PaintScale;
 
@@ -54,7 +54,7 @@ public class ColorScale implements PaintScale {
      * {@code upperBoundColor} is {@code null}
      */
     public ColorScale(double lowerBound, double upperBound, Color lowerBoundColor, Color upperBoundColor) {
-        this(lowerBound, upperBound, CodeUtils.requireNonNull(lowerBoundColor, "lowerBoundColor"), null, CodeUtils.requireNonNull(upperBoundColor, "upperBoundColor"));
+        this(lowerBound, upperBound,  Assert.nonNull(lowerBoundColor, "lowerBoundColor"), null,  Assert.nonNull(upperBoundColor, "upperBoundColor"));
     }
 
     /**
@@ -80,9 +80,9 @@ public class ColorScale implements PaintScale {
         }
         this.lowerBoundValue = lowerBound;
         this.upperBoundValue = upperBound;
-        this.lowerBoundColor = CodeUtils.requireNonNull(lowerBoundColor, "lowerBoundColor");
+        this.lowerBoundColor =  Assert.nonNull(lowerBoundColor, "lowerBoundColor");
         this.neutralColor = neutralColor;
-        this.upperBoundColor = CodeUtils.requireNonNull(upperBoundColor, "upperBoundColor");
+        this.upperBoundColor =  Assert.nonNull(upperBoundColor, "upperBoundColor");
     }
 
     /**
@@ -137,7 +137,7 @@ public class ColorScale implements PaintScale {
      * @param color the new active contour color.
      */
     public void setActiveContourColor(Color color) {
-        activeContourColor = CodeUtils.requireNonNull(color, "color");
+        activeContourColor =  Assert.nonNull(color, "color");
     }
 
     /**

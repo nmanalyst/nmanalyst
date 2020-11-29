@@ -3,7 +3,7 @@ package cz.caver.asymmetric.mesh;
 import com.caversoft.core.math.geometry.Face;
 import com.caversoft.core.math.geometry.Mesh;
 import com.caversoft.core.math.geometry.Vertex;
-import com.caversoft.core.vecmath.Plane3f;
+import cz.visitlab.core.math.geometry.Plane3f;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;

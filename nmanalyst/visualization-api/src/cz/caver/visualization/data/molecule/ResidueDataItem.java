@@ -1,6 +1,5 @@
 package cz.caver.visualization.data.molecule;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
@@ -11,6 +10,7 @@ import cz.caver.visualization.dataitem.interfaces.IHydrophobicityDataItem;
 import cz.caver.visualization.dataitem.interfaces.IResidueDataItem;
 import cz.caver.visualization.dataitem.interfaces.IResidueSequenceDataItem;
 import cz.caver.visualization.dataitem.interfaces.IStringDataItem;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyID;
 import java.util.Collection;
@@ -35,7 +35,7 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
      * @throws IllegalArgumentException if {@code residue} is {@code null}
      */
     public ResidueDataItem(Residue residue) throws IllegalArgumentException {
-        this(CodeUtils.requireNonNull(residue, "residue"), new IPropertyID[0]);
+        this( Assert.nonNull(residue, "residue"), new IPropertyID[0]);
     }
 
     /**

@@ -39,6 +39,7 @@ import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
+import cz.visitlab.core.assertion.Assert;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -116,7 +117,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnels} is {@code null}
      */
     public Promise<Void> compareAsync(Set<Tunnel> tunnels) {
-        CodeUtils.checkNullOrEmpty(tunnels, "tunnels");
+        Assert.nonEmpty(tunnels, "tunnels");
 
         Structure s = tunnels.stream()
                 .findAny().get()
@@ -165,7 +166,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnel} is {@code null}
      */
     public Promise<Void> computeAsync(Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(tunnel, "tunnel");
+         Assert.nonNull(tunnel, "tunnel");
 
         ListenableRunnable runnable = new ListenableRunnable(tunnel.getStructure().getKeyframeCount()) {
             @Override
@@ -198,7 +199,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnel} is {@code null}
      */
     public void computeSync(Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(tunnel, "tunnel");
+         Assert.nonNull(tunnel, "tunnel");
 
         List<AnimoAminoMinerDataItem> dataItems;
         try {
