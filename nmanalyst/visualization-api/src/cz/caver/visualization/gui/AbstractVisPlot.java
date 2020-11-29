@@ -1,6 +1,5 @@
 package cz.caver.visualization.gui;
 
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import java.awt.Color;
@@ -24,8 +23,9 @@ import org.jfree.chart.plot.PlotRenderingInfo;
 import org.jfree.chart.plot.PlotState;
 import org.jfree.ui.RectangleInsets;
 import cz.caver.visualization.dataset.IDataset;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
+import cz.visitlab.visualization.DefaultColors;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.SpecialPropertyID;
 
 /**
  * The base class that can be extended to create a visualization for some

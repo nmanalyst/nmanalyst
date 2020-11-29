@@ -2,8 +2,8 @@ package cz.caver.visualization.data.molecule;
 
 import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.primary.Atom;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import org.apache.commons.lang3.ArrayUtils;
 
 /**

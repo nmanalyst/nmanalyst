@@ -1,7 +1,7 @@
 package cz.caver.visualization.tunnel.properties;
 
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 import cz.caver.workspace.annotation.WorkspaceType;
 
 /**

@@ -1,7 +1,6 @@
 package cz.caver.visualization.shapes;
 
 import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import cz.caver.visualization.shapes.selection.LineSelectionShape;
@@ -12,6 +11,7 @@ import java.awt.geom.Rectangle2D;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.visualization.DefaultColors;
 
 /**
  * The polygonal chain shape consisting of set of line segments.

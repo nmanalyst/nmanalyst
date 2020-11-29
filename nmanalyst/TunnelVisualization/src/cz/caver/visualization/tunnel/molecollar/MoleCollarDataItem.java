@@ -13,7 +13,7 @@ import org.poly2tri.geometry.polygon.Polygon;
 import org.poly2tri.geometry.polygon.PolygonPoint;
 import org.poly2tri.triangulation.delaunay.DelaunayTriangle;
 import cz.caver.visualization.dataitem.interfaces.IAreaDataItem;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 

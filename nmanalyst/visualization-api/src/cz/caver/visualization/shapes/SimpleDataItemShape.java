@@ -1,14 +1,13 @@
 package cz.caver.visualization.shapes;
 
 import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
-import java.awt.geom.AffineTransform;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.visualization.DefaultColors;
 
 /**
  * The default implementation of {@link AbstractDataItemShape} that allows to render a single specified shape with a given paint.

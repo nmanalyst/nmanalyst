@@ -1,0 +1,199 @@
+package cz.visitlab.visualization.axis;
+
+import com.caversoft.color.Color;
+import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.dataitem.Interval;
+import cz.visitlab.visualization.gui.RenderArea;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyController;
+import cz.visitlab.visualization.properties.ScalarProperty;
+import cz.visitlab.visualization.properties.values.PropertyValue;
+import cz.visitlab.visualization.properties.values.ScalarValue;
+import cz.visitlab.visualization.renderer.axis.AxisTick;
+import cz.visitlab.visualization.renderer.axis.ScalarAxisTick;
+import java.awt.Graphics2D;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import lombok.NonNull;
+
+/**
+ * The implementation of {@link Axis} that has an infinite number of possible property values that are considered to be
+ * scalars.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ */
+public class ContinuousAxis extends Axis {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The axis range.
+     */
+    private AxisRange range;
+    /**
+     * The axis order.
+     */
+    private SortingOrder order;
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link ContinuousAxis} for a custom property and particular data container. This constructors
+     * automatically sets the axis order to AxisOrder.ASCENDING.
+     *
+     * @param property  the property associated with the axis
+     * @param container the data container storing the actual data items
+     *
+     * @throws IllegalArgumentException if the {@code property} is not instance of {@link ScalarProperty}
+     */
+    public ContinuousAxis(@NonNull IPropertyID property, @NonNull IDataContainer<? extends IDataItem> container) {
+        this(PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class),
+                container,
+                SortingOrder.ASCENDING);
+    }
+
+    /**
+     * Constructs a new {@link ContinuousAxis} for a custom property and particular data container. This constructor
+     * also allows to specify a custom axis order.
+     *
+     * @param property  the property associated with the axis
+     * @param container the data container storing the actual data items
+     * @param order     the axis order
+     *
+     * @throws IllegalArgumentException if the {@code property} is not instance of {@link ScalarProperty}
+     */
+    public ContinuousAxis(@NonNull IPropertyID property, @NonNull IDataContainer<? extends IDataItem> container, @NonNull SortingOrder order) {
+        super(PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class), container);
+        this.order = Objects.requireNonNull(order);
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Normalize a given scalar value to a range (0,1) using the {@link #range} to define the minimum and maximum
+     * values.
+     *
+     * @param value the value to normalize
+     *
+     * @return normalized value
+     */
+    public double getNoramlizedValue(double value) {
+        if (Interval.IntervalHelper.getLengthDouble(range) == 0) {
+            return 0.0;
+        }
+        return (value - range.getStart()) / Interval.IntervalHelper.getLengthDouble(range);
+    }
+
+    /**
+     * Normalize a scalar value obtained from a specified data item to a range (0,1) using the {@link #range} to define
+     * the minimum and maximum values.
+     *
+     * @param item the data item whose value will be normalized
+     *
+     * @return normalized value
+     */
+    public double getNoramlizedValue(@NonNull IDataItem item) {
+        return getNoramlizedValue(item.getPropertyValue(property).doubleValue());
+    }
+//==============================================================================
+// Axis
+//==============================================================================
+
+    /**
+     * {@inheritDoc }
+     */
+    @Override
+    protected void update() {
+        List<? extends IDataItem> items = container.getSorted(property, SortingOrder.ASCENDING);
+        if (items.isEmpty()) {
+            range = new AxisRange(0, 0);
+        } else {
+            double min = items.get(0).getPropertyValue(property).doubleValue();
+            double max = items.get(items.size() - 1).getPropertyValue(property).doubleValue();
+            range = new AxisRange(min, max);
+        }
+    }
+
+    /**
+     * {@inheritDoc }
+     */
+    @Override
+    public double valueToJava2D(@NonNull PropertyValue value, @NonNull RenderArea area, @NonNull AxisType type, @NonNull IPropertyID sortBy) {
+        AxisRange range = getRange();
+
+        double axisMin = range.getStart();
+        double axisMax = range.getEnd();
+
+        double min = 0.0;
+        double max = 0.0;
+        switch (type) {
+            case HORIZONTAL:
+                min = area.getMinX();
+                max = area.getMaxX();
+                break;
+            case VERTICAL:
+                max = area.getMinY();
+                min = area.getMaxY();
+                break;
+            case CIRCULAR:
+                double normalized = getNoramlizedValue(value.doubleValue());
+                normalized = normalized;
+                return normalized * 2 * Math.PI /*(Math.PI - 0.2) + 0.2*/;
+            default:
+                break;
+        }
+
+        if (order == SortingOrder.ASCENDING) {
+            return min + ((value.doubleValue() - axisMin) / (axisMax - axisMin)) * (max - min);
+        } else {
+            return max - ((value.doubleValue() - axisMin) / (axisMax - axisMin)) * (max - min);
+        }
+    }
+
+    @Override
+    public List<AxisTick> computeTicks(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull AxisType type, @NonNull IPropertyID sortBy) {
+        List<AxisTick> ticks = new ArrayList<>();
+
+        int tickCount = 10;
+
+        AxisRange range = getRange();
+        double lenght = Interval.IntervalHelper.getLengthDouble(range);
+        double step = lenght / (tickCount);
+
+        ScalarValue start = new ScalarValue(range.getStart());
+        ticks.add(new ScalarAxisTick(start, valueToJava2D(start, area, type, sortBy), 2));
+        for (int i = 0; i < tickCount; ++i) {
+            ScalarValue value = new ScalarValue(range.getStart() + step * i);
+            ticks.add(new ScalarAxisTick(value, valueToJava2D(value, area, type, sortBy), 2));
+        }
+        ScalarValue end = new ScalarValue(range.getEnd());
+        ticks.add(new ScalarAxisTick(end, valueToJava2D(end, area, type, sortBy), 2));
+
+        return ticks;
+    }
+
+    /**
+     * {@inheritDoc }
+     */
+    @Override
+    public Color getColor(@NonNull PropertyValue value) {
+        return PropertyController.getDefault().getProperty(property).getColorScale().getColor(getNoramlizedValue(value.doubleValue()));
+    }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Returns the current axis range. It returns [0,0] if the axis was not yet initialized.
+     *
+     * @return the axis range
+     */
+    public AxisRange getRange() {
+        return this.range;
+    }
+}

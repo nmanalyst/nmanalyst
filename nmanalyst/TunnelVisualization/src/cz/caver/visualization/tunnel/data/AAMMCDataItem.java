@@ -8,7 +8,7 @@ import cz.caver.visualization.tunnel.aam.data.TunnelLiningResidueDataItem;
 import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.ITimeDataItem;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The common base class for both AAM an MC data items.

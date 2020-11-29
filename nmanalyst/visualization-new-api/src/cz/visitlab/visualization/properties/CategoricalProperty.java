@@ -1,0 +1,58 @@
+package cz.visitlab.visualization.properties;
+
+import cz.visitlab.visualization.axis.Axis;
+import cz.visitlab.visualization.axis.DiscreteAxis;
+import cz.visitlab.visualization.color.DiscreteColorScale;
+import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.properties.values.CategoricalValue;
+import cz.visitlab.visualization.properties.values.PropertyValue;
+import lombok.NonNull;
+
+/**
+ * The base class for all properties that can take one of a limited number of possible values.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ */
+public class CategoricalProperty extends Property {
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link Property} with a random color scale.
+     */
+    public CategoricalProperty() {
+        super(new DiscreteColorScale());
+    }
+
+    /**
+     * Constructs a new {@link CategoricalProperty} with a specified color scale.
+     *
+     * @param colorScale the color scale used for this property
+     */
+    public CategoricalProperty(@NonNull DiscreteColorScale colorScale) {
+        super(colorScale);
+    }
+
+//==============================================================================
+// Property
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public PropertyValue getDefaultValue() {
+        return new CategoricalValue("UNKNOWN");
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * This method always returns an instance of {@link DiscreteAxis} as it cannot generate continuous axis.
+     */
+    @Override
+    public Axis getAxis(IDataContainer<? extends IDataItem> container, boolean discrete) {
+        return new DiscreteAxis(getIdentifier(), container);
+    }
+}

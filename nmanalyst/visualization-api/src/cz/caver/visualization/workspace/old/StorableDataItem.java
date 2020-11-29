@@ -8,7 +8,7 @@ import java.util.Map;
 import org.openide.util.Exceptions;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The storable counterpart of a {@link IDataItem_OLD}.

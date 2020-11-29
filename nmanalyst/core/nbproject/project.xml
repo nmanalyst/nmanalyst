@@ -156,6 +156,7 @@
                 <package>com.thoughtworks.xstream.security</package>
                 <package>cz.caver.core.controller</package>
                 <package>cz.caver.core.events</package>
+                <package>cz.visitlab.core.collections</package>
                 <package>javax.help</package>
                 <package>javax.vecmath</package>
                 <package>javax.xml.bind</package>

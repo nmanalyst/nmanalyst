@@ -20,7 +20,7 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 
 /**
  * The {@code MoleCollarTopComponent} defines a GUI to control MoleCollar

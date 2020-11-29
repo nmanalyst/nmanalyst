@@ -3,7 +3,7 @@ package cz.caver.visualization.data.molecule;
 import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.StructureElement;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The data item used to represent any {@link StructureElement}

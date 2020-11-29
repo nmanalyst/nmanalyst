@@ -2,7 +2,7 @@ package cz.caver.visualization.tunnel.aam.gui;
 
 import com.caversoft.color.Color;
 import com.caversoft.core.math.Interpolation;
-import cz.caver.visualization.newAPI.DefaultColors;
+import cz.visitlab.visualization.DefaultColors;
 import cz.caver.visualization.gui.AbstractVisPlot;
 import cz.caver.visualization.shapes.PolygonalChainShape;
 import cz.caver.visualization.shapes.RectangularDataItemShape;
@@ -42,7 +42,7 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 
 /**
  * The class for plotting data in the form of AnimoAminoMiner visualization.

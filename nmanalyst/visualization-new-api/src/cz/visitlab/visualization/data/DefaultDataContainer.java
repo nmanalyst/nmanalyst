@@ -1,0 +1,580 @@
+package cz.visitlab.visualization.data;
+
+import com.caversoft.core.utilities.CodeUtils;
+import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.visualization.axis.Axis;
+import cz.visitlab.visualization.axis.ContinuousAxis;
+import cz.visitlab.visualization.axis.DiscreteAxis;
+import cz.visitlab.visualization.axis.SortingOrder;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.dataitem.IDataItemEventListener;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyController;
+import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.values.ComposedValue;
+import cz.visitlab.visualization.properties.values.PropertyValue;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import lombok.NonNull;
+
+/**
+ * The default implementation of {@link IDataContainer} that can be used as a base class for all data containers.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @param <T> the type of data items stored in this data container
+ */
+public class DefaultDataContainer<T extends IDataItem> extends NotificationBroadcasterAdapter implements IDataContainer<T>, IDataItemEventListener<T> {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The storage buffer for the data.
+     */
+    protected final HashSet<T> data = new HashSet<>(); // CopyOnWriteArrayList<DataItem> data = new CopyOnWriteArrayList<>()
+    /**
+     * The lookup table allowing to quickly query items according to a property value.
+     */
+    private final Map<IPropertyID, Map<PropertyValue, HashSet<T>>> lookuptable = new HashMap<>();
+    /**
+     * The map caching the previouly computed axes.
+     */
+    private final Map<IPropertyID, Map<Boolean, Axis>> axes = new HashMap<>();
+    /**
+     * The map caching the previously computed ordering of the data items according to specific sorting rules.
+     */
+    private final Map<SortingRules, List<T>> sorted = new HashMap<>();
+    /**
+     * The map caching the previously computed unique property values sorted according to specific sorting rules.
+     */
+    private final Map<IPropertyID, Map<SortingRules, List<PropertyValue>>> sortedUniqueValues = new HashMap<>();
+    /**
+     * The map caching the previously computed unique property values sorted according to specific sorting rules.
+     */
+    private final Map<IPropertyID, Map<SortingRules, HashMap<PropertyValue, Integer>>> sortedUniqueValuesIndices = new HashMap<>();
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Adds a specified data item to the lookup table.
+     *
+     * @param item the item that to be added
+     */
+    protected void addToLookupTable(@NonNull T item) {
+        item.getProperties().forEach(property -> {
+            PropertyValue value = item.getPropertyValue(property);
+            if (!lookuptable.containsKey(property)) {
+                lookuptable.put(property, new HashMap<>());
+            }
+
+            // unfold composed values
+            if (value instanceof ComposedValue) {
+                for (PropertyValue composed : ((ComposedValue) value).values()) {
+                    CodeUtils.addToMapOfCollections(lookuptable.get(property), composed, item, HashSet.class);
+                }
+            } else {
+                CodeUtils.addToMapOfCollections(lookuptable.get(property), value, item, HashSet.class);
+            }
+        });
+    }
+
+    /**
+     * Removes a specified data item from the lookup table.
+     *
+     * @param item the item that to be removed
+     */
+    protected void removeFromLookupTable(@NonNull T item) {
+        item.getProperties().forEach(property -> {
+            PropertyValue value = item.getPropertyValue(property);
+
+            // unfold composed values
+            if (value instanceof ComposedValue) {
+                for (PropertyValue composed : ((ComposedValue) value).values()) {
+                    lookuptable.get(property).get(composed).remove(item);
+                }
+            } else {
+                lookuptable.get(property).get(value).remove(item);
+            }
+
+            // clean up the lookup table from leftover values
+            if (lookuptable.get(property).containsKey(value) && lookuptable.get(property).get(value).isEmpty()) {
+                lookuptable.get(property).remove(value);
+            }
+            if (lookuptable.containsKey(property) && lookuptable.get(property).isEmpty()) {
+                lookuptable.remove(property);
+            }
+        });
+    }
+
+//==============================================================================
+// IDataContainer
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The data item is added if and only if it was not in the container already.
+     * <p>
+     * When the data items are added, the lookup table is automatically updated. Additionally, all registered listeners
+     * are notified that the data container has changed - provided that the data item was actually added and that the
+     * {@code notify} flag has not been set to {@code false}.
+     */
+    @Override
+    public boolean add(@NonNull T item) {
+        boolean modified = data.add(item);
+        if (modified) {
+            //updateAggregatedProperties();
+            addToLookupTable(item);
+            sorted.clear();
+            sortedUniqueValues.clear();
+            sortedUniqueValuesIndices.clear();
+            fireDataContainerModified(this, Arrays.asList(item), Collections.emptySet());
+        }
+        return modified;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The data items are added if and only if they were not in the container already.
+     * <p>
+     * When the data items are added, the lookup table is automatically updated. Additionally, all registered listeners
+     * are notified that the data container has changed - provided that at least one data item was actually added and
+     * that the {@code notify} flag has not been set to {@code false}.
+     */
+    @Override
+    public boolean add(@NonNull Collection<T> items) {
+        AtomicBoolean modified = new AtomicBoolean(false);
+        items.stream().forEach(item -> {
+            boolean inserted = data.add(item);
+            modified.set(inserted || modified.get());
+            if (inserted) {
+                addToLookupTable(item);
+            }
+        });
+
+        if (modified.get()) {
+            //updateAggregatedProperties();
+            sorted.clear();
+            sortedUniqueValues.clear();
+            sortedUniqueValuesIndices.clear();
+            fireDataContainerModified(this, items, Collections.emptySet());
+        }
+
+        return modified.get();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When the data item is removed, the lookup table is automatically updated. Additionally, all registered listeners
+     * are notified that the data container has changed - provided that the data item was actually removed and that the
+     * {@code notify} flag has not been set to {@code false}.
+     */
+    @Override
+    public boolean remove(@NonNull T item) {
+        boolean modified = data.remove(item);
+        if (modified) {
+            //updateAggregatedProperties();
+            removeFromLookupTable(item);
+            sorted.clear();
+            sortedUniqueValues.clear();
+            sortedUniqueValuesIndices.clear();
+            fireDataContainerModified(this, Collections.emptySet(), Arrays.asList(item));
+        }
+        return modified;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When the data items are removed, the lookup table is automatically updated. Additionally, all registered
+     * listeners are notified that the data container has changed - provided that at least one data item was actually
+     * removed and that the {@code notify} flag has not been set to {@code false}.
+     */
+    @Override
+    public boolean remove(@NonNull Collection<T> items) {
+        AtomicBoolean modified = new AtomicBoolean(false);
+        items.stream().forEach(item -> {
+            boolean removed = data.remove(item);
+            modified.set(removed || modified.get());
+            if (removed) {
+                removeFromLookupTable(item);
+            }
+        });
+
+        if (modified.get()) {
+            sorted.clear();
+            sortedUniqueValues.clear();
+            sortedUniqueValuesIndices.clear();
+            fireDataContainerModified(this, Collections.emptySet(), items);
+        }
+        return modified.get();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When the data items are removed, all cache structures are cleared as well. Additionally, all registered listeners
+     * are notified that the data container has changed - provided that the container was not already empty and that the
+     * {@code notify} flag has not been set to {@code false}.
+     */
+    @Override
+    public void clear() {
+        if (!data.isEmpty()) {
+            HashSet<T> copy = new HashSet<>(data);
+            data.clear();
+            lookuptable.clear();
+            sorted.clear();
+            sortedUniqueValues.clear();
+            sortedUniqueValuesIndices.clear();
+            fireDataContainerModified(this, Collections.emptySet(), copy);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     */
+    @Override
+    public Set<T> getUnsorted() {
+        return Collections.unmodifiableSet(this.data);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     */
+    @Override
+    public Set<T> getUnsorted(@NonNull IPropertyID property) {
+        if (!lookuptable.containsKey(property)) {
+            return Collections.emptySet();
+        }
+
+        HashSet<T> set = new HashSet<>();
+        for (Map.Entry<PropertyValue, HashSet<T>> entry : lookuptable.get(property).entrySet()) {
+            set.addAll(entry.getValue());
+        }
+
+        return Collections.unmodifiableSet(set);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     */
+    @Override
+    public Set<T> getUnsorted(@NonNull IPropertyID property, @NonNull PropertyValue value) {
+        if (!lookuptable.containsKey(property) || !lookuptable.get(property).containsKey(value)) {
+            return Collections.emptySet();
+        }
+        return Collections.unmodifiableSet(lookuptable.get(property).get(value));
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The method internally calls {@link getSorted(SortingRules)}.
+     */
+    @Override
+    public List<T> getSorted(@NonNull IPropertyID property, @NonNull SortingOrder order) {
+        SortingRules rules = new SortingRules(property, order);
+        return getSorted(rules);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The method internally calls {@link getSorted(SortingRules)}.
+     */
+    @Override
+    public List<T> getSorted(@NonNull Map<IPropertyID, SortingOrder> properties) {
+        SortingRules rules = new SortingRules(properties);
+        return getSorted(rules);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The data items that cannot be sorted using the specified sorting rules will be ignored.
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) list.
+     */
+    @Override
+    public List<T> getSorted(@NonNull SortingRules rules) {
+        if (!sorted.containsKey(rules)) {
+
+            List<T> sortable = new ArrayList<>();
+            List<T> unsortable = new ArrayList<>();
+            for (T item : getUnsorted()) {
+                if (item.hasProperties(rules.keySet())) {
+                    sortable.add(item);
+                } else {
+                    unsortable.add(item);
+                }
+            }
+            //getUnsorted().stream().filter(item -> (item.hasProperties(rules.keySet()))).forEach(items::add);
+            sortable.sort(new PropertyValueComparator(rules));
+            //sortable.addAll(unsortable);
+            sorted.put(rules, sortable);
+        }
+        return Collections.unmodifiableList(sorted.get(rules));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isEmpty() {
+        return data.isEmpty();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean contains(T item) {
+        return data.contains(item);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean contains(@NonNull IPropertyID property) {
+        return lookuptable.containsKey(property);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public int size() {
+        return data.size();
+    }
+
+    /**
+     * {@inheritDoc} TODO: this is a single place where the consistency can be breached by exposing the actual axis.
+     *
+     * @throws IllegalStateException if the container does not contain items that would posses the specified property
+     */
+    @Override
+    public Axis getAxis(@NonNull IPropertyID property, boolean discrete) {
+        if (!lookuptable.containsKey(property)) {
+            throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that would posses the specified property (" + property + ").");
+        }
+        if (!axes.containsKey(property) || !axes.get(property).containsKey(discrete)) {
+            Axis axis = PropertyController.getDefault().getProperty(property).getAxis(this, discrete);
+            CodeUtils.putToMapOfHashMaps(axes, property, discrete, axis);
+        }
+        return axes.get(property).get(discrete);
+    }
+
+    /**
+     * Returns a continuous axis containing information about property values aggregated over data items stored in this
+     * container.
+     *
+     * @param property the property for which the axis is requested
+     *
+     * @return the continuous axis with the aggregated information
+     */
+//    public ContinuousAxis getContinuousAxis(@NonNull IPropertyID property) {
+//        Axis axis = getAxis(property, true);
+//        if (axis instanceof ContinuousAxis) {
+//            return (ContinuousAxis) axis;
+//        }
+//        throw new IllegalArgumentException("It is impossible to generate a continuous axis for the specified property (" + property + ").");
+//    }
+    /**
+     * Returns a discrete axis containing information about property values aggregated over data items stored in this
+     * container.
+     *
+     * @param property the property for which the axis is requested
+     *
+     * @return the continuous axis with the aggregated information
+     */
+//    public DiscreteAxis getDiscreteAxis(@NonNull IPropertyID property) {
+//        Axis axis = getAxis(property, false);
+//        if (axis instanceof DiscreteAxis) {
+//            return (DiscreteAxis) axis;
+//        }
+//        throw new IllegalArgumentException("It is impossible to generate a discrete axis for the specified property (" + property + ").");
+//    }
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     *
+     * @throws IllegalStateException if the container does not contain items that would posses the specified property
+     */
+    @Override
+    public Set<PropertyValue> getUniqueValues(@NonNull IPropertyID property) {
+        if (!lookuptable.containsKey(property)) {
+            throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that would posses the specified property (" + property + ").");
+        }
+        return Collections.unmodifiableSet(lookuptable.get(property).keySet());
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     *
+     * @throws IllegalStateException if the container does not contain items that would posses the specified property
+     */
+    @Override
+    public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingRules rules) {
+        if (!lookuptable.containsKey(property)) {
+            throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that would posses the specified property (" + property + ").");
+        }
+
+        if (!sortedUniqueValues.containsKey(property) || !sortedUniqueValues.get(property).containsKey(rules)) {
+            computeOrdering(property, rules);
+        }
+        return Collections.unmodifiableList(sortedUniqueValues.get(property).get(rules));
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalStateException if the container does not contain items that posses the specified property
+     * @throws IllegalStateException if the container does not contain any item that has the specified property value
+     */
+    @Override
+    public int getSortedValueIndex(IPropertyID property, SortingRules rules, PropertyValue value) {
+        if (!lookuptable.containsKey(property)) {
+            throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that posses the specified property (" + property + ").");
+        }
+        if (!lookuptable.get(property).containsKey(value)) {
+            throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain any item that has the specified property value (" + value + ").");
+        }
+
+        // computes the ordering if property was not computed or rules were not used
+        if (!sortedUniqueValuesIndices.containsKey(property) || !sortedUniqueValuesIndices.get(property).containsKey(rules)) {
+            computeOrdering(property, rules);
+        }
+        
+        // TODO 
+        if(!sortedUniqueValuesIndices.get(property).get(rules).containsKey(value)){
+            return 0;
+        }
+        
+        return sortedUniqueValuesIndices.get(property).get(rules).get(value);
+    }
+
+    /**
+     * Computes the ordering of unique property values based on a specified sorting rules and stores it for the later
+     * use. The data items that do not posses the specified properties are ignored.
+     */
+    private void computeOrdering(IPropertyID property, SortingRules rules) {
+        HashMap<PropertyValue, Integer> indices = new HashMap<>();
+        List<PropertyValue> values = new ArrayList<>();
+
+        int index = 0;
+        for (IDataItem item : getSorted(rules)) {
+            if (item.hasProperty(property)) {
+                PropertyValue value = item.getPropertyValue(property);
+                if (!indices.containsKey(value)) {
+                    indices.put(value, index);
+                    values.add(value);
+                    ++index;
+                }
+            }
+        }
+        CodeUtils.putToMapOfHashMaps(sortedUniqueValues, property, rules, values);
+        CodeUtils.putToMapOfHashMaps(sortedUniqueValuesIndices, property, rules, indices);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     */
+    @Override
+    public Set<IPropertyID> getDataItemsProperties() {
+        return Collections.unmodifiableSet(lookuptable.keySet());
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Use with care! The property will be added into the pool of all other properties and will be automatically updated
+     * when a new data item containing the property is added. Any existing axis will be overridden.
+     */
+    // @Override
+    // public void setCustomAxis(Axis axis) {
+    //     properties.put(axis.getProperty(), axis);
+    // }
+    //============================================================================== 
+    // IDataItemEventListener
+    //==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the aggregate data item properties, lookup table, and precomputed sorting will be updated.
+     */
+    @Override
+    public void onDataItemPropertyChanged(@NonNull T item, @NonNull IPropertyID property) {
+        //updateAggregatedProperties(); // TODO consider recomputing only the changed property
+        removeFromLookupTable(item);  // TODO consider recomputing only the changed property
+        addToLookupTable(item);       // TODO consider recomputing only the changed property
+        sorted.remove(property);
+    }
+
+//==============================================================================
+// Object
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Returns a string with information about the number of stored items and their properties.
+     */
+    @Override
+    public String toString() {
+        return "Container with " + data.size() + " items having the following properties: " + lookuptable.keySet().toString();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The two containers are considered to be the same if they contain the same items.
+     */
+    @Override
+    public boolean equals(Object o) {
+        // self check (for performance)
+        if (this == o) {
+            return true;
+        }
+        // null check
+        if (o == null) {
+            return false;
+        }
+        // type check
+        if (getClass() != o.getClass()) {
+            return false;
+        }
+        DefaultDataContainer<?> container = (DefaultDataContainer) o;
+        return data.equals(container.data);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The hash code is computed from the set of all data items.
+     */
+    @Override
+    public int hashCode() {
+        return data.hashCode();
+    }
+}

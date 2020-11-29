@@ -111,14 +111,6 @@
                     </run-dependency>
                 </dependency>
                 <dependency>
-                    <code-name-base>cz.caver.visualization.newAPI</code-name-base>
-                    <build-prerequisite/>
-                    <compile-dependency/>
-                    <run-dependency>
-                        <specification-version>1.0</specification-version>
-                    </run-dependency>
-                </dependency>
-                <dependency>
                     <code-name-base>cz.caver.workspace.api</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
@@ -127,7 +119,7 @@
                     </run-dependency>
                 </dependency>
                 <dependency>
-                    <code-name-base>cz.visitlab.core.utils</code-name-base>
+                    <code-name-base>cz.visitlab.visualization</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
                     <run-dependency>
@@ -222,8 +214,8 @@
                 <package>cz.caver.abstracttunnelvisualizations.gui.contours</package>
                 <package>cz.caver.visualization.tunnel.aam.gui</package>
                 <package>cz.caver.visualization.tunnel.gui</package>
-                <package>cz.caver.visualization.tunnel.molecollar.v2</package>
                 <package>cz.caver.visualization.tunnel.properties</package>
+                <package>cz.visitlab.visualization.tunnel.molecollar</package>
             </public-packages>
             <class-path-extension>
                 <runtime-relative-path>ext/poly2tri-core-0.1.1-SNAPSHOT.jar</runtime-relative-path>

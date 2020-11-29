@@ -21,9 +21,8 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.PropertyID;
-import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.SpecialPropertyID;
 
 /**
  * The implementation of {@link IDataItem_OLD} interface that can be used as a base class for all data items.

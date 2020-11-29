@@ -12,7 +12,7 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The common super-interface for all data items.

@@ -16,8 +16,9 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.CategoricalProperty;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.properties.CategoricalProperty;
+import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.HashSet;
 
 /**

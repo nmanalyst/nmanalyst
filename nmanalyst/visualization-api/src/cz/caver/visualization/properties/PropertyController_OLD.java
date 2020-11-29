@@ -23,9 +23,9 @@ import java.util.Set;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.PropertyID;
-import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
+import cz.visitlab.visualization.properties.SpecialPropertyID;
 
 /**
  * The controller storing all registered properties that can be used to describe

@@ -44,7 +44,7 @@ import cz.caver.workspace.xml.SchemaMigrationNode;
 import cz.caver.workspace.xml.TypeMigrationNode;
 import cz.caver.workspace.xml.TypeNode;
 import cz.caver.workspace.xml.WorkspaceRoot;
-import cz.visitlab.core.utils.collections.TwoKeyMap;
+import cz.visitlab.core.collections.TwoKeyMap;
 import java.awt.EventQueue;
 import java.awt.event.ActionEvent;
 import java.io.File;

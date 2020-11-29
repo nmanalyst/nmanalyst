@@ -41,8 +41,8 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.values.PropertyValue;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.values.PropertyValue;
 
 /**
  * The default implementation of {@link IDataset} interface.

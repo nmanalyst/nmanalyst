@@ -1,6 +1,0 @@
-Manifest-Version: 1.0
-AutoUpdate-Show-In-Client: true
-OpenIDE-Module: cz.visitlab.core.utils
-OpenIDE-Module-Localizing-Bundle: cz/visitlab/core/utils/Bundle.properties
-OpenIDE-Module-Specification-Version: 3.0.0
-

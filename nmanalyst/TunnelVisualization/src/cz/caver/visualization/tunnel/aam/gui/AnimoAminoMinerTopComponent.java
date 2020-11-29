@@ -23,7 +23,7 @@ import java.util.HashSet;
 import javax.swing.JFileChooser;
 import org.openide.windows.WindowManager;
 import cz.caver.visualization.IDataType;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.tunnel.workspace.StorableAnimoAminoMinerSettings;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;

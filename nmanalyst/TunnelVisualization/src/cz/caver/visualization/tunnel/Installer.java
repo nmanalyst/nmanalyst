@@ -1,9 +1,9 @@
 package cz.caver.visualization.tunnel;
 
 import com.caversoft.color.Color;
-import cz.caver.visualization.newAPI.color.ContinuousColorScale;
-import cz.caver.visualization.newAPI.properties.PropertyController;
-import cz.caver.visualization.newAPI.properties.ScalarProperty;
+import cz.visitlab.visualization.color.ContinuousColorScale;
+import cz.visitlab.visualization.properties.PropertyController;
+import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
 import org.openide.modules.ModuleInstall;
 
