@@ -235,7 +235,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
             }
             try {
-                currSnapMap = computeSnapshot(calphaAtoms, new ArrayList(nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist()), returnList);
+                currSnapMap = this.computeSnapshot(calphaAtoms, new ArrayList(nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist()), returnList);
             } catch (IOException ex) {
                 Exceptions.printStackTrace(ex);
             }
@@ -318,7 +318,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 coeffFloatList.add((float) coeff);
             }
             try {
-                currSnapMap = computeSnapshot(calphaAtoms, new ArrayList(nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist()), coeffFloatList);
+                currSnapMap = this.computeSnapshot(calphaAtoms, new ArrayList(nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist()), coeffFloatList);
             } catch (IOException ex) {
                 Exceptions.printStackTrace(ex);
             }
@@ -612,9 +612,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //            if (this.chains.contains(atom.getChain().getIdentifier())) {
 //                if (atom.isAlphaCarbon() && !atom.getResidue().isSolvent()) {
         List<Atom> result2 = atomList.stream().filter(atom -> this.chains.contains(atom.getChain().getIdentifier())
-                && atom.isAlphaCarbon()
-                && !atom.getResidue().isSolvent()
-                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+                    && atom.isAlphaCarbon()
+                    && !atom.getResidue().isSolvent()
+                    && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
         for (NMA nma : nmaList) {
             if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)) {
                 nma.rawModeToVibrational();
@@ -628,7 +628,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public List<Vector3f> compSnapshot(HashMap<NMA, Float> combMap, List<Vector3f> pos) throws IOException {
         boolean isCATrace = true;
         List<Vector3f> currSnap = new ArrayList<>();
-        List<Vector3f> currSnapTrans;
+        List<Vector3f> currSnapTrans = null;
         for (int i = 0; i < pos.size(); i++) {
             Vector3f p = pos.get(i);
             Atom atom = structure.getAtom(i);
@@ -658,7 +658,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (list.stream().allMatch(val -> val == 0f)) {
             currSnapTrans = currSnap;
         } else {
-            currSnapTrans = this.rebuildSC(currSnap);
+            //currSnapTrans = this.rebuildSC(currSnap);
         }
         return currSnapTrans;
     }
@@ -775,7 +775,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 int cpt = 0;
                 // Map<Atom, Vector3f> selCalphaTunnelMap = zipToMap(selCalphaTunnelList, selCalphaTunnelList.stream()
                 //        .map(x -> x.getPosition(nmaController.getActiveInitialSnapshotId())).collect(Collectors.toList()));
-                Map<Atom, Vector3f> caSnapPosMap = computeSnapshot(Arrays.asList(refs), nma1, floatList);
+                Map<Atom, Vector3f> caSnapPosMap = this.computeSnapshot(Arrays.asList(refs), nma1, floatList);
                 for (Atom atomRefs : refs) {
                     ref2[cpt] = caSnapPosMap.get(atomRefs);
                     ref2[cpt + 1] = caSnapPosMap.get(atomRefs);
@@ -812,13 +812,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         tempVec.y -= translationA.y;
                         tempVec.z -= translationA.z;
                         resultVecMap.put(atRes, tempVec);
-                    } else {
+                    } else if (atRes.getAlternateLocation() == res.getPreferredAlternateLocation()){
                         resultVecMap.put(atRes, new Vector3f(caSnapPosMap.get(atRes).x,
                                 caSnapPosMap.get(atRes).y,
                                 caSnapPosMap.get(atRes).z));
                     }
                 }
-            } else if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation()) {
+            } else /*if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation())*/ {
                 List<Atom> allResAtoms = null;
                 if (nmaController.getIsStructAlternateMap().get(structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());

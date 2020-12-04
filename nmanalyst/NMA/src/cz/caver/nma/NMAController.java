@@ -791,8 +791,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException {
-        Map<Atom, Vector3f> caSnapMap = modeTraj.computeSnapshot(calphaAtoms, nma1, floatList);
-        Map<Atom, Vector3f> allAtomSnapMap = modeTraj.rebuildSCReloaded(caSnapMap, calphaAtoms);
+        //Map<Atom, Vector3f> caSnapMap = modeTraj.computeSnapshot(calphaAtoms, nma1, floatList);
+        //Map<Atom, Vector3f> allAtomSnapMap = modeTraj.rebuildSCReloaded(caSnapMap, calphaAtoms);
+        HashMap<Atom, Vector3f> allAtomSnapMap = modeTraj.localCompSnapshotRebuildSC(calphaAtoms, nma1, floatList);
 
         return allAtomSnapMap;
     }
@@ -1853,7 +1854,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public Promise<Void> computeLocalSpheresChart(@NonNull NMAResult nmaRes, List<String> chains, @NonNull Tunnel tunnel, Boolean isWholeVectorSet,
             Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
-        ModeExploration modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
+        ModeExploration modeExpl = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
             @Override
@@ -1862,15 +1863,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                 Structure struct = nmaRes.getStructure();
                 AtomPositions ap = struct.getAtomPositions();
                 final List<Vector3f> initialStructurePositions;
-                if (getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure()) < ap.getSnapshotCount()) {
-                    initialStructurePositions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
+                if (getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure()) < ap.getSnapshotCount()) {
+                    initialStructurePositions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
                 } else {
                     initialStructurePositions = new ArrayList<>(0);
                 }
                 TunnelChartResult tunnelChartresult = null;
                 posInitMapByStruct = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct));
                 NMAs nma_s = nmaRes.getNMAs();
-                modeTraj.setChains(chains);
+                modeExpl.setChains(chains);
                 if (nma_s.getResidueMassMap().isEmpty()) {
                     nma_s.getMassesData();
                 }
@@ -1880,25 +1881,33 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // find residues
                 LiningResidues liningResidues = new LiningResidues();
                 //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
-                Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()));
+                Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()));
                 for (Residue element : residues) {
                     ge.select(element);
                 }
                 List<Residue> remain = new ArrayList<>(residues);
                 // Get corresponding initialStructurePositions
+                List<Atom> allResAtoms = null;
                 HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
                 for (Residue res : remain) {
                     if (res.isAminoAcid()) {
-                        for (Atom at : res.getAtoms()) {
-                            // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
-                            tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
+                        if (getIsStructAlternateMap().get(struct)) {
+                            allResAtoms = new ArrayList<>(res.getAllAtoms());
+                        } else {
+                            allResAtoms = new ArrayList<>(res.getAtoms());
+                        }
+                        for (Atom at : allResAtoms) {
+                            if (at.getAlternateLocation() == res.getPreferredAlternateLocation()) {
+                                // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
+                                tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
+                            }
                         }
                     }
                 }
                 posInitTunnelMapByTunnel.put(tunnel, tempTunnelAtomMap);
-                //final HashMap<Atom, Vector3f> posInitTunnel = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
-                float amplitude = (float) modeTraj.getAmplitude();
-                tunnelChartresult = getTunnelChartResult(modeTraj);
+                //final HashMap<Atom, Vector3f> posInitTunnel = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()), tunnel);
+                float amplitude = (float) modeExpl.getAmplitude();
+                tunnelChartresult = getTunnelChartResult(modeExpl);
                 if (!tunnelPrecomputedDatasets.containsKey(tunnelChartresult)) {
                     List<NMADataItem> dataItems = new ArrayList<>();
                     // Reset shape QuadTree
@@ -1914,14 +1923,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                     //==========================================================
                     //================= forEach NMA STREAM LOOP ================
                     //==========================================================
-                    nma_s.getNMAList().stream().skip(6).limit(modeTraj.getModeRange() - 6).forEach((NMA nma) -> {
+                    nma_s.getNMAList().stream().skip(6).limit(modeExpl.getModeRange() - 6).forEach((NMA nma) -> {
                         i.getAndAdd(1);
                         List<Float> coeffArrayInit = new ArrayList<>();
                         coeffArrayInit.add((float) amplitude);
                         List<NMA> modeArrayInit = new ArrayList<>();
                         modeArrayInit.add(nma);
                         try {
-                            final HashMap<Atom, Vector3f> snapMap = modeTraj.localCompSnapshotRebuildSC(posInitTunnelCalphasList, modeArrayInit, coeffArrayInit);
+                            final HashMap<Atom, Vector3f> snapMap = modeExpl.localCompSnapshotRebuildSC(posInitTunnelCalphasList, modeArrayInit, coeffArrayInit);
 
                             //=========== Reconsctruct spheres =================
                             //==================================================
@@ -1950,14 +1959,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     }
                                 }
                             }
-                            for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-                                if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
+                            for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres()) {
+                                if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
                                     // Get the neutral sphere radius (Or not if total scale)
                                     d.addAndGet(sphere.getW());
                                     NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
                                     result.setMode(nma);
 
-                                    int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere);
+                                    int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres().indexOf(sphere);
                                     SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
                                     SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
                                             - sphere.getW());
@@ -1971,7 +1980,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     for (Atom at : snapMap.keySet()) {
                                         if (at.getResidue().isAminoAcid()) {
                                             if (getSphereAtomMap().get(sphere).contains(at)) {
-                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
+                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
                                                 sphereOptimalVec.sub(sphereCenter);
                                                 if (!isMassWeighted) {
                                                     sphereOptimalVec.normalize();
@@ -1985,7 +1994,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     if (!isWholeVectorSet) {
                                         for (Atom at : getSphereAtomMap().get(sphere)) {
                                             if (at.getResidue().isAminoAcid()) {
-                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
+                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
                                                 sphereOptimalVec.sub(sphereCenter);
                                                 if (isMassWeighted) {
                                                     sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
@@ -2095,7 +2104,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         }
                     });
                     // Timing 
-                    System.err.println("COMP SPHERES TOOK " + (dur.doubleValue() / modeTraj.getModeRange() - 6) + " MILLIS");
+                    System.err.println("COMP SPHERES TOOK " + (dur.doubleValue() / modeExpl.getModeRange() - 6) + " MILLIS");
                     // Set neutral sphere radius value (averaged here)
 //                    double neutralRadius = d.get() / i.get();
 //                    PropertyHelper.getQuantitativeProperty(NMAPropertyID.SPHERE_RADIUS).setNeutralValue(neutralRadius);

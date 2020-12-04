@@ -1874,15 +1874,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
                 && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2);
         computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveModeByStruct(getSelectedStructure()) != null
-                && !nmaListSel.isSelectionEmpty());
+                && !nmaListSel.isSelectionEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
         computeSuggestButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getDataset(NMADataType.NMA) != null);
         addModeButton.setEnabled(enabled);
         removeModeButton.setEnabled(enabled);
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
         nmaSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        sortCheckBox3.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null);
-        sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null);
-        colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null);
+        sortCheckBox3.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+                && nmaController.getDataset(NMADataType.NMA) != null);
+        sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+                && nmaController.getDataset(NMADataType.NMA) != null);
+        colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+                && nmaController.getDataset(NMADataType.NMA) != null);
         vectorfieldRadioButton.setEnabled(nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null);
 //        else{
 //            validateAnalyzeButton();
