@@ -231,7 +231,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private static HashMap<Structure, List<NMA>> nmasMapByStruct;
     private static HashMap<Structure, List<NMACombination>> nmaCombinationsMapByStruct;
 
-    private Map<File, Structure> activeModeFileStructMap = new HashMap<>();
+    private Map<Map.Entry<Integer, File>, Structure> activeModeFileStructMap = new HashMap<>();
     /**
      * An example variable - a color of some data box.
      */
@@ -7099,7 +7099,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return this.activeCombinationChart;
     }
 
-    public void setActiveModeFileStructMap(Map<File, Structure> modeFileStructMap) {
+    public void setActiveModeFileStructMap(Map<Map.Entry<Integer, File>, Structure> modeFileStructMap) {
         activeModeFileStructMap = modeFileStructMap;
         //fireActiveModeFileStructMapChangedEvent(nma);
         // Color change for FLuctuations
@@ -7110,7 +7110,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return getActiveModeFileStructMap().equals(modeFileStructMap);
     }
 
-    public Map<File, Structure> getActiveModeFileStructMap() {
+    public Map<Map.Entry<Integer, File>, Structure> getActiveModeFileStructMap() {
         return activeModeFileStructMap;
     }
 
@@ -7362,7 +7362,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         //clearActiveCombinationNmaList(e.getStructure());
         precomputedDatasets.keySet().removeIf(k -> k.equals(e.getStructure()));
         if (getActiveModeByStruct(e.getStructure()) != null) {
-            activeModeFileStructMap.keySet().removeIf(k -> k.equals(getActiveModeByStruct(e.getStructure()).getNmas().getModesFile()));
+            activeModeFileStructMap.keySet().removeIf(k -> k.getValue().equals(getActiveModeByStruct(e.getStructure()).getNmas().getModesFile()));
         }
         tunnelPrecomputedDatasets.keySet().removeIf(k -> k.equals(getTunnelChartResult(getLatestActiveModeExplorationByStruct(e.getStructure()))));
         combinationPrecomputedDatasets.keySet().removeIf(k -> k.equals(getTunnelChartResult(getLatestActiveModeExplorationByStruct(e.getStructure()))));

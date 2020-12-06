@@ -16,6 +16,7 @@ import cz.caver.nma.loader.WEBNMAModeFileFilter;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.io.File;
+import java.util.AbstractMap;
 import javax.swing.filechooser.FileFilter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,7 +58,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
     private FastListModel<String> listModel;
     private String[] oldFiles;
     private String message;
-    private Map<File, Structure> selectedFileStructMap = new HashMap<>();
+    private Map<Map.Entry<Integer, File>, Structure> selectedFileStructMap = new HashMap<>();
 
     private ArrayList<NewJPanel> panels = new ArrayList<>();
 
@@ -176,9 +177,11 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
         return files.toArray(new File[files.size()]);
     }
 
-    public Map<File, Structure> getSelectedFilesStructure() {
+    public Map<Map.Entry<Integer, File>, Structure> getSelectedFilesStructure() {
         for (NewJPanel pan : getPanels()) {
-            selectedFileStructMap.put(pan.getFile(), pan.getSturcture());
+            if (!selectedFileStructMap.values().contains(pan.getSturcture())) {
+                selectedFileStructMap.put(new AbstractMap.SimpleEntry(pan.hashCode(), pan.getFile()), pan.getSturcture());
+            }
         }
         return selectedFileStructMap;
     }
@@ -348,6 +351,9 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             listModel.fireIntervalRemoved(listModel, 0, selValues.length - 1);
         }
         setSelectedModeFilename();
+        if (panels.isEmpty() && listModel.size() > 0){
+            listModel.removeAllElements();
+        }
         pdbList.setPreferredSize(new Dimension(getWidestCellWidth(), listModel.size() * pdbList.getFixedCellHeight()));
     }//GEN-LAST:event_removeButtonActionPerformed
 

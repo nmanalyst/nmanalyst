@@ -181,7 +181,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     public void setX(int residueIndex, float value) {
         this.modeArray.get(residueIndex).x = value;
-        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Structure struct = this.getStructure();
         Atom atom = struct
                 .getResiduesById(residueIndex).getAlphaCarbon();
         if (atom != null) {
@@ -191,7 +191,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     public void setY(int residueIndex, float value) {
         this.modeArray.get(residueIndex).y = value;
-        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Structure struct = this.getStructure();
         Atom atom = struct
                 .getResiduesById(residueIndex).getAlphaCarbon();
         if (atom != null) {
@@ -201,7 +201,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     public void setZ(int residueIndex, float value) {
         this.modeArray.get(residueIndex).z = value;
-        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Structure struct = this.getStructure();
         Atom atom = struct
                 .getResiduesById(residueIndex).getAlphaCarbon();
         if (atom != null) {
@@ -222,19 +222,19 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public float getAtomX(int residueIndex) {
-        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Structure struct = this.getStructure();
         return this.modeAtomMap.get(struct
                 .getResiduesById(residueIndex).getAlphaCarbon()).x;
     }
 
     public float getAtomY(int residueIndex) {
-        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Structure struct = this.getStructure();
         return this.modeAtomMap.get(struct
                 .getResiduesById(residueIndex).getAlphaCarbon()).y;
     }
 
     public float getAtomZ(int residueIndex) {
-        Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
+        Structure struct = this.getStructure();
         return this.modeAtomMap.get(struct
                 .getResiduesById(residueIndex).getAlphaCarbon()).z;
     }

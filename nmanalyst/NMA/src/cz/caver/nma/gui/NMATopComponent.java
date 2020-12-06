@@ -1466,17 +1466,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         boolean cancelled = wizardDescriptor.getValue() != WizardDescriptor.FINISH_OPTION;
         if (!cancelled) {
             //File[] files = (File[]) wizardDescriptor.getProperty(OpenModeWizardPanel.SELECTED_FILES);
-            Map<File, Structure> filesStructMap = (Map<File, Structure>) wizardDescriptor.getProperty(OpenModeWizardPanel.SELECTED_FILE_STRUCT_MAP);
+            Map<Map.Entry<Integer, File>, Structure> filesStructMap = (Map<Map.Entry<Integer, File>, Structure>) wizardDescriptor.getProperty(OpenModeWizardPanel.SELECTED_FILE_STRUCT_MAP);
             ModeFileFormat format = (ModeFileFormat) wizardDescriptor.getProperty(OpenModeWizardPanel.FORMAT);
             nmaController.setActiveModeFileStructMap(filesStructMap);
             StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
 
             if (format == ModeFileFormat.WEBNMA) {
-                for (Entry<File, Structure> entry : filesStructMap.entrySet()) {
+                for (Entry<Map.Entry<Integer, File>, Structure> entry : filesStructMap.entrySet()) {
                     if (stp != null) {
                         stp.getStructurePanel(entry.getValue()).setCloseEnabled(false);
                     }
-                    nmaController.loadFile(entry.getValue(), entry.getKey()).whenComplete((r, t) -> {
+                    nmaController.loadFile(entry.getValue(), entry.getKey().getValue()).whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
                         stp.getStructurePanel(entry.getValue()).setCloseEnabled(true);

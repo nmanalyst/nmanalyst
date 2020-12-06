@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -44,7 +45,7 @@ public class Loading implements AutoCloseable {
     NMAResult nmaResult;
     private ArrayList<NMA> modeList = new ArrayList<>();
     Structure struct;
-    File file;
+    private File file;
 
     public Loading(File file, Structure struct) throws IncompleteDataException, FileNotFoundException {
         this.file = file;
@@ -52,7 +53,9 @@ public class Loading implements AutoCloseable {
         this.nmaResult = new NMAResult(nmaController.generateNMAResultId(), struct);
         this.nmaResult.setNMAs(new NMAs(this.nmaResult));
         this.struct = struct;
-        nmaController.getActiveModeFileStructMap().put(file, struct);
+        if (!nmaController.getActiveModeFileStructMap().values().contains(struct)) {
+            nmaController.getActiveModeFileStructMap().put(new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
+        }
         nmaController.addActiveNMAResult(struct, nmaResult);
     }
 
@@ -349,7 +352,7 @@ public class Loading implements AutoCloseable {
             Set<String> set = new HashSet<>(chainList);
 
             nmaController.getComputedForChainFileListMap().put(file, new ArrayList<>(set));
-        } catch (NumberFormatException|NullPointerException nfe) {
+        } catch (NumberFormatException | NullPointerException nfe) {
             log.error(nfe);
         }
     }

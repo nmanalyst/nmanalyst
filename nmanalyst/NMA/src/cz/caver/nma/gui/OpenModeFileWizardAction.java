@@ -50,7 +50,7 @@ public final class OpenModeFileWizardAction implements ActionListener {
         boolean cancelled = wizardDescriptor.getValue() != WizardDescriptor.FINISH_OPTION;
         if (!cancelled) {
             File[] files = (File[]) wizardDescriptor.getProperty(OpenModeWizardPanel.SELECTED_FILES);
-            Map<File, Structure> fileStructMap = (Map<File, Structure>) wizardDescriptor.getProperty(OpenModeWizardPanel.SELECTED_FILE_STRUCT_MAP);
+            Map<Map.Entry<Integer, File>, Structure> fileStructMap = (Map<Map.Entry<Integer, File>, Structure>) wizardDescriptor.getProperty(OpenModeWizardPanel.SELECTED_FILE_STRUCT_MAP);
             File topologyFile = files[0];
             File[] trajectoryFiles = Arrays.copyOfRange(files, 1, files.length);
             ModeFileFormat format = (ModeFileFormat) wizardDescriptor.getProperty(OpenModeWizardPanel.FORMAT);
@@ -64,8 +64,8 @@ public final class OpenModeFileWizardAction implements ActionListener {
 
             if (format == ModeFileFormat.WEBNMA && !dynamic) {
                 NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
-                for (Map.Entry<File, Structure> f : fileStructMap.entrySet()) {
-                    nmaController.loadFile(f.getValue(), f.getKey());
+                for (Map.Entry<Map.Entry<Integer, File>, Structure> f : fileStructMap.entrySet()) {
+                    nmaController.loadFile(f.getValue(), f.getKey().getValue());
                 }
             }
             /*else if (format == ModeFileFormat.WEBNMA && trajectoryFiles.length == 0) {
