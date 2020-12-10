@@ -4,9 +4,9 @@ import com.caversoft.color.Color;
 import com.caversoft.log.Log;
 import cz.caver.core.controller.AbstractController;
 import cz.visitlab.visualization.color.ContinuousColorScale;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import lombok.NonNull;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
@@ -52,7 +52,7 @@ public class PropertyController extends AbstractController {
         }
         return instance;
     }
-    
+
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -106,6 +106,15 @@ public class PropertyController extends AbstractController {
             throw new IllegalStateException("There is no property registered with the given identifier (" + property + "). Make sure that the property was registered with the property controller.");
         }
         return registeredProperties.get(property);
+    }
+
+    /**
+     * Returns an unmodifiable collection of all registered properties.
+     *
+     * @return the unmodifiable collection of all registered properties
+     */
+    public Collection<Property> getProperties() {
+        return Collections.unmodifiableCollection(registeredProperties.values());
     }
 
     /**
