@@ -1,28 +1,31 @@
-package cz.caver.gui.undertesting;
+package cz.visitlab.gui;
 
 import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.event.ActionEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.util.Objects;
 import javax.swing.Action;
+import lombok.NonNull;
 import org.openide.util.HelpCtx;
 import org.openide.util.actions.BooleanStateAction;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * The abstract class that can be used to create a user-defined toggle action
- * that can turn on and off any top component extending
- * {@link AbstractTopComponent}.
+ * The abstract class that can be used to create a user-defined toggle action that can turn on and off any top component
+ * extending {@link AbstractTopComponent}.
  * <p>
- * Note that a proper annotations have to be still defined in the extending
- * class.
+ * Note that a proper annotations have to be still defined in the extending class.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractToggleAction extends BooleanStateAction implements PropertyChangeListener {
 
+//==============================================================================
+// Variables
+//==============================================================================    
     /**
      * The name of a TopComponent that is controlled by this action.
      */
@@ -36,28 +39,32 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
      */
     private final String icon;
 
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Constructs a new toggle action that will control a specified top
-     * component.
+     * Constructs a new {@link AbstractToggleAction} that will control a specified top component.
      *
-     * @param componentName the name of a top component that should be
-     * controlled by this toggle action
-     * @param name the name that will be visible in GUI
-     * @param icon the full resource path for this action's icon
-     * @throws IllegalArgumentException if any of the specified arguments is
-     * {@code null} or empty string
+     * @param componentName the name of a top component that should be controlled by this toggle action
+     * @param name          the name that will be visible in GUI
+     * @param icon          the full resource path for this action's icon
+     *
+     * @throws IllegalArgumentException if any of the parameters is an empty string
      */
-    public AbstractToggleAction(String componentName, String name, String icon) {
-        this.componentName = CodeUtils.nonEmptyString(componentName, "controllerComponentName");
-        this.name = CodeUtils.nonEmptyString(name, "name");
-        this.icon = CodeUtils.nonEmptyString(icon, "icon");
-
+    public AbstractToggleAction(@NonNull String componentName, @NonNull String name, @NonNull String icon) {
+        this.componentName = Assert.nonEmpty(componentName, "controllerComponentName");
+        this.name = Assert.nonEmpty(name, "name");
+        this.icon = Assert.nonEmpty(icon, "icon");
     }
 
+//==============================================================================
+// BooleanStateAction
+//==============================================================================
     /**
-     * Initialize a short description and boolean state of this toggle action.
-     * The proper state is set based on whether the controlled top component is
-     * opened or not.
+     * {@inheritDoc}
+     * <p>
+     * Initialize a short description and boolean state of this toggle action. The proper state is set based on whether
+     * the controlled top component is opened or not.
      */
     @Override
     protected void initialize() throws IllegalStateException {
@@ -87,7 +94,7 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
      * Invoked when a user clicks on this toggle action.
      */
     @Override
-    public void actionPerformed(ActionEvent e) {
+    public void actionPerformed(@NonNull ActionEvent e) {
         setBooleanState(!getBooleanState());
     }
 
@@ -118,13 +125,13 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the state of the controller component will be changed -
-     * i.e., the top component will be open or closed.
+     * When invoked the state of the controller component will be changed - i.e., the top component will be open or
+     * closed.
      *
      * @param pce {@inheritDoc}
      */
     @Override
-    public void propertyChange(PropertyChangeEvent pce) throws IllegalStateException {
+    public void propertyChange(@NonNull PropertyChangeEvent pce) throws IllegalStateException {
         // Checks if the action boolean state has changed.
         if (BooleanStateAction.PROP_BOOLEAN_STATE.equals(pce.getPropertyName())) {
             Boolean state = (Boolean) pce.getNewValue();
@@ -146,8 +153,7 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the boolean state of this action is set and the property
-     * changed event is fired.
+     * When invoked the boolean state of this action is set and the property changed event is fired.
      */
     @Override
     public void setBooleanState(boolean value) {

@@ -2,7 +2,7 @@ package cz.caver.visualization.tunnel.molecollar.gui;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.model.Tunnel;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.visitlab.gui.AbstractTopComponent;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarController;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarListener;
 import cz.caver.visualization.tunnel.workspace.StorableMoleCollarSettings;

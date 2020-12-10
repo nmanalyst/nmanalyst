@@ -15,7 +15,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.caver.renderer.StructureRenderingListener;
@@ -238,7 +238,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
                 sequencePanels.get(structure).refreshSelection();
                 
                 StructureTopComponent stc =
-                        (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.ID);
+                        (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
                 stc.getStructurePanel(structure).setCloseEnabled(true);
             });
         });

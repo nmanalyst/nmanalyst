@@ -18,33 +18,7 @@ import java.util.Objects;
 public abstract class CodeUtils {
 
     
-    /**
-     * Checks that the specified {@code string} reference is a not null or empty and throws IllegalArgumentException if
-     * the {@code string} is invalid. This method is designed primarily for doing parameter validation in methods and
-     * constructors.
-     * <p>
-     * The thrown exception contains the message specifying which argument was invalid.
-     * <p>
-     * Example of use:
-     * <blockquote><pre>
-     * public SetStr(String str) {
-     *    this.str = CodeUtils.nonEmptyString(str, "str");
-     * }
-     * </pre></blockquote>
-     *
-     * @param string       the string reference to check
-     * @param argumentName name of the argument that should be used in the detailed message
-     *
-     * @return {@code string} if not {@code null} or empty
-     *
-     * @throws IllegalArgumentException if {@code object} is {@code null}
-     */
-    public static String nonEmptyString(String string, String argumentName) {
-        if (string == null || string.isEmpty()) {
-            throw new IllegalArgumentException("The argument '" + argumentName + "' has to be valid non-empty string.");
-        }
-        return string;
-    }
+  
 
     /**
      * Checks that the specified {@code object} reference is instance of the given class and throws

@@ -45,7 +45,7 @@ import cz.caver.controller.algorithm.marchingcubes.MarchingCubes;
 import cz.caver.controller.algorithm.mutagenesis.MutationController;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.gui.pores.PoreDetectionTopComponent;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.gui.structure.algorithm.alignment.AlignmentTopComponent;
 import cz.caver.gui.structure.algorithm.hydrogen.ComputeHydrogensDialog;
 import cz.caver.gui.structure.algorithm.hydrogen.TitratableResiduesConfigurationDialog;
@@ -318,7 +318,7 @@ public final class Functions {
                 
                 // re-enable structure removing
                 StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
-                        .findTopComponent(StructureTopComponent.ID);
+                        .findTopComponent(StructureTopComponent.UNIQUE_ID);
                 if (stc != null) {
                     stc.getStructurePanel(structure).setCloseEnabled(true);
                 }
@@ -451,7 +451,7 @@ public final class Functions {
                 
                 // re-enable structure removing
                 StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
-                        .findTopComponent(StructureTopComponent.ID);
+                        .findTopComponent(StructureTopComponent.UNIQUE_ID);
                 if (stc != null) {
                     stc.getStructurePanel(structure).setCloseEnabled(true);
                 }
@@ -1531,7 +1531,7 @@ public final class Functions {
             
             // Disables structure removing when a computation is being performed.
             StructureTopComponent stp = (StructureTopComponent)
-                    WindowManager.getDefault().findTopComponent("StructureTopComponent");
+                    WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
             if (stp != null) {
                 stp.getStructurePanel(structure).setCloseEnabled(true);
             }

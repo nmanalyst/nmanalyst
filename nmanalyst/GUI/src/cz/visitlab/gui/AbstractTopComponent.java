@@ -1,4 +1,4 @@
-package cz.caver.gui.undertesting;
+package cz.visitlab.gui;
 
 import com.caversoft.core.utilities.CodeUtils;
 import java.util.HashSet;
@@ -8,6 +8,7 @@ import org.openide.windows.TopComponent;
 import cz.caver.core.controller.AbstractController;
 import cz.caver.core.events.IGenericEventListener;
 import cz.visitlab.core.assertion.Assert;
+import lombok.NonNull;
 
 /**
  * The abstract top component that defines a common behavior for all top components that can send an input to a
@@ -20,6 +21,9 @@ import cz.visitlab.core.assertion.Assert;
  */
 public abstract class AbstractTopComponent<T extends AbstractController> extends TopComponent implements IGenericEventListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
      * The controller which can receive input from this component.
      */
@@ -29,9 +33,13 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      */
     private final Set<AbstractToggleAction> toggleActions = new HashSet<>();
 
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Constructs a new top component with a given name. The corresponding controller is also initialized. Note that
-     * using this constructor the top component will not be automatically registered as listener to the controller.
+     * Constructs a new {@link AbstractTopComponent} with a given name. The corresponding controller is also
+     * initialized. Note that using this constructor the top component will not be automatically registered as listener
+     * to the controller.
      * <p>
      * Note that the controller has to support the Lookup API.
      * <p>
@@ -42,16 +50,16 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      * @param controllerClass the class of a controller that is supposed to receive input from this top component
      * @param name            the name of this top component
      *
-     * @throws IllegalArgumentException if the {@code controllerClass} is {@code null}
-     * @throws IllegalArgumentException if the {@code name} is {@code null} or an empty string
+     * @throws IllegalArgumentException if the {@code name} is an empty string
      * @throws IllegalStateException    if the method fails to initialize the controller
      */
-    public AbstractTopComponent(Class<? extends T> controllerClass, String name) throws IllegalArgumentException, IllegalStateException {
-        this( Assert.nonNull(controllerClass, "controllerClass"), CodeUtils.nonEmptyString(name, "name"), "", false);
+    public AbstractTopComponent(@NonNull Class<? extends T> controllerClass, @NonNull String name) throws IllegalArgumentException, IllegalStateException {
+        this(controllerClass, Assert.nonEmpty(name, "name"), "", false);
     }
 
     /**
-     * Constructs a new top component with a given name and tool tip. The corresponding controller is also initialized.
+     * Constructs a new {@link AbstractTopComponent} with a given name and tool tip. The corresponding controller is
+     * also initialized.
      * <p>
      * Note that the controller has to support the Lookup API.
      *
@@ -60,19 +68,18 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      * @param toolTipText      the toolTip for this top component
      * @param registerListener if {@code true} this component will be registered as listener to the controller
      *
-     * @throws IllegalArgumentException if the {@code controllerClass} is {@code null}
-     * @throws IllegalArgumentException if the {@code name} is {@code null} or an empty string
+     * @throws IllegalArgumentException if the {@code name} is an empty string
      * @throws IllegalStateException    if the method fails to initialize the controller
      */
-    public AbstractTopComponent(Class<? extends T> controllerClass, String name, String toolTipText, boolean registerListener) {
-        setName(CodeUtils.nonEmptyString(name, "name"));
-        setDisplayName(CodeUtils.nonEmptyString(name, "name")); // JB: not sure why this is now needed - maybe it has something to do with me using NetBeans 11.0
+    public AbstractTopComponent(@NonNull Class<? extends T> controllerClass, @NonNull String name, String toolTipText, boolean registerListener) {
+        setName(Assert.nonEmpty(name, "name"));
+        setDisplayName(Assert.nonEmpty(name, "name")); // JB: not sure why this is now needed - maybe it has something to do with me using NetBeans 11.0
         if (toolTipText == null || toolTipText.isEmpty()) {
             setToolTipText(name);
         } else {
             setToolTipText(toolTipText);
         }
-        controller = (T) Lookup.getDefault().lookup( Assert.nonNull(controllerClass, "controllerClass"));
+        controller = (T) Lookup.getDefault().lookup(Assert.nonNull(controllerClass, "controllerClass"));
         if (controller == null) {
             throw new IllegalStateException("The controller initialization failed. "
                     + "Check whether the controller supporsts Lookup API and there is no problem in the default "
@@ -83,15 +90,21 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
         }
     }
 
+//==============================================================================
+// Methods
+//==============================================================================
     /**
      * Registers a new toggle action to receive a feedback from this top component.
      *
      * @param action The new toggle action to be registered.
      */
-    public void registerToggleAction(AbstractToggleAction action) {
+    public void registerToggleAction(@NonNull AbstractToggleAction action) {
         toggleActions.add(action);
     }
 
+//==============================================================================
+// TopComponent
+//==============================================================================
     /**
      * {@inheritDoc}
      * <p>

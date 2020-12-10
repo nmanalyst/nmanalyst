@@ -1,4 +1,4 @@
-package cz.caver.gui.undertesting;
+package cz.visitlab.gui;
 
 import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.renderer.RenderManager;
@@ -8,21 +8,24 @@ import cz.caver.renderer.StructureRenderingListener;
 import cz.visitlab.core.assertion.Assert;
 import java.awt.event.ActionEvent;
 import javax.swing.Action;
+import lombok.NonNull;
 import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
 
 /**
- * The abstract class that can be used to create a user-defined toggle action
- * that can turn on and off any rendering strategy.
+ * The abstract class that can be used to create a user-defined toggle action that can turn on and off any structure
+ * rendering strategy.
  * <p>
- * Note that a proper annotations have to be still defined in the extending
- * class.
+ * Note that a proper annotations have to be still defined in the extending class.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractViewAction extends BooleanStateAction implements StructureRenderingListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
      * The render manager object.
      */
@@ -44,28 +47,30 @@ public abstract class AbstractViewAction extends BooleanStateAction implements S
      */
     private final String iconResource;
 
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Creates a new object with given values.
+     * Creates a new {@link AbstractViewAction} object with given values.
      *
      * @param renderingType the rendering type of the controlled strategy
-     * @param name the display name
-     * @param description the sort description
-     * @param iconResource the display icon
+     * @param name          the display name
+     * @param description   the sort description
+     * @param icon          the display icon
      *
-     * @throws IllegalArgumentException if the {@code renderingType} is
-     * {@code null}
-     * @throws IllegalArgumentException if the {@code name} is {@code null} or
-     * an empty string.
-     * @throws IllegalArgumentException if the {@code icon} is {@code null} or
-     * an empty string.
+     * @throws IllegalArgumentException if the {@code name} is an empty string.
+     * @throws IllegalArgumentException if the {@code icon} is an empty string.
      */
-    public AbstractViewAction(RenderingType renderingType, String name, String description, String iconResource) throws IllegalArgumentException {
+    public AbstractViewAction(@NonNull RenderingType renderingType, @NonNull String name, @NonNull String description, @NonNull String icon) throws IllegalArgumentException {
         this.description = description;
-        this.name = CodeUtils.nonEmptyString(name, "name");
-        this.renderingType =  Assert.nonNull(renderingType, "renderingType");
-        this.iconResource = CodeUtils.nonEmptyString(iconResource, "iconResource");
+        this.name = Assert.nonEmpty(name, "name");
+        this.renderingType = renderingType;
+        this.iconResource = Assert.nonEmpty(icon, "iconResource");
     }
 
+//==============================================================================
+// BooleanStateAction
+//==============================================================================
     /**
      * {@inheritDoc}
      * <p>
@@ -88,8 +93,7 @@ public abstract class AbstractViewAction extends BooleanStateAction implements S
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the controlled rendering strategy will be activated or
-     * deactivated.
+     * When invoked the controlled rendering strategy will be activated or deactivated.
      */
     @Override
     public void actionPerformed(ActionEvent e) {

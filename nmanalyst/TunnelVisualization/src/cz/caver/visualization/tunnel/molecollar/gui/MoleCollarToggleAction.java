@@ -1,6 +1,6 @@
 package cz.caver.visualization.tunnel.molecollar.gui;
 
-import cz.caver.gui.undertesting.AbstractToggleAction;
+import cz.visitlab.gui.AbstractToggleAction;
 import java.beans.PropertyChangeListener;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;

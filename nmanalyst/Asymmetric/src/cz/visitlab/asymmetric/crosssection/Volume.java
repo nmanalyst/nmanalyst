@@ -28,6 +28,7 @@ import javax.vecmath.Point3f;
 import javax.vecmath.Tuple3i;
 import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;
+import lombok.NonNull;
 import net.jpountz.lz4.LZ4Compressor;
 import net.jpountz.lz4.LZ4Factory;
 import net.jpountz.lz4.LZ4FastDecompressor;
@@ -77,7 +78,7 @@ public class Volume {
      * @param size     number of voxels in each direction
      * @param data     the voxel data
      */
-    public Volume(float cellSize, Point3f min, Tuple3i size, BitSet data) {
+    public Volume(float cellSize, @NonNull Point3f min, @NonNull Tuple3i size, @NonNull BitSet data) {
         this.cellSize = cellSize;
         this.min = min;
         this.size = size;
@@ -96,7 +97,7 @@ public class Volume {
      *
      * @throws IOException if the the attempt to store the volume fails
      */
-    public static void save(File dir, Tunnel tunnel, TunnelSnapshot ts) throws IOException {
+    public static void save(@NonNull File dir, @NonNull Tunnel tunnel, @NonNull TunnelSnapshot ts) throws IOException {
         // get lining atoms for given tunnel snapshot
         DetailedTunnelIDAnalyzer analyzer = new DetailedTunnelIDAnalyzer();
         List<Vector4f> maskSpheres = analyzer.getMaskSphereList(tunnel, ts.getSnapshotId());
@@ -150,7 +151,7 @@ public class Volume {
      *
      * @throws IOException if the the attempt to load the volume fails
      */
-    public static Volume load(File dir, Tunnel tunnel, int snapshot) throws IOException {
+    public static Volume load(@NonNull File dir, @NonNull Tunnel tunnel, int snapshot) throws IOException {
         File file = new File(dir.getAbsolutePath(), tunnel.getName() + "_" + snapshot + ".dat");
         return load(file);
     }
@@ -164,7 +165,7 @@ public class Volume {
      *
      * @throws IOException if the the attempt to load the volume fails
      */
-    public static Volume load(File file) throws IOException {
+    public static Volume load(@NonNull File file) throws IOException {
         float loadedCellSize;
         int lx, ly, lz, full, compressed;
         float minx, miny, minz;
@@ -217,14 +218,13 @@ public class Volume {
      * @param position       the position of the cutting plane
      * @param dir            the direction vector for the cutting plane
      * @param dirUp          the up vector for the cutting plane
-     * @param contourPoints  at the end of the method this will contain the number of contour points
-     * @param incircleRadius at the end of the method this will contain the radius of an incircle for the computed
-     *                       contour
-     * @param excircleRadius at the end of the method this will contain the radius of excircle for the computed contour
+     * @param contourPoints  at the end this parameter will contain the number of contour points
+     * @param incircleRadius at the end this parameter will contain the radius of the incircle for the computed contour
+     * @param excircleRadius at the end this parameter will contain the radius of the excircle for the computed contour
      *
      * @return the contour shape as path 2D
      */
-    public Path2D.Float crossSection(Point3f position, Vector3f dir, Vector3f dirUp, MutableInt contourPoints, MutableFloat incircleRadius, MutableFloat excircleRadius) {
+    public Path2D.Float crossSection(@NonNull Point3f position, @NonNull Vector3f dir, @NonNull Vector3f dirUp, @NonNull MutableInt contourPoints, @NonNull MutableFloat incircleRadius, @NonNull MutableFloat excircleRadius) {
         Plane3f plane = new Plane3f(dir, position);
 
         // Computes the mesh if not yet computed.
@@ -246,7 +246,6 @@ public class Volume {
         for (List<Point3f> cs : contours) {
             float maxRadiusSq, minRadiusSq, radiusSq;
             contour = new Path2D.Float(Path2D.WIND_EVEN_ODD);
-            // DEBUG
             contourPoints.setValue(cs.size());
 
             Point3f start = cs.get(0);

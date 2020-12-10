@@ -1,5 +1,6 @@
 package cz.caver.gui;
 
+import cz.visitlab.gui.GUIManager;
 import com.caversoft.console.Console;
 import com.caversoft.log.Log;
 import cz.caver.gui.command.PoreCommand;

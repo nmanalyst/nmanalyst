@@ -29,7 +29,7 @@ import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.asymmetric.renderer.AsymmetricRenderingType;
 import cz.caver.controller.info.ChannelInfoDialog;
 import cz.caver.gui.functions.Functions;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
@@ -910,7 +910,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
             dialog.setVisible(true);
             if (dialog.getReturnStatus() == 1) {
                 if (tunnelController.isActive(tunnel)) {
-                    StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.ID);
+                    StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
                     for (Tunnel t : tunnelController.getActiveTunnels()) {
                         TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
                         tp.applyColor(dialog.getColor());
@@ -934,7 +934,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         if (evt.getButton() == 1) {
             boolean state = !graphOn;
             if (tunnelController.isActive(tunnel)) {
-                StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+                StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
                 Tunnel foreignTunnel = null;
                 for (Tunnel t : tunnelController.getActiveTunnels()) {
                     if (t.getStructure() == tunnel.getStructure()) {

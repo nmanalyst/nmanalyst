@@ -80,7 +80,31 @@ public class Assert {
 // EMPTY 
 //==============================================================================
     /**
-     * Checks a specified collection and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code string} and throws an {@link IllegalArgumentException} if it is empty.
+     * <p>
+     * The thrown exception contains a message specifying the name (passed by the second parameter) of the string that
+     * was empty.
+     *
+     * @param string the string reference to check
+     * @param name   the name of the argument to use in the error message
+     *
+     * @return {@code string} if not {@code null} or empty
+     *
+     * @throws IllegalArgumentException if {@code object} is {@code null}
+     */
+    public static String nonEmpty(String string, String name) {
+        Assert.nonNull(string); // cannot be null
+        if (string.isEmpty()) {
+            String message = name == null || name.isEmpty()
+                    ? "The string is empty."
+                    : String.format("The string '%s' is empty.", name);
+            throw new IllegalArgumentException(message);
+        }
+        return string;
+    }
+
+    /**
+     * Checks a specified {@code collection} and throws an {@link IllegalArgumentException} if it is empty.
      *
      * @param <T>        the collection type
      * @param collection the collection to test
@@ -94,7 +118,7 @@ public class Assert {
     }
 
     /**
-     * Checks a specified collection and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code collection} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the collection
      * that was empty.
@@ -110,7 +134,6 @@ public class Assert {
     public static <T extends Collection<?>> T nonEmpty(T collection, String name) {
         Assert.nonNull(collection, name); // cannot be null
         if (collection.isEmpty()) {
-
             String message = name == null || name.isEmpty()
                     ? "The collection is empty."
                     : String.format("The collection '%s' is empty.", name);
@@ -121,7 +144,7 @@ public class Assert {
     }
 
     /**
-     * Checks a specified array and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code array} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the array that
      * was empty.
@@ -148,12 +171,11 @@ public class Assert {
     }
 
     /**
-     * Checks a specified array and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code array} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the array that
      * was empty.
      *
-     * @param <T>   the array type
      * @param array the array to test
      * @param name  the name of the argument to use in the error message
      *
@@ -172,12 +194,11 @@ public class Assert {
     }
 
     /**
-     * Checks a specified array and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code array} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the array that
      * was empty.
      *
-     * @param <T>   the array type
      * @param array the array to test
      * @param name  the name of the argument to use in the error message
      *
@@ -196,12 +217,11 @@ public class Assert {
     }
 
     /**
-     * Checks a specified array and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code array} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the array that
      * was empty.
      *
-     * @param <T>   the array type
      * @param array the array to test
      * @param name  the name of the argument to use in the error message
      *
@@ -220,12 +240,11 @@ public class Assert {
     }
 
     /**
-     * Checks a specified array and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code array} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the array that
      * was empty.
      *
-     * @param <T>   the array type
      * @param array the array to test
      * @param name  the name of the argument to use in the error message
      *
@@ -244,12 +263,11 @@ public class Assert {
     }
 
     /**
-     * Checks a specified array and throws an {@link IllegalArgumentException} if it is empty.
+     * Checks a specified {@code array} and throws an {@link IllegalArgumentException} if it is empty.
      * <p>
      * The thrown exception contains a message specifying the name (passed by the second parameter) of the array that
      * was empty.
      *
-     * @param <T>   the array type
      * @param array the array to test
      * @param name  the name of the argument to use in the error message
      *

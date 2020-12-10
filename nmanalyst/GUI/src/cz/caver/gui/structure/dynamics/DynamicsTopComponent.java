@@ -8,7 +8,7 @@ import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.structure.dynamics.DynamicsListener;
 import com.caversoft.structure.tertiary.BufferedAtomPositions;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.visitlab.gui.AbstractTopComponent;
 import java.util.List;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;

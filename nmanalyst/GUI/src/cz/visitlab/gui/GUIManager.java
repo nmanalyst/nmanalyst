@@ -1,31 +1,46 @@
-package cz.caver.gui;
+package cz.visitlab.gui;
 
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
+import cz.visitlab.gui.structure.StructureTopComponent;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * This manager automatically opens Structure, Sequence and Dynamics windows for
- * a newly loaded structure if they were closed before.
- * 
- * @author Jan Byška
+ * A manager that automatically opens Structure, Sequence and Dynamics windows for a newly loaded structure if they were
+ * closed before.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = GUIManager.class)
 public class GUIManager implements StructureListener {
 
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link GUIManager}
+     */
     public GUIManager() {
         StructureController structureControler = Lookup.getDefault().lookup(StructureController.class);
         structureControler.addStructureListener(this);
     }
 
+//==============================================================================
+// StructureListener
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked it opens Structure, Sequence and Dynamics windows.
+     */
     @Override
     public void structureAdded(StructureEvent e) {
         // if structures overview panel is closed or hidden, it is opened
-        TopComponent tc = WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        TopComponent tc = WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
         if (!tc.isOpened()) {
             tc.open();
         }
@@ -35,8 +50,6 @@ public class GUIManager implements StructureListener {
         if (!stc.isOpened()) {
             stc.open();
         }
-        //stc.requestActive();
-
         if (e.getStructure().isDynamic()) {
             TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
             if (!dtc.isOpened()) {
@@ -46,14 +59,22 @@ public class GUIManager implements StructureListener {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void structureRemoved(StructureEvent e) {
-        // nothing
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void structureChanged(StructureEvent e) {
-        // nothing
     }
-    
+
 }

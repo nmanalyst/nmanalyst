@@ -775,7 +775,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void setCategoricalFilter(CategoricalProperty_OLD<? extends IDataItem_OLD> property, String value, boolean valid) {
         // Takes care of throwing exceptions.
         DatasetPropertyValues datasetPropertyValues = getDatasetPropertyValues(property);
-        CodeUtils.nonEmptyString(value, "value");
+        Assert.nonEmpty(value, "value");
 
         // Makes sure we can used this property as a filter.
         datasetPropertyValues.isFilter = true;

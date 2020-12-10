@@ -5,7 +5,7 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.visitlab.gui.AbstractTopComponent;
 import javax.swing.DefaultComboBoxModel;
 import org.openide.util.Lookup;
 import cz.caver.workspace.WorkspaceController;
@@ -55,7 +55,7 @@ public abstract class StructureProviderTopComponent<T extends StructureProviderC
     public StructureProviderTopComponent(Class<? extends T> controllerClass, String name, String toolTipText) {
         super(
                  Assert.nonNull(controllerClass, "controllerClass"),
-                CodeUtils.nonEmptyString(name, "name"),
+                Assert.nonEmpty(name, "name"),
                 toolTipText, true
         );
 

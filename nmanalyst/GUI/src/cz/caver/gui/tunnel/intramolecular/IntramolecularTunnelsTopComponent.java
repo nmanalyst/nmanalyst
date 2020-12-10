@@ -27,7 +27,7 @@ import cz.caver.controller.gizmo.GizmoController;
 import cz.caver.controller.gizmo.GizmoEvent;
 import cz.caver.controller.gizmo.GizmoEventListener;
 import cz.caver.gui.structure.StructurePanel;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.StructureRenderingType;
@@ -46,6 +46,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,7 +68,6 @@ import org.netbeans.api.progress.ProgressHandleFactory;
 import org.netbeans.api.settings.ConvertAsProperties;
 import org.openide.DialogDisplayer;
 import org.openide.NotifyDescriptor;
-import org.openide.awt.ActionID;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle.Messages;
@@ -1175,13 +1175,13 @@ public final class IntramolecularTunnelsTopComponent extends TopComponent implem
 
     private void loadConfigurationFromTunnelResultButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_loadConfigurationFromTunnelResultButtonActionPerformed
 
-        StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
 
         if (tc == null) {
             return;
         }
 
-        List<StructurePanel> panels = tc.getStructurePanels();
+        Collection<StructurePanel> panels = tc.getStructurePanels();
         List<TunnelResult> availableResults = new ArrayList<>();
 
         for (StructurePanel panel : panels) {

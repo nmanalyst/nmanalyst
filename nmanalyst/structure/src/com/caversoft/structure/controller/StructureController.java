@@ -8,6 +8,7 @@ import com.caversoft.structure.symmetry.SymmetryController;
 import com.caversoft.structure.algorithm.BondComputation;
 import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
+import cz.caver.core.controller.AbstractController;
 import cz.caver.workspace.WorkspaceController;
 import java.awt.EventQueue;
 import java.io.File;
@@ -32,7 +33,7 @@ import org.openide.util.lookup.ServiceProvider;
  * Singleton class for controlling structures and related events.
  */
 @ServiceProvider(service = StructureController.class)
-public class StructureController {
+public class StructureController extends AbstractController {
 
     /**
      * Log.

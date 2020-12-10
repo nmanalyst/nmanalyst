@@ -44,7 +44,7 @@ import cz.caver.gui.functions.Functions;
 import cz.caver.gui.selection.SelectionToActiveSiteDialog;
 import cz.caver.gui.site.ConvertSiteDialog;
 import cz.caver.gui.structure.StructurePanel;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.StructureRenderingType;
@@ -1050,7 +1050,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
         }
 
         // disable structure removal when a computation is being performed.
-        StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
         if (stp != null) {
             stp.getStructurePanel(structure).setCloseEnabled(false);
         }
@@ -2024,12 +2024,12 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
     }//GEN-LAST:event_createFromSelectionButtonActionPerformed
 
     private void loadConfigurationFromTunnelResultButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_loadConfigurationFromTunnelResultButtonActionPerformed
-        StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
         if (tc == null) {
             return;
         }
 
-        List<StructurePanel> panels = tc.getStructurePanels();
+        Collection<StructurePanel> panels = tc.getStructurePanels();
         List<TunnelResult> availableResults = new ArrayList<>();
 
         for (StructurePanel panel : panels) {

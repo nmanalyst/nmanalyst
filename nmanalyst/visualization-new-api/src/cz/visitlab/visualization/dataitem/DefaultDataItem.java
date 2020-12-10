@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.dataitem;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.PropertyID;
@@ -80,9 +80,11 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      *
      * @param property the property which value should be set
      * @param value    the new value to be set
+     *
+     * @throws IllegalArgumentException if the {@code value} is an empty string
      */
     public void setPropertyValue(@NonNull IPropertyID property, @NonNull String value) {
-        setPropertyValue(property, new CategoricalValue(CodeUtils.nonEmptyString(value, "value")));
+        setPropertyValue(property, new CategoricalValue(Assert.nonEmpty(value, "value")));
     }
 
     /**
