@@ -316,45 +316,47 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
     }//GEN-LAST:event_addButtonActionPerformed
 
     private void removeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_removeButtonActionPerformed
-        int[] selValues = pdbList.getSelectedIndices();
+        if (!listModel.isEmpty()) {
+            int[] selValues = pdbList.getSelectedIndices();
 
-        if (selValues.length > listModel.getSize()) {
-            selValues = new int[listModel.getSize()];
-        }
-        listModel.setListenersEnabled(false);
-        ListIterator<NewJPanel> itPanels = panels.listIterator(panels.size());
-        if (selValues.length == panels.size()) {
-            newJPanel12.removeAll();
-            listModel.removeAllElements();
-            while (itPanels.hasPrevious()) {
-                itPanels.previous();
-                itPanels.remove();
+            if (selValues.length > listModel.getSize()) {
+                selValues = new int[listModel.getSize()];
             }
-            listModel.setListenersEnabled(true);
-            listModel.fireIntervalRemoved(listModel, 0, selValues.length - 1);
-            newJPanel12.repaint();
-            return;
-        }
-        for (int i = selValues.length - 1; i >= 0; i--) {
-            while (itPanels.hasPrevious()) {
-                NewJPanel panel = itPanels.previous();
-                if (listModel.getElementAt(selValues[i]) != null) {
-                    if (panel.getFile().getPath() == null ? listModel.getElementAt(selValues[i]) == null : panel.getFile().getPath().equals(listModel.getElementAt(selValues[i]))) {
-                        newJPanel12.remove(panel);
-                        itPanels.remove();
-                        newJPanel12.repaint();
+            listModel.setListenersEnabled(false);
+            ListIterator<NewJPanel> itPanels = panels.listIterator(panels.size());
+            if (selValues.length == panels.size()) {
+                newJPanel12.removeAll();
+                listModel.removeAllElements();
+                while (itPanels.hasPrevious()) {
+                    itPanels.previous();
+                    itPanels.remove();
+                }
+                listModel.setListenersEnabled(true);
+                listModel.fireIntervalRemoved(listModel, 0, selValues.length - 1);
+                newJPanel12.repaint();
+                return;
+            }
+            for (int i = selValues.length - 1; i >= 0; i--) {
+                while (itPanels.hasPrevious()) {
+                    NewJPanel panel = itPanels.previous();
+                    if (listModel.getElementAt(selValues[i]) != null) {
+                        if (panel.getFile().getPath() == null ? listModel.getElementAt(selValues[i]) == null : panel.getFile().getPath().equals(listModel.getElementAt(selValues[i]))) {
+                            newJPanel12.remove(panel);
+                            itPanels.remove();
+                            newJPanel12.repaint();
+                        }
                     }
                 }
+                listModel.removeElementAt(selValues[i]);
+                listModel.setListenersEnabled(true);
+                listModel.fireIntervalRemoved(listModel, 0, selValues.length - 1);
             }
-            listModel.removeElementAt(selValues[i]);
-            listModel.setListenersEnabled(true);
-            listModel.fireIntervalRemoved(listModel, 0, selValues.length - 1);
+            setSelectedModeFilename();
+            if (panels.isEmpty() && listModel.size() > 0) {
+                listModel.removeAllElements();
+            }
+            pdbList.setPreferredSize(new Dimension(getWidestCellWidth(), listModel.size() * pdbList.getFixedCellHeight()));
         }
-        setSelectedModeFilename();
-        if (panels.isEmpty() && listModel.size() > 0){
-            listModel.removeAllElements();
-        }
-        pdbList.setPreferredSize(new Dimension(getWidestCellWidth(), listModel.size() * pdbList.getFixedCellHeight()));
     }//GEN-LAST:event_removeButtonActionPerformed
 
     private void pdbListMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_pdbListMouseClicked
