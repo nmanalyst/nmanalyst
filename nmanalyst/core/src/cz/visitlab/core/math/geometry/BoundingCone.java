@@ -1,12 +1,9 @@
 package cz.visitlab.core.math.geometry;
 
 import cz.visitlab.core.assertion.Assert;
-import cz.visitlab.core.math.MathUtils;
 import cz.visitlab.core.math.VecmathUtils;
-import cz.visitlab.core.math.geometry.Plane3f;
 import java.util.Collection;
 import java.util.List;
-import javax.vecmath.Point3f;
 import javax.vecmath.Tuple3f;
 import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;

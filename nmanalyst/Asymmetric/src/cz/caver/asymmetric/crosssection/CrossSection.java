@@ -3,6 +3,7 @@ package cz.caver.asymmetric.crosssection;
 import com.caversoft.core.vecmath.Segment3f;
 import com.caversoft.core.vecmath.Segment3i;
 import cz.caver.asymmetric.tools.Tools;
+import cz.visitlab.asymmetric.crosssection.Volume;
 import cz.visitlab.core.math.geometry.Intersection;
 import cz.visitlab.core.math.geometry.Plane3f;
 import java.util.ArrayList;

@@ -11,7 +11,6 @@ import cz.caver.asymmetric.tools.Tools;
 import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
 import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import cz.visitlab.visualization.dataprovider.AbstractDataProvider;
-import cz.caver.visualization.tunnel.molecollar.VolumeComputation;
 import cz.caver.visualization.tunnel.options.TunnelVisualizationOptionsPanelController;
 import cz.visitlab.core.collections.NestedHashMap;
 import java.io.File;
@@ -138,9 +137,9 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
         });
 
         // Creates the individual tasks for each processor.
-        Set<VolumeComputation> computations = snapshotsPerProcessor.values().stream()
+        Set<VolumeComputationTask> computations = snapshotsPerProcessor.values().stream()
                 .map(snapshots -> {
-                    return new VolumeComputation(dir, tunnel, snapshots);
+                    return new VolumeComputationTask(dir, tunnel, snapshots);
                 }).collect(Collectors.toSet());
 
         String message = "Computing tunnel surfaces for " + tunnel.getTunnelSnapshotCount() + " snapshot(s) using " + snapshotsPerProcessor.size() + " processor(s).";

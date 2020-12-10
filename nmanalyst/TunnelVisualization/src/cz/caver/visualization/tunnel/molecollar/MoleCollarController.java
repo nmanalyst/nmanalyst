@@ -1,5 +1,6 @@
 package cz.caver.visualization.tunnel.molecollar;
 
+import cz.visitlab.visualization.tunnel.molecollar.VolumeComputationTask;
 import cz.caver.visualization.tunnel.workspace.StorableMoleCollarSettings;
 import com.caversoft.clipplane.ClipPlane;
 import com.caversoft.clipplane.ClipPlaneManager;
@@ -224,8 +225,8 @@ public class MoleCollarController extends StructureTunnelProviderController impl
                 }
             });
 
-            Set<VolumeComputation> computations = processorSnapshots.stream()
-                    .map(tss -> new VolumeComputation(dir, tunnel, tss))
+            Set<VolumeComputationTask> computations = processorSnapshots.stream()
+                    .map(tss -> new VolumeComputationTask(dir, tunnel, tss))
                     .collect(Collectors.toSet());
 
             String message = "Computing tunnel surfaces for " + tunnel.getTunnelSnapshotCount() + " snapshots.";
