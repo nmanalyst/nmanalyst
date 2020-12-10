@@ -216,4 +216,14 @@ public class TunnelSliceDataItem extends ComposedDataItem {
     public Vector3f getNormal() {
         return normal;
     }
+
+    /**
+     * Returns the list of points defining the tunnel slice contour.
+     *
+     * @return the list of points defining the tunnel slice contour
+     */
+    public List<Point2d> getPoints() {
+        return points;
+    }
+
 }

@@ -99,7 +99,7 @@ public abstract class AbstractVisualMark {
      * @param state  the current render state
      * @param cursor
      */
-    public void paint(@NonNull Graphics2D g2d, @NonNull IDataView<IDataItem> view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+    public void paint(@NonNull Graphics2D g2d, @NonNull IDataView<? extends IDataItem> view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         // Stores the current transformation.
         AffineTransform originalTransform = g2d.getTransform();
 

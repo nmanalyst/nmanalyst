@@ -137,7 +137,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * {@inheritDoc}
      */
     @Override
-    public boolean isSelected(@NonNull T item) {
+    public boolean isSelected(@NonNull IDataItem item) {
         return selected.contains(item);
     }
 

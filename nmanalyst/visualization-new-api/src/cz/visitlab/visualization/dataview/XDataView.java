@@ -62,25 +62,6 @@ public class XDataView<T extends IDataItem> extends DefaultDataView<T> implement
     }
 
 //==============================================================================
-// DefaultDataView
-//==============================================================================
-//    /**
-//     * {@inheritDoc}
-//     * <p>
-//     * The method unfolds the data items if necessary.
-//     */
-//    @Override
-//    protected Set<T> preprocess() {
-////        // Defines a set of properties for unfolding.
-////        List<IPropertyID> properties = new ArrayList<>();
-////        properties.add(domain.get());
-////
-////        // Unfolds the data.
-////        Set<IDataItem> result = unfold(super.preprocess(), properties);
-//
-//        return super.preprocess();
-//    }
-//==============================================================================
 // Getters & Setters
 //==============================================================================    
     /**

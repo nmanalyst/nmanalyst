@@ -53,7 +53,7 @@ public class SizeChannel extends AbstractVisualChannel<Vector2f> {
      * {@inheritDoc}
      */
     @Override
-    public void apply(@NonNull AbstractVisualMark mark, @NonNull IDataView<IDataItem> view, @NonNull Graphics2D g2d) {
+    public void apply(@NonNull AbstractVisualMark mark, @NonNull IDataView<? extends IDataItem> view, @NonNull Graphics2D g2d) {
         // Obtains the scale factor.
         Vector2f scale = getScalingFactor(mark);
         // Stores the original transformation.
@@ -66,7 +66,7 @@ public class SizeChannel extends AbstractVisualChannel<Vector2f> {
      * {@inheritDoc}
      */
     @Override
-    public void revert(@NonNull AbstractVisualMark mark, @NonNull IDataView<IDataItem> view, @NonNull Graphics2D g2d) {
+    public void revert(@NonNull AbstractVisualMark mark, @NonNull IDataView<? extends IDataItem> view, @NonNull Graphics2D g2d) {
         if (transform != null) {
             mark.setTransform(transform); // TODO: this only resets the state before applying this channel
         }

@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.chart;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
@@ -10,12 +9,6 @@ import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import cz.visitlab.visualization.editable.variables.IEditableVariableEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
-import cz.visitlab.visualization.properties.values.ComposedValue;
-import cz.visitlab.visualization.properties.values.PropertyValue;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import lombok.NonNull;
 
 /**

@@ -62,7 +62,7 @@ public abstract class AbstractVisualChannel<T> {
      * @param view the data view containing all data
      * @param g2d  the graphics context in which the mark should be rendered
      */
-    public abstract void apply(@NonNull AbstractVisualMark mark,@NonNull IDataView<IDataItem> view,@NonNull  Graphics2D g2d);
+    public abstract void apply(@NonNull AbstractVisualMark mark, @NonNull IDataView<? extends IDataItem> view, @NonNull Graphics2D g2d);
 
     /**
      * Reverts this visual channel influence on the mark.
@@ -71,6 +71,6 @@ public abstract class AbstractVisualChannel<T> {
      * @param view the data view containing all data
      * @param g2d  the graphics context in which the mark should be rendered
      */
-    public abstract void revert(@NonNull AbstractVisualMark mark, @NonNull IDataView<IDataItem> view, @NonNull Graphics2D g2d);
+    public abstract void revert(@NonNull AbstractVisualMark mark, @NonNull IDataView<? extends IDataItem> view, @NonNull Graphics2D g2d);
 
 }

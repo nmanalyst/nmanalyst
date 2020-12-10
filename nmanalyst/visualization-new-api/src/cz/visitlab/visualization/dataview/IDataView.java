@@ -46,7 +46,7 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
      *
      * @return {@code true} if the data item is selected
      */
-    public boolean isSelected(T item);
+    public boolean isSelected(IDataItem item);
 
     /**
      * Selects a data item.

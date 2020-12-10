@@ -48,7 +48,7 @@ public class LabelChannel extends AbstractVisualChannel<String> {
      * {@inheritDoc}
      */
     @Override
-    public void apply(@NonNull AbstractVisualMark mark, @NonNull IDataView<IDataItem> view, @NonNull Graphics2D g2d) {
+    public void apply(@NonNull AbstractVisualMark mark, @NonNull IDataView<? extends IDataItem> view, @NonNull Graphics2D g2d) {
         String label = value;
         if (label == null) {
             if (mark.getDataItem().hasProperty(property)) {
@@ -69,6 +69,6 @@ public class LabelChannel extends AbstractVisualChannel<String> {
      * {@inheritDoc}
      */
     @Override
-    public void revert(@NonNull AbstractVisualMark mark, @NonNull IDataView<IDataItem> view, @NonNull Graphics2D g2d) {
+    public void revert(@NonNull AbstractVisualMark mark, @NonNull IDataView<? extends IDataItem> view, @NonNull Graphics2D g2d) {
     }
 }
