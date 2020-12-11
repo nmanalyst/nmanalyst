@@ -43,7 +43,7 @@ import cz.caver.gui.controls.ComputationIncludedItemsPanel;
 import cz.caver.gui.functions.Functions;
 import cz.caver.gui.selection.SelectionToActiveSiteDialog;
 import cz.caver.gui.site.ConvertSiteDialog;
-import cz.caver.gui.structure.StructurePanel;
+import cz.visitlab.gui.structure.StructurePanel;
 import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;

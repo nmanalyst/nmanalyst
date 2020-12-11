@@ -1,4 +1,4 @@
-package cz.caver.gui.tunnel;
+package cz.visitlab.gui.tunnel;
 
 import com.caversoft.caverapi.caver2.importexport.TXTExporter;
 import com.caversoft.caverapi.caver3.api.Caver3;
@@ -20,19 +20,23 @@ import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.gui.settings.SettingsDialog;
-import cz.caver.gui.structure.StructurePanel;
-import cz.caver.gui.utilities.GUIUtils;
+import cz.visitlab.gui.structure.StructurePanel;
+import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.TunnelRenderingListener;
 import cz.caver.renderer.TunnelRenderingType;
+import cz.visitlab.gui.controls.DataControlPanel;
+import cz.visitlab.gui.controls.VisibleDataControlPanel;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -44,20 +48,78 @@ import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
 /**
- * Panel representing and controlling set of channels computed for single
- * structure and binding site.
+ * A data panel representing and controlling set of channels computed for single structure and binding site.
  */
-public class TunnelResultPanel extends JPanel implements ColorableComponent,
-        TunnelListener, TunnelRenderingListener {
+public class TunnelResultPanel extends VisibleDataControlPanel implements ColorableComponent, TunnelListener, TunnelRenderingListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The instance of tunnel controller.
+     */
     private TunnelController tunnelController;
+
+//==============================================================================
+// DataControlPanel
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the tunnel result corresponding to this panel will be removed.
+     */
+    @Override
+    public void closeButtonActionPerformedMy(ActionEvent evt) {
+        // try to ask whether to remove
+        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove the tunnel computation result?");
+        if (remove) {
+            tunnelController.removeTunnelResult(getStructure(), tunnelResult);
+        }
+    }
+
+//==============================================================================
+// VisibleDataControlPanel
+//==============================================================================    
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the visibility of the tunnel result corresponding to this panel will be updated.
+     */
+    @Override
+    protected void visibleSwitchMousePressedMy(MouseEvent evt) {
+        boolean hasVisibleTunnels = hasVisibleTunnels();
+
+        renderManager.setRenderableTunnelResultVisible(tunnelResult, !hasVisibleTunnels);
+        updateVisibilityUI(!hasVisibleTunnels);
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Checks if the tunnel result corresponding to this panel has any visible tunnels.
+     *
+     * @return {@code true} if tunnel result has any visible tunnels; {@code false} if there are no visible tunnels
+     */
+    public boolean hasVisibleTunnels() {
+        for (TunnelPanel tunnelPanel : tunnelPanels.values()) {
+            if (tunnelPanel.getVisibility()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+//==============================================================================
+// NOT CLEANDED
+//==============================================================================
     private RenderManager renderManager;
     /**
      * Related structure panel.
      */
     private StructurePanel parentStructurePanel;
     /**
-     * Related chanel set.
+     * Related tunnel result.
      */
     private TunnelResult tunnelResult;
     /**
@@ -73,17 +135,12 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
      */
     private boolean folded;
     /**
-     * Selected flag.
-     */
-    private boolean selected;
-    /**
      * Tunnel graph is on.
      */
     private boolean graphOn;
     /**
      * Popup menu.
      */
-    private JPopupMenu popupMenu;
     private JMenuItem renameMenuItem;
     private JMenuItem exportMenuItem;
     // sets the data back to TunnelTopComponent
@@ -112,8 +169,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
      */
     static final String ARROW_DOWN_ICON_PATH = "/resources/arrow_down.png";
     static final String ARROW_UP_ICON_PATH = "/resources/arrow_up.png";
-    static final String VISIBLE_ICON_PATH = "/resources/visible.png";
-    static final String INVISIBLE_ICON_PATH = "/resources/invisible.png";
     static final String RENAME_ICON_PATH = "/resources/rename.png";
     static final String CHANNEL_DOTS_ICON_PATH = "/resources/tunnel_points.png";
     static final String CHANNEL_CENTERLINE_ICON_PATH = "/resources/channel_centerline.png";
@@ -130,8 +185,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
      */
     private final Icon arrowDownIcon = new ImageIcon(getClass().getResource(ARROW_DOWN_ICON_PATH));
     private final Icon arrowUpIcon = new ImageIcon(getClass().getResource(ARROW_UP_ICON_PATH));
-    private final Icon visibleIcon = new ImageIcon(getClass().getResource(VISIBLE_ICON_PATH));
-    private final Icon invisibleIcon = new ImageIcon(getClass().getResource(INVISIBLE_ICON_PATH));
     private final Icon graphOffIcon = new ImageIcon(getClass().getResource(GRAPH_OFF_ICON_PATH));
     private final Icon graphOnIcon = new ImageIcon(getClass().getResource(GRAPH_ON_ICON_PATH));
 
@@ -146,6 +199,16 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
         folded = false;
 
         initComponents();
+        /*wrapperPanel = new javax.swing.JPanel();
+        channelSetPanel = new javax.swing.JPanel();
+        closeButton = new javax.swing.JButton();
+        nameLabel = new javax.swing.JLabel();
+        descriptionLabel = new javax.swing.JLabel();
+        visibleSwitch = new javax.swing.JLabel();
+        tunnelGraphSwitch = new javax.swing.JLabel();
+        unfoldButton = new javax.swing.JButton();
+        colorSwitch = new javax.swing.JPanel();
+        visualizationButton = new javax.swing.JLabel();*/
 
         Site bs = this.tunnelResult.getBindingSite();
         nameLabel.setText(tunnelResult.toString());
@@ -156,7 +219,7 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
         if (tunnelResult.getCaver3SettingsData() != null) {
             Caver3Params params = Caver3CalculationSettingsBuilder.convert(
                     Caver3CalculationSettingsBuilder.read(tunnelResult.getCaver3SettingsData()));
-            
+
             DecimalFormat df = new DecimalFormat("#0.0");
             probeRadius = "pr " + df.format(params.getMinProbeRadius());
             clusteringThresh = " ct " + df.format(params.getClusteringThreshold());
@@ -174,7 +237,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 
         visibleSwitch.setToolTipText("Hide tunnels");
         // right-click popup menu
-        popupMenu = new JPopupMenu();
         exportMenuItem = new JMenuItem("Export all tunnels");
         renameMenuItem = new JMenuItem("Rename...", new ImageIcon(getClass().getResource(RENAME_ICON_PATH)));
         //recomputeMenuItem = new JMenuItem("Recompute...");
@@ -247,7 +309,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 //                }
 //            }
 //        });
-
 //        tunnelSurfaceItem.addActionListener(new ActionListener() {
 //            @Override
 //            public void actionPerformed(ActionEvent e) {
@@ -258,7 +319,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 //                }
 //            }
 //        });
-
 //        tunnelSubdivisionSurfaceItem.addActionListener(new ActionListener() {
 //            @Override
 //            public void actionPerformed(ActionEvent e) {
@@ -269,7 +329,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 //                }
 //            }
 //        });
-
 //        tunnelDetailedSurfaceItem.addActionListener(new ActionListener() {
 //            @Override
 //            public void actionPerformed(ActionEvent e) {
@@ -280,7 +339,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 //                }
 //            }
 //        });
-
         tunnelClusterCenterlineItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -387,19 +445,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
         wrapperPanel.setToolTipText(tunnelController.getToolTipText(tunnelResult));
     }
 
-    public boolean isSelected() {
-        return selected;
-    }
-
-    public boolean hasVisibleTunnels() {
-        for (TunnelPanel tunnelPanel : tunnelPanels.values()) {
-            if (tunnelPanel.getVisibility()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public TunnelPanel getTunnelPanel(Tunnel tunnel) {
         if (tunnelPanels.containsKey(tunnel)) {
             return tunnelPanels.get(tunnel);
@@ -473,7 +518,7 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
         revalidate();
         repaint();
     }
-    
+
     @Override
     public void applyColor(Color color) {
         colorSwitch.setBackground(color.toColor());
@@ -559,17 +604,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
             }
         }
         return allGraphs;
-    }
-
-    public void markVisibility() {
-        if (!hasVisibleTunnels()) {
-            visibleSwitch.setIcon(invisibleIcon);
-            visibleSwitch.setToolTipText("Show All");
-
-        } else {
-            visibleSwitch.setIcon(visibleIcon);
-            visibleSwitch.setToolTipText("Hide All");
-        }
     }
 
     public void markGraphVisibility(boolean visibility) {
@@ -746,9 +780,8 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
     }
 
     /**
-     * This method is called from within the constructor to initialize the form.
-     * WARNING: Do NOT modify this code. The content of this method is always
-     * regenerated by the Form Editor.
+     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
+     * content of this method is always regenerated by the Form Editor.
      */
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -764,10 +797,8 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
         colorSwitch = new javax.swing.JPanel();
         visualizationButton = new javax.swing.JLabel();
 
-        setBackground(new java.awt.Color(255, 255, 255));
         setBorder(javax.swing.BorderFactory.createEmptyBorder(1, 8, 1, 0));
         setRequestFocusEnabled(false);
-        setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
 
         wrapperPanel.setBackground(Color.LIGHT_GRAY);
         wrapperPanel.setBorder(javax.swing.BorderFactory.createLineBorder(Color.LIGHT_GRAY));
@@ -922,15 +953,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
         add(wrapperPanel);
     }// </editor-fold>//GEN-END:initComponents
 
-    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
-        // try to ask whether to remove
-        boolean remove = GUIUtils.tryShowAskRemoveDialog(
-                "Do you really want to remove the tunnel computation result?");
-        if (remove) {
-            tunnelController.removeTunnelResult(getStructure(), tunnelResult);
-        }
-    }//GEN-LAST:event_closeButtonActionPerformed
-
     private void wrapperPanelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_wrapperPanelMousePressed
         // if left mouse button is pressed, channel set is selected/deselected
         if (evt.getButton() == 1) {
@@ -986,9 +1008,8 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
     }
 
     private void statisticsTunnelsButtonActionPerformed(java.awt.event.ActionEvent evt) {
-        StatisticsTopComponent stc = (StatisticsTopComponent)
-                WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
-        
+        StatisticsTopComponent stc = (StatisticsTopComponent) WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
+
         if (tunnelResult == null) {
             JOptionPane.showMessageDialog(null, "Computation parameters not available!");
         } else if (stc != null) {
@@ -1005,9 +1026,8 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
      * @param evt
      */
     private void statisticsResiduesButtonActionPerformed(java.awt.event.ActionEvent evt) {
-        StatisticsTopComponent stc = (StatisticsTopComponent)
-                WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
-        
+        StatisticsTopComponent stc = (StatisticsTopComponent) WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
+
         if (tunnelResult == null) {
             JOptionPane.showMessageDialog(null, "Computation parameters not available!");
         } else if (stc != null) {
@@ -1027,7 +1047,7 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 //                    Functions.computeTunnelsResidues(this.parentStructurePanel.getStructure(), this.tunnelResult);
 //                }
 //            } else {
-                stc.addResiduesStatisticsPanel(parentStructurePanel.getStructure(), tunnelResult);
+            stc.addResiduesStatisticsPanel(parentStructurePanel.getStructure(), tunnelResult);
             //}
         }
     }
@@ -1037,9 +1057,8 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
      * @param evt
      */
     private void statisticsBottlenecksButtonActionPerformed(java.awt.event.ActionEvent evt) {
-        StatisticsTopComponent stc = (StatisticsTopComponent)
-                WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
-        
+        StatisticsTopComponent stc = (StatisticsTopComponent) WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
+
         if (tunnelResult == null) {
             JOptionPane.showMessageDialog(null, "Computation parameters not available!");
         } else if (stc != null) {
@@ -1060,13 +1079,6 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
             }
         }
     }
-
-    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
-        if (evt.getButton() == 1) {
-            renderManager.setRenderableTunnelResultVisible(tunnelResult, !hasVisibleTunnels());
-            markVisibility();
-        }
-    }//GEN-LAST:event_visibleSwitchMousePressed
 
     private void unfoldButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_unfoldButtonActionPerformed
         folded = !folded;
@@ -1098,6 +1110,23 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
 //            graphController.addTunnels(tunnelResult.getTunnels());
 //        }
     }//GEN-LAST:event_tunnelGraphSwitchMouseClicked
+
+    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
+        if (evt.getButton() == 1) {
+            renderManager.setRenderableTunnelResultVisible(tunnelResult, !hasVisibleTunnels());
+            updateVisibilityUI(!hasVisibleTunnels());
+        }
+    }//GEN-LAST:event_visibleSwitchMousePressed
+
+    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
+        // try to ask whether to remove
+        boolean remove = GUIUtils.tryShowAskRemoveDialog(
+            "Do you really want to remove the tunnel computation result?");
+        if (remove) {
+            tunnelController.removeTunnelResult(getStructure(), tunnelResult);
+        }
+    }//GEN-LAST:event_closeButtonActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JPanel channelSetPanel;
     private javax.swing.JButton closeButton;
@@ -1110,7 +1139,7 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
     private javax.swing.JLabel visualizationButton;
     private javax.swing.JPanel wrapperPanel;
     // End of variables declaration//GEN-END:variables
-    
+
     @Override
     public void tunnelResultAdded(TunnelEvent e) {
         // nothing
@@ -1147,5 +1176,5 @@ public class TunnelResultPanel extends JPanel implements ColorableComponent,
             }
         }
     }
-    
+
 }

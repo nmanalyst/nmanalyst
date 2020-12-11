@@ -1,6 +1,6 @@
-package cz.caver.gui.structure;
+package cz.visitlab.gui.structure;
 
-import cz.visitlab.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.controls.VisibleDataControlPanel;
 import com.caversoft.color.Color;
 import com.caversoft.color.gui.ColorTopComponent;
 import com.caversoft.configuration.Configuration;
@@ -25,9 +25,10 @@ import com.caversoft.tunnel.model.TunnelResult;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.settings.SettingsController;
 import cz.caver.gui.functions.Functions;
+import cz.caver.gui.structure.RemoveLigandsDialog;
 import cz.caver.gui.structure.algorithm.hydrogen.TitratableResiduesConfigurationDialog;
-import cz.caver.gui.tunnel.TunnelResultPanel;
-import cz.caver.gui.utilities.GUIUtils;
+import cz.visitlab.gui.tunnel.TunnelResultPanel;
+import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.*;
 import cz.caver.renderer.filter.AtomFilter;
@@ -58,44 +59,130 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * Panel representing and controlling a single loaded structure.
+ * A data panel representing and controlling a single loaded structure.
  */
-public final class StructurePanel extends javax.swing.JPanel implements StructureListener,
-        StructureRenderingListener {
+public final class StructurePanel extends VisibleDataControlPanel implements StructureListener, StructureRenderingListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
-     * Services.
+     * The instance of structure controller.
      */
-    private StructureController structureController;
+    protected StructureController structureController;
+    /**
+     * The instance of selection controller.
+     */
     private SelectionController selectionController;
+    /**
+     * The instance of tunnel controller.
+     */
     private TunnelController tunnelController;
+    /**
+     * The instance of tunnel controller.
+     */
     private RenderManager renderManager;
+    /**
+     * The instance of filter manager.
+     */
     private StructureFilterManager filterManager;
+    /**
+     * The instance of configuration.
+     */
     private Configuration configuration;
     /**
-     * Parent window.
+     * The parent window.
      */
     private StructureTopComponent structureTopComponent;
+
+//==============================================================================
+// DataControlPanel
+//==============================================================================
     /**
-     * Related structure.
+     * {@inheritDoc}
+     * <p>
+     * When invoked the structure corresponding to this panel will be removed.
+     */
+    @Override
+    public void closeButtonActionPerformedMy(ActionEvent evt) {
+        // try to ask whether to remove
+        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
+        if (!remove) {
+            return;
+        }
+
+        if (structureController.getActiveStructures().size() > 1 && structureController.getActiveStructures().contains(structure)) {
+            List<Structure> structures = new ArrayList<>(structureController.getActiveStructures());
+            structureController.removeStructures(structures);
+        } else {
+            structureController.removeStructure(structure);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the last selected structure in the {@link StructureTopComponent} is also updated.
+     */
+    @Override
+    public void select() {
+        super.select();
+        structureTopComponent.setLastSelectedStructure(structure);
+    }
+
+//==============================================================================
+// VisibleDataControlPanel
+//==============================================================================    
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the visibility of all active structures will be updated.
+     */
+    @Override
+    protected void visibleSwitchMousePressedMy(MouseEvent evt) {
+        if (structureController.getActiveStructures().contains(structure)) {
+            boolean state = !visible;
+            structureController.getActiveStructures().forEach(s -> {
+                renderManager.setRenderableStructureVisible(s, state);
+            });
+        } else {
+            renderManager.setRenderableStructureVisible(structure, !visible);
+        }
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+//    {
+//        // try to ask whether to remove
+//        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
+//        if (!remove) {
+//            return;
+//        }
+//
+//        if (structureController.getActiveStructures().size() > 1 && structureController.getActiveStructures().contains(structure)) {
+//            List<Structure> structures = new ArrayList<>(structureController.getActiveStructures());
+//            structureController.removeStructures(structures);
+//        } else {
+//            structureController.removeStructure(structure);
+//        }
+//    }
+//==============================================================================
+// TO BE CLEANED
+//==============================================================================
+    /**
+     * The molecule structure associated with this panel.
      */
     private final Structure structure;
     /**
-     * Map of currently active structure rendering types and related menu items.
+     * The map of currently active structure rendering types and related menu items.
      */
     private Map<RenderingType, JMenuItem> activeStructureViewMenuItems;
     /**
-     * Related channel set panels.
+     * Related tunnel result panels.
      */
     private Map<TunnelResult, TunnelResultPanel> tunnelResultPanels;
-    /**
-     * Selection flag.
-     */
-    private boolean selected;
-    /**
-     * Structure visibility flag.
-     */
-    private boolean visible;
+
     /**
      * Structure symmetry flag.
      */
@@ -107,7 +194,7 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
     /**
      * Right-click popup menu.
      */
-    private JPopupMenu popupMenu;
+
     private JCheckBoxMenuItem labelsMenuItem;
     private JCheckBoxMenuItem gizmoMenuItem;
     private JMenuItem zoomMenuItem;
@@ -195,8 +282,7 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
     /**
      * Icons paths.
      */
-    static final String VISIBLE_ICON_PATH = "/resources/visible.png";
-    static final String INVISIBLE_ICON_PATH = "/resources/invisible.png";
+
     static final String LOCKED_ICON_PATH = "/resources/locked.png";
     static final String UNLOCKED_ICON_PATH = "/resources/unlocked.png";
     static final String SYMMETRY_ENABLED_ICON_PATH = "/resources/symmetry_on.png";
@@ -228,35 +314,42 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
     /**
      * Icons.
      */
-    private final Icon visibleIcon = new ImageIcon(this.getClass().getResource(VISIBLE_ICON_PATH));
-    private final Icon invisibleIcon = new ImageIcon(this.getClass().getResource(INVISIBLE_ICON_PATH));
+
     private final Icon lockedIcon = new ImageIcon(this.getClass().getResource(LOCKED_ICON_PATH));
     private final Icon unlockedIcon = new ImageIcon(this.getClass().getResource(UNLOCKED_ICON_PATH));
     private final Icon symmetryEnabledIcon = new ImageIcon(this.getClass().getResource(SYMMETRY_ENABLED_ICON_PATH));
     private final Icon symmetryDisabledIcon = new ImageIcon(this.getClass().getResource(SYMMETRY_DISABLED_ICON_PATH));
 
     /**
-     * Creates new structure panel. The panel represents a structure in the structure overview window. See
+     * Creates new {@link StructurePanel}. The panel represents a structure in the structure overview window. See
      * {@link StructureTopComponent}.
      *
      * @param parent
      * @param structure
      */
     public StructurePanel(StructureTopComponent parent, Structure structure) {
-        initComponents();
 
-        structureController = Lookup.getDefault().lookup(StructureController.class);
-        selectionController = Lookup.getDefault().lookup(SelectionController.class);
-        tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-        renderManager = Lookup.getDefault().lookup(RenderManager.class);
-        filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
-        configuration = Lookup.getDefault().lookup(Configuration.class);
+        // Initialize controllers.
+        structureController = Lookup.getDefault().lookup(StructureController.class
+        );
+        selectionController = Lookup.getDefault().lookup(SelectionController.class
+        );
+        tunnelController = Lookup.getDefault().lookup(TunnelController.class
+        );
+        renderManager = Lookup.getDefault().lookup(RenderManager.class
+        );
+        filterManager = Lookup.getDefault().lookup(StructureFilterManager.class
+        );
+        configuration = Lookup.getDefault().lookup(Configuration.class
+        );
+
+        // NOT CLEANED-------------------
+        initComponents();
 
         this.structure = structure;
         structureTopComponent = parent;
         activeStructureViewMenuItems = new HashMap<>();
         tunnelResultPanels = new HashMap<>();
-        visible = true;
         locked = false;
 
         // if a structure has symmetries, they are enabled; else the symmetrySwitch is disabled
@@ -816,7 +909,8 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
             @Override
             public void actionPerformed(ActionEvent e) {
 
-                SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class);
+                SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class
+                );
                 final JFileChooser chooser;
                 chooser = new JFileChooser((settingsController.getPathToPdbExport() == null) ? (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR) : settingsController.getPathToPdbExport());
                 FileFilter filter = new PDBStructureFileFilter().asChooserFilter();
@@ -862,7 +956,8 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
             @Override
             public void actionPerformed(ActionEvent e) {
 
-                SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class);
+                SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class
+                );
                 final JFileChooser chooser;
                 chooser = new JFileChooser((settingsController.getPathToPdbExport() == null) ? (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR) : settingsController.getPathToPdbExport());
                 FileFilter filter = new PDBStructureFileFilter().asChooserFilter();
@@ -956,7 +1051,8 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
         removeTunnelsMenuItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                TunnelController tc = Lookup.getDefault().lookup(TunnelController.class);
+                TunnelController tc = Lookup.getDefault().lookup(TunnelController.class
+                );
                 if (structureController.getActiveStructures().contains(structure)) {
                     tc.removeTunnelResults(structureController.getActiveStructures());
                 } else {
@@ -1266,7 +1362,8 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
      * @param evt an event responsible for this invocation
      */
     private void importTunnelsActionPerformed(java.awt.event.ActionEvent evt) {
-        Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
+        Configuration configuration = Lookup.getDefault().lookup(Configuration.class
+        );
 
         String path;
         if (configuration.getParameter("IMPORT_TUNNEL_DIR") == null) {
@@ -1328,21 +1425,6 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
         repaint();
     }
 
-    public void select() {
-        selected = true;
-        structurePanel.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
-        closeButton.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
-        wrapperPanel.setBorder(javax.swing.BorderFactory.createLineBorder(Color.CAVER_ORANGE));
-        structureTopComponent.setLastSelectedStructure(structure);
-    }
-
-    public void deselect() {
-        selected = false;
-        structurePanel.setBackground(Color.LIGHT_BLUE_BACKGROUND);
-        closeButton.setBackground(Color.LIGHT_BLUE_BACKGROUND);
-        wrapperPanel.setBorder(javax.swing.BorderFactory.createLineBorder(Color.CAVER_LIGHT_BLUE));
-    }
-
     private void updateLocked(boolean locked) {
         this.locked = locked;
         if (locked) {
@@ -1351,17 +1433,6 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
         } else {
             lockedSwitch.setIcon(unlockedIcon);
             lockedSwitch.setToolTipText("Lock for zoom and rotation");
-        }
-    }
-
-    private void updateVisible(boolean visible) {
-        this.visible = visible;
-        if (visible) {
-            visibleSwitch.setIcon(visibleIcon);
-            visibleSwitch.setToolTipText("Hide");
-        } else {
-            visibleSwitch.setIcon(invisibleIcon);
-            visibleSwitch.setToolTipText("Show");
         }
     }
 
@@ -1410,25 +1481,37 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void structureRenderingTypesChanged() {
-        // no reaction
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void structureRenderingStarted() {
-        // no reaction
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void structureRenderingFinished() {
-        // no reaction
     }
 
     @Override
     public void structureVisibilityChanged(StructureRenderingEvent e) {
         if (e.getStructure() == structure) {
-            updateVisible(renderManager.getRenderableStructure(e.getStructure()).isVisible());
+            updateVisibilityUI(renderManager.getRenderableStructure(e.getStructure()).isVisible());
         }
     }
 
@@ -1497,7 +1580,6 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
         visibleSwitch = new javax.swing.JLabel();
         closeButton = new javax.swing.JButton();
 
-        setBackground(new java.awt.Color(255, 255, 255));
         setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 2, 0));
         setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
 
@@ -1674,21 +1756,6 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
         }
     }//GEN-LAST:event_wrapperPanelMousePressed
 
-    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
-        // try to ask whether remove
-        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
-        if (!remove) {
-            return;
-        }
-
-        if (structureController.getActiveStructures().size() > 1 && structureController.getActiveStructures().contains(structure)) {
-            List<Structure> structures = new ArrayList<>(structureController.getActiveStructures());
-            structureController.removeStructures(structures);
-        } else {
-            structureController.removeStructure(structure);
-        }
-    }//GEN-LAST:event_closeButtonActionPerformed
-
     private void colorsButtonMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_colorsButtonMousePressed
         if (evt.getButton() == MouseEvent.BUTTON1) {
             ColorTopComponent ctc = (ColorTopComponent) WindowManager.getDefault().findTopComponent("ColorTopComponent");
@@ -1697,26 +1764,11 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
             }
             ctc.requestActive();
 
-            StructureColorController scc = Lookup.getDefault().lookup(StructureColorController.class);
+            StructureColorController scc = Lookup.getDefault().lookup(StructureColorController.class
+            );
             ctc.setSelectedColoringPanel(scc.getPanel());
         }
     }//GEN-LAST:event_colorsButtonMousePressed
-
-    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
-        if (evt.getButton() == MouseEvent.BUTTON1) {
-            if (structureController.getActiveStructures().contains(structure)) {
-                boolean state = !visible;
-                for (Structure cs : structureController.getActiveStructures()) {
-                    renderManager.setRenderableStructureVisible(cs, state);
-                }
-            } else {
-                renderManager.setRenderableStructureVisible(structure, !visible);
-            }
-//            for (TunnelResult tr : tunnelResultPanels.keySet()) {
-//                renderManager.setRenderableTunnelResultVisible(tr, !visible);
-//            }
-        }
-    }//GEN-LAST:event_visibleSwitchMousePressed
 
     private void lockedSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_lockedSwitchMousePressed
         if (evt.getButton() == MouseEvent.BUTTON1) {
@@ -1752,6 +1804,37 @@ public final class StructurePanel extends javax.swing.JPanel implements Structur
             updateSymmetrySwitch(!symmetry);
         }
     }//GEN-LAST:event_symmetrySwitchMousePressed
+
+    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
+        if (evt.getButton() == MouseEvent.BUTTON1) {
+            if (structureController.getActiveStructures().contains(structure)) {
+                boolean state = !visible;
+                for (Structure cs : structureController.getActiveStructures()) {
+                    renderManager.setRenderableStructureVisible(cs, state);
+                }
+            } else {
+                renderManager.setRenderableStructureVisible(structure, !visible);
+            }
+            //            for (TunnelResult tr : tunnelResultPanels.keySet()) {
+                //                renderManager.setRenderableTunnelResultVisible(tr, !visible);
+                //            }
+        }
+    }//GEN-LAST:event_visibleSwitchMousePressed
+
+    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
+        // try to ask whether remove
+        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
+        if (!remove) {
+            return;
+        }
+
+        if (structureController.getActiveStructures().size() > 1 && structureController.getActiveStructures().contains(structure)) {
+            List<Structure> structures = new ArrayList<>(structureController.getActiveStructures());
+            structureController.removeStructures(structures);
+        } else {
+            structureController.removeStructure(structure);
+        }
+    }//GEN-LAST:event_closeButtonActionPerformed
 
     private void updateSymmetry(Structure structure, boolean symmetry) {
         // disable GUI

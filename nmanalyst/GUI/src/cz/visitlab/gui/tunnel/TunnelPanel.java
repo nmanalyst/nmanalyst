@@ -1,4 +1,4 @@
-package cz.caver.gui.tunnel;
+package cz.visitlab.gui.tunnel;
 
 import com.caversoft.caverapi.caver2.importexport.Exporter;
 import com.caversoft.caverapi.caver2.importexport.PDBTunnelExporter;
@@ -40,8 +40,10 @@ import cz.caver.renderer.renderable.RenderableChannelStateListener;
 import cz.caver.tunnelgraph.tunnels.GraphTunnelEvent;
 import cz.caver.tunnelgraph.tunnels.GraphTunnelListener;
 import cz.caver.tunnelgraph.tunnels.TunnelGraphController;
+import cz.visitlab.gui.controls.VisibleDataControlPanel;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -64,23 +66,111 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * Panel which represents and controls a set of tunnels computed for a single structure and binding site (starting
- * position).
+ * A data panel which represents and controls a set of tunnels computed for a single structure and binding site (i.e.,
+ * starting position).
  * <p>
  * TODO implement context menu using designer
  */
-public class TunnelPanel extends javax.swing.JPanel implements ColorableComponent,
-        GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
+public class TunnelPanel extends VisibleDataControlPanel implements ColorableComponent, GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The parent tunnel result panel.
+     */
+    protected TunnelResultPanel parentTunnelResultPanel;
+
+//==============================================================================
+// DataControlPanel
+//==============================================================================   
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the tunnel corresponding to this panel will be removed.
+     */
+    @Override
+    public void closeButtonActionPerformedMy(ActionEvent evt) {
+        Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
+
+        if (tunnelController.getActiveTunnelCount() > 0 && tunnelController.isActive(tunnel)) {
+            if (parentTunnelResultPanel.hasAllChannelsActive()) {
+                tunnelController.removeTunnelResult(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult());
+            }
+            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
+
+            for (int i = tunnels.size() - 1; i >= 0; i--) {
+                Tunnel t = tunnels.get(i);
+                // remove only tunnels within the same result
+                if (tunnel.getTunnelResult().equals(t.getTunnelResult())) {
+                    tunnelsToRemove.put(t.getPriority(), t);
+                }
+            }
+        } else {
+            tunnelsToRemove.put(tunnel.getPriority(), tunnel);
+        }
+
+        // find merged tunnels if exist and remove them if necessary
+        for (Tunnel merged : tunnel.getTunnelResult().getMergedTunnels()) {
+            boolean remove = false;
+            for (Integer priority : merged.getMergedTunnelsPriorities()) {
+                if (tunnelsToRemove.containsKey(priority)) {
+                    if (remove || Dialogs.removeMergedTunnelConfirmation(tunnel.getTunnelResult().getTunnelByPriority(priority).toString(), merged.toString())) {
+                        tunnelsToRemove.put(merged.getPriority(), merged);
+                        remove = true;
+                    } else {
+                        tunnelsToRemove.remove(priority);
+                    }
+                }
+            }
+        }
+
+        // removes all tunnels
+        for (Tunnel t : tunnelsToRemove.values()) {
+            tunnelController.removeTunnel(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult(), t);
+        }
+    }
+
+//==============================================================================
+// VisibleDataControlPanel
+//==============================================================================    
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the visibility of the tunnel corresponding to this panel will be updated.
+     */
+    @Override
+    protected void visibleSwitchMousePressedMy(MouseEvent evt) {
+        boolean state = !visible;
+        if (tunnelController.isActive(tunnel)) {
+            for (Tunnel t : tunnelController.getActiveTunnels()) {
+                renderManager.setRenderableTunnelVisible(t, state);
+            }
+        } else {
+            renderManager.setRenderableTunnelVisible(tunnel, state);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Additionally, the visibility of the parent tunnel result panel will be updated.
+     */
+    @Override
+    public void updateVisibilityUI(boolean visible) {
+        super.updateVisibilityUI(visible);
+        parentTunnelResultPanel.updateVisibilityUI(parentTunnelResultPanel.hasVisibleTunnels());
+    }
+
+//==============================================================================
+// NOT CLEANDED
+//==============================================================================    
     private TunnelController tunnelController;
     private RenderManager renderManager;
     private GraphController graphController;
     private TunnelGraphController tunnelGraphController;
     private TunnelColorController tunnelColorController;
-    /**
-     * Related channel set panel.
-     */
-    TunnelResultPanel parentTunnelSetPanel;
+
     /**
      * Related tunnel.
      */
@@ -90,21 +180,12 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
      */
     private Map<RenderingType, JMenuItem> tunnelRenderingMenuItems;
     /**
-     * Selected flag.
-     */
-    private boolean selected;
-    /**
-     * Visibility flag.
-     */
-    private boolean visible;
-    /**
      * Tunnel graph is on.
      */
     private boolean graphOn;
     /**
      * Pop-up menu.
      */
-    private JPopupMenu popupMenu;
     private JMenuItem renameMenuItem;
     private JMenuItem mergeMenuItem;
     private JMenuItem propertiesMenuItem;
@@ -127,8 +208,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
     /**
      * Icons paths.
      */
-    static final String VISIBLE_ICON_PATH = "/resources/visible.png";
-    static final String INVISIBLE_ICON_PATH = "/resources/invisible.png";
     static final String RENAME_ICON_PATH = "/resources/rename.png";
     static final String PROPERTIES_ICON_PATH = "/resources/properties.png";
     static final String CHANNEL_DOTS_ICON_PATH = "/resources/tunnel_points.png";
@@ -145,8 +224,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
     /**
      * Icons.
      */
-    private final Icon invisibleIcon = new ImageIcon(this.getClass().getResource(INVISIBLE_ICON_PATH));
-    private final Icon visibleIcon = new ImageIcon(this.getClass().getResource(VISIBLE_ICON_PATH));
     private final Icon graphOffIcon = new ImageIcon(this.getClass().getResource(GRAPH_OFF_ICON_PATH));
     private final Icon graphOnIcon = new ImageIcon(this.getClass().getResource(GRAPH_ON_ICON_PATH));
 
@@ -158,9 +235,19 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
 
         this.tunnel = tunnel;
-        this.parentTunnelSetPanel = parent;
+        this.parentTunnelResultPanel = parent;
 
-        initComponents();
+        //initComponents();
+        wrapperPanel = new javax.swing.JPanel();
+        channelPanel = new javax.swing.JPanel();
+        closeButton = new javax.swing.JButton();
+        nameLabel = new javax.swing.JLabel();
+        visibleSwitch = new javax.swing.JLabel();
+        treeLabel = new javax.swing.JLabel();
+        colorSwitch = new javax.swing.JPanel();
+        visualizationButton = new javax.swing.JLabel();
+        tunnelGraphSwitch = new javax.swing.JLabel();
+
         nameLabel.setText(tunnel.toString());
         colorSwitch.setBackground(TunnelUtils.getColor(tunnel).toColor());
         refreshToolTip();
@@ -171,7 +258,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         graphOn = false;
         visibleSwitch.setToolTipText("Hide");
 
-        popupMenu = new JPopupMenu();
         mergeMenuItem = new JMenuItem("Merge");
         exportMenuItem = new JMenuItem("Export \"" + this.tunnel.getName() + "\"");
         renameMenuItem = new JMenuItem("Rename...", new ImageIcon(this.getClass().getResource(RENAME_ICON_PATH)));
@@ -341,7 +427,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         renderManager.addTunnelStateListener(tunnel, new RenderableChannelStateListener() {
             @Override
             public void visibleChanged(boolean visible) {
-                updateVisible(visible);
+                updateVisibilityUI(visible);
             }
         });
 
@@ -356,7 +442,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         if (!tunnel.isPore()) {
             visualizationPopupMenu.add(tunnelAsymmetricItem);
         }
-        if (parentTunnelSetPanel.getStructure().isDynamic()) {
+        if (parentTunnelResultPanel.getStructure().isDynamic()) {
             visualizationPopupMenu.add(tunnelClusterCenterlineItem);
         }
         popupMenu.add(exportMenuItem);
@@ -431,7 +517,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         }
 
         if (tunnel.getTunnelResult().getTunnels().indexOf(tunnel) == 0) {
-            parentTunnelSetPanel.setColorSwitchColor(color);
+            parentTunnelResultPanel.setColorSwitchColor(color);
         }
     }
 
@@ -447,18 +533,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         closeButton.setBackground(selected ? Color.LIGHT_ORANGE_BACKGROUND : Color.LIGHT_GRAY);
         // xjurc - never visible (bug), but caused slowness when removing hundreds of tunnel
 //        parentTunnelSetPanel.getParentStructurePanel().clearAllTunnelBorderHighlights();
-    }
-
-    private void updateVisible(boolean visible) {
-        this.visible = visible;
-        if (visible) {
-            visibleSwitch.setIcon(visibleIcon);
-            visibleSwitch.setToolTipText("Hide");
-        } else {
-            visibleSwitch.setIcon(invisibleIcon);
-            visibleSwitch.setToolTipText("Show");
-        }
-        parentTunnelSetPanel.markVisibility();
     }
 
     public boolean showGraph(boolean visibility) {
@@ -492,7 +566,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
             graphController.removeTunnel(tunnel);
         }
 
-        parentTunnelSetPanel.markGraphVisibility(parentTunnelSetPanel.hasAllGraphsOn());
+        parentTunnelResultPanel.markGraphVisibility(parentTunnelResultPanel.hasAllGraphsOn());
 
         return true;
     }
@@ -513,12 +587,13 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
     }
 
     /**
-     * Invoked when a user clicks on the export tunnel pop-up menu item. When invoked the method exports the tunnel to PDB.
+     * Invoked when a user clicks on the export tunnel pop-up menu item. When invoked the method exports the tunnel to
+     * PDB.
      *
      * @param evt the event responsible for invocation of this method.
      */
     private void exportActionPerformed(java.awt.event.ActionEvent evt) throws IOException {
-        Structure structure = this.parentTunnelSetPanel.getStructure();
+        Structure structure = this.parentTunnelResultPanel.getStructure();
 
         String filename = structure.getName() + "_" + this.tunnel.getName().replace(" ", "");
 
@@ -580,7 +655,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
                     } else if (chooser.getSelectedFile().getName().contains(".txt") || chooser.getFileFilter().equals(txtFilter)) {
                         exporter = new TXTExporter(file);
 
-                        TunnelResult result = this.parentTunnelSetPanel.getTunnelResult();
+                        TunnelResult result = this.parentTunnelResultPanel.getTunnelResult();
 
                         ((TXTExporter) exporter).exportStatic(this.tunnel, this.tunnel.getStructure(), result.getIncludedItems(), result.getBindingSite().getPosition());
                     } else if (chooser.getSelectedFile().getName().contains(".stl") || chooser.getFileFilter().equals(stlFilter)) {
@@ -623,7 +698,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
     }
 
     private void propertiesActionPerformed(java.awt.event.ActionEvent evt) {
-        ChannelInfoDialog dialog = new ChannelInfoDialog(WindowManager.getDefault().getMainWindow(), this.parentTunnelSetPanel.getStructure());
+        ChannelInfoDialog dialog = new ChannelInfoDialog(WindowManager.getDefault().getMainWindow(), this.parentTunnelResultPanel.getStructure());
         dialog.setChannel(this.tunnel.getTunnelSnapshotById(0));
         dialog.setVisible(true);
     }
@@ -665,7 +740,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         visualizationButton = new javax.swing.JLabel();
         tunnelGraphSwitch = new javax.swing.JLabel();
 
-        setBackground(new java.awt.Color(255, 255, 255));
         setBorder(javax.swing.BorderFactory.createEmptyBorder(1, 0, 0, 0));
 
         wrapperPanel.setBackground(Color.LIGHT_GRAY);
@@ -813,47 +887,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
         );
     }// </editor-fold>//GEN-END:initComponents
 
-    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
-        Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
-
-        if (tunnelController.getActiveTunnelCount() > 0 && tunnelController.isActive(tunnel)) {
-            if (parentTunnelSetPanel.hasAllChannelsActive()) {
-                tunnelController.removeTunnelResult(parentTunnelSetPanel.getStructure(), parentTunnelSetPanel.getTunnelResult());
-            }
-            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
-
-            for (int i = tunnels.size() - 1; i >= 0; i--) {
-                Tunnel t = tunnels.get(i);
-                // remove only tunnels within the same result
-                if (tunnel.getTunnelResult().equals(t.getTunnelResult())) {
-                    tunnelsToRemove.put(t.getPriority(), t);
-                }
-            }
-        } else {
-            tunnelsToRemove.put(tunnel.getPriority(), tunnel);
-        }
-
-        // find merged tunnels if exist and remove them if necessary
-        for (Tunnel merged : tunnel.getTunnelResult().getMergedTunnels()) {
-            boolean remove = false;
-            for (Integer priority : merged.getMergedTunnelsPriorities()) {
-                if (tunnelsToRemove.containsKey(priority)) {
-                    if (remove || Dialogs.removeMergedTunnelConfirmation(tunnel.getTunnelResult().getTunnelByPriority(priority).toString(), merged.toString())) {
-                        tunnelsToRemove.put(merged.getPriority(), merged);
-                        remove = true;
-                    } else {
-                        tunnelsToRemove.remove(priority);
-                    }
-                }
-            }
-        }
-
-        // removes all tunnels
-        for (Tunnel t : tunnelsToRemove.values()) {
-            tunnelController.removeTunnel(parentTunnelSetPanel.getStructure(), parentTunnelSetPanel.getTunnelResult(), t);
-        }
-    }//GEN-LAST:event_closeButtonActionPerformed
-
     private void wrapperPanelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_wrapperPanelMousePressed
         // if left mouse button is pressed, chanel is selected/deselected
         if (evt.getButton() == 1) {
@@ -890,19 +923,6 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
             popupMenu.show(this, evt.getX(), evt.getY());
         }
     }//GEN-LAST:event_wrapperPanelMousePressed
-
-    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
-        if (evt.getButton() == 1) {
-            boolean state = !visible;
-            if (tunnelController.isActive(tunnel)) {
-                for (Tunnel t : tunnelController.getActiveTunnels()) {
-                    renderManager.setRenderableTunnelVisible(t, state);
-                }
-            } else {
-                renderManager.setRenderableTunnelVisible(tunnel, state);
-            }
-        }
-    }//GEN-LAST:event_visibleSwitchMousePressed
 
     private void colorSwitchMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_colorSwitchMouseClicked
         if (evt.getButton() == 1) {
@@ -953,6 +973,61 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
             }
         }
     }//GEN-LAST:event_tunnelGraphSwitchMouseClicked
+
+    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
+        if (evt.getButton() == 1) {
+            boolean state = !visible;
+            if (tunnelController.isActive(tunnel)) {
+                for (Tunnel t : tunnelController.getActiveTunnels()) {
+                    renderManager.setRenderableTunnelVisible(t, state);
+                }
+            } else {
+                renderManager.setRenderableTunnelVisible(tunnel, state);
+            }
+        }
+    }//GEN-LAST:event_visibleSwitchMousePressed
+
+    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
+        Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
+
+        if (tunnelController.getActiveTunnelCount() > 0 && tunnelController.isActive(tunnel)) {
+            if (parentTunnelResultPanel.hasAllChannelsActive()) {
+                tunnelController.removeTunnelResult(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult());
+            }
+            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
+
+            for (int i = tunnels.size() - 1; i >= 0; i--) {
+                Tunnel t = tunnels.get(i);
+                // remove only tunnels within the same result
+                if (tunnel.getTunnelResult().equals(t.getTunnelResult())) {
+                    tunnelsToRemove.put(t.getPriority(), t);
+                }
+            }
+        } else {
+            tunnelsToRemove.put(tunnel.getPriority(), tunnel);
+        }
+
+        // find merged tunnels if exist and remove them if necessary
+        for (Tunnel merged : tunnel.getTunnelResult().getMergedTunnels()) {
+            boolean remove = false;
+            for (Integer priority : merged.getMergedTunnelsPriorities()) {
+                if (tunnelsToRemove.containsKey(priority)) {
+                    if (remove || Dialogs.removeMergedTunnelConfirmation(tunnel.getTunnelResult().getTunnelByPriority(priority).toString(), merged.toString())) {
+                        tunnelsToRemove.put(merged.getPriority(), merged);
+                        remove = true;
+                    } else {
+                        tunnelsToRemove.remove(priority);
+                    }
+                }
+            }
+        }
+
+        // removes all tunnels
+        for (Tunnel t : tunnelsToRemove.values()) {
+            tunnelController.removeTunnel(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult(), t);
+        }
+    }//GEN-LAST:event_closeButtonActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JPanel channelPanel;
     private javax.swing.JButton closeButton;
@@ -996,7 +1071,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
     private boolean prepareGraph() {
         //Check whether the new tunnel belongs to same structure as the ones already in graph
         Structure structure = tunnelGraphController.getCurrentStruture();
-        if (structure == null || structure == parentTunnelSetPanel.getStructure()) {
+        if (structure == null || structure == parentTunnelResultPanel.getStructure()) {
             return true;
         }
         JOptionPane.showMessageDialog(null, "Tip: For comparsion of tunnels from different structures use the Freeze button.",
@@ -1007,7 +1082,7 @@ public class TunnelPanel extends javax.swing.JPanel implements ColorableComponen
     private void setGraphIconEnabled(boolean enable) {
         tunnelGraphSwitch.setIcon(enable ? graphOnIcon : graphOffIcon);
         tunnelGraphSwitch.setToolTipText(enable ? "Hide tunnel graph" : "Show tunnel graph");
-        parentTunnelSetPanel.markGraphVisibility(parentTunnelSetPanel.hasAllGraphsOn());
+        parentTunnelResultPanel.markGraphVisibility(parentTunnelResultPanel.hasAllGraphsOn());
         graphOn = enable;
     }
 

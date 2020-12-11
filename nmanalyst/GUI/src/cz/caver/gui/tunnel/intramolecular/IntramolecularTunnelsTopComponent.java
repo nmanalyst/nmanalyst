@@ -26,7 +26,7 @@ import cz.caver.controller.gizmo.Gizmo;
 import cz.caver.controller.gizmo.GizmoController;
 import cz.caver.controller.gizmo.GizmoEvent;
 import cz.caver.controller.gizmo.GizmoEventListener;
-import cz.caver.gui.structure.StructurePanel;
+import cz.visitlab.gui.structure.StructurePanel;
 import cz.visitlab.gui.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
