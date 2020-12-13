@@ -146,7 +146,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 //                                WindowManager.getDefault().invokeWhenUIReady(() -> nmaController.setActiveChart((GenericProperty) ((NMATopComponent) WindowManager.getDefault()
 //                                        .findTopComponent(NMATopComponent.UNIQUE_NAME)).chartComboBoxModel.getSelectedItem()));
                                 WindowManager.getDefault().invokeWhenUIReady(() -> ((NMATopComponent) WindowManager.getDefault()
-                                        .findTopComponent(NMATopComponent.UNIQUE_NAME)).setGUIEnabled(true));
+                                        .findTopComponent(NMATopComponent.UNIQUE_NAME)).setGUIEnabled(true, false));
                             });
                 } catch (Exception ex) {
                     Exceptions.printStackTrace(ex);

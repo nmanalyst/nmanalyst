@@ -414,23 +414,26 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     NotifyDescriptor.ERROR_MESSAGE);
                         }
                         log.error("Loading Normal Modes mismatched", ex);
-                        return;
+                        //return;
                     } catch (StackOverflowError ex) {
                         Dialogs.showMessageDialog("<html><body>Normal mode file pattern matching overflowed! Please, try again.</body></html>",
                                 "NMA Computation",
                                 NotifyDescriptor.ERROR_MESSAGE);
                         log.error("Loading Normal Modes failed", ex);
-                        return;
+                        //return;
                     } catch (Exception ex) {
                         Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />    - selected Normal Mode file has the wrong amino acid sequence for the selected structure<br />Please, try again.</body></html>",
                                 "NMA Computation",
                                 NotifyDescriptor.ERROR_MESSAGE);
                         log.error("Loading Normal Modes failed", ex);
-                        return;
+                        //return;
                     }
                     // add the Structure to the mode Object
                     if (modesObj != null) {
                         modesObj.getUniverse().addObject(structure);
+                    } else {
+                        clearActiveNMAResultSet(structure);
+                        return;
                     }
 
                     // create a nma result
@@ -460,7 +463,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                         if (ntc != null) {
-                            ntc.setGUIEnabled(true);
+                            ntc.setGUIEnabled(true, true);
                         }
                     }
 
@@ -6661,7 +6664,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         ModeExploration modeTraj;
         if (ntc != null) {
-            ntc.setGUIEnabled(true);
+            ntc.setGUIEnabled(true, true);
             modeTraj = ntc.testModeExploration(isCombine);
         } else {
             modeTraj = getLatestActiveModeExplorationCombineByStruct(struct);
@@ -6673,7 +6676,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         ModeTrajectory modeTraj;
         if (ntc != null) {
-            ntc.setGUIEnabled(true);
+            ntc.setGUIEnabled(true, true);
             modeTraj = ntc.testModeTrajectory();
         } else {
             modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
@@ -7422,7 +7425,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         //clearActiveCombinationNmaList(structure);
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         if (ntc != null) {
-            ntc.setGUIEnabled(true);
+            ntc.setGUIEnabled(true, false);
         }
         if (getDataset(NMADataType.NMA) != null) {
             getDataset(NMADataType.NMA).repaintJFreeChart();
@@ -7441,7 +7444,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         //clearActiveCombinationNmaList(structure);
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         if (ntc != null) {
-            ntc.setGUIEnabled(true);
+            ntc.setGUIEnabled(false, true);
         }
 
         clearDataset(NMADataType.NMA);
