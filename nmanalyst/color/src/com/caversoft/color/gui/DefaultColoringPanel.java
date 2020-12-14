@@ -422,6 +422,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     
     @Override
     public void activeColorableChanged(Colorable colorable) {
+        colorableComboBox.setSelectedItem(colorable);
         refresh();
     }
     

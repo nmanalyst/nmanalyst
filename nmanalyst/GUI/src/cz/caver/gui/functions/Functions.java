@@ -45,7 +45,7 @@ import cz.caver.controller.algorithm.marchingcubes.MarchingCubes;
 import cz.caver.controller.algorithm.mutagenesis.MutationController;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.gui.pores.PoreDetectionTopComponent;
-import cz.visitlab.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.caver.gui.structure.algorithm.alignment.AlignmentTopComponent;
 import cz.caver.gui.structure.algorithm.hydrogen.ComputeHydrogensDialog;
 import cz.caver.gui.structure.algorithm.hydrogen.TitratableResiduesConfigurationDialog;

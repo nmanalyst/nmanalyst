@@ -67,11 +67,9 @@ public abstract class ColorController {
      */
     protected Colorable activeColorable;
     /**
-     * Map of registered coloring strategies mapped by their coloring type,
-     * specifying, which elements are colored by the strategy. Coloring strategy
-     * determines the algorithm according to which the assignment of colors to
-     * objects is performed. Coloring strategies are mapped by their coloring
-     * types and names.
+     * Map of registered coloring strategies mapped by their coloring type, specifying, which elements are colored by
+     * the strategy. Coloring strategy determines the algorithm according to which the assignment of colors to objects
+     * is performed. Coloring strategies are mapped by their coloring types and names.
      */
     protected Map<ColoringType, Map<String, ColoringStrategy>> coloringStrategies;
     /**
@@ -103,14 +101,13 @@ public abstract class ColorController {
     /**
      * Sets a color to an element in all active color profiles.
      * <p>
-     * The color will be updated only if the new color is different from the currently set
-     * color. The listeners are notified at the end of the method if at least
-     * one of the profiles is updated.
+     * The color will be updated only if the new color is different from the currently set color. The listeners are
+     * notified at the end of the method if at least one of the profiles is updated.
      * <p>
      * TODO this is stateful method, better remove
      *
      * @param elementId ID of colored element
-     * @param color new color
+     * @param color     new color
      */
     public void setColor(int elementId, Color color) {
         boolean changed = false;
@@ -130,14 +127,13 @@ public abstract class ColorController {
     /**
      * Sets a color to an element in each color profile of a given colorable.
      * <p>
-     * The color will be updated only if it is different from the currently set
-     * color. The listeners are notified at the end of the method if at least
-     * one of the profiles is updated.
+     * The color will be updated only if it is different from the currently set color. The listeners are notified at the
+     * end of the method if at least one of the profiles is updated.
      *
      * @param colorable colorable entity
-     * @param type the coloring type
+     * @param type      the coloring type
      * @param elementId ID of colored element
-     * @param color new color
+     * @param color     new color
      */
     public void setColor(Colorable colorable, ColoringType type, int elementId, Color color) {
         boolean changed = false;
@@ -174,8 +170,7 @@ public abstract class ColorController {
      *
      * @param profile color profile
      *
-     * @return {@code true} if the strategy, and thus the coloring, was changed,
-     * {@code false} otherwise
+     * @return {@code true} if the strategy, and thus the coloring, was changed, {@code false} otherwise
      */
     private boolean setColoringStrategyToProfile(ColoringStrategy strategy, ColorProfile profile) {
         if (profile.getColoringStrategy() != strategy) {
@@ -190,8 +185,7 @@ public abstract class ColorController {
      *
      * @param strategy coloring strategy
      *
-     * @return {@code true} if the strategy, and thus the coloring, was changed,
-     * {@code false} otherwise
+     * @return {@code true} if the strategy, and thus the coloring, was changed, {@code false} otherwise
      */
     private boolean setColoringStrategyToActiveProfiles(ColoringStrategy strategy) {
         boolean changed = false;
@@ -223,8 +217,8 @@ public abstract class ColorController {
     }
 
     /**
-     * Sets given coloring strategy to all currently active color profiles. A
-     * coloring changed event is fired only when the strategy is changed.
+     * Sets given coloring strategy to all currently active color profiles. A coloring changed event is fired only when
+     * the strategy is changed.
      *
      * @param strategy coloring strategy to be set
      */
@@ -237,11 +231,10 @@ public abstract class ColorController {
     }
 
     /**
-     * Sets a given coloring strategy to a colorable's color profiles. A
-     * coloring changed event is fired regardless whether the {@code strategy}
-     * was changed or not.
+     * Sets a given coloring strategy to a colorable's color profiles. A coloring changed event is fired regardless
+     * whether the {@code strategy} was changed or not.
      *
-     * @param strategy coloring strategy to be set
+     * @param strategy  coloring strategy to be set
      * @param colorable
      */
     public void setColoringStrategy(ColoringStrategy strategy, Colorable colorable) {
@@ -252,13 +245,13 @@ public abstract class ColorController {
     }
 
     /**
-     * Sets a parameter for a coloring {@code strategy}. A coloring changed
-     * event is fired only when a value of the parameter changed.
+     * Sets a parameter for a coloring {@code strategy}. A coloring changed event is fired only when a value of the
+     * parameter changed.
      *
-     * @param strategy coloring strategy
-     * @param profile color profile to which the parameter value will be set
+     * @param strategy  coloring strategy
+     * @param profile   color profile to which the parameter value will be set
      * @param parameter parameter
-     * @param value value
+     * @param value     value
      */
     public void setColoringStrategyParameter(ColoringStrategy strategy, ColorProfile profile,
             ColoringStrategyParameter<?> parameter, Object value) {
@@ -271,11 +264,11 @@ public abstract class ColorController {
     }
 
     /**
-     * Sets parameters for a coloring {@code strategy}. A coloring changed event
-     * is fired only when a value of some parameter changed.
+     * Sets parameters for a coloring {@code strategy}. A coloring changed event is fired only when a value of some
+     * parameter changed.
      *
-     * @param strategy coloring strategy
-     * @param groups coloring groups for which the parameters will be set
+     * @param strategy   coloring strategy
+     * @param groups     coloring groups for which the parameters will be set
      * @param parameters parameters
      */
     public void setColoringStrategyParameters(ColoringStrategy strategy, Set<ColoringGroup> groups,
@@ -314,7 +307,7 @@ public abstract class ColorController {
      * Registers a new coloring type.
      *
      * @param priority coloring type priority
-     * @param name name of the coloring type
+     * @param name     name of the coloring type
      * @param hidden
      *
      * @return
@@ -338,8 +331,8 @@ public abstract class ColorController {
      * Gets coloring type with given name.
      *
      * @param name name of the desired coloring type
-     * @return coloring type with given name or null in case such coloring type
-     * doesn't exist
+     *
+     * @return coloring type with given name or null in case such coloring type doesn't exist
      */
     public ColoringType getColoringType(String name) {
         for (ColoringType coloringType : coloringStrategies.keySet()) {
@@ -351,15 +344,13 @@ public abstract class ColorController {
     }
 
     /**
-     * Returns default coloring type for which there exists a strategy which
-     * supports the specified coloring groups.
+     * Returns default coloring type for which there exists a strategy which supports the specified coloring groups.
      *
      * @param groups
      *
      * @return default coloring type
      *
-     * @throws NoSuchElementException when there was no strategy registered
-     * which supports the specified coloring groups
+     * @throws NoSuchElementException when there was no strategy registered which supports the specified coloring groups
      */
     public ColoringType getDefaultColoringType(Set<ColoringGroup> groups) {
         return filteredColoringTypes(groups)
@@ -448,6 +439,7 @@ public abstract class ColorController {
      *
      * @param coloringType
      * @param coloringStrategyName
+     *
      * @return coloring strategy with given type and name
      */
     public ColoringStrategy getColoringStrategy(ColoringType coloringType, String coloringStrategyName) {
@@ -455,11 +447,10 @@ public abstract class ColorController {
     }
 
     /**
-     * Gets all coloring strategies under one coloring type filtered by
-     * supported coloring groups.
+     * Gets all coloring strategies under one coloring type filtered by supported coloring groups.
      *
      * @param groups supported coloring groups
-     * @param type coloring type
+     * @param type   coloring type
      *
      * @return strategies sharing given coloring type
      */
@@ -492,8 +483,7 @@ public abstract class ColorController {
      *
      * @param coloringType coloring type
      *
-     * @return default coloring strategy for given coloring type or {@code null}
-     * in case such strategy doesn't exist
+     * @return default coloring strategy for given coloring type or {@code null} in case such strategy doesn't exist
      */
     public ColoringStrategy getDefaultColoringStrategy(ColoringType coloringType) {
         for (ColoringStrategy strategy : coloringStrategies.get(coloringType).values()) {
@@ -510,30 +500,32 @@ public abstract class ColorController {
      * @param colorable colorable entity
      */
     public void setActiveColorable(Colorable colorable) {
-        activeColorable = colorable;
-        activeColorProfiles.clear();
-
-        if (colorable != null) {
-            boolean added = false;
-
-            if (!activeColoringGroups.containsKey(colorable)) {
-                // if a colorable is added for the first time all coloring groups are associated with it
-                activeColoringGroups.put(colorable, coloringGroups);
-                added = true;
-            }
-
-            // for each active rendering strategy add an active profile
+        if (activeColorable != colorable) {
+            activeColorable = colorable;
             activeColorProfiles.clear();
-            for (ColoringGroup group : activeColoringGroups.get(colorable)) {
-                activeColorProfiles.add(getColorProfile(group, colorable));
-            }
 
-            if (added) {
+            if (colorable != null) {
+                boolean added = false;
+
+                if (!activeColoringGroups.containsKey(colorable)) {
+                    // if a colorable is added for the first time all coloring groups are associated with it
+                    activeColoringGroups.put(colorable, coloringGroups);
+                    added = true;
+                }
+
+                // for each active rendering strategy add an active profile
+                activeColorProfiles.clear();
+                for (ColoringGroup group : activeColoringGroups.get(colorable)) {
+                    activeColorProfiles.add(getColorProfile(group, colorable));
+                }
+
+                if (added) {
 //                fireColorableAdded(colorable);
+                }
             }
-        }
 
-        fireActiveColorableChanged(activeColorable);
+            fireActiveColorableChanged(activeColorable);
+        }
     }
 
     /**
@@ -598,7 +590,7 @@ public abstract class ColorController {
      * Gets color profile of given entity for a given rendering strategy.
      *
      * @param coloringGroup
-     * @param colorable entity with stored color profile
+     * @param colorable     entity with stored color profile
      *
      * @return color profile belonging to given entity
      */
@@ -657,8 +649,7 @@ public abstract class ColorController {
     }
 
     /**
-     * Lets all the registered event listeners know that coloring (strategy or
-     * colors) has been changed.
+     * Lets all the registered event listeners know that coloring (strategy or colors) has been changed.
      */
     public void fireColoringChanged() {
         for (ColorListener listener : colorListeners) {
@@ -667,8 +658,7 @@ public abstract class ColorController {
     }
 
     /**
-     * Lets all the registered event listeners know that a new rendering
-     * strategy has been registered.
+     * Lets all the registered event listeners know that a new rendering strategy has been registered.
      */
     public void fireColoringGroupRegistered() {
         for (ColorListener listener : colorListeners) {
@@ -686,8 +676,8 @@ public abstract class ColorController {
     }
 
     /**
-     * Adds a custom coloring panel to the coloring window. The panel is created
-     * in a deferred manner using {@code factory}.
+     * Adds a custom coloring panel to the coloring window. The panel is created in a deferred manner using
+     * {@code factory}.
      *
      * @param factory factory method which is used to create the panel
      */
@@ -721,8 +711,7 @@ public abstract class ColorController {
     }
 
     /**
-     * Returns active colorable or {@code null} if none is active, e.g., when
-     * there is no structure (selection, etc.).
+     * Returns active colorable or {@code null} if none is active, e.g., when there is no structure (selection, etc.).
      *
      * @return active colorable or {@code null} if none
      */
@@ -731,8 +720,7 @@ public abstract class ColorController {
     }
 
     /**
-     * Enables color controllers to add their color schemes to
-     * {@link ColorSchemeManager}.
+     * Enables color controllers to add their color schemes to {@link ColorSchemeManager}.
      *
      * @param resource
      */
@@ -744,13 +732,12 @@ public abstract class ColorController {
      * Workspace implementation.
      */
     /**
-     * Loads a color profile from the specified storable profile and a factory
-     * method which creates a specific color profile for a specific color
-     * controller.
+     * Loads a color profile from the specified storable profile and a factory method which creates a specific color
+     * profile for a specific color controller.
      *
-     * @param <T> specific color profile type
+     * @param <T>             specific color profile type
      * @param storableProfile storable profile
-     * @param factory specific color profile factory
+     * @param factory         specific color profile factory
      *
      * @return loaded color profile
      */
@@ -821,8 +808,7 @@ public abstract class ColorController {
     }
 
     /**
-     * This factory enables color controllers to share the loadColorProfile
-     * method.
+     * This factory enables color controllers to share the loadColorProfile method.
      *
      * @param <T>
      */

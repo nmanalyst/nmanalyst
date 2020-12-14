@@ -15,7 +15,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
-import cz.visitlab.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.caver.renderer.StructureRenderingListener;

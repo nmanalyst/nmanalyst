@@ -1,6 +1,5 @@
-package cz.visitlab.gui.structure;
+package cz.visitlab.gui.molecule.structure;
 
-import cz.visitlab.gui.controls.VisibleDataControlPanel;
 import com.caversoft.color.Color;
 import com.caversoft.color.gui.ColorTopComponent;
 import com.caversoft.configuration.Configuration;
@@ -27,13 +26,17 @@ import cz.caver.controller.settings.SettingsController;
 import cz.caver.gui.functions.Functions;
 import cz.caver.gui.structure.RemoveLigandsDialog;
 import cz.caver.gui.structure.algorithm.hydrogen.TitratableResiduesConfigurationDialog;
-import cz.visitlab.gui.tunnel.TunnelResultPanel;
+import cz.visitlab.gui.molecule.tunnel.TunnelResultPanel;
 import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.*;
 import cz.caver.renderer.filter.AtomFilter;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.caver.renderer.util.CenteringUtils;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.gui.controls.actions.MenuAction;
+import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
+import cz.visitlab.gui.molecule.MolecularDataPanel;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
@@ -61,7 +64,7 @@ import org.openide.windows.WindowManager;
 /**
  * A data panel representing and controlling a single loaded structure.
  */
-public final class StructurePanel extends VisibleDataControlPanel implements StructureListener, StructureRenderingListener {
+public final class StructurePanel extends MolecularDataPanel implements StructureListener, StructureRenderingListener {
 
 //==============================================================================
 // Variables
@@ -74,14 +77,8 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      * The instance of selection controller.
      */
     private SelectionController selectionController;
-    /**
-     * The instance of tunnel controller.
-     */
-    private TunnelController tunnelController;
-    /**
-     * The instance of tunnel controller.
-     */
-    private RenderManager renderManager;
+    
+   
     /**
      * The instance of filter manager.
      */
@@ -94,9 +91,21 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      * The parent window.
      */
     private StructureTopComponent structureTopComponent;
+    /**
+     * The label controlling the structure lock.
+     */
+    protected final SwitchableButtonAction lockSwitch;
+    /**
+     * The label controlling the structure symmetry.
+     */
+    protected final SwitchableButtonAction symmetrySwitch;
+    /**
+     * The map of currently available structure rendering types and related menu items.
+     */
+    private Map<RenderingType, JMenuItem> activeStructureViewMenuItems = new HashMap<>();
 
 //==============================================================================
-// DataControlPanel
+// AbstractControlPanel
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -104,7 +113,7 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      * When invoked the structure corresponding to this panel will be removed.
      */
     @Override
-    public void closeButtonActionPerformedMy(ActionEvent evt) {
+    public void onPanelClosed() {
         // try to ask whether to remove
         boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
         if (!remove) {
@@ -122,12 +131,82 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the last selected structure in the {@link StructureTopComponent} is also updated.
+     * The method returns the name of the corresponding structure.
      */
     @Override
-    public void select() {
-        super.select();
-        structureTopComponent.setLastSelectedStructure(structure);
+    protected String getTitle() {
+        return structure.getName();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The method returns the tool tip of the corresponding structure.
+     */
+    @Override
+    protected String getToolTip() {
+        return structure.getToolTipText();
+    }
+
+//==============================================================================
+// Constructors
+//==============================================================================
+//==============================================================================
+// ActivatableControlPanel
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * This method uses the number of active structures to determine the number of active panels.
+     */
+    @Override
+    protected boolean isMultiplePanelsActive() {
+        return structureController.getActiveStructureCount() > 1;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the corresponding structure (and potentially some other structures) will be activated according to
+     * the specified rules.
+     */
+    @Override
+    public void activateImpl(ActivationRules rules) {
+        switch (rules) {
+            case ACTIVATE_THIS_AND_KEEP_REST:
+                structureController.addActiveStructure(structure);
+                break;
+            case ACTIVATE_ALL_FROM_LAST_TO_THIS:
+                structureController.addActiveStructures(structureTopComponent.findStructuresBetween(structure));
+                break;
+            case ACTIVATE_THIS_AND_DEACTIVATE_REST:
+                structureController.setActiveStructure(structure);
+                break;
+            case UI_UPDATE_ONLY:
+                // do nothing
+                break;
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the corresponding structure (and potentially some other structures) will be deactivated according to
+     * the specified rules.
+     */
+    @Override
+    public void deactivateImpl(DeactivationRules rules) {
+        switch (rules) {
+            case DEACTIVATE_THIS_AND_KEEP_REST:
+                structureController.removeActiveStructure(structure);
+                break;
+            case KEEP_THIS_DEACTIVATE_REST:
+                structureController.setActiveStructure(structure);
+                break;
+            case UI_UPDATE_ONLY:
+                // do nothing
+                break;
+        }
     }
 
 //==============================================================================
@@ -139,34 +218,135 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      * When invoked the visibility of all active structures will be updated.
      */
     @Override
-    protected void visibleSwitchMousePressedMy(MouseEvent evt) {
+    protected void visibleSwitchMousePressed() {
         if (structureController.getActiveStructures().contains(structure)) {
-            boolean state = !visible;
+            boolean state = !visibleSwitch.getState();
             structureController.getActiveStructures().forEach(s -> {
                 renderManager.setRenderableStructureVisible(s, state);
             });
         } else {
-            renderManager.setRenderableStructureVisible(structure, !visible);
+            renderManager.setRenderableStructureVisible(structure, !visibleSwitch.getState());
         }
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
-//    {
-//        // try to ask whether to remove
-//        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
-//        if (!remove) {
-//            return;
-//        }
-//
-//        if (structureController.getActiveStructures().size() > 1 && structureController.getActiveStructures().contains(structure)) {
-//            List<Structure> structures = new ArrayList<>(structureController.getActiveStructures());
-//            structureController.removeStructures(structures);
-//        } else {
-//            structureController.removeStructure(structure);
-//        }
-//    }
+    /**
+     * Refreshes the 'active' state of all tunnel result panels.
+     */
+    public void refreshActiveTunnelResults() {
+        for (TunnelResultPanel trp : tunnelResultPanels.values()) {
+            trp.refreshActiveTunnels();
+            trp.refreshTitleAndToolTip();
+        }
+    }
+
+    /**
+     * Counts currently active tunnel result panels.
+     *
+     * @return the number of active tunnel result panels
+     */
+    public int computeActiveTunnelResultPanelsCount() {
+        int count = 0;
+        for (TunnelResultPanel csp : tunnelResultPanels.values()) {
+            if (csp.isActive()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Adds a new menu item allowing to change the visualization of the structure corresponding to this panel.
+     *
+     * @param the TODO
+     */
+    public void addStructureVisualizatonMenuItem(@NonNull MenuAction menu, @NonNull String text, @NonNull String iconPath, @NonNull StructureRenderingType... types) {
+        Assert.nonEmpty(text, "text");
+        Assert.nonEmpty(iconPath, "iconPath");
+
+        JCheckBoxMenuItem item = menu.addCheckBoxMenuItem(text, new ImageIcon(this.getClass().getResource(iconPath)));
+        item.addActionListener((event) -> {
+            for (StructureRenderingType type : types) {
+                changeStructureRenderingType(structure, type, item.isSelected());
+                activeStructureViewMenuItems.put(type, item);
+            }
+        });
+    }
+
+//==============================================================================
+// Methods (UI Actions)
+//==============================================================================
+    /**
+     * Invoked when a user clicks on the {@link #wrapperPanel} using left mouse button.
+     * <p>
+     * When invoked the corresponding structure or all active structures if there are multiple will be locked/unlocked.
+     */
+    private void lockedSwitchMousePressed() {
+        boolean state = !lockSwitch.getState();
+        if (structureController.getActiveStructures().contains(structure)) {
+            for (Structure cs : structureController.getActiveStructures()) {
+                renderManager.setRenderableStructureTransformationLocked(cs, state);
+            }
+        } else {
+            renderManager.setRenderableStructureTransformationLocked(structure, state);
+        }
+    }
+
+    /**
+     * Invoked when a user clicks on the {@link #symmetrySwitch} using left mouse button.
+     * <p>
+     * When invoked the symmetry of the corresponding structure will be updated.
+     */
+    private void symmetrySwitchMousePressed() {
+        if (symmetrySwitch.isEnabled()) {
+            // Disables GUI
+            setCloseEnabled(false);
+            symmetrySwitch_OLD.setEnabled(false);
+            boolean state = !symmetrySwitch.getState();
+
+            Functions.updateStructureSymmetry(structure, state, () -> {
+                // Enables GUI
+                setCloseEnabled(true);
+                symmetrySwitch_OLD.setEnabled(true);
+            });
+
+            symmetrySwitch.updateState(state);
+        }
+    }
+
+    /**
+     * Invoked when a user clicks on the {@link #colorsButton} using left mouse button.
+     * <p>
+     * When invoked the coloring panel will be activated and the structure corresponding to this panel will be selected.
+     */
+    private void colorsButtonMousePressed() {
+        ColorTopComponent ctc = (ColorTopComponent) WindowManager.getDefault().findTopComponent("ColorTopComponent");
+        if (!ctc.isOpened()) {
+            ctc.open();
+        }
+        ctc.requestActive();
+
+        StructureColorController scc = Lookup.getDefault().lookup(StructureColorController.class);
+        scc.setActiveColorable(structure);
+        ctc.setSelectedColoringPanel(scc.getPanel());
+    }
+
+    /**
+     * Invoked when a user clicks on the {@link #zoomButton} using left mouse button.
+     * <p>
+     * When invoked the 3D view will zoom on the structure corresponding to this panel or all active structures if
+     * multiple are selected.
+     */
+    private void zoomButtonMousePressed() {
+        if (structureController.getActiveStructures().size() > 1 && structureController.getActiveStructures().contains(structure)) {
+            CenteringUtils.centerStructures(structureController.getActiveStructures());
+        } else {
+            CenteringUtils.center(structure);
+        }
+    }
+
 //==============================================================================
 // TO BE CLEANED
 //==============================================================================
@@ -174,27 +354,15 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      * The molecule structure associated with this panel.
      */
     private final Structure structure;
-    /**
-     * The map of currently active structure rendering types and related menu items.
-     */
-    private Map<RenderingType, JMenuItem> activeStructureViewMenuItems;
+
     /**
      * Related tunnel result panels.
      */
-    private Map<TunnelResult, TunnelResultPanel> tunnelResultPanels;
+    private Map<TunnelResult, TunnelResultPanel> tunnelResultPanels = new HashMap<>();
 
-    /**
-     * Structure symmetry flag.
-     */
-    private boolean symmetry;
-    /**
-     * Structure locked flag.
-     */
-    private boolean locked;
     /**
      * Right-click popup menu.
      */
-
     private JCheckBoxMenuItem labelsMenuItem;
     private JCheckBoxMenuItem gizmoMenuItem;
     private JMenuItem zoomMenuItem;
@@ -222,16 +390,7 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     /**
      * Visualization popup menu.
      */
-    private JPopupMenu visualizationPopupMenu;
-    private JCheckBoxMenuItem structurePointsViewItem;
-    private JCheckBoxMenuItem structureDotsViewItem;
-    private JCheckBoxMenuItem structureLinesViewItem;
-    private JCheckBoxMenuItem structureAtraceViewItem;
-    private JCheckBoxMenuItem structureSticksViewItem;
-    private JCheckBoxMenuItem structureBsticksViewItem;
-    private JCheckBoxMenuItem structureVDWViewItem;
-    private JCheckBoxMenuItem structureSSViewItem;
-    private JCheckBoxMenuItem structureSurfaceViewItem;
+
 //    private JCheckBoxMenuItem channelDotsViewItem;
 //    private JCheckBoxMenuItem channelCenterlineViewItem;
 //    private JCheckBoxMenuItem channelPointsViewItem;
@@ -283,19 +442,6 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      * Icons paths.
      */
 
-    static final String LOCKED_ICON_PATH = "/resources/locked.png";
-    static final String UNLOCKED_ICON_PATH = "/resources/unlocked.png";
-    static final String SYMMETRY_ENABLED_ICON_PATH = "/resources/symmetry_on.png";
-    static final String SYMMETRY_DISABLED_ICON_PATH = "/resources/symmetry_off.png";
-    static final String STRUCTURE_POINTS_ICON_PATH = "/resources/structure_points.png";
-    static final String STRUCTURE_DOTS_ICON_PATH = "/resources/structure_dots.png";
-    static final String STRUCTURE_LINES_ICON_PATH = "/resources/structure_lines.png";
-    static final String STRUCTURE_ATRACE_ICON_PATH = "/resources/structure_atrace.png";
-    static final String STRUCTURE_STICKS_ICON_PATH = "/resources/structure_sticks.png";
-    static final String STRUCTURE_BSTICKS_ICON_PATH = "/resources/structure_bsticks.png";
-    static final String STRUCTURE_VDW_ICON_PATH = "/resources/structure_vdw.png";
-    static final String STRUCTURE_SS_ICON_PATH = "/resources/structure_ss.png";
-    static final String STRUCTURE_SURFACE_ICON_PATH = "/resources/structure_surface.png";
 //    static final String CHANNEL_DOTS_ICON_PATH = "/resources/tunnel_points.png";
 //    static final String CHANNEL_CENTERLINE_ICON_PATH = "/resources/channel_centerline.png";
 //    static final String CHANNEL_POINTS_ICON_PATH = "/resources/channel_points.png";
@@ -311,14 +457,6 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     static final String REMARKS_ICON_PATH = "/resources/remarks.png";
     static final String RENAME_ICON_PATH = "/resources/rename.png";
     static final String ZOOM_ICON_PATH = "/resources/zoom.png";
-    /**
-     * Icons.
-     */
-
-    private final Icon lockedIcon = new ImageIcon(this.getClass().getResource(LOCKED_ICON_PATH));
-    private final Icon unlockedIcon = new ImageIcon(this.getClass().getResource(UNLOCKED_ICON_PATH));
-    private final Icon symmetryEnabledIcon = new ImageIcon(this.getClass().getResource(SYMMETRY_ENABLED_ICON_PATH));
-    private final Icon symmetryDisabledIcon = new ImageIcon(this.getClass().getResource(SYMMETRY_DISABLED_ICON_PATH));
 
     /**
      * Creates new {@link StructurePanel}. The panel represents a structure in the structure overview window. See
@@ -329,39 +467,68 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
      */
     public StructurePanel(StructureTopComponent parent, Structure structure) {
 
-        // Initialize controllers.
-        structureController = Lookup.getDefault().lookup(StructureController.class
+        // Initializes controllers.
+        structureController = Lookup.getDefault().lookup(StructureController.class);
+        selectionController = Lookup.getDefault().lookup(SelectionController.class);
+        
+        filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
+        configuration = Lookup.getDefault().lookup(Configuration.class);
+
+        // Sets the controlled structure and refreshes the title and tool tip.
+        this.structure = structure;
+        refreshTitleAndToolTip();
+        structureTopComponent = parent;
+
+        // Adds listeners.
+        structureController.addStructureListener(this);
+
+        // Locking
+        lockSwitch = registerSwitchAction(this::lockedSwitchMousePressed,
+                "", "Unlock for zoom and rotation.", new ImageIcon(this.getClass().getResource("/resources/locked.png")),
+                "", "Lock for zoom and rotation.", new ImageIcon(this.getClass().getResource("/resources/unlocked.png")));
+        lockSwitch.updateState(false);
+
+        // Symmetry
+        boolean hasSymmetry = structure.getSymmetryCount() > 1;
+        symmetrySwitch = registerSwitchAction(this::symmetrySwitchMousePressed,
+                "", "Disable Symmetry.", new ImageIcon(this.getClass().getResource("/resources/symmetry_on.png")),
+                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", new ImageIcon(this.getClass().getResource("/resources/symmetry_off.png"))
         );
-        selectionController = Lookup.getDefault().lookup(SelectionController.class
-        );
-        tunnelController = Lookup.getDefault().lookup(TunnelController.class
-        );
-        renderManager = Lookup.getDefault().lookup(RenderManager.class
-        );
-        filterManager = Lookup.getDefault().lookup(StructureFilterManager.class
-        );
-        configuration = Lookup.getDefault().lookup(Configuration.class
-        );
+        symmetrySwitch.updateState(hasSymmetry);
+        symmetrySwitch.setEnabled(hasSymmetry);
+
+        // Colors
+        registerButtonAction(this::colorsButtonMousePressed, "", "Configure Colors", new ImageIcon(getClass().getResource("/resources/colors.png")));
+
+        // Visualizations
+        MenuAction visualizationMenu = registerMenuAction("", "Visualization", new ImageIcon(getClass().getResource("/resources/visualization.png")));
+        addStructureVisualizatonMenuItem(visualizationMenu, "Points", "/resources/structure_points.png",
+                StructureRenderingType.STRUCTURE_POINTS);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Dots", "/resources/structure_dots.png",
+                StructureRenderingType.STRUCTURE_DOTS);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Wireframe", "/resources/structure_lines.png",
+                StructureRenderingType.STRUCTURE_LINES,
+                StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Alpha Trace", "/resources/structure_atrace.png",
+                StructureRenderingType.STRUCTURE_ATRACE);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Sticks", "/resources/structure_sticks.png",
+                StructureRenderingType.STRUCTURE_STICKS_AO);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Balls & Sticks", "/resources/structure_bsticks.png",
+                StructureRenderingType.STRUCTURE_BSTICKS_AO,
+                StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Van der Waals Radii", "/resources/structure_vdw.png",
+                StructureRenderingType.STRUCTURE_VDW_AO,
+                StructureRenderingType.STRUCTURE_VDW_PATCH);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Cartoon", "/resources/structure_ss.png",
+                StructureRenderingType.STRUCTURE_CARTOON);
+        addStructureVisualizatonMenuItem(visualizationMenu, "Surface", "/resources/structure_surface.png",
+                StructureRenderingType.STRUCTURE_SURFACE);
+
+        // Zoom
+        registerButtonAction(this::zoomButtonMousePressed, "", "Zoom", new ImageIcon(getClass().getResource("/resources/zoom.png")));
 
         // NOT CLEANED-------------------
         initComponents();
-
-        this.structure = structure;
-        structureTopComponent = parent;
-        activeStructureViewMenuItems = new HashMap<>();
-        tunnelResultPanels = new HashMap<>();
-        locked = false;
-
-        // if a structure has symmetries, they are enabled; else the symmetrySwitch is disabled
-        symmetry = structure.getSymmetryCount() > 1;
-        symmetrySwitch.setEnabled(symmetry);
-        updateSymmetrySwitch(symmetry);
-
-        refreshTitle();
-        structureController.addStructureListener(this);
-
-        visibleSwitch.setToolTipText("Hide");
-        lockedSwitch.setToolTipText("Lock for zoom and rotation");
 
         // right-click popup menu
         popupMenu = new JPopupMenu();
@@ -416,16 +583,7 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         toolsSubMenu = new JMenu("Tools");
         refresResidueSequenceNumbers = new JMenuItem("Refresh Residue Sequence Numbers");
         // visualization popup menu
-        visualizationPopupMenu = new JPopupMenu();
-        structurePointsViewItem = new JCheckBoxMenuItem("Points", new ImageIcon(this.getClass().getResource(STRUCTURE_POINTS_ICON_PATH)));
-        structureDotsViewItem = new JCheckBoxMenuItem("Dots", new ImageIcon(this.getClass().getResource(STRUCTURE_DOTS_ICON_PATH)));
-        structureLinesViewItem = new JCheckBoxMenuItem("Wireframe", new ImageIcon(this.getClass().getResource(STRUCTURE_LINES_ICON_PATH)));
-        structureAtraceViewItem = new JCheckBoxMenuItem("Alpha Trace", new ImageIcon(this.getClass().getResource(STRUCTURE_ATRACE_ICON_PATH)));
-        structureSticksViewItem = new JCheckBoxMenuItem("Sticks", new ImageIcon(this.getClass().getResource(STRUCTURE_STICKS_ICON_PATH)));
-        structureBsticksViewItem = new JCheckBoxMenuItem("Balls & Sticks", new ImageIcon(this.getClass().getResource(STRUCTURE_BSTICKS_ICON_PATH)));
-        structureVDWViewItem = new JCheckBoxMenuItem("Van der Waals Radii", new ImageIcon(this.getClass().getResource(STRUCTURE_VDW_ICON_PATH)));
-        structureSSViewItem = new JCheckBoxMenuItem("Cartoon", new ImageIcon(this.getClass().getResource(STRUCTURE_SS_ICON_PATH)));
-        structureSurfaceViewItem = new JCheckBoxMenuItem("Surface", new ImageIcon(this.getClass().getResource(STRUCTURE_SURFACE_ICON_PATH)));
+
 //        channelDotsViewItem = new JCheckBoxMenuItem("Tunnel Points", new ImageIcon(this.getClass().getResource(CHANNEL_DOTS_ICON_PATH)));
 //        channelCenterlineViewItem = new JCheckBoxMenuItem("Tunnel Centerline", new ImageIcon(this.getClass().getResource(CHANNEL_CENTERLINE_ICON_PATH)));
 //        channelPointsViewItem = new JCheckBoxMenuItem("Tunnel Dots", new ImageIcon(this.getClass().getResource(CHANNEL_POINTS_ICON_PATH)));
@@ -435,19 +593,27 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //        channelSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Detailed Surface", new ImageIcon(this.getClass().getResource(CHANNEL_SURFACE_ICON_PATH)));
 //        channelClustersViewItem = new JCheckBoxMenuItem("Tunnel Clusters (all snapshots in one)", new ImageIcon(this.getClass().getResource(CHANNEL_CLUSTERS_ICON_PATH)));
 //        //cavitiesViewItem = new JCheckBoxMenuItem("Cavities", new ImageIcon(this.getClass().getResource(CAVITIES_ICON_PATH)));
-
         //channelRenderingEnabled(false);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_POINTS, structurePointsViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_DOTS, structureDotsViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_LINES, structureLinesViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_ATRACE, structureAtraceViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_STICKS_AO, structureSticksViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_BSTICKS_AO, structureBsticksViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_VDW_AO, structureVDWViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_CARTOON, structureSSViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_SURFACE, structureSurfaceViewItem);
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_POINTS, structurePointsViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_DOTS, structureDotsViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_LINES, structureLinesViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_ATRACE, structureAtraceViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_STICKS_AO, structureSticksViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_BSTICKS_AO, structureBsticksViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_VDW_AO, structureVDWViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_CARTOON, structureCartoonViewItem);
+//
+//        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_SURFACE, structureSurfaceViewItem);
         // activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_CAVITIES, cavitiesViewItem);
         activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_LABELS, labelsMenuItem);
+
         activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_GIZMO, gizmoMenuItem);
 //        activeChannelViewMenuItems.put(TunnelRenderingType.CHANNEL_DOTS, channelDotsViewItem);
 //        activeChannelViewMenuItems.put(TunnelRenderingType.CHANNEL_CENTERLINE, channelCenterlineViewItem);
@@ -458,123 +624,149 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //        activeChannelViewMenuItems.put(TunnelRenderingType.TUNNEL_DETAILED_SURFACE, channelSurfaceViewItem);
 //        activeChannelViewMenuItems.put(TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE, channelClustersViewItem);
 
-        structurePointsViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS, structurePointsViewItem.isSelected());
-//                if (structurePointsViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS);
-//                }
-            }
-        });
-
-        structureDotsViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_DOTS, structureDotsViewItem.isSelected());
-//                if (structureDotsViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_DOTS);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_DOTS);
-//                }
-            }
-        });
-
-        structureLinesViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LINES, structureLinesViewItem.isSelected());
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS_NOBONDS, structureLinesViewItem.isSelected());
-//                if (structureLinesViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LINES);
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LINES);
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
-//                }
-            }
-        });
-
-        structureAtraceViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_ATRACE, structureAtraceViewItem.isSelected());
-//                if (structureAtraceViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_ATRACE);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_ATRACE);
-//                }
-            }
-        });
-
-        structureSticksViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_STICKS_AO, structureSticksViewItem.isSelected());
-//                if (structureSticksViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_STICKS_AO);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_STICKS_AO);
-//                }
-            }
-        });
-
-        structureBsticksViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_AO, structureBsticksViewItem.isSelected());
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_PATCH, structureBsticksViewItem.isSelected());
-//                if (structureBsticksViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_AO);
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_AO);
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
-//                }
-            }
-        });
-
-        structureVDWViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_AO, structureVDWViewItem.isSelected());
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_PATCH, structureVDWViewItem.isSelected());
-//                if (structureVDWViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_AO);
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_PATCH);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_AO);
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_PATCH);
-//                }
-            }
-        });
-
-        structureSSViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_CARTOON, structureSSViewItem.isSelected());
-//                if (structureSSViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_CARTOON);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_CARTOON);
-//                }
-            }
-        });
-
-        structureSurfaceViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_SURFACE, structureSurfaceViewItem.isSelected());
-//                if (structureSurfaceViewItem.isSelected()) {
-//                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_SURFACE);
-//                } else {
-//                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_SURFACE);
-//                }
-            }
-        });
-
+//        structurePointsViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS, structurePointsViewItem.isSelected());
+////                if (structurePointsViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureDotsViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_DOTS, structureDotsViewItem.isSelected());
+////                if (structureDotsViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_DOTS);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_DOTS);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureLinesViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LINES, structureLinesViewItem.isSelected());
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS_NOBONDS, structureLinesViewItem.isSelected());
+////                if (structureLinesViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LINES);
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LINES);
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureAtraceViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_ATRACE, structureAtraceViewItem.isSelected());
+////                if (structureAtraceViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_ATRACE);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_ATRACE);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureSticksViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_STICKS_AO, structureSticksViewItem.isSelected());
+////                if (structureSticksViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_STICKS_AO);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_STICKS_AO);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureBsticksViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_AO, structureBsticksViewItem.isSelected());
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_PATCH, structureBsticksViewItem.isSelected());
+////                if (structureBsticksViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_AO);
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_AO);
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureVDWViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_AO, structureVDWViewItem.isSelected());
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_PATCH, structureVDWViewItem.isSelected());
+////                if (structureVDWViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_AO);
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_PATCH);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_AO);
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_VDW_PATCH);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureCartoonViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_CARTOON, structureCartoonViewItem.isSelected());
+////                if (structureSSViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_CARTOON);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_CARTOON);
+////                }
+//            }
+//        }
+//        );
+//
+//        structureSurfaceViewItem.addActionListener(
+//                new ActionListener() {
+//            @Override
+//            public void actionPerformed(ActionEvent e
+//            ) {
+//                changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_SURFACE, structureSurfaceViewItem.isSelected());
+////                if (structureSurfaceViewItem.isSelected()) {
+////                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_SURFACE);
+////                } else {
+////                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_SURFACE);
+////                }
+//            }
+//        }
+//        );
 //        cavitiesViewItem.addActionListener(new ActionListener() {
 //            @Override
 //            public void actionPerformed(ActionEvent e) {
@@ -586,9 +778,11 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 ////                }
 //            }
 //        });
-        labelsMenuItem.addActionListener(new ActionListener() {
+        labelsMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LABELS, labelsMenuItem.isSelected());
 //                if (labelsMenuItem.isSelected()) {
 //                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LABELS);
@@ -596,11 +790,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_LABELS);
 //                }
             }
-        });
+        }
+        );
 
-        gizmoMenuItem.addActionListener(new ActionListener() {
+        gizmoMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 changeStructureRenderingType(structure, StructureRenderingType.STRUCTURE_GIZMO, gizmoMenuItem.isSelected());
 //                if (gizmoMenuItem.isSelected()) {
 //                    renderManager.activateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_GIZMO);
@@ -608,7 +805,8 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //                    renderManager.deactivateStructureRenderingType(structure, StructureRenderingType.STRUCTURE_GIZMO);
 //                }
             }
-        });
+        }
+        );
 
 //        channelDotsViewItem.addActionListener(new ActionListener() {
 //            @Override
@@ -695,16 +893,21 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //                }
 //            }
 //        });
-        zoomMenuItem.addActionListener(new ActionListener() {
+        zoomMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 CenteringUtils.center(structure);
             }
-        });
+        }
+        );
 
-        computeTunnelsMenuItem.addActionListener(new ActionListener() {
+        computeTunnelsMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 TopComponent tc = WindowManager.getDefault().findTopComponent("TunnelTopComponent");
                 if (!tc.isOpened()) {
                     tc.open();
@@ -712,33 +915,42 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                 //((TunnelTopComponent) tc).setStructure(structure);
                 tc.requestActive();
             }
-        });
+        }
+        );
 
-        importTunnelsMenuItem.addActionListener(new ActionListener() {
+        importTunnelsMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 try {
                     importTunnelsActionPerformed(evt);
                 } catch (Exception ex) {
                     Exceptions.printStackTrace(ex);
                 }
             }
-        });
+        }
+        );
 
-        importCaver3OutputMenuItem.addActionListener(new ActionListener() {
+        importCaver3OutputMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 try {
                     importCaver3OutputActionPerformed(evt);
                 } catch (Exception ex) {
                     Exceptions.printStackTrace(ex);
                 }
             }
-        });
+        }
+        );
 
-        removeLigandsMenuItem.addActionListener(new ActionListener() {
+        removeLigandsMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 Set<Structure> structures;
                 if (structureController.getActiveStructures().contains(structure)) {
                     structures = structureController.getActiveStructures();
@@ -754,11 +966,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                     }
                 }
             }
-        });
+        }
+        );
 
-        alignmentMenuItem.addActionListener(new ActionListener() {
+        alignmentMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 TopComponent tc = WindowManager.getDefault().findTopComponent("AlignmentTopComponent");
                 if (!tc.isOpened()) {
                     tc.open();
@@ -766,11 +981,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                 //((AlignmentTopComponent) tc).setStructure(structure);
                 tc.requestActive();
             }
-        });
+        }
+        );
 
-        measurementMenuItem.addActionListener(new ActionListener() {
+        measurementMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 TopComponent tc = WindowManager.getDefault().findTopComponent("MeasurementTopComponent");
                 if (!tc.isOpened()) {
                     tc.open();
@@ -778,119 +996,152 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                 //((MeasurementTopComponent) tc).setStructure(structure);
                 tc.requestActive();
             }
-        });
+        }
+        );
 
-        hydrogenComputationMenuItem.addActionListener(new ActionListener() {
+        hydrogenComputationMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     Functions.computeHydrogens(structureController.getActiveStructures());
                 } else {
                     Functions.computeHydrogens(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        removeHydrogensMenuItem.addActionListener(new ActionListener() {
+        removeHydrogensMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     Functions.removeHydrogenAtoms(structureController.getActiveStructures());
                 } else {
                     Functions.removeHydrogenAtoms(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        removeWaterResiduesMenuItem.addActionListener(new ActionListener() {
+        removeWaterResiduesMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     Functions.removeWaterResidues(structureController.getActiveStructures());
                 } else {
                     Functions.removeWaterResidues(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        aminoAcidsSelectionMenuItem.addActionListener(new ActionListener() {
+        aminoAcidsSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectAminoAcids(structureController.getActiveStructures());
                 } else {
                     selectionController.selectAminoAcids(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        backboneSelectionMenuItem.addActionListener(new ActionListener() {
+        backboneSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectBackbone(structureController.getActiveStructures());
                 } else {
                     selectionController.selectBackbone(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        ligandSelectionMenuItem.addActionListener(new ActionListener() {
+        ligandSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectLigands(structureController.getActiveStructures());
                 } else {
                     selectionController.selectLigands(Collections.singleton(structure));
                 }
             }
-        });
-        donorsSelectionMenuItem.addActionListener(new ActionListener() {
+        }
+        );
+        donorsSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectDonors(structureController.getActiveStructures());
                 } else {
                     selectionController.selectDonors(Collections.singleton(structure));
                 }
             }
-        });
-        acceptorsSelectionMenuItem.addActionListener(new ActionListener() {
+        }
+        );
+        acceptorsSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectAcceptors(structureController.getActiveStructures());
                 } else {
                     selectionController.selectAcceptors(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        benzensSelectionMenuItem.addActionListener(new ActionListener() {
+        benzensSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectBenzens(structureController.getActiveStructures());
                 } else {
                     selectionController.selectBenzens(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        waterSelectionMenuItem.addActionListener(new ActionListener() {
+        waterSelectionMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (structureController.getActiveStructures().contains(structure)) {
                     selectionController.selectWaters(structureController.getActiveStructures());
                 } else {
                     selectionController.selectWaters(Collections.singleton(structure));
                 }
             }
-        });
+        }
+        );
 
-        titrableResiduesProtonationMenuItem.addActionListener(new ActionListener() {
+        titrableResiduesProtonationMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 TitratableResiduesConfigurationDialog dialog = new TitratableResiduesConfigurationDialog(structure);
                 dialog.setVisible(true);
                 if (dialog.getReturnStatus() == TitratableResiduesConfigurationDialog.RET_OK) {
@@ -903,11 +1154,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //                    }
                 }
             }
-        });
+        }
+        );
 
-        exportPDBMenuItem.addActionListener(new ActionListener() {
+        exportPDBMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
 
                 SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class
                 );
@@ -950,11 +1204,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                     Functions.exportStructureToPDB(new HashSet<>(structureController.getActiveStructures()), file);
                 }
             }
-        });
+        }
+        );
 
-        exportTrajectoryToPDBMenuItem.addActionListener(new ActionListener() {
+        exportTrajectoryToPDBMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
 
                 SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class
                 );
@@ -982,22 +1239,28 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                     Functions.exportStructureTrajectoryToPDB(structureController.getActiveStructures(), chooser.getSelectedFile());
                 }
             }
-        });
+        }
+        );
 
-        exportFASTAMenuItem.addActionListener(new ActionListener() {
+        exportFASTAMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 try {
                     ExportManager.export(new FASTAStructureExporter(), StructurePanel.this.structure);
                 } catch (StructureExportException ex) {
                     Exceptions.printStackTrace(ex);
                 }
             }
-        });
+        }
+        );
 
-        exportSTLMenuItem.addActionListener(new ActionListener() {
+        exportSTLMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 STLStructureExporterDlg dlg = new STLStructureExporterDlg(null, true);
                 dlg.setQualityParameterVisible(false);
                 dlg.setVisible(true);
@@ -1006,32 +1269,44 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                     Functions.exportStructureSurfaceToSTL(StructurePanel.this.structure, dlg.getScale());
                 }
             }
-        });
+        }
+        );
 
-        exportOBJMenuItem.addActionListener(new ActionListener() {
+        exportOBJMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 Functions.exportStructureSurfaceToOBJ(StructurePanel.this.structure);
             }
-        });
+        }
+        );
 
-        exportPLYMenuItem.addActionListener(new ActionListener() {
+        exportPLYMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 Functions.exportStructureSurfaceToPLY(StructurePanel.this.structure);
             }
-        });
+        }
+        );
 
-        renameMenuItem.addActionListener(new ActionListener() {
+        renameMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 renameActionPerformed();
             }
-        });
+        }
+        );
 
-        propertiesMenuItem.addActionListener(new ActionListener() {
+        propertiesMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
                 TopComponent tc = WindowManager.getDefault().findTopComponent("PropertiesTopComponent");
                 if (!tc.isOpened()) {
                     tc.open();
@@ -1039,18 +1314,24 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                 //((PropertiesTopComponent) tc).setStructure(structure);
                 tc.requestActive();
             }
-        });
+        }
+        );
 
-        removeStructureMenuItem.addActionListener(new ActionListener() {
+        removeStructureMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                closeButtonActionPerformed(evt);
+            public void actionPerformed(java.awt.event.ActionEvent evt
+            ) {
+                closeButton_OLDActionPerformed(evt);
             }
-        });
+        }
+        );
 
-        removeTunnelsMenuItem.addActionListener(new ActionListener() {
+        removeTunnelsMenuItem.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 TunnelController tc = Lookup.getDefault().lookup(TunnelController.class
                 );
                 if (structureController.getActiveStructures().contains(structure)) {
@@ -1063,27 +1344,38 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                 revalidate();
                 repaint();
             }
-        });
+        }
+        );
 
-        showAminoAcidsItem.addActionListener((ActionEvent e) -> {
-            filterManager.setFilterEnabled(structure, AtomFilter.AMINO_ACID, !showAminoAcidsItem.isSelected());
-        });
+        showAminoAcidsItem.addActionListener(
+                (ActionEvent e) -> {
+                    filterManager.setFilterEnabled(structure, AtomFilter.AMINO_ACID, !showAminoAcidsItem.isSelected());
+                }
+        );
 
-        showHydrogensItem.addActionListener((ActionEvent e) -> {
-            filterManager.setFilterEnabled(structure, AtomFilter.HYDROGEN, !showHydrogensItem.isSelected());
-        });
+        showHydrogensItem.addActionListener(
+                (ActionEvent e) -> {
+                    filterManager.setFilterEnabled(structure, AtomFilter.HYDROGEN, !showHydrogensItem.isSelected());
+                }
+        );
 
-        showWatersItem.addActionListener((ActionEvent e) -> {
-            filterManager.setFilterEnabled(structure, AtomFilter.WATER, !showWatersItem.isSelected());
-        });
+        showWatersItem.addActionListener(
+                (ActionEvent e) -> {
+                    filterManager.setFilterEnabled(structure, AtomFilter.WATER, !showWatersItem.isSelected());
+                }
+        );
 
-        showLigandsItem.addActionListener((ActionEvent e) -> {
-            filterManager.setFilterEnabled(structure, AtomFilter.LIGAND, !showLigandsItem.isSelected());
-        });
+        showLigandsItem.addActionListener(
+                (ActionEvent e) -> {
+                    filterManager.setFilterEnabled(structure, AtomFilter.LIGAND, !showLigandsItem.isSelected());
+                }
+        );
 
-        refresResidueSequenceNumbers.addActionListener(new ActionListener() {
+        refresResidueSequenceNumbers.addActionListener(
+                new ActionListener() {
             @Override
-            public void actionPerformed(ActionEvent e) {
+            public void actionPerformed(ActionEvent e
+            ) {
                 if (!structure.getRemovedResidues().isEmpty()) {
                     int reply = JOptionPane.showConfirmDialog(
                             null,
@@ -1100,17 +1392,26 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                     structure.refreshResidueSequenceNumbers();
                 }
             }
-        });
+        }
+        );
 
-        visualizationPopupMenu.add(structurePointsViewItem);
-        visualizationPopupMenu.add(structureDotsViewItem);
-        visualizationPopupMenu.add(structureLinesViewItem);
-        visualizationPopupMenu.add(structureAtraceViewItem);
-        visualizationPopupMenu.add(structureSticksViewItem);
-        visualizationPopupMenu.add(structureBsticksViewItem);
-        visualizationPopupMenu.add(structureVDWViewItem);
-        visualizationPopupMenu.add(structureSSViewItem);
-        visualizationPopupMenu.add(structureSurfaceViewItem);
+//        visualizationPopupMenu.add(structurePointsViewItem);
+//
+//        visualizationPopupMenu.add(structureDotsViewItem);
+//
+//        visualizationPopupMenu.add(structureLinesViewItem);
+//
+//        visualizationPopupMenu.add(structureAtraceViewItem);
+//
+//        visualizationPopupMenu.add(structureSticksViewItem);
+//
+//        visualizationPopupMenu.add(structureBsticksViewItem);
+//
+//        visualizationPopupMenu.add(structureVDWViewItem);
+//
+//        visualizationPopupMenu.add(structureCartoonViewItem);
+//
+//        visualizationPopupMenu.add(structureSurfaceViewItem);
 //        visualizationPopupMenu.addSeparator();
 //        visualizationPopupMenu.add(channelDotsViewItem);
 //        visualizationPopupMenu.add(channelCenterlineViewItem);
@@ -1125,75 +1426,116 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
 //        }
         //visualizationPopupMenu.addSeparator();
         //visualizationPopupMenu.add(cavitiesViewItem);
-
         //popupMenu.add(zoomMenuItem);
         popupMenu.add(showSubmenu);
+
         showSubmenu.add(showAminoAcidsItem);
+
         showSubmenu.add(showHydrogensItem);
+
         showSubmenu.add(showWatersItem);
+
         showSubmenu.add(showLigandsItem);
+
         popupMenu.add(labelsMenuItem);
         //popupMenu.add(gizmoMenuItem);
+
         popupMenu.addSeparator();
+
         tunnelsSubmenu.add(computeTunnelsMenuItem);
+
         tunnelsSubmenu.add(importTunnelsMenuItem);
+
         tunnelsSubmenu.add(importCaver3OutputMenuItem);
 
         popupMenu.add(tunnelsSubmenu);
+
         hydrogensSubmenu.add(hydrogenComputationMenuItem);
+
         hydrogensSubmenu.add(titrableResiduesProtonationMenuItem);
+
         popupMenu.add(hydrogensSubmenu);
+
         popupMenu.add(alignmentMenuItem);
         //popupMenu.add(measurementMenuItem);
         //popupMenu.addSeparator();
         //popupMenu.add(backboneSelectionMenuItem);
         //popupMenu.add(waterSelectionMenuItem);
         //popupMenu.add(ligandSelectionMenuItem);
+
         popupMenu.addSeparator();
+
         selectionSubmenu.add(aminoAcidsSelectionMenuItem);
+
         selectionSubmenu.add(backboneSelectionMenuItem);
+
         selectionSubmenu.add(waterSelectionMenuItem);
         //selectionSubmenu.add(benzensSelectionMenuItem);
+
         selectionSubmenu.add(ligandSelectionMenuItem);
+
         selectionSubmenu.add(donorsSelectionMenuItem);
+
         selectionSubmenu.add(acceptorsSelectionMenuItem);
+
         popupMenu.add(selectionSubmenu);
         //popupMenu.add(BioprodictMenuFactory.createMenu(this.structure.getStructure()));
+
         popupMenu.addSeparator();
+
         exportSubmenu.add(exportPDBMenuItem);
+
         exportSubmenu.add(exportTrajectoryToPDBMenuItem);
+
         exportSubmenu.add(exportFASTAMenuItem);
+
         exportSubmenu.add(exportOBJMenuItem);
+
         exportSubmenu.add(exportPLYMenuItem);
+
         exportSubmenu.add(exportSTLMenuItem);
         //exportSubmenu.add(exportPositionsMenuItem);
+
         popupMenu.add(exportSubmenu);
+
         popupMenu.add(propertiesMenuItem);
         //popupMenu.add(remarksMenuItem);
+
         popupMenu.add(renameMenuItem);
+
         popupMenu.addSeparator();
+
         popupMenu.add(removeSubmenu);
+
         removeSubmenu.add(removeStructureMenuItem);
+
         removeSubmenu.add(removeWaterResiduesMenuItem);
+
         removeSubmenu.add(removeHydrogensMenuItem);
+
         removeSubmenu.add(removeTunnelsMenuItem);
+
         removeSubmenu.add(removeLigandsMenuItem);
         // tools
         //popupMenu.add(toolsSubMenu);
         //toolsSubMenu.add(refresResidueSequenceNumbers);
 
-        popupMenu.addPopupMenuListener(new PopupMenuListener() {
+        popupMenu.addPopupMenuListener(
+                new PopupMenuListener() {
             @Override
-            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e
+            ) {
                 setPopUpMenu();
             }
 
             @Override
-            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e
+            ) {
             }
 
             @Override
-            public void popupMenuCanceled(PopupMenuEvent e) {
+            public void popupMenuCanceled(PopupMenuEvent e
+            ) {
             }
         });
 
@@ -1252,21 +1594,8 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     }
 
     public void setCloseEnabled(boolean enabled) {
-        closeButton.setEnabled(enabled);
+        closeButton_OLD.setEnabled(enabled);
         removeSubmenu.setEnabled(enabled);
-    }
-
-    /**
-     * Sets panel title and tooltip.
-     */
-    private void refreshTitle() {
-//        if (structure.getName().length() > 25) {
-//            nameLabel.setText(structure.getName().substring(0, 24) + "...");
-//        } else {
-        nameLabel.setText(structure.getName());
-//        }
-        nameLabel.repaint();
-        wrapperPanel.setToolTipText(structure.getToolTipText());
     }
 
     /**
@@ -1290,13 +1619,6 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         }
     }
 
-    public void refreshActiveChannels() {
-        for (TunnelResultPanel csp : tunnelResultPanels.values()) {
-            csp.refreshActiveTunnels();
-            csp.updateNameLabel();
-        }
-    }
-
     private void renameActionPerformed() {
         RenameDialog dialog = new RenameDialog(WindowManager.getDefault().getMainWindow(), true, "Rename Structure", "resources/rename.png", "New name:");
         dialog.setText(structure.getName());
@@ -1314,16 +1636,6 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
                 return;
             }
         }
-    }
-
-    public int getSelectedChannelSetPanelsCount() {
-        int count = 0;
-        for (TunnelResultPanel csp : tunnelResultPanels.values()) {
-            if (csp.isSelected()) {
-                count++;
-            }
-        }
-        return count;
     }
 
     public Collection<TunnelResultPanel> getTunnelResultPanels() {
@@ -1425,32 +1737,6 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         repaint();
     }
 
-    private void updateLocked(boolean locked) {
-        this.locked = locked;
-        if (locked) {
-            lockedSwitch.setIcon(lockedIcon);
-            lockedSwitch.setToolTipText("Unlock for zoom and rotation");
-        } else {
-            lockedSwitch.setIcon(unlockedIcon);
-            lockedSwitch.setToolTipText("Lock for zoom and rotation");
-        }
-    }
-
-    private void updateSymmetrySwitch(boolean symmetry) {
-        this.symmetry = symmetry;
-        if (symmetry) {
-            symmetrySwitch.setIcon(symmetryEnabledIcon);
-            symmetrySwitch.setToolTipText("Disable symmetry");
-        } else {
-            symmetrySwitch.setIcon(symmetryDisabledIcon);
-            symmetrySwitch.setToolTipText("Enable symmetry");
-        }
-
-        if (!symmetrySwitch.isEnabled()) {
-            symmetrySwitch.setToolTipText("Structure has no symmetry");
-        }
-    }
-
     @Override
     public void structureRenderingTypeActivated(StructureRenderingEvent e) {
         if (e.getStructure() == null) {
@@ -1511,14 +1797,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     @Override
     public void structureVisibilityChanged(StructureRenderingEvent e) {
         if (e.getStructure() == structure) {
-            updateVisibilityUI(renderManager.getRenderableStructure(e.getStructure()).isVisible());
+            visibleSwitch.updateState(renderManager.getRenderableStructure(e.getStructure()).isVisible());
         }
     }
 
     @Override
     public void structureStateChanged(StructureRenderingEvent e) {
         if (e.getStructure() == structure) {
-            updateLocked(renderManager.getRenderableStructure(structure).isLocked());
+            lockSwitch.updateState(renderManager.getRenderableStructure(structure).isLocked());
         }
     }
 
@@ -1569,24 +1855,24 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     private void initComponents() {
         java.awt.GridBagConstraints gridBagConstraints;
 
-        wrapperPanel = new javax.swing.JPanel();
+        wrapperPanel_OLD = new javax.swing.JPanel();
         structurePanel = new javax.swing.JPanel();
         nameLabel = new javax.swing.JLabel();
-        zoomButton = new javax.swing.JLabel();
-        visualizationButton = new javax.swing.JLabel();
-        colorsButton = new javax.swing.JLabel();
-        symmetrySwitch = new javax.swing.JLabel();
-        lockedSwitch = new javax.swing.JLabel();
-        visibleSwitch = new javax.swing.JLabel();
-        closeButton = new javax.swing.JButton();
+        zoomButton_OLD = new javax.swing.JLabel();
+        visualizationButton_OLD = new javax.swing.JLabel();
+        colorsButton_OLD = new javax.swing.JLabel();
+        symmetrySwitch_OLD = new javax.swing.JLabel();
+        lockedSwitch_OLD = new javax.swing.JLabel();
+        visibleSwitch_OLD = new javax.swing.JLabel();
+        closeButton_OLD = new javax.swing.JButton();
 
         setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 2, 0));
         setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
 
-        wrapperPanel.setBorder(javax.swing.BorderFactory.createLineBorder(Color.CAVER_LIGHT_BLUE));
-        wrapperPanel.addMouseListener(new java.awt.event.MouseAdapter() {
+        wrapperPanel_OLD.setBorder(javax.swing.BorderFactory.createLineBorder(Color.CAVER_LIGHT_BLUE));
+        wrapperPanel_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                wrapperPanelMousePressed(evt);
+                wrapperPanel_OLDMousePressed(evt);
             }
         });
 
@@ -1607,12 +1893,12 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.weightx = 1.0;
         structurePanel.add(nameLabel, gridBagConstraints);
 
-        zoomButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/zoom.png"))); // NOI18N
-        zoomButton.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.zoomButton.text")); // NOI18N
-        zoomButton.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.zoomButton.toolTipText")); // NOI18N
-        zoomButton.addMouseListener(new java.awt.event.MouseAdapter() {
+        zoomButton_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/zoom.png"))); // NOI18N
+        zoomButton_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.zoomButton_OLD.text")); // NOI18N
+        zoomButton_OLD.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.zoomButton_OLD.toolTipText")); // NOI18N
+        zoomButton_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                zoomButtonMousePressed(evt);
+                zoomButton_OLDMousePressed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1620,14 +1906,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 18, 0, 0);
-        structurePanel.add(zoomButton, gridBagConstraints);
+        structurePanel.add(zoomButton_OLD, gridBagConstraints);
 
-        visualizationButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visualization.png"))); // NOI18N
-        visualizationButton.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.visualizationButton.text")); // NOI18N
-        visualizationButton.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.visualizationButton.toolTipText")); // NOI18N
-        visualizationButton.addMouseListener(new java.awt.event.MouseAdapter() {
+        visualizationButton_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visualization.png"))); // NOI18N
+        visualizationButton_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.visualizationButton_OLD.text")); // NOI18N
+        visualizationButton_OLD.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.visualizationButton_OLD.toolTipText")); // NOI18N
+        visualizationButton_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                visualizationButtonMousePressed(evt);
+                visualizationButton_OLDMousePressed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1635,14 +1921,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 3, 0, 0);
-        structurePanel.add(visualizationButton, gridBagConstraints);
+        structurePanel.add(visualizationButton_OLD, gridBagConstraints);
 
-        colorsButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/colors.png"))); // NOI18N
-        colorsButton.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.colorsButton.text")); // NOI18N
-        colorsButton.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.colorsButton.toolTipText")); // NOI18N
-        colorsButton.addMouseListener(new java.awt.event.MouseAdapter() {
+        colorsButton_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/colors.png"))); // NOI18N
+        colorsButton_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.colorsButton_OLD.text")); // NOI18N
+        colorsButton_OLD.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.colorsButton_OLD.toolTipText")); // NOI18N
+        colorsButton_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                colorsButtonMousePressed(evt);
+                colorsButton_OLDMousePressed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1650,13 +1936,13 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 3, 0, 0);
-        structurePanel.add(colorsButton, gridBagConstraints);
+        structurePanel.add(colorsButton_OLD, gridBagConstraints);
 
-        symmetrySwitch.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/symmetry_on.png"))); // NOI18N
-        symmetrySwitch.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.symmetrySwitch.text")); // NOI18N
-        symmetrySwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+        symmetrySwitch_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/symmetry_on.png"))); // NOI18N
+        symmetrySwitch_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.symmetrySwitch_OLD.text")); // NOI18N
+        symmetrySwitch_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                symmetrySwitchMousePressed(evt);
+                symmetrySwitch_OLDMousePressed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1664,15 +1950,15 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 3, 0, 0);
-        structurePanel.add(symmetrySwitch, gridBagConstraints);
-        symmetrySwitch.getAccessibleContext().setAccessibleName(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.symmetrySwitch.AccessibleContext.accessibleName")); // NOI18N
+        structurePanel.add(symmetrySwitch_OLD, gridBagConstraints);
+        symmetrySwitch_OLD.getAccessibleContext().setAccessibleName(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.symmetrySwitch_OLD.AccessibleContext.accessibleName")); // NOI18N
 
-        lockedSwitch.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/unlocked.png"))); // NOI18N
-        lockedSwitch.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.lockedSwitch.text")); // NOI18N
-        lockedSwitch.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.lockedSwitch.toolTipText")); // NOI18N
-        lockedSwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+        lockedSwitch_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/unlocked.png"))); // NOI18N
+        lockedSwitch_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.lockedSwitch_OLD.text")); // NOI18N
+        lockedSwitch_OLD.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.lockedSwitch_OLD.toolTipText")); // NOI18N
+        lockedSwitch_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                lockedSwitchMousePressed(evt);
+                lockedSwitch_OLDMousePressed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1680,14 +1966,14 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 3, 0, 0);
-        structurePanel.add(lockedSwitch, gridBagConstraints);
-        lockedSwitch.getAccessibleContext().setAccessibleDescription(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.lockedSwitch.AccessibleContext.accessibleDescription")); // NOI18N
+        structurePanel.add(lockedSwitch_OLD, gridBagConstraints);
+        lockedSwitch_OLD.getAccessibleContext().setAccessibleDescription(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.lockedSwitch_OLD.AccessibleContext.accessibleDescription")); // NOI18N
 
-        visibleSwitch.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visible.png"))); // NOI18N
-        visibleSwitch.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.visibleSwitch.text")); // NOI18N
-        visibleSwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+        visibleSwitch_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visible.png"))); // NOI18N
+        visibleSwitch_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.visibleSwitch_OLD.text")); // NOI18N
+        visibleSwitch_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                visibleSwitchMousePressed(evt);
+                visibleSwitch_OLDMousePressed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1695,20 +1981,20 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 3, 0, 0);
-        structurePanel.add(visibleSwitch, gridBagConstraints);
+        structurePanel.add(visibleSwitch_OLD, gridBagConstraints);
 
-        closeButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/close.png"))); // NOI18N
-        closeButton.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.closeButton.text")); // NOI18N
-        closeButton.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.closeButton.toolTipText")); // NOI18N
-        closeButton.setEnabled(false);
-        closeButton.setFocusable(false);
-        closeButton.setMaximumSize(new java.awt.Dimension(17, 17));
-        closeButton.setMinimumSize(new java.awt.Dimension(17, 17));
-        closeButton.setPreferredSize(new java.awt.Dimension(17, 17));
-        closeButton.setVerticalAlignment(javax.swing.SwingConstants.TOP);
-        closeButton.addActionListener(new java.awt.event.ActionListener() {
+        closeButton_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/close.png"))); // NOI18N
+        closeButton_OLD.setText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.closeButton_OLD.text")); // NOI18N
+        closeButton_OLD.setToolTipText(org.openide.util.NbBundle.getMessage(StructurePanel.class, "StructurePanel.closeButton_OLD.toolTipText")); // NOI18N
+        closeButton_OLD.setEnabled(false);
+        closeButton_OLD.setFocusable(false);
+        closeButton_OLD.setMaximumSize(new java.awt.Dimension(17, 17));
+        closeButton_OLD.setMinimumSize(new java.awt.Dimension(17, 17));
+        closeButton_OLD.setPreferredSize(new java.awt.Dimension(17, 17));
+        closeButton_OLD.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+        closeButton_OLD.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                closeButtonActionPerformed(evt);
+                closeButton_OLDActionPerformed(evt);
             }
         });
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -1716,112 +2002,47 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         gridBagConstraints.gridy = 0;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 3, 0, 0);
-        structurePanel.add(closeButton, gridBagConstraints);
+        structurePanel.add(closeButton_OLD, gridBagConstraints);
 
-        javax.swing.GroupLayout wrapperPanelLayout = new javax.swing.GroupLayout(wrapperPanel);
-        wrapperPanel.setLayout(wrapperPanelLayout);
-        wrapperPanelLayout.setHorizontalGroup(
-            wrapperPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+        javax.swing.GroupLayout wrapperPanel_OLDLayout = new javax.swing.GroupLayout(wrapperPanel_OLD);
+        wrapperPanel_OLD.setLayout(wrapperPanel_OLDLayout);
+        wrapperPanel_OLDLayout.setHorizontalGroup(
+            wrapperPanel_OLDLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addComponent(structurePanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
         );
-        wrapperPanelLayout.setVerticalGroup(
-            wrapperPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+        wrapperPanel_OLDLayout.setVerticalGroup(
+            wrapperPanel_OLDLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addComponent(structurePanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
         );
 
-        add(wrapperPanel);
+        add(wrapperPanel_OLD);
     }// </editor-fold>//GEN-END:initComponents
 
-    private void wrapperPanelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_wrapperPanelMousePressed
-        // if left mouse button is pressed, structure is selected/deselected
-        if (evt.getButton() == MouseEvent.BUTTON1) {
-            if (!selected) {
-                if (evt.isControlDown()) {
-                    structureController.addActiveStructure(structure);
-                } else if (evt.isShiftDown()) {
-                    structureController.addActiveStructures(structureTopComponent.findStructuresBetween(structure));
-                } else {
-                    structureController.setActiveStructure(structure);
-                }
-                select();
-            } else if ((structureController.getActiveStructures().size() > 1) && (!evt.isControlDown())) {
-                structureController.setActiveStructure(structure);
-            } else {
-                structureController.removeActiveStructure(structure);
-                deselect();
-            }
-        } else if (evt.getButton() == MouseEvent.BUTTON3) {
-            // right mouse button invokes popup menu
-            popupMenu.show(this, evt.getX(), evt.getY());
-        }
-    }//GEN-LAST:event_wrapperPanelMousePressed
+    private void wrapperPanel_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_wrapperPanel_OLDMousePressed
+//        // if left mouse button is pressed, structure is selected/deselected
+//        if (evt.getButton() == MouseEvent.BUTTON1) {
+//            if (!selected) {
+//                if (evt.isControlDown()) {
+//                    structureController.addActiveStructure(structure);
+//                } else if (evt.isShiftDown()) {
+//                    structureController.addActiveStructures(structureTopComponent.findStructuresBetween(structure));
+//                } else {
+//                    structureController.setActiveStructure(structure);
+//                }
+//                select();
+//            } else if ((structureController.getActiveStructures().size() > 1) && (!evt.isControlDown())) {
+//                structureController.setActiveStructure(structure);
+//            } else {
+//                structureController.removeActiveStructure(structure);
+//                deselect();
+//            }
+//        } else if (evt.getButton() == MouseEvent.BUTTON3) {
+//            // right mouse button invokes popup menu
+//            popupMenu.show(this, evt.getX(), evt.getY());
+//        }
+    }//GEN-LAST:event_wrapperPanel_OLDMousePressed
 
-    private void colorsButtonMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_colorsButtonMousePressed
-        if (evt.getButton() == MouseEvent.BUTTON1) {
-            ColorTopComponent ctc = (ColorTopComponent) WindowManager.getDefault().findTopComponent("ColorTopComponent");
-            if (!ctc.isOpened()) {
-                ctc.open();
-            }
-            ctc.requestActive();
-
-            StructureColorController scc = Lookup.getDefault().lookup(StructureColorController.class
-            );
-            ctc.setSelectedColoringPanel(scc.getPanel());
-        }
-    }//GEN-LAST:event_colorsButtonMousePressed
-
-    private void lockedSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_lockedSwitchMousePressed
-        if (evt.getButton() == MouseEvent.BUTTON1) {
-            if (structureController.getActiveStructures().contains(structure)) {
-                boolean state = !locked;
-                for (Structure cs : structureController.getActiveStructures()) {
-                    renderManager.setRenderableStructureTransformationLocked(cs, state);
-                }
-            } else {
-                renderManager.setRenderableStructureTransformationLocked(structure, !locked);
-            }
-        }
-    }//GEN-LAST:event_lockedSwitchMousePressed
-
-    private void visualizationButtonMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visualizationButtonMousePressed
-        if (evt.getButton() == MouseEvent.BUTTON1) {
-            visualizationPopupMenu.show(visualizationButton, evt.getX(), evt.getY());
-        }
-    }//GEN-LAST:event_visualizationButtonMousePressed
-
-    private void zoomButtonMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_zoomButtonMousePressed
-        if (structureController.getActiveStructures().size() > 1
-                && structureController.getActiveStructures().contains(structure)) {
-            CenteringUtils.centerStructures(structureController.getActiveStructures());
-        } else {
-            CenteringUtils.center(structure);
-        }
-    }//GEN-LAST:event_zoomButtonMousePressed
-
-    private void symmetrySwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_symmetrySwitchMousePressed
-        if (evt.getButton() == MouseEvent.BUTTON1 && symmetrySwitch.isEnabled()) {
-            updateSymmetry(structure, !symmetry);
-            updateSymmetrySwitch(!symmetry);
-        }
-    }//GEN-LAST:event_symmetrySwitchMousePressed
-
-    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
-        if (evt.getButton() == MouseEvent.BUTTON1) {
-            if (structureController.getActiveStructures().contains(structure)) {
-                boolean state = !visible;
-                for (Structure cs : structureController.getActiveStructures()) {
-                    renderManager.setRenderableStructureVisible(cs, state);
-                }
-            } else {
-                renderManager.setRenderableStructureVisible(structure, !visible);
-            }
-            //            for (TunnelResult tr : tunnelResultPanels.keySet()) {
-                //                renderManager.setRenderableTunnelResultVisible(tr, !visible);
-                //            }
-        }
-    }//GEN-LAST:event_visibleSwitchMousePressed
-
-    private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
+    private void closeButton_OLDActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButton_OLDActionPerformed
         // try to ask whether remove
         boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
         if (!remove) {
@@ -1834,31 +2055,85 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
         } else {
             structureController.removeStructure(structure);
         }
-    }//GEN-LAST:event_closeButtonActionPerformed
+    }//GEN-LAST:event_closeButton_OLDActionPerformed
 
-    private void updateSymmetry(Structure structure, boolean symmetry) {
-        // disable GUI
-        setCloseEnabled(false);
-        symmetrySwitch.setEnabled(false);
+    private void visibleSwitch_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitch_OLDMousePressed
+        if (evt.getButton() == MouseEvent.BUTTON1) {
+            if (structureController.getActiveStructures().contains(structure)) {
+                boolean state = !visibleSwitch.getState();
+                for (Structure cs : structureController.getActiveStructures()) {
+                    renderManager.setRenderableStructureVisible(cs, state);
+                }
+            } else {
+                renderManager.setRenderableStructureVisible(structure, !visibleSwitch.getState());
+            }
+            //            for (TunnelResult tr : tunnelResultPanels.keySet()) {
+                //                renderManager.setRenderableTunnelResultVisible(tr, !visible);
+                //            }
+        }
+    }//GEN-LAST:event_visibleSwitch_OLDMousePressed
 
-        Functions.updateStructureSymmetry(structure, symmetry, () -> {
-            // enable GUI
-            setCloseEnabled(true);
-            symmetrySwitch.setEnabled(true);
-        });
-    }
+    private void lockedSwitch_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_lockedSwitch_OLDMousePressed
+        if (evt.getButton() == MouseEvent.BUTTON1) {
+            if (structureController.getActiveStructures().contains(structure)) {
+                boolean state = !lockSwitch.getState();
+                for (Structure cs : structureController.getActiveStructures()) {
+                    renderManager.setRenderableStructureTransformationLocked(cs, state);
+                }
+            } else {
+                renderManager.setRenderableStructureTransformationLocked(structure, !lockSwitch.getState());
+            }
+        }
+    }//GEN-LAST:event_lockedSwitch_OLDMousePressed
+
+    private void symmetrySwitch_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_symmetrySwitch_OLDMousePressed
+        if (evt.getButton() == MouseEvent.BUTTON1 && symmetrySwitch_OLD.isEnabled()) {
+            //updateSymmetry(structure, !symmetrySwitch.getState());
+            //symmetrySwitch.updateState(!symmetrySwitch.getState());
+        }
+    }//GEN-LAST:event_symmetrySwitch_OLDMousePressed
+
+    private void colorsButton_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_colorsButton_OLDMousePressed
+        if (evt.getButton() == MouseEvent.BUTTON1) {
+            ColorTopComponent ctc = (ColorTopComponent) WindowManager.getDefault().findTopComponent("ColorTopComponent");
+            if (!ctc.isOpened()) {
+                ctc.open();
+            }
+            ctc.requestActive();
+
+            StructureColorController scc = Lookup.getDefault().lookup(StructureColorController.class
+            );
+            ctc.setSelectedColoringPanel(scc.getPanel());
+        }
+    }//GEN-LAST:event_colorsButton_OLDMousePressed
+
+    private void visualizationButton_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visualizationButton_OLDMousePressed
+        //        if (evt.getButton() == MouseEvent.BUTTON1) {
+            //            visualizationPopupMenu.show(visualizationButton_OLD, evt.getX(), evt.getY());
+            //        }
+    }//GEN-LAST:event_visualizationButton_OLDMousePressed
+
+    private void zoomButton_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_zoomButton_OLDMousePressed
+        if (structureController.getActiveStructures().size() > 1
+            && structureController.getActiveStructures().contains(structure)) {
+            CenteringUtils.centerStructures(structureController.getActiveStructures());
+        } else {
+            CenteringUtils.center(structure);
+        }
+    }//GEN-LAST:event_zoomButton_OLDMousePressed
+
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JButton closeButton;
-    private javax.swing.JLabel colorsButton;
-    private javax.swing.JLabel lockedSwitch;
+    private javax.swing.JButton closeButton_OLD;
+    private javax.swing.JLabel colorsButton_OLD;
+    private javax.swing.JLabel lockedSwitch_OLD;
     private javax.swing.JLabel nameLabel;
     private javax.swing.JPanel structurePanel;
-    private javax.swing.JLabel symmetrySwitch;
-    private javax.swing.JLabel visibleSwitch;
-    private javax.swing.JLabel visualizationButton;
-    private javax.swing.JPanel wrapperPanel;
-    private javax.swing.JLabel zoomButton;
+    private javax.swing.JLabel symmetrySwitch_OLD;
+    private javax.swing.JLabel visibleSwitch_OLD;
+    private javax.swing.JLabel visualizationButton_OLD;
+    private javax.swing.JPanel wrapperPanel_OLD;
+    private javax.swing.JLabel zoomButton_OLD;
     // End of variables declaration//GEN-END:variables
 
     @Override
@@ -1872,7 +2147,7 @@ public final class StructurePanel extends VisibleDataControlPanel implements Str
     @Override
     public void structureChanged(StructureEvent e) {
         if (e.getStructure() == structure) {
-            refreshTitle();
+            refreshTitleAndToolTip();
         }
     }
 

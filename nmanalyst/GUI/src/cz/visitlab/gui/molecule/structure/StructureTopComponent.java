@@ -1,4 +1,4 @@
-package cz.visitlab.gui.structure;
+package cz.visitlab.gui.molecule.structure;
 
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorListener;
@@ -15,10 +15,12 @@ import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.gui.structure.RemoveActiveItemsDialog;
-import cz.visitlab.gui.tunnel.TunnelPanel;
-import cz.visitlab.gui.tunnel.TunnelResultPanel;
+import cz.visitlab.gui.molecule.tunnel.TunnelPanel;
+import cz.visitlab.gui.molecule.tunnel.TunnelResultPanel;
 import cz.visitlab.gui.utilities.GUIUtils;
 import cz.visitlab.gui.AbstractTopComponent;
+import cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules;
+import cz.visitlab.gui.controls.ActivatableControlPanel.DeactivationRules;
 import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.NonNull;
+import org.netbeans.api.settings.ConvertAsProperties;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.util.Lookup;
@@ -39,7 +42,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-//@ConvertAsProperties(dtd = "-//cz.caver.gui.structure//Structure//EN", autostore = false)
+@ConvertAsProperties(dtd = "-//cz.caver.gui.structure//Structure//EN", autostore = false)
 @TopComponent.Description(preferredID = StructureTopComponent.UNIQUE_ID, iconBase = "resources/structure.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 @TopComponent.Registration(mode = "manager", openAtStartup = true, position = 10)
 @ActionID(category = "Window", id = StructureTopComponent.UNIQUE_ID)
@@ -283,11 +286,11 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
     }
 
     /**
-     * Refreshes the active state for all sub panels.
+     * Refreshes the 'active' state for all tunnel result panels.
      */
-    private void refreshActiveSubPanels() {
+    private void refreshActiveTunnels() {
         for (StructurePanel structurePanel : structurePanels.values()) {
-            structurePanel.refreshActiveChannels();
+            structurePanel.refreshActiveTunnelResults();
         }
     }
 
@@ -297,7 +300,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
      * @param structure the structure which panel should be activated
      */
     private void activateStructure(@NonNull Structure structure) {
-        structurePanels.get(structure).select();
+        structurePanels.get(structure).activate(ActivationRules.UI_UPDATE_ONLY);
     }
 
     /**
@@ -307,7 +310,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
      */
     private void deactivateStructure(@NonNull Structure structure) {
         if (structurePanels.containsKey(structure)) {
-            structurePanels.get(structure).deselect();
+            structurePanels.get(structure).deactivate(DeactivationRules.UI_UPDATE_ONLY);
         }
     }
 
@@ -452,7 +455,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
      */
     @Override
     public void activeTunnelsChanged(@NonNull TunnelEvent e) {
-        refreshActiveSubPanels();
+        refreshActiveTunnels();
     }
 
     /**
@@ -625,13 +628,13 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
 //==============================================================================
 // Deprecated Code
 //==============================================================================
-//    void writeProperties(java.util.Properties p) {
-//        // better to version settings since initial version as advocated at
-//        // http://wiki.apidesign.org/wiki/PropertyFiles
-//        p.setProperty("version", "1.0");
-//    }
-//
-//    void readProperties(java.util.Properties p) {
-//        String version = p.getProperty("version");
-//    }
+    void writeProperties(java.util.Properties p) {
+        // better to version settings since initial version as advocated at
+        // http://wiki.apidesign.org/wiki/PropertyFiles
+        p.setProperty("version", "1.0");
+    }
+
+    void readProperties(java.util.Properties p) {
+        String version = p.getProperty("version");
+    }
 }

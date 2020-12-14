@@ -420,7 +420,9 @@ public class StructureController extends AbstractController {
         if (!activeStructures.isEmpty()) {
             List<Structure> structuresToRemove = new ArrayList<>(activeStructures);
             for (Structure str : structuresToRemove) {
-                removeActiveStructure(str);
+                if (strucutre != str) {
+                    removeActiveStructure(str);
+                }
             }
         }
         addActiveStructure(strucutre);
@@ -486,19 +488,30 @@ public class StructureController extends AbstractController {
         }
     }
 
+    /**
+     * Removes a specified collection of structures from active structures.
+     * <p>
+     * The method notifies all listeners if the collection of active structures changed as a result of the call.
+     *
+     * @param structures the collection of structure to remove
+     */
     public void removeActiveStructures(List<Structure> structures) {
-        activeStructures.removeAll(structures);
-        fireActiveStructuresRemoved(structures);
+        if (activeStructures.removeAll(structures)) {
+            fireActiveStructuresRemoved(structures);
+        }
     }
 
     /**
-     * Removes given structure from active structures.
+     * Removes a specified structure from active structures.
+     * <p>
+     * The method notifies all listeners if the collection of active structures changed as a result of the call.
      *
-     * @param structure
+     * @param structure the structure to remove
      */
     public void removeActiveStructure(Structure structure) {
-        activeStructures.remove(structure);
-        fireActiveStructureRemoved(structure);
+        if (activeStructures.remove(structure)) {
+            fireActiveStructureRemoved(structure);
+        }
     }
 
     /**

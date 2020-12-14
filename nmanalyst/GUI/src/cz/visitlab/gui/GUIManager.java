@@ -3,7 +3,7 @@ package cz.visitlab.gui;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
-import cz.visitlab.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.TopComponent;
@@ -41,21 +41,27 @@ public class GUIManager implements StructureListener {
     public void structureAdded(StructureEvent e) {
         // if structures overview panel is closed or hidden, it is opened
         TopComponent tc = WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
-        if (!tc.isOpened()) {
-            tc.open();
+        if (tc != null) {
+            if (!tc.isOpened()) {
+                tc.open();
+            }
+            tc.requestActive();
         }
-        tc.requestActive();
+
         // if sequence panel is closed or hidden, it is opened
         TopComponent stc = WindowManager.getDefault().findTopComponent("SequenceTopComponent");
-        if (!stc.isOpened()) {
+        if (stc != null && !stc.isOpened()) {
             stc.open();
         }
+        // if dynamics windows is cloase or hidden, it is opened
         if (e.getStructure().isDynamic()) {
             TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
-            if (!dtc.isOpened()) {
-                dtc.open();
+            if (dtc != null) {
+                if (!dtc.isOpened()) {
+                    dtc.open();
+                }
+                dtc.requestActive();
             }
-            dtc.requestActive();
         }
     }
 

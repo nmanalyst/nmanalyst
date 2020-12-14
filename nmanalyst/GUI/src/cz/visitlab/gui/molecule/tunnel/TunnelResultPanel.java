@@ -1,4 +1,4 @@
-package cz.visitlab.gui.tunnel;
+package cz.visitlab.gui.molecule.tunnel;
 
 import com.caversoft.caverapi.caver2.importexport.TXTExporter;
 import com.caversoft.caverapi.caver3.api.Caver3;
@@ -13,30 +13,24 @@ import com.caversoft.statistics.StatisticsFunctions;
 import com.caversoft.statistics.gui.Dialogs;
 import com.caversoft.statistics.gui.StatisticsTopComponent;
 import com.caversoft.structure.Structure;
-import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.gui.settings.SettingsDialog;
-import cz.visitlab.gui.structure.StructurePanel;
+import cz.visitlab.gui.molecule.structure.StructurePanel;
 import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
-import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.TunnelRenderingListener;
 import cz.caver.renderer.TunnelRenderingType;
-import cz.visitlab.gui.controls.DataControlPanel;
-import cz.visitlab.gui.controls.VisibleDataControlPanel;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -44,24 +38,18 @@ import java.util.Map;
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import org.openide.util.Exceptions;
-import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
 /**
- * A data panel representing and controlling set of channels computed for single structure and binding site.
+ * A data panel representing and controlling a tunnel result computed for single structure and binding site.
  */
-public class TunnelResultPanel extends VisibleDataControlPanel implements ColorableComponent, TunnelListener, TunnelRenderingListener {
+public class TunnelResultPanel extends TunnelDataPanel<TunnelResult> implements ColorableComponent, TunnelListener, TunnelRenderingListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
-    /**
-     * The instance of tunnel controller.
-     */
-    private TunnelController tunnelController;
-
 //==============================================================================
-// DataControlPanel
+// AbstractControlPanel
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -69,11 +57,95 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
      * When invoked the tunnel result corresponding to this panel will be removed.
      */
     @Override
-    public void closeButtonActionPerformedMy(ActionEvent evt) {
+    public void onPanelClosed() {
         // try to ask whether to remove
         boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove the tunnel computation result?");
         if (remove) {
             tunnelController.removeTunnelResult(getStructure(), tunnelResult);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The method returns the name of the corresponding tunnel result.
+     */
+    @Override
+    protected String getTitle() {
+        return tunnelResult.getName();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The method returns the tool tip of the corresponding tunnel result.
+     */
+    @Override
+    protected String getToolTip() {
+        return tunnelController.getToolTipText(tunnelResult);
+    }
+
+//==============================================================================
+// ActivatableControlPanel
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * This method directly tests the number of active panels in the parent structure panel.
+     */
+    @Override
+    protected boolean isMultiplePanelsActive() {
+        return parentStructurePanel.computeActiveTunnelResultPanelsCount() > 1;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the corresponding tunnel result (and potentially some other tunnel results) will be deactivated
+     * according to the specified rules.
+     */
+    @Override
+    public void activateImpl(ActivationRules rules) {
+        switch (rules) {
+            case ACTIVATE_THIS_AND_KEEP_REST:
+                tunnelController.addActiveTunnels(tunnelResult);
+                break;
+            case ACTIVATE_ALL_FROM_LAST_TO_THIS:
+                // TODO: move the function from tunnel controller
+                List<TunnelResult> tunnelResultsToActivate = tunnelController.getTunnelsToActivate(tunnelResult);
+                if (tunnelResultsToActivate != null) {
+                    for (TunnelResult res : tunnelResultsToActivate) {
+                        tunnelController.addActiveTunnels(res);
+                    }
+                }
+                break;
+            case ACTIVATE_THIS_AND_DEACTIVATE_REST:
+                tunnelController.setActiveTunnels(tunnelResult);
+                break;
+            case UI_UPDATE_ONLY:
+                // do nothing
+                break;
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the corresponding tunnel result (and potentially some other tunnel results) will be deactivated
+     * according to the specified rules.
+     */
+    @Override
+    public void deactivateImpl(DeactivationRules rules) {
+        switch (rules) {
+            case DEACTIVATE_THIS_AND_KEEP_REST:
+                tunnelController.removeActiveTunnels(tunnelResult);
+                break;
+            case KEEP_THIS_DEACTIVATE_REST:
+                tunnelController.setActiveTunnels(tunnelResult);
+                break;
+            case UI_UPDATE_ONLY:
+                // do nothing
+                break;
         }
     }
 
@@ -86,16 +158,45 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
      * When invoked the visibility of the tunnel result corresponding to this panel will be updated.
      */
     @Override
-    protected void visibleSwitchMousePressedMy(MouseEvent evt) {
+    protected void visibleSwitchMousePressed() {
         boolean hasVisibleTunnels = hasVisibleTunnels();
 
         renderManager.setRenderableTunnelResultVisible(tunnelResult, !hasVisibleTunnels);
-        updateVisibilityUI(!hasVisibleTunnels);
+        visibleSwitch.updateState(!hasVisibleTunnels);
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * Refreshes the 'active' state of this panel based on the
+     */
+    public void refreshActiveTunnels() {
+        if (tunnelResult.hasAllTunnelsActive()) {
+            activate(ActivationRules.UI_UPDATE_ONLY);
+            // all tunnel panels are activated
+            for (TunnelPanel chp : tunnelPanels.values()) {
+                chp.activate(ActivationRules.UI_UPDATE_ONLY);
+                chp.updateNameAndToolTip();
+            }
+        } else {
+            deactivate(DeactivationRules.UI_UPDATE_ONLY);
+            // all panels for currently active channels are activated
+            for (Tunnel t : tunnelResult.getTunnels()) {
+                if (tunnelPanels.get(t) == null) {
+                    continue;
+                }
+
+                if (tunnelController.isActive(t)) {
+                    tunnelPanels.get(t).activate(ActivationRules.UI_UPDATE_ONLY);
+                } else {
+                    tunnelPanels.get(t).deactivate(DeactivationRules.UI_UPDATE_ONLY);
+                }
+                tunnelPanels.get(t).updateNameAndToolTip();
+            }
+        }
+    }
+
     /**
      * Checks if the tunnel result corresponding to this panel has any visible tunnels.
      *
@@ -103,7 +204,7 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
      */
     public boolean hasVisibleTunnels() {
         for (TunnelPanel tunnelPanel : tunnelPanels.values()) {
-            if (tunnelPanel.getVisibility()) {
+            if (tunnelPanel.getVisibleSwitch().getState()) {
                 return true;
             }
         }
@@ -113,7 +214,6 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
 //==============================================================================
 // NOT CLEANDED
 //==============================================================================
-    private RenderManager renderManager;
     /**
      * Related structure panel.
      */
@@ -125,11 +225,11 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
     /**
      * Channel panels.
      */
-    private Map<Tunnel, TunnelPanel> tunnelPanels;
+    private Map<Tunnel, TunnelPanel> tunnelPanels = new HashMap<>();
     /**
      * Map of currently active rendering types and related menu items.
      */
-    private Map<RenderingType, JMenuItem> tunnelRenderingMenuItems;
+    private Map<RenderingType, JMenuItem> tunnelRenderingMenuItems = new HashMap<>();
     /**
      * Folded flag.
      */
@@ -189,13 +289,11 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
     private final Icon graphOnIcon = new ImageIcon(getClass().getResource(GRAPH_ON_ICON_PATH));
 
     public TunnelResultPanel(Structure structure, TunnelResult tunnelResult, StructurePanel parent) {
-        tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-        renderManager = Lookup.getDefault().lookup(RenderManager.class);
-
+        // Sets the controled tunnel results and refreshes the title and tool tip.
         this.tunnelResult = tunnelResult;
         this.parentStructurePanel = parent;
-        tunnelPanels = new HashMap<>();
-        tunnelRenderingMenuItems = new HashMap<>();
+
+        /////////////////////////////////////////////////////////////////////////////
         folded = false;
 
         initComponents();
@@ -226,7 +324,6 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         }
 
         descriptionLabel.setText(probeRadius + clusteringThresh);
-        refreshToolTip();
 
         setColorSwitchColor(TunnelUtils.getColor(tunnelResult.getTunnels().get(0)));
 
@@ -235,7 +332,7 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         });
         unfoldTunnels(!folded);
 
-        visibleSwitch.setToolTipText("Hide tunnels");
+        visibleSwitch_OLD.setToolTipText("Hide tunnels");
         // right-click popup menu
         exportMenuItem = new JMenuItem("Export all tunnels");
         renameMenuItem = new JMenuItem("Rename...", new ImageIcon(getClass().getResource(RENAME_ICON_PATH)));
@@ -424,13 +521,6 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         popupMenu.add(statisticsMenuItem);
         popupMenu.addSeparator();
         popupMenu.add(removeMenuItem);
-
-        init();
-    }
-
-    private void init() {
-        tunnelController.addTunnelEventListener(this);
-        renderManager.addTunnelRenderingListener(this);
     }
 
     private void updateChannelRenderingType(boolean selected, TunnelRenderingType type) {
@@ -439,10 +529,6 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         } else {
             renderManager.deactivateTunnelRenderingType(tunnelResult.getTunnels(), type);
         }
-    }
-
-    private void refreshToolTip() {
-        wrapperPanel.setToolTipText(tunnelController.getToolTipText(tunnelResult));
     }
 
     public TunnelPanel getTunnelPanel(Tunnel tunnel) {
@@ -529,67 +615,24 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         }
     }
 
-    public void select() {
-        selected = true;
-        channelSetPanel.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
-        closeButton.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
-        tunnelController.addActiveTunnelResult(tunnelResult);
-        tunnelController.fireActiveTunnelSetsChanged();
-        for (TunnelPanel tp : tunnelPanels.values()) {
-            tp.toggleBorderHighlight(false);
-        }
-    }
-
-    public void deselect() {
-        selected = false;
-        channelSetPanel.setBackground(Color.MEDIUM_GRAY);
-        closeButton.setBackground(Color.MEDIUM_GRAY);
-        tunnelController.removeActiveTunnelResult(tunnelResult);
-        tunnelController.fireActiveTunnelSetsChanged();
-    }
-
-    public void refreshActiveTunnels() {
-        if (hasAllChannelsActive()) {
-            select();
-            // all channel panels are activated
-            for (TunnelPanel chp : tunnelPanels.values()) {
-                chp.setSelected(true);
-                chp.updateNameLabel();
-            }
-        } else {
-            deselect();
-            // all panels for currently active channels are activated
-            for (Tunnel t : tunnelResult.getTunnels()) {
-                if (tunnelPanels.get(t) == null) {
-                    continue;
-                }
-
-                if (tunnelController.isActive(t)) {
-                    tunnelPanels.get(t).setSelected(true);
-                } else {
-                    tunnelPanels.get(t).setSelected(false);
-                }
-                tunnelPanels.get(t).updateNameLabel();
-            }
-        }
-    }
-
-    /**
-     * Determines if all channels in the set are active.
-     *
-     * @return true if all channel set's channels are active, false otherwise
-     */
-    public boolean hasAllChannelsActive() {
-        boolean active = true;
-        for (Tunnel channel : tunnelResult.getTunnels()) {
-            if (!tunnelController.isActive(channel)) {
-                active = false;
-                break;
-            }
-        }
-        return active;
-    }
-
+//    public void select() {
+//        selected = true;
+//        channelSetPanel.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
+//        closeButton.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
+//        tunnelController.addActiveTunnelResult(tunnelResult);
+//        tunnelController.fireActiveTunnelSetsChanged();
+//        for (TunnelPanel tp : tunnelPanels.values()) {
+//            tp.toggleBorderHighlight(false);
+//        }
+//    }
+//
+//    public void deselect() {
+//        selected = false;
+//        channelSetPanel.setBackground(Color.MEDIUM_GRAY);
+//        closeButton.setBackground(Color.MEDIUM_GRAY);
+//        tunnelController.removeActiveTunnelResult(tunnelResult);
+//        tunnelController.fireActiveTunnelSetsChanged();
+//    }
     /**
      * Determines if channel set panel has all graphs enabled.
      *
@@ -673,32 +716,8 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         dialog.setVisible(true);
         if (dialog.getReturnStatus() == 1) {
             tunnelResult.setName(dialog.getText());
-            updateNameLabel();
+            refreshTitleAndToolTip();
         }
-    }
-
-    public void updateNameLabel() {
-        nameLabel.setText(tunnelResult.getName());
-        refreshToolTip();
-    }
-
-    @Override
-    public void tunnelRenderingTypesChanged() {
-        // no reaction
-    }
-
-    @Override
-    public void tunnelRenderingStarted() {
-//        if (!tunnelResult.getTunnels().isEmpty()) {
-//            channelRenderingEnabled(true);
-//        }
-    }
-
-    @Override
-    public void tunnelRenderingFinished() {
-//        if (tunnelResult.getTunnels().isEmpty()) {
-//            channelRenderingEnabled(false);
-//        }
     }
 
     private boolean updateChildGraphs(boolean visibility) {
@@ -791,7 +810,7 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         closeButton = new javax.swing.JButton();
         nameLabel = new javax.swing.JLabel();
         descriptionLabel = new javax.swing.JLabel();
-        visibleSwitch = new javax.swing.JLabel();
+        visibleSwitch_OLD = new javax.swing.JLabel();
         tunnelGraphSwitch = new javax.swing.JLabel();
         unfoldButton = new javax.swing.JButton();
         colorSwitch = new javax.swing.JPanel();
@@ -799,6 +818,7 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
 
         setBorder(javax.swing.BorderFactory.createEmptyBorder(1, 8, 1, 0));
         setRequestFocusEnabled(false);
+        setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
 
         wrapperPanel.setBackground(Color.LIGHT_GRAY);
         wrapperPanel.setBorder(javax.swing.BorderFactory.createLineBorder(Color.LIGHT_GRAY));
@@ -834,15 +854,15 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
         descriptionLabel.setText(org.openide.util.NbBundle.getMessage(TunnelResultPanel.class, "TunnelResultPanel.descriptionLabel.text")); // NOI18N
         descriptionLabel.setVerticalTextPosition(javax.swing.SwingConstants.BOTTOM);
 
-        visibleSwitch.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visible.png"))); // NOI18N
-        visibleSwitch.setText(org.openide.util.NbBundle.getMessage(TunnelResultPanel.class, "TunnelResultPanel.visibleSwitch.text")); // NOI18N
-        visibleSwitch.setToolTipText(org.openide.util.NbBundle.getMessage(TunnelResultPanel.class, "TunnelResultPanel.visibleSwitch.toolTipText")); // NOI18N
-        visibleSwitch.setMaximumSize(new java.awt.Dimension(18, 16));
-        visibleSwitch.setMinimumSize(new java.awt.Dimension(18, 16));
-        visibleSwitch.setPreferredSize(new java.awt.Dimension(18, 16));
-        visibleSwitch.addMouseListener(new java.awt.event.MouseAdapter() {
+        visibleSwitch_OLD.setIcon(new javax.swing.ImageIcon(getClass().getResource("/resources/visible.png"))); // NOI18N
+        visibleSwitch_OLD.setText(org.openide.util.NbBundle.getMessage(TunnelResultPanel.class, "TunnelResultPanel.visibleSwitch_OLD.text")); // NOI18N
+        visibleSwitch_OLD.setToolTipText(org.openide.util.NbBundle.getMessage(TunnelResultPanel.class, "TunnelResultPanel.visibleSwitch_OLD.toolTipText")); // NOI18N
+        visibleSwitch_OLD.setMaximumSize(new java.awt.Dimension(18, 16));
+        visibleSwitch_OLD.setMinimumSize(new java.awt.Dimension(18, 16));
+        visibleSwitch_OLD.setPreferredSize(new java.awt.Dimension(18, 16));
+        visibleSwitch_OLD.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
-                visibleSwitchMousePressed(evt);
+                visibleSwitch_OLDMousePressed(evt);
             }
         });
 
@@ -919,7 +939,7 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
                 .addGap(5, 5, 5)
                 .addComponent(tunnelGraphSwitch)
                 .addGap(3, 3, 3)
-                .addComponent(visibleSwitch, javax.swing.GroupLayout.PREFERRED_SIZE, 16, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(visibleSwitch_OLD, javax.swing.GroupLayout.PREFERRED_SIZE, 16, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(3, 3, 3)
                 .addComponent(closeButton, javax.swing.GroupLayout.PREFERRED_SIZE, 17, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(1, 1, 1))
@@ -930,7 +950,7 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
             .addGroup(channelSetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.CENTER)
                 .addComponent(closeButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addComponent(colorSwitch, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addComponent(visibleSwitch, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(visibleSwitch_OLD, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addComponent(visualizationButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addComponent(descriptionLabel)
                 .addComponent(tunnelGraphSwitch))
@@ -955,32 +975,32 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
 
     private void wrapperPanelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_wrapperPanelMousePressed
         // if left mouse button is pressed, channel set is selected/deselected
-        if (evt.getButton() == 1) {
-            if (!selected) {
-                if (evt.isControlDown()) {
-                    tunnelController.addActiveTunnels(tunnelResult);
-                } else if (evt.isShiftDown()) {
-                    List<TunnelResult> tunnelResultsToActivate = tunnelController.getTunnelsToActivate(tunnelResult);
-                    if (tunnelResultsToActivate != null) {
-                        for (TunnelResult res : tunnelResultsToActivate) {
-                            tunnelController.addActiveTunnels(res);
-                        }
-                    }
-                } else {
-                    tunnelController.setActiveTunnels(tunnelResult);
-                }
-                select();
-            } else {
-                if (parentStructurePanel.getSelectedChannelSetPanelsCount() > 1) {
-                    tunnelController.setActiveTunnels(tunnelResult);
-                } else {
-                    tunnelController.removeActiveTunnels(tunnelResult);
-                    deselect();
-                }
-            }
-        } else if (evt.getButton() == 3) {
-            popupMenu.show(this, evt.getX(), evt.getY());
-        }
+//        if (evt.getButton() == 1) {
+//            if (!selected) {
+//                if (evt.isControlDown()) {
+//                    tunnelController.addActiveTunnels(tunnelResult);
+//                } else if (evt.isShiftDown()) {
+//                    List<TunnelResult> tunnelResultsToActivate = tunnelController.getTunnelsToActivate(tunnelResult);
+//                    if (tunnelResultsToActivate != null) {
+//                        for (TunnelResult res : tunnelResultsToActivate) {
+//                            tunnelController.addActiveTunnels(res);
+//                        }
+//                    }
+//                } else {
+//                    tunnelController.setActiveTunnels(tunnelResult);
+//                }
+//                select();
+//            } else {
+//                if (parentStructurePanel.getSelectedChannelSetPanelsCount() > 1) {
+//                    tunnelController.setActiveTunnels(tunnelResult);
+//                } else {
+//                    tunnelController.removeActiveTunnels(tunnelResult);
+//                    deselect();
+//                }
+//            }
+//        } else if (evt.getButton() == 3) {
+//            popupMenu.show(this, evt.getX(), evt.getY());
+//        }
     }//GEN-LAST:event_wrapperPanelMousePressed
 
     private void settingsButtonActionPerformed(java.awt.event.ActionEvent evt) {
@@ -1111,17 +1131,17 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
 //        }
     }//GEN-LAST:event_tunnelGraphSwitchMouseClicked
 
-    private void visibleSwitchMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitchMousePressed
+    private void visibleSwitch_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visibleSwitch_OLDMousePressed
         if (evt.getButton() == 1) {
             renderManager.setRenderableTunnelResultVisible(tunnelResult, !hasVisibleTunnels());
-            updateVisibilityUI(!hasVisibleTunnels());
+            visibleSwitch.updateState(!hasVisibleTunnels());
         }
-    }//GEN-LAST:event_visibleSwitchMousePressed
+    }//GEN-LAST:event_visibleSwitch_OLDMousePressed
 
     private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
         // try to ask whether to remove
         boolean remove = GUIUtils.tryShowAskRemoveDialog(
-            "Do you really want to remove the tunnel computation result?");
+                "Do you really want to remove the tunnel computation result?");
         if (remove) {
             tunnelController.removeTunnelResult(getStructure(), tunnelResult);
         }
@@ -1135,34 +1155,14 @@ public class TunnelResultPanel extends VisibleDataControlPanel implements Colora
     private javax.swing.JLabel nameLabel;
     private javax.swing.JLabel tunnelGraphSwitch;
     private javax.swing.JButton unfoldButton;
-    private javax.swing.JLabel visibleSwitch;
+    private javax.swing.JLabel visibleSwitch_OLD;
     private javax.swing.JLabel visualizationButton;
     private javax.swing.JPanel wrapperPanel;
     // End of variables declaration//GEN-END:variables
 
     @Override
-    public void tunnelResultAdded(TunnelEvent e) {
-        // nothing
-    }
-
-    @Override
-    public void tunnelResultRemoved(TunnelEvent e) {
-        // nothing
-    }
-
-    @Override
-    public void tunnelRemoved(TunnelEvent e) {
-        // nothing
-    }
-
-    @Override
     public void activeTunnelsChanged(TunnelEvent e) {
-        updateNameLabel();
-    }
-
-    @Override
-    public void activeTunnelSetsChanged() {
-        // nothing
+        refreshTitleAndToolTip();
     }
 
     @Override
