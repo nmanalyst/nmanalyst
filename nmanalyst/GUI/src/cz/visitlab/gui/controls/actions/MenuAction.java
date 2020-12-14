@@ -12,7 +12,7 @@ import javax.swing.JLabel;
 import javax.swing.JPopupMenu;
 
 /**
- * The extension of a {@link ButtonAction} UI component that allows to display a pop-up menu when a user clicks on it.
+ * The extension of a {@link ButtonAction} UI component that allows to display a popup menu when a user clicks on it.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -22,7 +22,7 @@ public class MenuAction extends ButtonAction {
 // Variables
 //==============================================================================
     /**
-     * The pop-up menu that will be shown when user clicks on this UI component.
+     * The popup menu that will be shown when user clicks on this UI component.
      */
     private JPopupMenu menu = new JPopupMenu();
 

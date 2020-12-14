@@ -11,7 +11,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class ActivatableControlPanel<T> extends AbstractControlPanel {
+public abstract class ActivatableControlPanel extends AbstractControlPanel {
 
 //==============================================================================
 // Enums

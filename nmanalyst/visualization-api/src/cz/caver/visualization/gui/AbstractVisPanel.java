@@ -270,7 +270,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
     }
 
     /**
-     * Adds an optional menu items into the JFreeChart pop-up menu.
+     * Adds an optional menu items into the JFreeChart popup menu.
      */
     protected void createOptionalPopUpMenu() {
         // Creates a menu item for reseting the selections.
@@ -428,7 +428,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
     }
 
     /**
-     * Updates the data specific pop-up menu items.
+     * Updates the data specific popup menu items.
      */
     protected void updateDataSpecificMenuItems(double x, double y) {
         if (dataSpecificMenuItems != null) {

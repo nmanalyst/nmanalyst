@@ -26,6 +26,7 @@ import cz.caver.controller.settings.SettingsController;
 import cz.caver.gui.functions.Functions;
 import cz.caver.gui.structure.RemoveLigandsDialog;
 import cz.caver.gui.structure.algorithm.hydrogen.TitratableResiduesConfigurationDialog;
+import cz.caver.gui.tunnel.TunnelTopComponent;
 import cz.visitlab.gui.molecule.tunnel.TunnelResultPanel;
 import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
@@ -77,8 +78,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
      * The instance of selection controller.
      */
     private SelectionController selectionController;
-    
-   
     /**
      * The instance of filter manager.
      */
@@ -102,7 +101,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     /**
      * The map of currently available structure rendering types and related menu items.
      */
-    private Map<RenderingType, JMenuItem> activeStructureViewMenuItems = new HashMap<>();
+    private Map<RenderingType, JMenuItem> renderingMenuItems = new HashMap<>();
 
 //==============================================================================
 // AbstractControlPanel
@@ -258,20 +257,37 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     }
 
     /**
-     * Adds a new menu item allowing to change the visualization of the structure corresponding to this panel.
+     * Initialize a specified render menu item.
      *
-     * @param the TODO
+     * @param item  the item to initialize
+     * @param types the array of rendering types to bind with the specified item
+     *
+     * @throws IllegalArgumentException if the {@code types} is empty
      */
-    public void addStructureVisualizatonMenuItem(@NonNull MenuAction menu, @NonNull String text, @NonNull String iconPath, @NonNull StructureRenderingType... types) {
-        Assert.nonEmpty(text, "text");
-        Assert.nonEmpty(iconPath, "iconPath");
+    private void setUpRenderMenuItem(JCheckBoxMenuItem item, @NonNull StructureRenderingType... types) {
+        Assert.nonEmpty(types, "types");
 
-        JCheckBoxMenuItem item = menu.addCheckBoxMenuItem(text, new ImageIcon(this.getClass().getResource(iconPath)));
-        item.addActionListener((event) -> {
+        item.addActionListener(event -> {
             for (StructureRenderingType type : types) {
                 changeStructureRenderingType(structure, type, item.isSelected());
-                activeStructureViewMenuItems.put(type, item);
             }
+        });
+        for (StructureRenderingType type : types) {
+            renderingMenuItems.put(type, item);
+        }
+    }
+
+    /**
+     * Adds a new filter menu item that allows changing what should be rendered.
+     *
+     * @param menu the menu action where the item will be added
+     * @param text the text for the new menu item
+     * @param icon the path to the icon resource
+     */
+    protected void addFilterMenuItem(@NonNull String text, boolean selected, @NonNull AtomFilter filter, @NonNull JMenu menu) {
+        JCheckBoxMenuItem item = popupMenu.registerCheckBoxMenuItem(text, null, selected, menu);
+        item.addActionListener(event -> {
+            filterManager.setFilterEnabled(structure, filter, !item.isSelected());
         });
     }
 
@@ -279,7 +295,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 // Methods (UI Actions)
 //==============================================================================
     /**
-     * Invoked when a user clicks on the {@link #wrapperPanel} using left mouse button.
+     * Invoked when a user clicks on the {@link #wrapperPanel}.
      * <p>
      * When invoked the corresponding structure or all active structures if there are multiple will be locked/unlocked.
      */
@@ -295,7 +311,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     }
 
     /**
-     * Invoked when a user clicks on the {@link #symmetrySwitch} using left mouse button.
+     * Invoked when a user clicks on the {@link #symmetrySwitch}.
      * <p>
      * When invoked the symmetry of the corresponding structure will be updated.
      */
@@ -317,7 +333,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     }
 
     /**
-     * Invoked when a user clicks on the {@link #colorsButton} using left mouse button.
+     * Invoked when a user clicks on the {@link #colorsButton}.
      * <p>
      * When invoked the coloring panel will be activated and the structure corresponding to this panel will be selected.
      */
@@ -334,7 +350,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     }
 
     /**
-     * Invoked when a user clicks on the {@link #zoomButton} using left mouse button.
+     * Invoked when a user clicks on the {@link #zoomButton}.
      * <p>
      * When invoked the 3D view will zoom on the structure corresponding to this panel or all active structures if
      * multiple are selected.
@@ -347,6 +363,111 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         }
     }
 
+    /**
+     * Invoked when a user clicks on the 'Compute Tunnels...' menu item.
+     * <p>
+     * When invoked the {@link TunnelTopComponent} will be opened.
+     */
+    private void openTunnelTopComponent() {
+        TopComponent tc = WindowManager.getDefault().findTopComponent("TunnelTopComponent");
+        if (!tc.isOpened()) {
+            tc.open();
+        }
+        tc.requestActive();
+    }
+
+    /**
+     * Invoked when a user clicks on the 'Import Tunnels...' menu item.
+     * <p>
+     * When invoked the user will be presented with a possibility to select and import tunnels from hard disk.
+     */
+    private void importTunnels() {
+        String path;
+        if (configuration.getParameter("IMPORT_TUNNEL_DIR") == null) {
+            path = (String) configuration.getParameter("CAVER_HOME_DIR");
+            configuration.introduceParameter("IMPORT_TUNNEL_DIR", path);
+        } else {
+            path = (String) configuration.getParameter("IMPORT_TUNNEL_DIR");
+        }
+
+        JFileChooser chooser = new JFileChooser(path);
+        chooser.setMultiSelectionEnabled(true);
+
+        FileNameExtensionFilter pdbFilter = new FileNameExtensionFilter("PDB - protein databank file (*.pdb)", "pdb");
+        chooser.addChoosableFileFilter(pdbFilter);
+        FileNameExtensionFilter pyMolFilter = new FileNameExtensionFilter("PyMol - PyMol scripts (*.py)", "py");
+        chooser.addChoosableFileFilter(pyMolFilter);
+        FileNameExtensionFilter txtFilter = new FileNameExtensionFilter("TXT - text files (*.txt)", "txt");
+        chooser.addChoosableFileFilter(txtFilter);
+
+        chooser.setFileFilter(pdbFilter);
+
+        try {
+            if (chooser.showDialog(null, "Import") == JFileChooser.APPROVE_OPTION) {
+                Site site = new Site(structure, SiteSource.CUSTOM);
+                TunnelResult result = new TunnelResult(tunnelController.generateTunnelResultId(), site, new HashSet<>());
+                List<Tunnel> tunnels = TunnelImporter.importTunnels(chooser.getSelectedFiles(), structure);
+
+                for (Tunnel tunnel : tunnels) {
+                    result.addTunnel(tunnel);
+                }
+                tunnelController.addTunnelResult(structure, result, null);
+            }
+        } catch (NullPointerException exc) {
+            Exceptions.printStackTrace(exc);
+            JOptionPane.showMessageDialog(null, "Unexpected error: " + exc.toString(), "Error", JOptionPane.ERROR_MESSAGE);
+        } catch (Exception exc) {
+            JOptionPane.showMessageDialog(null, "Unexpected error: " + exc.toString(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
+
+        configuration.setParameter("IMPORT_TUNNEL_DIR", chooser.getCurrentDirectory().getAbsolutePath());
+    }
+
+    /**
+     * Invoked when a user clicks on the 'Import Caver 3 Outputs...' menu item.
+     * <p>
+     * When invoked the user will be presented with a possibility to select and import results from CAVER algorithm.
+     */
+    private void importCaver3Outputs() {
+        Functions.importCaver3Results(structure);
+    }
+
+    /**
+     * Invoked when a user clicks on the 'Compute Hydrogens' menu item.
+     * <p>
+     * When invoked the hydrogen atoms will be computed for the structure corresponding to this panel or all active
+     * structures if multiple are selected.
+     */
+    private void computeHydrogens() {
+        if (structureController.getActiveStructures().contains(structure)) {
+            Functions.computeHydrogens(structureController.getActiveStructures());
+        } else {
+            Functions.computeHydrogens(Collections.singleton(structure));
+        }
+    }
+
+    /**
+     * Invoked when a user clicks on the 'Configure Protonation of Titratable Residues...' menu item.
+     * <p>
+     * When invoked the {@link TitratableResiduesConfigurationDialog} will be displayed.
+     */
+    private void configureTitratableResidues() {
+        TitratableResiduesConfigurationDialog dialog = new TitratableResiduesConfigurationDialog(structure);
+        dialog.setVisible(true);
+        if (dialog.getReturnStatus() == TitratableResiduesConfigurationDialog.RET_OK) {
+            // je třeba vyvolat structurechanged event
+//          if (structureController.getActiveStructures().contains(structure)) {
+            // xjurc: protonation change is not supported for multiple structures
+//           Functions.computeHydrogens(structureController.getActiveStructures()/*, dialog*/);
+//          } else {
+            Functions.computeHydrogens(structure, dialog);
+//          }
+        }
+    }
+
+//==============================================================================
+// StructureRenderingListener
+//==============================================================================
 //==============================================================================
 // TO BE CLEANED
 //==============================================================================
@@ -363,14 +484,14 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     /**
      * Right-click popup menu.
      */
-    private JCheckBoxMenuItem labelsMenuItem;
+    //private JCheckBoxMenuItem labelsMenuItem;
     private JCheckBoxMenuItem gizmoMenuItem;
     private JMenuItem zoomMenuItem;
-    private JMenu hydrogensSubmenu;
+    //private JMenu hydrogensSubmenu;
     /**
      * A sub-menu for actions regarding tunnels.
      */
-    private JMenu tunnelsSubmenu;
+    //private JMenu tunnelsSubmenu;
     private JMenu exportSubmenu;
     private JMenu selectionSubmenu;
     private JMenu removeSubmenu;
@@ -403,16 +524,16 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     /**
      * Hydrogens sub-menu items.
      */
-    private JMenuItem hydrogenComputationMenuItem;
-    private JMenuItem titrableResiduesProtonationMenuItem;
+    //private JMenuItem hydrogenComputationMenuItem;
+    //private JMenuItem titrableResiduesProtonationMenuItem;
     private JMenuItem removeHydrogensMenuItem;
     private JMenuItem removeWaterResiduesMenuItem;
     /**
      * Tunnels sub-menu items.
      */
-    private JMenuItem computeTunnelsMenuItem;
-    private JMenuItem importTunnelsMenuItem;
-    private JMenuItem importCaver3OutputMenuItem;
+    //private JMenuItem computeTunnelsMenuItem;
+    // private JMenuItem importTunnelsMenuItem;
+    //private JMenuItem importCaver3OutputMenuItem;
     private JMenuItem removeTunnelsMenuItem;
     private JMenuItem removeLigandsMenuItem;
     /**
@@ -428,11 +549,11 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     /**
      * Show sub-menu items.
      */
-    private JMenu showSubmenu;
+    /*private JMenu showSubmenu;
     private JCheckBoxMenuItem showAminoAcidsItem;
     private JCheckBoxMenuItem showHydrogensItem;
     private JCheckBoxMenuItem showWatersItem;
-    private JCheckBoxMenuItem showLigandsItem;
+    private JCheckBoxMenuItem showLigandsItem;*/
     /**
      * Tools sub-menu items.
      */
@@ -446,7 +567,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 //    static final String CHANNEL_CENTERLINE_ICON_PATH = "/resources/channel_centerline.png";
 //    static final String CHANNEL_POINTS_ICON_PATH = "/resources/channel_points.png";
 //    static final String CHANNEL_SPHERES_ICON_PATH = "/resources/channel_spheres.png";
-    static final String COMPUTE_TUNNELS_ICON_PATH = "/resources/tunnel_computation.png";
 //    static final String CHANNEL_REDUCED_SURFACE_ICON_PATH = "/resources/channel_reduced_surface.png";
 //    static final String CHANNEL_SURFACE_ICON_PATH = "/resources/channel_surface.png";
 //    static final String CHANNEL_CLUSTERS_ICON_PATH = "/resources/tunnel_clusters.png";
@@ -466,11 +586,9 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
      * @param structure
      */
     public StructurePanel(StructureTopComponent parent, Structure structure) {
-
         // Initializes controllers.
         structureController = Lookup.getDefault().lookup(StructureController.class);
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
-        
         filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
         configuration = Lookup.getDefault().lookup(Configuration.class);
 
@@ -481,57 +599,117 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 
         // Adds listeners.
         structureController.addStructureListener(this);
+        renderManager.addStructureRenderingListener(this);
 
         // Locking
         lockSwitch = registerSwitchAction(this::lockedSwitchMousePressed,
-                "", "Unlock for zoom and rotation.", new ImageIcon(this.getClass().getResource("/resources/locked.png")),
-                "", "Lock for zoom and rotation.", new ImageIcon(this.getClass().getResource("/resources/unlocked.png")));
+                "", "Unlock for zoom and rotation.", getIcon("/resources/locked.png"),
+                "", "Lock for zoom and rotation.", getIcon("/resources/unlocked.png"));
         lockSwitch.updateState(false);
 
         // Symmetry
         boolean hasSymmetry = structure.getSymmetryCount() > 1;
         symmetrySwitch = registerSwitchAction(this::symmetrySwitchMousePressed,
-                "", "Disable Symmetry.", new ImageIcon(this.getClass().getResource("/resources/symmetry_on.png")),
-                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", new ImageIcon(this.getClass().getResource("/resources/symmetry_off.png"))
+                "", "Disable Symmetry.", getIcon("/resources/symmetry_on.png"),
+                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", getIcon("/resources/symmetry_off.png")
         );
         symmetrySwitch.updateState(hasSymmetry);
         symmetrySwitch.setEnabled(hasSymmetry);
 
         // Colors
-        registerButtonAction(this::colorsButtonMousePressed, "", "Configure Colors", new ImageIcon(getClass().getResource("/resources/colors.png")));
+        registerButtonAction(this::colorsButtonMousePressed, "", "Configure Colors", getIcon("/resources/colors.png"));
 
         // Visualizations
-        MenuAction visualizationMenu = registerMenuAction("", "Visualization", new ImageIcon(getClass().getResource("/resources/visualization.png")));
-        addStructureVisualizatonMenuItem(visualizationMenu, "Points", "/resources/structure_points.png",
+        MenuAction visualizationMenu = registerMenuAction("", "Visualization", getIcon("/resources/visualization.png"));
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Points", getIcon("/resources/structure_points.png")),
                 StructureRenderingType.STRUCTURE_POINTS);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Dots", "/resources/structure_dots.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Dots", getIcon("/resources/structure_dots.png")),
                 StructureRenderingType.STRUCTURE_DOTS);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Wireframe", "/resources/structure_lines.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Wireframe", getIcon("/resources/structure_lines.png")),
                 StructureRenderingType.STRUCTURE_LINES,
                 StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Alpha Trace", "/resources/structure_atrace.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Alpha Trace", getIcon("/resources/structure_atrace.png")),
                 StructureRenderingType.STRUCTURE_ATRACE);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Sticks", "/resources/structure_sticks.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Sticks", getIcon("/resources/structure_sticks.png")),
                 StructureRenderingType.STRUCTURE_STICKS_AO);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Balls & Sticks", "/resources/structure_bsticks.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Balls & Sticks", getIcon("/resources/structure_bsticks.png")),
                 StructureRenderingType.STRUCTURE_BSTICKS_AO,
                 StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Van der Waals Radii", "/resources/structure_vdw.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Van der Waals Radii", getIcon("/resources/structure_vdw.png")),
                 StructureRenderingType.STRUCTURE_VDW_AO,
                 StructureRenderingType.STRUCTURE_VDW_PATCH);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Cartoon", "/resources/structure_ss.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Cartoon", getIcon("/resources/structure_ss.png")),
                 StructureRenderingType.STRUCTURE_CARTOON);
-        addStructureVisualizatonMenuItem(visualizationMenu, "Surface", "/resources/structure_surface.png",
+        setUpRenderMenuItem(
+                visualizationMenu.addCheckBoxMenuItem("Surface", getIcon("/resources/structure_surface.png")),
                 StructureRenderingType.STRUCTURE_SURFACE);
 
         // Zoom
-        registerButtonAction(this::zoomButtonMousePressed, "", "Zoom", new ImageIcon(getClass().getResource("/resources/zoom.png")));
+        registerButtonAction(this::zoomButtonMousePressed, "", "Zoom", getIcon("/resources/zoom.png"));
+
+        // Popup menu (Show)
+        JMenu showMenu = popupMenu.registerMenu("Show");
+        addFilterMenuItem("Amino Acids", true, AtomFilter.AMINO_ACID, showMenu);
+        addFilterMenuItem("Hydrogens", true, AtomFilter.HYDROGEN, showMenu);
+        addFilterMenuItem("Waters", true, AtomFilter.WATER, showMenu);
+        addFilterMenuItem("Ligands", true, AtomFilter.LIGAND, showMenu);
+
+        // Popup menu (Show Labels)
+        setUpRenderMenuItem(
+                popupMenu.registerCheckBoxMenuItem("Show Labels", null, false, null),
+                StructureRenderingType.STRUCTURE_LABELS);
+
+        // Popup menu (Tunnel Computation)
+        popupMenu.addSeparator();
+        JMenu tunnelComputationMenu = popupMenu.registerMenu(
+                "Tunnel Computation",
+                () -> {
+                    // we do not want the item to be active when there is multiple stuctures selected
+                    return !isMultiplePanelsActive();
+                });
+        popupMenu.registerMenuItem(
+                this::openTunnelTopComponent,
+                "Compute Tunnels...",
+                getIcon("/resources/tunnel_computation.png"),
+                tunnelComputationMenu,
+                () -> {
+                    // we do not want the item to be active when there is multiple stuctures selected
+                    return !isMultiplePanelsActive();
+                });
+        popupMenu.registerMenuItem(
+                this::importTunnels, "Import Tunnels...", tunnelComputationMenu,
+                () -> {
+                    // we do not want the item to be active when there is multiple stuctures selected
+                    return !isMultiplePanelsActive();
+                });
+        popupMenu.registerMenuItem(
+                this::importCaver3Outputs, "Import Caver 3 Outputs...", tunnelComputationMenu,
+                () -> {
+                    // we do not want the item to be active when there is multiple stuctures selected
+                    return !isMultiplePanelsActive();
+                });
+
+        JMenu hydrogenComputationMenu = popupMenu.registerMenu("Hydrogen Computation");
+        popupMenu.registerMenuItem(this::computeHydrogens, "Compute Hydrogens", hydrogenComputationMenu);
+        popupMenu.registerMenuItem(
+                this::configureTitratableResidues, "Configure Protonation of Titratable Residues...", hydrogenComputationMenu,
+                () -> {
+                    // we do not want the item to be active when there is multiple stuctures selected
+                    return !isMultiplePanelsActive();
+                });
 
         // NOT CLEANED-------------------
         initComponents();
 
         // right-click popup menu
-        popupMenu = new JPopupMenu();
         aminoAcidsSelectionMenuItem = new JMenuItem("Amino Acids");
         backboneSelectionMenuItem = new JMenuItem("Backbone");
         benzensSelectionMenuItem = new JMenuItem("Benzens");
@@ -539,11 +717,11 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         ligandSelectionMenuItem = new JMenuItem("Ligands");
         donorsSelectionMenuItem = new JMenuItem("Donors");
         acceptorsSelectionMenuItem = new JMenuItem("Acceptors");
-        alignmentMenuItem = new JMenuItem("Align With...", new ImageIcon(this.getClass().getResource(ALIGNMENT_ICON_PATH)));
-        measurementMenuItem = new JMenuItem("Measure...", new ImageIcon(this.getClass().getResource(MEASUREMENT_ICON_PATH)));
-        propertiesMenuItem = new JMenuItem("Properties...", new ImageIcon(this.getClass().getResource(PROPERTIES_ICON_PATH)));
-        remarksMenuItem = new JMenuItem("View Remarks...", new ImageIcon(this.getClass().getResource(REMARKS_ICON_PATH)));
-        renameMenuItem = new JMenuItem("Rename...", new ImageIcon(this.getClass().getResource(RENAME_ICON_PATH)));
+        alignmentMenuItem = new JMenuItem("Align With...", getIcon(ALIGNMENT_ICON_PATH));
+        measurementMenuItem = new JMenuItem("Measure...", getIcon(MEASUREMENT_ICON_PATH));
+        propertiesMenuItem = new JMenuItem("Properties...", getIcon(PROPERTIES_ICON_PATH));
+        remarksMenuItem = new JMenuItem("View Remarks...", getIcon(REMARKS_ICON_PATH));
+        renameMenuItem = new JMenuItem("Rename...", getIcon(RENAME_ICON_PATH));
         // remove submenu
         selectionSubmenu = new JMenu("Select");
         removeSubmenu = new JMenu("Remove");
@@ -552,18 +730,15 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         removeWaterResiduesMenuItem = new JMenuItem("Waters");
         removeTunnelsMenuItem = new JMenuItem("All Tunnels");
         removeLigandsMenuItem = new JMenuItem("Ligands...");
-        labelsMenuItem = new JCheckBoxMenuItem("Show Labels");
+        //labelsMenuItem = new JCheckBoxMenuItem("Show Labels");
         gizmoMenuItem = new JCheckBoxMenuItem("Show Gizmo");
-        zoomMenuItem = new JMenuItem("Zoom to Structure", new ImageIcon(this.getClass().getResource(ZOOM_ICON_PATH)));
+        zoomMenuItem = new JMenuItem("Zoom to Structure", getIcon(ZOOM_ICON_PATH));
         // hydrogen computation submenu
-        hydrogensSubmenu = new JMenu("Hydrogen Computation");
-        hydrogenComputationMenuItem = new JMenuItem("Compute Hydrogens");
-        titrableResiduesProtonationMenuItem = new JMenuItem("Configure Protonation of Titratable Residues...");
         // tunnels computation submenu
-        tunnelsSubmenu = new JMenu("Tunnel Computation");
-        computeTunnelsMenuItem = new JMenuItem("Compute Tunnels...", new ImageIcon(this.getClass().getResource(COMPUTE_TUNNELS_ICON_PATH)));
-        importTunnelsMenuItem = new JMenuItem("Import Tunnels...");
-        importCaver3OutputMenuItem = new JMenuItem("Import Caver 3 Outputs...");
+        //tunnelsSubmenu = new JMenu("Tunnel Computation");
+        // computeTunnelsMenuItem = new JMenuItem("Compute Tunnels...", getIcon(COMPUTE_TUNNELS_ICON_PATH));
+        //importTunnelsMenuItem = new JMenuItem("Import Tunnels...");
+        //importCaver3OutputMenuItem = new JMenuItem("Import Caver 3 Outputs...");
         // export submenu
         exportSubmenu = new JMenu("Export");
         exportPDBMenuItem = new JMenuItem("Export to PDB...");
@@ -574,25 +749,21 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         exportTrajectoryToPDBMenuItem = new JMenuItem("Export Trajectory to PDB...");
         exportPositionsMenuItem = new JMenuItem("Export atom positions...");
         // show submenu
-        showSubmenu = new JMenu("Show");
-        showAminoAcidsItem = new JCheckBoxMenuItem("Amino Acids", true);
-        showHydrogensItem = new JCheckBoxMenuItem("Hydrogens", true);
-        showWatersItem = new JCheckBoxMenuItem("Waters", true);
-        showLigandsItem = new JCheckBoxMenuItem("Ligands", true);
+
         // tool submenu
         toolsSubMenu = new JMenu("Tools");
         refresResidueSequenceNumbers = new JMenuItem("Refresh Residue Sequence Numbers");
         // visualization popup menu
 
-//        channelDotsViewItem = new JCheckBoxMenuItem("Tunnel Points", new ImageIcon(this.getClass().getResource(CHANNEL_DOTS_ICON_PATH)));
-//        channelCenterlineViewItem = new JCheckBoxMenuItem("Tunnel Centerline", new ImageIcon(this.getClass().getResource(CHANNEL_CENTERLINE_ICON_PATH)));
-//        channelPointsViewItem = new JCheckBoxMenuItem("Tunnel Dots", new ImageIcon(this.getClass().getResource(CHANNEL_POINTS_ICON_PATH)));
-//        channelSpheresViewItem = new JCheckBoxMenuItem("Tunnel Spheres", new ImageIcon(this.getClass().getResource(CHANNEL_SPHERES_ICON_PATH)));
-//        //channelSubdivisionViewItem = new JCheckBoxMenuItem("Tunnel Surface", new ImageIcon(this.getClass().getResource(COMPUTE_TUNNELS_ICON_PATH)));
-//        channelReducedSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Reduced Surface", new ImageIcon(this.getClass().getResource(CHANNEL_REDUCED_SURFACE_ICON_PATH)));
-//        channelSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Detailed Surface", new ImageIcon(this.getClass().getResource(CHANNEL_SURFACE_ICON_PATH)));
-//        channelClustersViewItem = new JCheckBoxMenuItem("Tunnel Clusters (all snapshots in one)", new ImageIcon(this.getClass().getResource(CHANNEL_CLUSTERS_ICON_PATH)));
-//        //cavitiesViewItem = new JCheckBoxMenuItem("Cavities", new ImageIcon(this.getClass().getResource(CAVITIES_ICON_PATH)));
+//        channelDotsViewItem = new JCheckBoxMenuItem("Tunnel Points", getIcon(CHANNEL_DOTS_ICON_PATH)));
+//        channelCenterlineViewItem = new JCheckBoxMenuItem("Tunnel Centerline", getIcon(CHANNEL_CENTERLINE_ICON_PATH)));
+//        channelPointsViewItem = new JCheckBoxMenuItem("Tunnel Dots", getIcon(CHANNEL_POINTS_ICON_PATH)));
+//        channelSpheresViewItem = new JCheckBoxMenuItem("Tunnel Spheres", getIcon(CHANNEL_SPHERES_ICON_PATH)));
+//        //channelSubdivisionViewItem = new JCheckBoxMenuItem("Tunnel Surface", getIcon(COMPUTE_TUNNELS_ICON_PATH)));
+//        channelReducedSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Reduced Surface", getIcon(CHANNEL_REDUCED_SURFACE_ICON_PATH)));
+//        channelSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Detailed Surface", getIcon(CHANNEL_SURFACE_ICON_PATH)));
+//        channelClustersViewItem = new JCheckBoxMenuItem("Tunnel Clusters (all snapshots in one)", getIcon(CHANNEL_CLUSTERS_ICON_PATH)));
+//        //cavitiesViewItem = new JCheckBoxMenuItem("Cavities", getIcon(CAVITIES_ICON_PATH)));
         //channelRenderingEnabled(false);
 //        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_POINTS, structurePointsViewItem);
 //
@@ -612,9 +783,8 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 //
 //        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_SURFACE, structureSurfaceViewItem);
         // activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_CAVITIES, cavitiesViewItem);
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_LABELS, labelsMenuItem);
-
-        activeStructureViewMenuItems.put(StructureRenderingType.STRUCTURE_GIZMO, gizmoMenuItem);
+        //renderingMenuItems.put(StructureRenderingType.STRUCTURE_LABELS, labelsMenuItem);
+        renderingMenuItems.put(StructureRenderingType.STRUCTURE_GIZMO, gizmoMenuItem);
 //        activeChannelViewMenuItems.put(TunnelRenderingType.CHANNEL_DOTS, channelDotsViewItem);
 //        activeChannelViewMenuItems.put(TunnelRenderingType.CHANNEL_CENTERLINE, channelCenterlineViewItem);
 //        activeChannelViewMenuItems.put(TunnelRenderingType.CHANNEL_POINTS, channelPointsViewItem);
@@ -778,7 +948,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 ////                }
 //            }
 //        });
-        labelsMenuItem.addActionListener(
+        /*labelsMenuItem.addActionListener(
                 new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e
@@ -791,8 +961,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 //                }
             }
         }
-        );
-
+        );*/
         gizmoMenuItem.addActionListener(
                 new ActionListener() {
             @Override
@@ -903,49 +1072,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         }
         );
 
-        computeTunnelsMenuItem.addActionListener(
-                new ActionListener() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt
-            ) {
-                TopComponent tc = WindowManager.getDefault().findTopComponent("TunnelTopComponent");
-                if (!tc.isOpened()) {
-                    tc.open();
-                }
-                //((TunnelTopComponent) tc).setStructure(structure);
-                tc.requestActive();
-            }
-        }
-        );
-
-        importTunnelsMenuItem.addActionListener(
-                new ActionListener() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt
-            ) {
-                try {
-                    importTunnelsActionPerformed(evt);
-                } catch (Exception ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-            }
-        }
-        );
-
-        importCaver3OutputMenuItem.addActionListener(
-                new ActionListener() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt
-            ) {
-                try {
-                    importCaver3OutputActionPerformed(evt);
-                } catch (Exception ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-            }
-        }
-        );
-
         removeLigandsMenuItem.addActionListener(
                 new ActionListener() {
             @Override
@@ -995,20 +1121,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
                 }
                 //((MeasurementTopComponent) tc).setStructure(structure);
                 tc.requestActive();
-            }
-        }
-        );
-
-        hydrogenComputationMenuItem.addActionListener(
-                new ActionListener() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt
-            ) {
-                if (structureController.getActiveStructures().contains(structure)) {
-                    Functions.computeHydrogens(structureController.getActiveStructures());
-                } else {
-                    Functions.computeHydrogens(Collections.singleton(structure));
-                }
             }
         }
         );
@@ -1132,26 +1244,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
                     selectionController.selectWaters(structureController.getActiveStructures());
                 } else {
                     selectionController.selectWaters(Collections.singleton(structure));
-                }
-            }
-        }
-        );
-
-        titrableResiduesProtonationMenuItem.addActionListener(
-                new ActionListener() {
-            @Override
-            public void actionPerformed(java.awt.event.ActionEvent evt
-            ) {
-                TitratableResiduesConfigurationDialog dialog = new TitratableResiduesConfigurationDialog(structure);
-                dialog.setVisible(true);
-                if (dialog.getReturnStatus() == TitratableResiduesConfigurationDialog.RET_OK) {
-                    // je třeba vyvolat structurechanged event
-//                    if (structureController.getActiveStructures().contains(structure)) {
-                    // xjurc: protonation change is not supported for multiple structures
-//                        Functions.computeHydrogens(structureController.getActiveStructures()/*, dialog*/);
-//                    } else {
-                    Functions.computeHydrogens(structure, dialog);
-//                    }
                 }
             }
         }
@@ -1347,30 +1439,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         }
         );
 
-        showAminoAcidsItem.addActionListener(
-                (ActionEvent e) -> {
-                    filterManager.setFilterEnabled(structure, AtomFilter.AMINO_ACID, !showAminoAcidsItem.isSelected());
-                }
-        );
-
-        showHydrogensItem.addActionListener(
-                (ActionEvent e) -> {
-                    filterManager.setFilterEnabled(structure, AtomFilter.HYDROGEN, !showHydrogensItem.isSelected());
-                }
-        );
-
-        showWatersItem.addActionListener(
-                (ActionEvent e) -> {
-                    filterManager.setFilterEnabled(structure, AtomFilter.WATER, !showWatersItem.isSelected());
-                }
-        );
-
-        showLigandsItem.addActionListener(
-                (ActionEvent e) -> {
-                    filterManager.setFilterEnabled(structure, AtomFilter.LIGAND, !showLigandsItem.isSelected());
-                }
-        );
-
         refresResidueSequenceNumbers.addActionListener(
                 new ActionListener() {
             @Override
@@ -1427,35 +1495,12 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         //visualizationPopupMenu.addSeparator();
         //visualizationPopupMenu.add(cavitiesViewItem);
         //popupMenu.add(zoomMenuItem);
-        popupMenu.add(showSubmenu);
-
-        showSubmenu.add(showAminoAcidsItem);
-
-        showSubmenu.add(showHydrogensItem);
-
-        showSubmenu.add(showWatersItem);
-
-        showSubmenu.add(showLigandsItem);
-
-        popupMenu.add(labelsMenuItem);
+        //popupMenu.add(labelsMenuItem);
         //popupMenu.add(gizmoMenuItem);
-
-        popupMenu.addSeparator();
-
-        tunnelsSubmenu.add(computeTunnelsMenuItem);
-
-        tunnelsSubmenu.add(importTunnelsMenuItem);
-
-        tunnelsSubmenu.add(importCaver3OutputMenuItem);
-
-        popupMenu.add(tunnelsSubmenu);
-
-        hydrogensSubmenu.add(hydrogenComputationMenuItem);
-
-        hydrogensSubmenu.add(titrableResiduesProtonationMenuItem);
-
-        popupMenu.add(hydrogensSubmenu);
-
+        //  tunnelsSubmenu.add(computeTunnelsMenuItem);
+        // tunnelsSubmenu.add(importTunnelsMenuItem);
+        // tunnelsSubmenu.add(importCaver3OutputMenuItem);
+        // popupMenu.add(tunnelsSubmenu);
         popupMenu.add(alignmentMenuItem);
         //popupMenu.add(measurementMenuItem);
         //popupMenu.addSeparator();
@@ -1520,27 +1565,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         //popupMenu.add(toolsSubMenu);
         //toolsSubMenu.add(refresResidueSequenceNumbers);
 
-        popupMenu.addPopupMenuListener(
-                new PopupMenuListener() {
-            @Override
-            public void popupMenuWillBecomeVisible(PopupMenuEvent e
-            ) {
-                setPopUpMenu();
-            }
-
-            @Override
-            public void popupMenuWillBecomeInvisible(PopupMenuEvent e
-            ) {
-            }
-
-            @Override
-            public void popupMenuCanceled(PopupMenuEvent e
-            ) {
-            }
-        });
-
-        init();
-
         if (tunnelController.hasTunnels(structure)) {
             for (TunnelResult result : tunnelController.getTunnelResults(structure)) {
                 refreshTunnelSetPanels(result);
@@ -1549,6 +1573,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     }
 
     private void setPopUpMenu() {
+        // TODO TODO TODO
         List<Structure> structures = new ArrayList<>(structureController.getActiveStructures());
 
         if (structures.isEmpty()) {
@@ -1557,20 +1582,11 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 
         boolean multiple = structures.size() > 1;
 
-        this.titrableResiduesProtonationMenuItem.setEnabled(!multiple);
-        this.importCaver3OutputMenuItem.setEnabled(!multiple);
-        this.importTunnelsMenuItem.setEnabled(!multiple);
         this.alignmentMenuItem.setEnabled(!multiple);
         this.propertiesMenuItem.setEnabled(!multiple);
         this.renameMenuItem.setEnabled(!multiple);
-        this.computeTunnelsMenuItem.setEnabled(!multiple);
 
         this.exportTrajectoryToPDBMenuItem.setEnabled(!multiple && structures.get(0).isDynamic());
-    }
-
-    private void init() {
-        renderManager.addStructureRenderingListener(this);
-        //renderManager.addChannelRenderingEventListener(this);
     }
 
     private void changeStructureRenderingType(Structure structure, StructureRenderingType type, boolean selected) {
@@ -1674,52 +1690,11 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
      * @param evt an event responsible for this invocation
      */
     private void importTunnelsActionPerformed(java.awt.event.ActionEvent evt) {
-        Configuration configuration = Lookup.getDefault().lookup(Configuration.class
-        );
 
-        String path;
-        if (configuration.getParameter("IMPORT_TUNNEL_DIR") == null) {
-            path = (String) configuration.getParameter("CAVER_HOME_DIR");
-            configuration.introduceParameter("IMPORT_TUNNEL_DIR", path);
-        } else {
-            path = (String) configuration.getParameter("IMPORT_TUNNEL_DIR");
-        }
-
-        JFileChooser chooser = new JFileChooser(path);
-        chooser.setMultiSelectionEnabled(true);
-
-        FileNameExtensionFilter pdbFilter = new FileNameExtensionFilter("PDB - protein databank file (*.pdb)", "pdb");
-        chooser.addChoosableFileFilter(pdbFilter);
-        FileNameExtensionFilter pyMolFilter = new FileNameExtensionFilter("PyMol - PyMol scripts (*.py)", "py");
-        chooser.addChoosableFileFilter(pyMolFilter);
-        FileNameExtensionFilter txtFilter = new FileNameExtensionFilter("TXT - text files (*.txt)", "txt");
-        chooser.addChoosableFileFilter(txtFilter);
-
-        chooser.setFileFilter(pdbFilter);
-
-        try {
-            if (chooser.showDialog(null, "Import") == JFileChooser.APPROVE_OPTION) {
-                Site site = new Site(structure, SiteSource.CUSTOM);
-                TunnelResult result = new TunnelResult(tunnelController.generateTunnelResultId(), site, new HashSet<>());
-                List<Tunnel> tunnels = TunnelImporter.importTunnels(chooser.getSelectedFiles(), structure);
-
-                for (Tunnel tunnel : tunnels) {
-                    result.addTunnel(tunnel);
-                }
-                tunnelController.addTunnelResult(structure, result, null);
-            }
-        } catch (NullPointerException exc) {
-            Exceptions.printStackTrace(exc);
-            JOptionPane.showMessageDialog(null, "Unexpected error: " + exc.toString(), "Error", JOptionPane.ERROR_MESSAGE);
-        } catch (Exception exc) {
-            JOptionPane.showMessageDialog(null, "Unexpected error: " + exc.toString(), "Error", JOptionPane.ERROR_MESSAGE);
-        }
-
-        configuration.setParameter("IMPORT_TUNNEL_DIR", chooser.getCurrentDirectory().getAbsolutePath());
     }
 
     private void importCaver3OutputActionPerformed(java.awt.event.ActionEvent evt) {
-        Functions.importCaver3Results(structure);
+        ;
     }
 
     public void removeTunnelPanel(TunnelResult result, Tunnel tunnel) {
@@ -1737,32 +1712,42 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         repaint();
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the UI will be updated based on the rendering types that were activated.
+     */
     @Override
     public void structureRenderingTypeActivated(StructureRenderingEvent e) {
         if (e.getStructure() == null) {
             if (structureController.isActive(structure)) {
-                if (activeStructureViewMenuItems.containsKey(e.getRenderingType())) {
-                    activeStructureViewMenuItems.get(e.getRenderingType()).setSelected(true);
+                if (renderingMenuItems.containsKey(e.getRenderingType())) {
+                    renderingMenuItems.get(e.getRenderingType()).setSelected(true);
                 }
             }
         } else if (e.getStructure() == structure) {
-            if (activeStructureViewMenuItems.containsKey(e.getRenderingType())) {
-                activeStructureViewMenuItems.get(e.getRenderingType()).setSelected(true);
+            if (renderingMenuItems.containsKey(e.getRenderingType())) {
+                renderingMenuItems.get(e.getRenderingType()).setSelected(true);
             }
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the UI will be updated based on the rendering types that were deactivated.
+     */
     @Override
     public void structureRenderingTypeDeactivated(StructureRenderingEvent e) {
         if (e.getStructure() == null) {
             if (structureController.isActive(structure)) {
-                if (activeStructureViewMenuItems.containsKey(e.getRenderingType())) {
-                    activeStructureViewMenuItems.get(e.getRenderingType()).setSelected(false);
+                if (renderingMenuItems.containsKey(e.getRenderingType())) {
+                    renderingMenuItems.get(e.getRenderingType()).setSelected(false);
                 }
             }
         } else if (e.getStructure() == structure) {
-            if (activeStructureViewMenuItems.containsKey(e.getRenderingType())) {
-                activeStructureViewMenuItems.get(e.getRenderingType()).setSelected(false);
+            if (renderingMenuItems.containsKey(e.getRenderingType())) {
+                renderingMenuItems.get(e.getRenderingType()).setSelected(false);
             }
         }
     }
@@ -2068,8 +2053,8 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
                 renderManager.setRenderableStructureVisible(structure, !visibleSwitch.getState());
             }
             //            for (TunnelResult tr : tunnelResultPanels.keySet()) {
-                //                renderManager.setRenderableTunnelResultVisible(tr, !visible);
-                //            }
+            //                renderManager.setRenderableTunnelResultVisible(tr, !visible);
+            //            }
         }
     }//GEN-LAST:event_visibleSwitch_OLDMousePressed
 
@@ -2109,13 +2094,13 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 
     private void visualizationButton_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visualizationButton_OLDMousePressed
         //        if (evt.getButton() == MouseEvent.BUTTON1) {
-            //            visualizationPopupMenu.show(visualizationButton_OLD, evt.getX(), evt.getY());
-            //        }
+        //            visualizationPopupMenu.show(visualizationButton_OLD, evt.getX(), evt.getY());
+        //        }
     }//GEN-LAST:event_visualizationButton_OLDMousePressed
 
     private void zoomButton_OLDMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_zoomButton_OLDMousePressed
         if (structureController.getActiveStructures().size() > 1
-            && structureController.getActiveStructures().contains(structure)) {
+                && structureController.getActiveStructures().contains(structure)) {
             CenteringUtils.centerStructures(structureController.getActiveStructures());
         } else {
             CenteringUtils.center(structure);

@@ -1,7 +1,6 @@
 package cz.visitlab.gui.controls;
 
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
-import java.awt.event.MouseEvent;
 import javax.swing.ImageIcon;
 
 /**

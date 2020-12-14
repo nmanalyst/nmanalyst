@@ -1,8 +1,10 @@
 package cz.visitlab.gui.controls;
 
+import cz.visitlab.gui.controls.actions.AdvancedPopupMenu;
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
 import cz.visitlab.gui.controls.actions.ButtonAction;
 import com.caversoft.color.Color;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.gui.controls.actions.MenuAction;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -11,16 +13,22 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.function.Consumer;
+import java.util.Map;
+import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.GroupLayout;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import lombok.NonNull;
 
 /**
@@ -49,9 +57,9 @@ public abstract class AbstractControlPanel extends JPanel {
      */
     protected JPanel innerPanel = new JPanel();
     /**
-     * The pop-up menu.
+     * The popup menu.
      */
-    protected JPopupMenu popupMenu = new JPopupMenu();
+    protected AdvancedPopupMenu popupMenu = new AdvancedPopupMenu();
     /**
      * The label showing the name of the data.
      */
@@ -110,6 +118,7 @@ public abstract class AbstractControlPanel extends JPanel {
         innerPanel.add(nameLabel, gridBagConstraints);
 
         registerButtonAction(this::onPanelClosed, "", "Remove", new ImageIcon(getClass().getResource("/resources/close.png")));
+
     }
 
 //==============================================================================
@@ -151,7 +160,7 @@ public abstract class AbstractControlPanel extends JPanel {
     }
 
     /**
-     * Registers a new button what will show a pop-up menu and appends it to the list of controls on the right side of
+     * Registers a new button what will show a popup menu and appends it to the list of controls on the right side of
      * this panel.
      *
      * @param text    the text to be displayed by the button (can be {@code null})
@@ -187,6 +196,14 @@ public abstract class AbstractControlPanel extends JPanel {
     }
 
     /**
+     * A helper method that returns an icon for specified resource path.
+     */
+    protected ImageIcon getIcon(@NonNull String path) {
+        Assert.nonEmpty(path, "path");
+        return new ImageIcon(getClass().getResource(path));
+    }
+
+    /**
      * Refreshes the panel title and tool tip.
      *
      * @see #getTitle()
@@ -201,13 +218,25 @@ public abstract class AbstractControlPanel extends JPanel {
     /**
      * Invoked when a user clicks on the {@link #wrapperPanel}.
      * <p>
-     * When invoked a pop-up menu is shown, assuming the right mouse button was pressed.
+     * When invoked a popup menu is shown, assuming the right mouse button was pressed.
      */
     protected void wrapperPanelMousePressedMy(@NonNull MouseEvent evt) {
         if (evt.getButton() == MouseEvent.BUTTON3) {
             popupMenu.show(this, evt.getX(), evt.getY());
         }
     }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Returns the instance of the popup menu.
+     *
+     * @return the popup menu
+     */
+//    protected AdvancedPopupMenu getPopupMenu() {
+//        return popupMenu;
+//    }
 
 //==============================================================================
 // Abstract Methods

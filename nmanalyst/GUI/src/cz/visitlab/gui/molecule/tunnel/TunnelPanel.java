@@ -300,7 +300,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
      */
     private boolean graphOn;
     /**
-     * Pop-up menu.
+     * popup menu.
      */
     private JMenuItem renameMenuItem;
     private JMenuItem mergeMenuItem;
@@ -308,7 +308,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     private JMenuItem removeMenuItem;
     private JMenuItem exportMenuItem;
     /**
-     * Visualization pop-up menu.
+     * Visualization popup menu.
      */
     private JPopupMenu visualizationPopupMenu;
     private JCheckBoxMenuItem channelDotsViewItem;
@@ -696,7 +696,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     }
 
     /**
-     * Invoked when a user clicks on the export tunnel pop-up menu item. When invoked the method exports the tunnel to
+     * Invoked when a user clicks on the export tunnel popup menu item. When invoked the method exports the tunnel to
      * PDB.
      *
      * @param evt the event responsible for invocation of this method.
