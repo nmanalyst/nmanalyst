@@ -1,6 +1,5 @@
 package cz.visitlab.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.util.HashSet;
 import java.util.Set;
 import org.openide.util.*;
@@ -16,8 +15,9 @@ import lombok.NonNull;
  * <p>
  * Note that proper annotations have to be still defined in the extending class.
  *
+ * @param <T> the type of the controller that can automatically receive input from this component
+ *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
- * @param <T> the type of corresponding controller that can receive input from this component
  */
 public abstract class AbstractTopComponent<T extends AbstractController> extends TopComponent implements IGenericEventListener {
 
@@ -29,7 +29,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      */
     protected final T controller;
     /**
-     * The collection of toggle actions that controls this component and can receive a feedback from this top component.
+     * The collection of toggle actions that controls this component and can receive a feedback from it.
      */
     private final Set<AbstractToggleAction> toggleActions = new HashSet<>();
 
@@ -37,17 +37,16 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link AbstractTopComponent} with a given name. The corresponding controller is also
-     * initialized. Note that using this constructor the top component will not be automatically registered as listener
+     * Constructs a new {@link AbstractTopComponent} with a specified name and controller. The controller is identified
+     * by its class and it is automatically initialized. However, the top component will not be registered as a listener
      * to the controller.
      * <p>
      * Note that the controller has to support the Lookup API.
      * <p>
-     * The constructor internally calls
-     * {@link #AbstractTopComponent(java.lang.Class, java.lang.String, java.lang.String, boolean)} method with an empty
-     * tool tip text and false for registration flag.
+     * The constructor internally calls {@link #AbstractTopComponent(Class, String,String, boolean)} method with an
+     * empty tool tip text and false for registration flag.
      *
-     * @param controllerClass the class of a controller that is supposed to receive input from this top component
+     * @param controllerClass the class of a controller that will be linked to this top component
      * @param name            the name of this top component
      *
      * @throws IllegalArgumentException if the {@code name} is an empty string
@@ -58,14 +57,15 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
     }
 
     /**
-     * Constructs a new {@link AbstractTopComponent} with a given name and tool tip. The corresponding controller is
-     * also initialized.
+     * Constructs a new {@link AbstractTopComponent} with a specified name, tool tip, and controller. The controller is
+     * identified by its class and it is automatically initialized. The top component can be also optionally registered
+     * as a listener to this controller.
      * <p>
      * Note that the controller has to support the Lookup API.
      *
-     * @param controllerClass  the class of a controller that is supposed to receive input from this top component
+     * @param controllerClass  the class of a controller that will be linked to this top component
      * @param name             the name of this top component
-     * @param toolTipText      the toolTip for this top component
+     * @param toolTipText      the tool tip for this top component
      * @param registerListener if {@code true} this component will be registered as listener to the controller
      *
      * @throws IllegalArgumentException if the {@code name} is an empty string
@@ -73,7 +73,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      */
     public AbstractTopComponent(@NonNull Class<? extends T> controllerClass, @NonNull String name, String toolTipText, boolean registerListener) {
         setName(Assert.nonEmpty(name, "name"));
-        setDisplayName(Assert.nonEmpty(name, "name")); // JB: not sure why this is now needed - maybe it has something to do with me using NetBeans 11.0
+        //setDisplayName(Assert.nonEmpty(name, "name")); // JB: this messes up other components where we use only setName
         if (toolTipText == null || toolTipText.isEmpty()) {
             setToolTipText(name);
         } else {
@@ -96,7 +96,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
     /**
      * Registers a new toggle action to receive a feedback from this top component.
      *
-     * @param action The new toggle action to be registered.
+     * @param action the new toggle action to be registered
      */
     public void registerToggleAction(@NonNull AbstractToggleAction action) {
         toggleActions.add(action);
@@ -149,27 +149,4 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
     //public void readProperties(java.util.Properties properties) {
     //   String version = properties.getProperty("version");
     //}
-    /**
-     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
-     * content of this method is always regenerated by the Form Editor.
-     */
-    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
-    private void initComponents() {
-
-        setMaximumSize(new java.awt.Dimension(360, 2147483647));
-
-        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
-        this.setLayout(layout);
-        layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 559, Short.MAX_VALUE)
-        );
-        layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 359, Short.MAX_VALUE)
-        );
-    }// </editor-fold>//GEN-END:initComponents
-
-    // Variables declaration - do not modify//GEN-BEGIN:variables
-    // End of variables declaration//GEN-END:variables
 }

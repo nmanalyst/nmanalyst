@@ -23,9 +23,14 @@ public abstract class VisibilityControlPanel extends ActivatableControlPanel {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link MolecularDataControlPanel}.
+     * Constructs a new {@link VisibilityControlPanel} with specified settings.
+     *
+     * @param active the flag determining if this panel is active
+     * @param height the requested height of the panel
      */
-    public VisibilityControlPanel() {
+    public VisibilityControlPanel(boolean active, int height) {
+        super(active, height);
+
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));
         ImageIcon invisibleIcon = new ImageIcon(this.getClass().getResource("/resources/invisible.png"));
         visibleSwitch = registerSwitchAction(this::visibleSwitchMousePressed, "", "Hide", visibleIcon, "", "Show", invisibleIcon);

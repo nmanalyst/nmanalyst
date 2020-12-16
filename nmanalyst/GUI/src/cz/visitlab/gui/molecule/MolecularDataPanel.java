@@ -32,10 +32,12 @@ public abstract class MolecularDataPanel extends VisibilityControlPanel {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link MolecularDataPanel}.
+     * Constructs a new {@link MolecularDataPanel} with specified settings.
+     *
+     * @param height the requested height of the panel
      */
-    public MolecularDataPanel() {
-
+    public MolecularDataPanel(int height) {
+        super(false, height);
     }
 
 }

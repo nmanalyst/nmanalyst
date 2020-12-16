@@ -42,7 +42,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-@ConvertAsProperties(dtd = "-//cz.caver.gui.structure//Structure//EN", autostore = false)
+//@ConvertAsProperties(dtd = "-//cz.caver.gui.structure//Structure//EN", autostore = false)
 @TopComponent.Description(preferredID = StructureTopComponent.UNIQUE_ID, iconBase = "resources/structure.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 @TopComponent.Registration(mode = "manager", openAtStartup = true, position = 10)
 @ActionID(category = "Window", id = StructureTopComponent.UNIQUE_ID)
@@ -56,7 +56,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
     /**
      * The unique ID under which this top component is registered in the window manager.
      */
-    public final static String UNIQUE_ID = "cz_visitlab_gui_structure_StructureTopComponent";
+    public final static String UNIQUE_ID = "cz_visitlab_gui_molecule_structure_StructureTopComponent";
     /**
      * The human friendly name of this top component.
      */
@@ -85,7 +85,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
      * Constructs a new {@link StructureTopComponent}.
      */
     public StructureTopComponent() {
-        super(StructureController.class, DISPLAY_NAME, "Manages loaded structures", true);
+        super(StructureController.class, DISPLAY_NAME, "Manages loaded structures", false);
 
         initComponents();
         setMinimumSize(new Dimension(320, 20));
@@ -628,13 +628,13 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
 //==============================================================================
 // Deprecated Code
 //==============================================================================
-    void writeProperties(java.util.Properties p) {
-        // better to version settings since initial version as advocated at
-        // http://wiki.apidesign.org/wiki/PropertyFiles
-        p.setProperty("version", "1.0");
-    }
-
-    void readProperties(java.util.Properties p) {
-        String version = p.getProperty("version");
-    }
+//    void writeProperties(java.util.Properties p) {
+//        // better to version settings since initial version as advocated at
+//        // http://wiki.apidesign.org/wiki/PropertyFiles
+//        p.setProperty("version", "1.0");
+//    }
+//
+//    void readProperties(java.util.Properties p) {
+//        String version = p.getProperty("version");
+//    }
 }

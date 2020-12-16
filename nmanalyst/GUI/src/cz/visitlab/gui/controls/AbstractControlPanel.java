@@ -13,22 +13,14 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.Map;
-import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.GroupLayout;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
-import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JMenu;
-import javax.swing.JMenuItem;
 import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
-import javax.swing.event.PopupMenuEvent;
-import javax.swing.event.PopupMenuListener;
 import lombok.NonNull;
 
 /**
@@ -51,27 +43,33 @@ public abstract class AbstractControlPanel extends JPanel {
     /**
      * The outer wrapper panel spanning the whole data panel which is used show a border.
      */
-    protected JPanel wrapperPanel = new JPanel();
+    protected final JPanel wrapperPanel = new JPanel();
     /**
      * The inner wrapper panel spanning the whole data panel with all registered components.
      */
-    protected JPanel innerPanel = new JPanel();
+    protected final JPanel innerPanel = new JPanel();
     /**
      * The popup menu.
      */
-    protected AdvancedPopupMenu popupMenu = new AdvancedPopupMenu();
+    protected final AdvancedPopupMenu popupMenu = new AdvancedPopupMenu();
+    /**
+     * The close button.
+     */
+    protected final ButtonAction closeButton;
     /**
      * The label showing the name of the data.
      */
-    protected JLabel nameLabel = new JLabel();
+    protected final JLabel nameLabel = new JLabel();
 
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
      * Constructs a new {@link AbstractDataPanel}.
+     *
+     * @param height the requested height of the panel
      */
-    public AbstractControlPanel() {
+    public AbstractControlPanel(int height) {
         setBackground(Color.white);
         setBorder(BorderFactory.createEmptyBorder(0, 0, 2, 0));
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -92,7 +90,7 @@ public abstract class AbstractControlPanel extends JPanel {
         );
         wrapperPanelLayout.setVerticalGroup(
                 wrapperPanelLayout.createParallelGroup(GroupLayout.Alignment.LEADING)
-                        .addComponent(innerPanel, GroupLayout.PREFERRED_SIZE, GroupLayout.DEFAULT_SIZE, GroupLayout.PREFERRED_SIZE)
+                        .addComponent(innerPanel, GroupLayout.PREFERRED_SIZE, height, GroupLayout.PREFERRED_SIZE)
         );
         add(wrapperPanel);
 
@@ -117,8 +115,7 @@ public abstract class AbstractControlPanel extends JPanel {
 
         innerPanel.add(nameLabel, gridBagConstraints);
 
-        registerButtonAction(this::onPanelClosed, "", "Remove", new ImageIcon(getClass().getResource("/resources/close.png")));
-
+        closeButton = registerButtonAction(this::onPanelClosed, "", "Remove", getIcon("/resources/close.png"));
     }
 
 //==============================================================================
@@ -237,7 +234,6 @@ public abstract class AbstractControlPanel extends JPanel {
 //    protected AdvancedPopupMenu getPopupMenu() {
 //        return popupMenu;
 //    }
-
 //==============================================================================
 // Abstract Methods
 //==============================================================================

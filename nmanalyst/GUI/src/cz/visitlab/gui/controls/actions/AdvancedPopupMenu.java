@@ -1,6 +1,5 @@
 package cz.visitlab.gui.controls.actions;
 
-import cz.visitlab.core.assertion.Assert;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -34,7 +33,7 @@ public class AdvancedPopupMenu extends JPopupMenu {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link AdvancePopupMenu}.
+     * Constructs a new {@link AdvancedPopupMenu}.
      */
     public AdvancedPopupMenu() {
         // Prepares the popup menu listeners that will automatically activate and deactivate the menu items.
@@ -106,14 +105,118 @@ public class AdvancedPopupMenu extends JPopupMenu {
     }
 
     /**
-     * Creates and registers a new menu.
+     * Creates and registers a new menu item.
      *
-     * @param text the text for the menu (can be {@code null})
+     * @param text      the text for the menu item (can be {@code null})
+     * @param icon      the icon for the menu item (can be {@code null})
+     * @param menu      the menu where the items should be placed (can be {@code null})
+     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
+     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
      *
      * @return the created menu
      */
-    public JMenu registerMenu(String text) {
-        return registerMenu(text, null);
+    public JMenuItem registerMenuItem(String text, Icon icon, JMenu menu, Runnable action, Supplier<Boolean> activator) {
+        JMenuItem item = new JMenuItem(text, icon);
+        registerMenuItem(item, action, menu, activator);
+        return item;
+    }
+
+    /**
+     * Creates and registers a new menu item.
+     *
+     * @param text      the text for the menu item (can be {@code null})
+     * @param icon      the icon for the menu item (can be {@code null})
+     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
+     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JMenuItem registerMenuItem(String text, Icon icon, Runnable action, Supplier<Boolean> activator) {
+        return registerMenuItem(text, icon, null, action, activator);
+    }
+
+    /**
+     * Creates and registers a new menu item.
+     *
+     * @param text   the text for the menu item (can be {@code null})
+     * @param menu   the menu where the items should be placed (can be {@code null})
+     * @param action the action that will be invoked when a user clicks on the item (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JMenuItem registerMenuItem(String text, JMenu menu, Runnable action) {
+        return registerMenuItem(text, null, menu, action, null);
+    }
+
+    /**
+     * Creates and registers a new menu item.
+     *
+     * @param text   the text for the menu item (can be {@code null})
+     * @param icon   the icon for the menu item (can be {@code null})
+     * @param action the action that will be invoked when a user clicks on the item (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JMenuItem registerMenuItem(String text, Icon icon, Runnable action) {
+        return registerMenuItem(text, icon, null, action, null);
+    }
+
+    /**
+     * Creates and registers a new menu item.
+     *
+     * @param text      the text for the menu item (can be {@code null})
+     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
+     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JMenuItem registerMenuItem(String text, Runnable action, Supplier<Boolean> activator) {
+        return registerMenuItem(text, null, null, action, activator);
+    }
+
+    /**
+     * Creates and registers a new menu item.
+     *
+     *
+     * @param text      the text for the menu item (can be {@code null})
+     * @param menu      the menu where the items should be placed (can be {@code null})
+     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
+     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JMenuItem registerMenuItem(String text, JMenu menu, Runnable action, Supplier<Boolean> activator) {
+        return registerMenuItem(text, null, menu, action, activator);
+    }
+
+    /**
+     * Creates and registers a new menu item.
+     *
+     * @param text   the text for the menu item (can be {@code null})
+     * @param icon   the icon for the menu item (can be {@code null})
+     * @param menu   the menu where the items should be placed (can be {@code null})
+     * @param action the action that will be invoked when a user clicks on the item (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JMenuItem registerMenuItem(String text, Icon icon, JMenu menu, Runnable action) {
+        return registerMenuItem(text, icon, menu, action, null);
+    }
+
+    /**
+     * Creates and registers a new checkbox menu item.
+     *
+     * @param text     the text for the menu item (can be {@code null})
+     * @param icon     the icon for the menu item (can be {@code null})
+     * @param selected the selected state of the checkbox menu item
+     * @param menu     the menu where the items should be placed (can be {@code null})
+     *
+     * @return the created menu item
+     */
+    public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, Icon icon, boolean selected, JMenu menu) {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon, selected);
+        registerMenuItem(item, null, menu, null);
+        return item;
     }
 
     /**
@@ -131,78 +234,14 @@ public class AdvancedPopupMenu extends JPopupMenu {
     }
 
     /**
-     * Creates and registers a new menu item.
+     * Creates and registers a new menu.
      *
-     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
-     * @param text      the text for the menu item (can be {@code null})
-     * @param icon      the icon for the menu item (can be {@code null})
-     * @param menu      the menu where the items should be placed (can be {@code null})
-     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
+     * @param text the text for the menu (can be {@code null})
      *
      * @return the created menu
      */
-    public JMenuItem registerMenuItem(Runnable action, String text, Icon icon, JMenu menu, Supplier<Boolean> activator) {
-        JMenuItem item = new JMenuItem(text, icon);
-        registerMenuItem(item, action, menu, activator);
-        return item;
-    }
-
-    /**
-     * Creates and registers a new menu item.
-     *
-     * @param action the action that will be invoked when a user clicks on the item (can be {@code null})
-     * @param text   the text for the menu item (can be {@code null})
-     * @param menu   the menu where the items should be placed (can be {@code null})
-     *
-     * @return the created menu
-     */
-    public JMenuItem registerMenuItem(Runnable action, String text, JMenu menu) {
-        return registerMenuItem(action, text, null, menu, null);
-    }
-
-    /**
-     * Creates and registers a new menu item.
-     *
-     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
-     * @param text      the text for the menu item (can be {@code null})
-     * @param icon      the icon for the menu item (can be {@code null})
-     * @param menu      the menu where the items should be placed (can be {@code null})
-     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
-     *
-     * @return the created menu
-     */
-    public JMenuItem registerMenuItem(Runnable action, String text, JMenu menu, Supplier<Boolean> activator) {
-        return registerMenuItem(action, text, null, menu, activator);
-    }
-
-    /**
-     * Creates and registers a new menu item.
-     *
-     * @param action the action that will be invoked when a user clicks on the item (can be {@code null})
-     * @param text   the text for the menu item (can be {@code null})
-     * @param icon   the icon for the menu item (can be {@code null})
-     * @param menu   the menu where the items should be placed (can be {@code null})
-     *
-     * @return the created menu
-     */
-    public JMenuItem registerMenuItem(Runnable action, String text, Icon icon, JMenu menu) {
-        return registerMenuItem(action, text, icon, menu, null);
-    }
-
-    /**
-     * Creates and registers a new checkbox menu item.
-     *
-     * @param text     the text for the menu item (can be {@code null})
-     * @param icon     the icon for the menu item (can be {@code null})
-     * @param selected the selected state of the checkbox menu item
-     * @param menu     the menu where the items should be placed (can be {@code null})
-     *
-     * @return the created menu
-     */
-    public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, Icon icon, boolean selected, JMenu menu) {
-        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon, selected);
-        registerMenuItem(item, null, menu, null);
-        return item;
+    public JMenu registerMenu(String text) {
+        return registerMenu(text, null);
     }
 
 }

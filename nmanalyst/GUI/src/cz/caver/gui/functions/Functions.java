@@ -67,6 +67,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EventListener;
 import java.util.HashSet;
@@ -101,25 +102,24 @@ import org.openide.windows.WindowManager;
 /**
  * Providing common tasks.
  * <p>
- * TODO common executor
- * TODO introduce task API
- * 
+ * TODO common executor TODO introduce task API
+ *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public final class Functions {
 
     private static final Log log = new Log(Functions.class);
-    
+
     private static final int TRAJECTORY_VISUALIZATION_LIMIT = 100;
-    
+
     private static StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private static SiteController siteController = Lookup.getDefault().lookup(SiteController.class);
     private static RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     private static Set<Structure> DSSPComputingStructures = new HashSet<>();
-    
+
     private static RequestProcessor rp = new RequestProcessor("CA-GUI-Tasks", 1, true);
     private static RequestProcessor.Task task = null;
-    
+
     public static void openPDBStructure3dm(final Map<String, List<String>> rawData) {
         final PDBStructureLoader3DM pdbsl = Lookup.getDefault().lookup(PDBStructureLoader3DM.class);
         final List<Structure> structures = new ArrayList<>();
@@ -153,7 +153,7 @@ public final class Functions {
             StatusDisplayer.getDefault().setStatusText("Structure file loading finished.");
             ph.finish();
         });
-        
+
         // start the task
         task.schedule(0);
     }
@@ -182,7 +182,7 @@ public final class Functions {
             ph.start();
             try {
                 TunnelResult tmpResult = tunnelController.computePores(structure, sites, computedTunnels.getId(), params, pdbCode);
-                
+
                 if (tmpResult.getTunnelCount() == 0) {
                     NotifyDescriptor d = new NotifyDescriptor.Message("No tunnel was found! Try different settings.", NotifyDescriptor.INFORMATION_MESSAGE);
                     DialogDisplayer.getDefault().notify(d);
@@ -211,11 +211,11 @@ public final class Functions {
                 if (computedTunnels.getTunnelCount() > 0) {
                     tunnelController.addTunnelResult(structure, computedTunnels, params);
                 }
-                
+
                 PoreDetectionTopComponent ctc = (PoreDetectionTopComponent) WindowManager.getDefault().findTopComponent("MoreSitesPoreDetectionTopComponent");
                 ctc.setGUIState(true);
             });
-            
+
             ph.finish();
             StatusDisplayer.getDefault().setStatusText("Pore computation for structure " + structure + " finished successfully.");
         });
@@ -227,19 +227,19 @@ public final class Functions {
     /**
      * Performs channel computation on a single structure frame.
      *
-     * @param params CAVER 3 parameters
+     * @param params         CAVER 3 parameters
      * @param openStatistics whether to open statistics window
      */
     public static void computeStaticTunnels(Caver3Params params, boolean openStatistics) {
         computeStaticTunnels(params, openStatistics, null);
     }
-    
+
     /**
      * Performs channel computation on a single structure frame.
      *
-     * @param params CAVER 3 parameters
+     * @param params         CAVER 3 parameters
      * @param openStatistics whether to open statistics window
-     * @param listener listener
+     * @param listener       listener
      */
     public static void computeStaticTunnels(Caver3Params params, boolean openStatistics, Listener listener) {
         TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
@@ -248,10 +248,10 @@ public final class Functions {
 
         TunnelResult tunnels = new TunnelResult(tunnelController.generateTunnelResultId(),
                 siteController.getCurrentSite(), tunnelController.getIncludedResidueTypes());
-        
+
         // message for progress handle is determined
         String message = "Computing tunnels for " + structure + "...";
-        
+
         // progress handle for task is created
         ProgressHandle ph = ProgressHandleFactory.createHandle(message);
 
@@ -261,7 +261,7 @@ public final class Functions {
             try {
                 CaverResult cr = tunnelController.computeTunnels(structure, tunnels.getId(), params);
                 TunnelResult tr = cr.getTunnelResult();
-                
+
                 if (tr.getTunnelCount() == 0) {
                     NotifyDescriptor d = new NotifyDescriptor.Message("No tunnel was found! Try different settings.", NotifyDescriptor.INFORMATION_MESSAGE);
                     DialogDisplayer.getDefault().notify(d);
@@ -289,20 +289,20 @@ public final class Functions {
             ph.finish();
             StatusDisplayer.getDefault()
                     .setStatusText("Tunnel computation for structure " + structure + " finished successfully.");
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 if (tunnels.getTunnelCount() > 0) {
                     tunnelController.addTunnelResult(structure, tunnels, params);
                 }
-                
+
                 TunnelTopComponent ttc = (TunnelTopComponent) WindowManager.getDefault()
                         .findTopComponent(TunnelTopComponent.ID);
-                
+
                 if (!structureController.getActiveStructures().isEmpty()) {
                     ttc.setGUIEnabled(true);
                 }
             });
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 if (openStatistics) {
                     StatisticsTopComponent statistics = (StatisticsTopComponent) WindowManager.getDefault()
@@ -315,14 +315,14 @@ public final class Functions {
                         // addStatisticsPanel is called by handler after the tunnel result is added
                     }
                 }
-                
+
                 // re-enable structure removing
                 StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
                         .findTopComponent(StructureTopComponent.UNIQUE_ID);
                 if (stc != null) {
                     stc.getStructurePanel(structure).setCloseEnabled(true);
                 }
-                
+
                 // notify listener
                 // TODO use Promise instead of listener
                 if (listener != null) {
@@ -338,23 +338,23 @@ public final class Functions {
     /**
      * Performs computation on the dynamic structure.
      *
-     * @param params CAVER 3 parameters
+     * @param params         CAVER 3 parameters
      * @param openStatistics whether to open statistics window
      */
     public static void computeDynamicTunnels(Caver3Params params, boolean openStatistics) {
         computeDynamicTunnels(params, openStatistics, null);
     }
-    
+
     /**
      * Performs computation on the dynamic structure.
      *
-     * @param params CAVER 3 parameters
+     * @param params         CAVER 3 parameters
      * @param openStatistics whether to open statistics window
-     * @param listener listener
+     * @param listener       listener
      */
     public static void computeDynamicTunnels(Caver3Params params, boolean openStatistics, Listener listener) {
         TunnelController tc = Lookup.getDefault().lookup(TunnelController.class);
-        
+
         // structure for tunnel computation
         Structure structure = structureController.getFirstActiveStructure();
 
@@ -365,7 +365,7 @@ public final class Functions {
         for (int i = startFrame; i <= endFrame; i += params.getSparsity()) {
             frames.add(i - 1);
         }
-        
+
         // check frames to compute
         if (frames.isEmpty()) {
             TunnelDialogsHelper.noSnapshotsFound(startFrame, endFrame);
@@ -375,7 +375,7 @@ public final class Functions {
             ttc.setGUIEnabled(true);
             return;
         }
-        
+
         TunnelResult tunnels = new TunnelResult(
                 tc.generateTunnelResultId(),
                 siteController.getCurrentSite(),
@@ -383,7 +383,7 @@ public final class Functions {
 
         MutableBoolean surrounding = new MutableBoolean(false);
         boolean trajectoryPdb = frames.size() <= TRAJECTORY_VISUALIZATION_LIMIT;
-        
+
         // message for progress handle is determined
         String message = "Computing tunnels for " + structure.getName() + "...";
         ProgressHandle ph = ProgressHandleFactory.createHandle(message);
@@ -394,7 +394,7 @@ public final class Functions {
             try {
                 CaverResult cr = tc.computeDynamicTunnels(structure, tunnels.getId(), frames, params, trajectoryPdb);
                 TunnelResult tr = cr.getTunnelResult();
-                
+
                 if (tr.getTunnelCount() == 0) {
                     NotifyDescriptor d = new NotifyDescriptor.Message("No tunnel was found! Try different settings.", NotifyDescriptor.INFORMATION_MESSAGE);
                     DialogDisplayer.getDefault().notify(d);
@@ -425,17 +425,17 @@ public final class Functions {
             ph.finish();
             StatusDisplayer.getDefault()
                     .setStatusText("Tunnel computation for structure " + structure.getName() + " finished successfully.");
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 if (tunnels.getTunnelCount() > 0) {
                     tc.addTunnelResult(structure, tunnels, params);
                 }
-                
+
                 TunnelTopComponent ttc = (TunnelTopComponent) WindowManager.getDefault()
                         .findTopComponent(TunnelTopComponent.ID);
                 ttc.setGUIEnabled(true);
             });
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 if (openStatistics) {
                     StatisticsTopComponent statistics = (StatisticsTopComponent) WindowManager.getDefault()
@@ -448,46 +448,46 @@ public final class Functions {
                         // addStatisticsPanel is called by handler after the tunnel result is added
                     }
                 }
-                
+
                 // re-enable structure removing
                 StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
                         .findTopComponent(StructureTopComponent.UNIQUE_ID);
                 if (stc != null) {
                     stc.getStructurePanel(structure).setCloseEnabled(true);
                 }
-                
+
                 // notify listener
                 if (listener != null) {
                     listener.functionFinished();
                 }
             });
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 if (surrounding.isFalse()) {
                     // surrounding residues not computed yet
                     // ask whether to compute surrouding residues now or later
                     int tunnelCount = tunnels.getTunnels().stream()
                             .mapToInt(tun -> tun.getTunnelSnapshotCount()).sum();
-                    
+
                     String surroundingMessage = "There are " + tunnelCount + " detected tunnels. "
                             + "Are you sure you want to compute the surrounding residues? It may take few minutes.";
-                    
+
                     if (Dialogs.showYesNoConfirmDialog(surroundingMessage, "Tunnel Computation")) {
                         StatisticsFunctions.computeBottlenecks(structure, tunnels);
                     }
                 }
-                
+
                 if (params.getSaveVisualization() && !trajectoryPdb) {
                     // trajectory PDB not save yet
                     // estimate trajectory size
                     PDBStructureExporter pdbse = new PDBStructureExporter();
                     long frameSize = pdbse.exportData(structure.getAtoms(), 0).length();
                     long trajectorySizeMB = frames.size() * frameSize / 1024 / 1024;
-                    
+
                     // ask whether to compute multimodel visualization PDB
                     String trajectoryMessage = "<html>The multimodel trajectory PDB for PyMOL visualization would take approximately "
                             + trajectorySizeMB + " MB.<br>Are you sure you want to create it? It may take few minutes.";
-                    
+
                     if (Dialogs.showYesNoConfirmDialog(trajectoryMessage, "Tunnel Computation")) {
                         writeTrajectoryVisualizationPdb(tunnels.getComputationDirectory(), structure, frames);
                     }
@@ -534,7 +534,6 @@ public final class Functions {
 //        // start task
 //        task.schedule(0);
 //    }
-
     private static void writeTrajectoryVisualizationPdb(File caverOutDir, Structure structure, List<Integer> frames) {
         // message for progress handle is determined
         String message = "Writing trajectory visualization PDB for " + structure.getName() + "...";
@@ -549,21 +548,21 @@ public final class Functions {
                 ErrorManager.getDefault().notify("Failed to write trajectory PDB for " + structure.getName(), ex);
             }
         });
-        
+
         task.addTaskListener(t -> {
             ph.finish();
         });
-        
+
         // start task
         task.schedule(0);
     }
-    
+
     /**
      * Removes hydrogen atoms from the structure.
      *
      * @param structures
      */
-    public static void removeHydrogenAtoms(Set<Structure> structures) {
+    public static void removeHydrogenAtoms(Collection<Structure> structures) {
         if (structures.isEmpty()) {
             return;
         }
@@ -572,7 +571,7 @@ public final class Functions {
             String message = String.format("Removing hydrogens from %s ...", s);
             final ProgressHandle ph = ProgressHandleFactory.createHandle(message);
             final List<StructureElement> removedAtoms = new ArrayList<>();
-            
+
             Runnable r = () -> {
                 ph.start();
                 structureController.lockStructureWrite(s);
@@ -591,12 +590,12 @@ public final class Functions {
                     RenderingRefresher.requestRefresh();
                 });
             });
-            
+
             task.schedule(0);
         }
     }
 
-    public static void removeWaterResidues(Set<Structure> structures) {
+    public static void removeWaterResidues(Collection<Structure> structures) {
         removeWaterResidues(structures, null);
     }
 
@@ -604,17 +603,17 @@ public final class Functions {
      * Removes hydrogen atoms from the structure.
      *
      * @param structures structures
-     * @param listener listener
+     * @param listener   listener
      */
-    public static void removeWaterResidues(Set<Structure> structures, final Listener listener) {
+    public static void removeWaterResidues(Collection<Structure> structures, final Listener listener) {
         if (structures.isEmpty()) {
             return;
         }
-        
+
         for (Structure s : structures) {
             String message = String.format("Removing water residues from %s ...", s);
             final ProgressHandle ph = ProgressHandleFactory.createHandle(message);
-            
+
             Callable<List<Residue>> c = () -> {
                 ph.start();
                 structureController.lockStructureWrite(s);
@@ -626,7 +625,7 @@ public final class Functions {
             };
 
             FutureTask<List<Residue>> future = new FutureTask<>(c);
-            
+
             task = rp.create(future);
             task.addTaskListener((Task t) -> {
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -642,7 +641,7 @@ public final class Functions {
                     }
                 });
             });
-            
+
             task.schedule(0);
         }
     }
@@ -656,7 +655,7 @@ public final class Functions {
     public static void removeLigands(final Structure structure, final Set<String> includedResidueTypes) {
         String message = String.format("Removing ligands from %s ...", structure.getName());
         final ProgressHandle ph = ProgressHandleFactory.createHandle(message);
-        
+
         Callable<List<Residue>> c = () -> {
             ph.start();
             structureController.lockStructureWrite(structure);
@@ -668,7 +667,7 @@ public final class Functions {
         };
 
         FutureTask<List<Residue>> future = new FutureTask<>(c);
-        
+
         task = rp.create(future);
         task.addTaskListener((Task t) -> {
             WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -681,7 +680,7 @@ public final class Functions {
                 RenderingRefresher.requestRefresh();
             });
         });
-        
+
         task.schedule(0);
     }
 
@@ -690,9 +689,8 @@ public final class Functions {
      *
      * @param structures
      */
-    public static void computeHydrogens(Set<Structure> structures) {
-        ComputeHydrogensDialog chd =
-                new ComputeHydrogensDialog(WindowManager.getDefault().getMainWindow());
+    public static void computeHydrogens(Collection<Structure> structures) {
+        ComputeHydrogensDialog chd = new ComputeHydrogensDialog(WindowManager.getDefault().getMainWindow());
         chd.setMultipleStructures(structures.size() > 1);
 
         boolean yesToAll = false;
@@ -718,7 +716,7 @@ public final class Functions {
                 included.add(s);
             }
         }
-        
+
         if (included.isEmpty()) {
             return;
         }
@@ -734,7 +732,7 @@ public final class Functions {
 
         Runnable r = () -> {
             ph.start();
-            
+
             for (Structure s : included) {
                 if (s.isHydrogenPresent()) {
                     // remove present hydrogens
@@ -745,7 +743,7 @@ public final class Functions {
                     } finally {
                         structureController.unlockStructureWrite(s);
                     }
-                    
+
                     // notify hydrogens removal
                     try {
                         // invokeAndWait is on purpose here:
@@ -760,7 +758,7 @@ public final class Functions {
                         log.error(ex.getTargetException());
                     }
                 }
-                
+
                 // compute hydrogens
                 HydrogenComputation hc = new HydrogenComputation();
                 structureController.lockStructureWrite(s);
@@ -769,7 +767,7 @@ public final class Functions {
                 } finally {
                     structureController.unlockStructureWrite(s);
                 }
-                
+
                 // notify hydrogens addition
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                     // present element types are refreshed
@@ -778,7 +776,7 @@ public final class Functions {
                     RenderingRefresher.requestRefresh();
                 });
             }
-            
+
             ph.finish();
         };
 
@@ -787,11 +785,11 @@ public final class Functions {
     }
 
     /**
-     * Computes hydrogens and adds them to the structure. The method enables to
-     * change protonation of residues in the structure.
-     * 
+     * Computes hydrogens and adds them to the structure. The method enables to change protonation of residues in the
+     * structure.
+     *
      * @param structure
-     * @param titratableDialog 
+     * @param titratableDialog
      */
     public static void computeHydrogens(Structure structure, TitratableResiduesConfigurationDialog titratableDialog) {
         // change residue protonation
@@ -809,32 +807,32 @@ public final class Functions {
                 structureController.unlockStructureWrite(structure);
             }
         }
-        
+
         computeHydrogens(Collections.singleton(structure));
     }
-    
+
     /**
      * Performs structure alignment computation on given structures.
      *
      * @param alignment an alignment algorithm
-     * @param atc reference to {@link AlignmentTopComponent} or null
+     * @param atc       reference to {@link AlignmentTopComponent} or null
      */
     public static void computeSequenceAlignment(final AlignmentBase alignment, final AlignmentTopComponent atc) {
         final Structure s1 = alignment.getStructure1();
         final Structure s2 = alignment.getStructure2();
-        
+
         final ProgressHandle ph = ProgressHandleFactory.createHandle(
                 "Computing structure alignment between " + s1.getName() + " and " + s2.getName() + "...");
-        
+
         Runnable r = () -> {
             ph.start();
-            
+
             structureController.lockStructureWrite(s1);
             structureController.lockStructureWrite(s2);
             try {
                 s1.getSequenceGaps().clear();
                 s2.getSequenceGaps().clear();
-                
+
                 alignment.load();
                 alignment.align();
                 //alignment.printAlignment();
@@ -848,30 +846,30 @@ public final class Functions {
                 structureController.unlockStructureWrite(s2);
             }
         };
-        
+
         // create the computation task
         task = rp.create(r);
         task.addTaskListener((Task t) -> {
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 ph.finish();
-                
+
                 if (atc != null) {
                     // output of score
                     int score = alignment.getAlignment().getScore();
                     DecimalFormat df = new DecimalFormat("#.##");
                     atc.setComputedScore(df.format(score));
                 }
-                
+
                 structureController.updateStructure(s1);
                 structureController.updateStructure(s2);
-                
+
                 // TODO add updateStructureXXX method to structure controller
                 // TODO probably remove
                 structureController.fireStructureOrderChangedEvent(Arrays.asList(s1, s2));
-                
+
                 StatusDisplayer.getDefault().setStatusText(
                         "Alignment computation for structures " + s1.getName()
-                                + " and " + s2.getName() + " finished successfully.");
+                        + " and " + s2.getName() + " finished successfully.");
             });
         });
 
@@ -880,32 +878,31 @@ public final class Functions {
     }
 
     /**
-     * Performs structure alignment computation on given structures. Aligns
-     * structure {@code s2} to {@code s1}.
+     * Performs structure alignment computation on given structures. Aligns structure {@code s2} to {@code s1}.
      *
-     * @param s1 first structure
-     * @param s2 second structure
+     * @param s1  first structure
+     * @param s2  second structure
      * @param atc reference to {@link AlignmentTopComponent} or null
      */
     public static void computeStructureAlignment(final Structure s1, final Structure s2, final AlignmentTopComponent atc) {
         final CombinatorialExtensions ce = Lookup.getDefault().lookup(CombinatorialExtensions.class);
-        
+
         final ProgressHandle ph = ProgressHandleFactory.createHandle(
                 "Computing structure alignment between " + s1.getName() + " and " + s2.getName() + "...");
-        
+
         Callable<StructureAlignment> c = () -> {
             ph.start();
-            
+
             Vector3f[] coords1;
             Vector3f[] coords2;
-            
+
             structureController.lockStructureRead(s1);
             structureController.lockStructureRead(s2);
             try {
                 // get C-alpha coordinates of the two selected structures
                 List<Atom> c1 = s1.getCAlphaAtoms();
                 List<Atom> c2 = s2.getCAlphaAtoms();
-                
+
                 // save their coordinates
                 Point3f p = new Point3f();
                 coords1 = new Vector3f[c1.size()];
@@ -920,13 +917,13 @@ public final class Functions {
                 structureController.unlockStructureRead(s1);
                 structureController.unlockStructureRead(s2);
             }
-            
+
             // get the alignment
             return ce.align(coords1, coords2);
         };
-        
+
         final FutureTask<StructureAlignment> future = new FutureTask<>(c);
-        
+
         // create the computation task
         task = rp.create(future);
         task.addTaskListener((Task t) -> {
@@ -948,7 +945,7 @@ public final class Functions {
                     log.error(ex);
                 }
                 StatusDisplayer.getDefault().setStatusText("Alignment computation for structures "
-                            + s1.getName() + " and " + s2.getName() + " finished successfully.");
+                        + s1.getName() + " and " + s2.getName() + " finished successfully.");
             });
         });
 
@@ -957,10 +954,10 @@ public final class Functions {
     }
 
     /**
-     * Converts binding site of the structure {@code from} given by
-     * {@code position} for the structure {@code to}. The conversion is
-     * performed by aligning the structures ({@see CombinatorialExtensions}) and
-     * transforming the {@code position} to the coordinate frame of {@code to}.
+     * Converts binding site of the structure {@code from} given by {@code position} for the structure {@code to}. The
+     * conversion is performed by aligning the structures ({
+     *
+     * @see CombinatorialExtensions}) and transforming the {@code position} to the coordinate frame of {@code to}.
      *
      * @param to
      * @param from
@@ -970,23 +967,23 @@ public final class Functions {
     public static void convertSite(final Structure to, final Structure from, final Vector3f position, boolean align) {
         final CombinatorialExtensions ce = Lookup.getDefault().lookup(CombinatorialExtensions.class);
         final SiteController sc = Lookup.getDefault().lookup(SiteController.class);
-        
+
         final ProgressHandle ph = ProgressHandleFactory.createHandle(
                 "Converting binding site of " + from.getName() + " for " + to.getName() + "...");
-        
+
         Callable<StructureAlignment> c = () -> {
             ph.start();
-            
+
             Vector3f[] coords1;
             Vector3f[] coords2;
-            
+
             structureController.lockStructureRead(to);
             structureController.lockStructureRead(from);
             try {
                 // get c-alpha coordinates of the two selected structures
                 List<Atom> c1 = from.getCAlphaAtoms();
                 List<Atom> c2 = to.getCAlphaAtoms();
-                
+
                 // save their coordinates
                 Point3f p = new Point3f();
                 coords1 = new Vector3f[c1.size()];
@@ -1001,19 +998,19 @@ public final class Functions {
                 structureController.unlockStructureRead(to);
                 structureController.unlockStructureRead(from);
             }
-            
+
             // compute the alignment
             return ce.align(coords1, coords2);
         };
-        
+
         FutureTask<StructureAlignment> future = new FutureTask<>(c);
-        
+
         // create the computation task
         task = rp.create(future);
         task.addTaskListener((Task t) -> {
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 ph.finish();
-                
+
                 StructureAlignment sa;
                 try {
                     sa = future.get();
@@ -1023,29 +1020,29 @@ public final class Functions {
                     log.error(ex);
                     return;
                 }
-                
+
                 if (align) {
                     // align molecules
                     renderManager.applyAlignment(sa.getTranslationA(), sa.getTranslationB(),
                             sa.getRotationMatrix(), from, to);
                 }
-                
+
                 Matrix4f identity = new Matrix4f();
                 identity.setIdentity();
                 Matrix4f fromTransformation = getAlignmentTransformation(sa.getTranslationA(), identity);
                 Matrix4f toTransformation = getAlignmentTransformation(sa.getTranslationB(), sa.getRotationMatrix());
                 toTransformation.invert();
-                
+
                 Point3f toPosition = new Point3f(position);
                 fromTransformation.transform(toPosition);
                 toTransformation.transform(toPosition);
-                
+
                 Site site = new Site(to, SiteSource.CUSTOM);
                 site.setPosition(new Vector3f(toPosition));
-                
+
                 sc.addSite(to, site);
                 sc.setLastUsedSite(to, site);
-                
+
                 JOptionPane.showMessageDialog(null, "Converted binding site for structure "
                         + to.getName() + " stored as " + site + ".");
             });
@@ -1054,7 +1051,7 @@ public final class Functions {
         // start the task
         task.schedule(0);
     }
-    
+
     private static Matrix4f getAlignmentTransformation(Vector3f translation, Matrix4f rotation) {
         // handle possible improper rotation
         Matrix3f rotScale = new Matrix3f();
@@ -1067,21 +1064,21 @@ public final class Functions {
         Matrix4f invRotation = new Matrix4f(rotation);
         invRotation.setRotationScale(rotScale);
         invRotation.transpose(); // invert
-        
+
         Matrix4f centeringTranslation = new Matrix4f();
         centeringTranslation.setIdentity();
         centeringTranslation.setTranslation(translation);
-        
+
         Matrix4f transformation = new Matrix4f();
         transformation.set(invRotation);
         transformation.mul(centeringTranslation);
-        
+
         return transformation;
     }
-    
+
     /**
      * Exports dynamic structures as a series of PDBs.
-     * 
+     *
      * @param structures
      * @param outputDir
      */
@@ -1089,10 +1086,10 @@ public final class Functions {
         for (final Structure structure : structures) {
             String message = String.format("Exporting %s to PDB ...", structure);
             final ProgressHandle ph = ProgressHandleFactory.createHandle(message);
-            
+
             Runnable r = () -> {
                 ph.start();
-                
+
                 structureController.lockStructureRead(structure);
                 try {
                     for (int s = 0; s < structure.getSnapshotCount(); s++) {
@@ -1107,7 +1104,7 @@ public final class Functions {
                     structureController.unlockStructureRead(structure);
                 }
             };
-            
+
             // create the computation task
             task = rp.create(r);
             task.addTaskListener((Task t) -> {
@@ -1130,10 +1127,10 @@ public final class Functions {
         for (Structure s : structures) {
             String message = String.format("Exporting %s to PDB ...", s);
             ProgressHandle ph = ProgressHandleFactory.createHandle(message);
-        
+
             Runnable r = () -> {
                 ph.start();
-                
+
                 structureController.lockStructureRead(s);
                 try {
                     File file = outputFile;
@@ -1151,7 +1148,7 @@ public final class Functions {
                     structureController.unlockStructureRead(s);
                 }
             };
-            
+
             // create the computation task
             task = rp.create(r);
             task.addTaskListener((Task t) -> {
@@ -1165,20 +1162,20 @@ public final class Functions {
     }
 
     /**
-     * Imports tunnels previously computed using CAVER 3. The user is asked to
-     * provide a results directory using a dialog.
-     * 
+     * Imports tunnels previously computed using CAVER 3. The user is asked to provide a results directory using a
+     * dialog.
+     *
      * @param structure a structure for which to import the tunnels
      */
     public static void importCaver3Results(Structure structure) {
         final String CAVER_IMPORT_DIR = "CAVER_IMPORT_DIR";
-        
+
         String caverHome = (String) Configuration.getDefault().getParameter("CAVER_HOME_DIR");
-        
+
         // TODO keep preferences along with the action
         Preferences p = NbPreferences.forModule(Functions.class);
         String importDir = p.get(CAVER_IMPORT_DIR, caverHome);
-        
+
         JFileChooser fc = new JFileChooser(importDir);
         fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
 
@@ -1190,7 +1187,6 @@ public final class Functions {
 //                fc.setSelectedFile(outputDir);
 //            }
 //        }
-
         int code = fc.showDialog(null, "Select Caver 3 Output Directory");
         if (code == JFileChooser.APPROVE_OPTION) {
             File selectedDir = fc.getSelectedFile();
@@ -1199,44 +1195,44 @@ public final class Functions {
                 JOptionPane.showMessageDialog(null, String.format("The selected directory \"%s\" is not a proper Caver3 output directory!", selectedDir.getAbsolutePath()), "Wrong input directory", JOptionPane.ERROR_MESSAGE);
                 return;
             }
-            
+
             // keep last import directory
             p.put(CAVER_IMPORT_DIR, selectedDir.getParent());
 
             importCaver3Results(structure, selectedDir);
         }
     }
-    
+
     /**
      * Imports tunnels previously computed using CAVER 3.
-     * 
-     * @param structure a structure for which to import the tunnels
+     *
+     * @param structure  a structure for which to import the tunnels
      * @param resultsDir CAVER 3 computation output directory
      */
     public static void importCaver3Results(Structure structure, File resultsDir) {
         TunnelController tc = Lookup.getDefault().lookup(TunnelController.class);
-        
+
         ProgressHandle ph = ProgressHandleFactory.createHandle("Loading CAVER 3 results...");
 
         // computation task is created
         FutureTask<TunnelResult> ft = new FutureTask<>(() -> {
             ph.start();
-            
+
             structureController.lockStructureWrite(structure);
             try {
                 // create a binding site
                 SiteController sc = Lookup.getDefault().lookup(SiteController.class);
                 Site site = new Site(structure, SiteSource.CUSTOM);
-                
+
                 // create a tunnel result
                 TunnelResult tr = new TunnelResult(tc.generateTunnelResultId(), site, new HashSet<>());
                 tr.setComputationDirectory(resultsDir);
-                
+
                 // reload tunnels using CAVER 3
                 Caver3 c3 = new Caver3();
                 //c3.reload(structure.getStructure(), selectedDir, result);
                 c3.reload(structure, resultsDir, tr, 1, structure.getSnapshotCount() + 1); // BufferedAtomPositions.BUFFER_SIZE);
-                
+
                 File config = new File(resultsDir, "config.txt");
                 if (config.exists()) {
                     tr.setCaver3ConfigData(Caver3.getFileContent(config));
@@ -1246,7 +1242,7 @@ public final class Functions {
                         tr.setCaver3ConfigData(Caver3.getFileContent(externalConfig));
                     }
                 }
-                
+
                 return tr;
             } finally {
                 structureController.unlockStructureWrite(structure);
@@ -1285,7 +1281,7 @@ public final class Functions {
                     }
                     return;
                 }
-                
+
                 if (tr.getTunnelCount() == 0) {
                     TunnelDialogsHelper.noTunnelsFound();
                     StatusDisplayer.getDefault().setStatusText("No results loaded.");
@@ -1293,9 +1289,8 @@ public final class Functions {
                     tc.addTunnelResult(structure, tr, null);
                     StatusDisplayer.getDefault().setStatusText("Loading of results finished successfully.");
                 }
-                
-                StatisticsTopComponent stc = (StatisticsTopComponent)
-                        WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
+
+                StatisticsTopComponent stc = (StatisticsTopComponent) WindowManager.getDefault().findTopComponent(StatisticsTopComponent.ID);
                 if (stc != null) {
                     if (!stc.isOpened()) {
                         stc.open();
@@ -1303,7 +1298,7 @@ public final class Functions {
                     stc.requestActive();
                 }
             });
-            
+
             ph.finish();
         });
 
@@ -1320,7 +1315,7 @@ public final class Functions {
 
     /**
      * Creates a structure from the given selection.
-     * 
+     *
      * @param selection
      */
     public static void createStructureFromSelection(GlobalSelection selection) {
@@ -1329,13 +1324,13 @@ public final class Functions {
         // computation task is created
         task = rp.create(() -> {
             ph.start();
-            
+
             // get only those structures that are part of selection
             Set<Structure> structures = selection.getStructureSelections().entrySet().stream()
                     .filter(e -> !e.getValue().isEmpty())
                     .map(e -> e.getKey())
                     .collect(Collectors.toSet());
-            
+
             // export selection to PDB format
             Vector3f centeringTranslation;
             Matrix4f rotation;
@@ -1348,7 +1343,7 @@ public final class Functions {
                 // obtain raw data from selection - the same as if a structure is
                 // stored somewhere on the hard-drive but now we store into the memory
                 List<Atom> atoms = new ArrayList<>(selection.getAtoms());
-                
+
                 if (structures.size() == 1) {
                     // get structure transformations
                     Structure s = structures.iterator().next();
@@ -1374,63 +1369,63 @@ public final class Functions {
                     structureController.unlockStructureRead(s);
                 }
             }
-            
+
             // loads structure from raw data
             try (PDBReader r = new PDBReader(new StringReader(pdb))) {
                 List<Structure> created = r.readStructures();
                 if (created.isEmpty()) {
                     return;
                 }
-                
+
                 Structure s = created.get(0);
                 s.setPDBId(selection.toString() + "_structure");
                 s.setName(selection.toString() + "_structure");
                 // because of the saving into the workspace
                 s.setInternallyModified(true);
-                
+
                 MutableBoolean oldCenter = new MutableBoolean();
-                
+
                 // add structure to GUI
                 CompletableTask
-                    .runAsync(() -> {
-                        oldCenter.setValue(RenderingOptionsPanelController.getCenterWhenLoaded());
-                        RenderingOptionsPanelController.setCenterWhenLoaded(false);
-                    }, EventQueue::invokeLater)
-                    .thenCompose(v -> structureController.addStructure(s))
-                    .thenRunAsync(() -> {
-                        // center structure when added
-                        RenderingOptionsPanelController.setCenterWhenLoaded(oldCenter.booleanValue());
+                        .runAsync(() -> {
+                            oldCenter.setValue(RenderingOptionsPanelController.getCenterWhenLoaded());
+                            RenderingOptionsPanelController.setCenterWhenLoaded(false);
+                        }, EventQueue::invokeLater)
+                        .thenCompose(v -> structureController.addStructure(s))
+                        .thenRunAsync(() -> {
+                            // center structure when added
+                            RenderingOptionsPanelController.setCenterWhenLoaded(oldCenter.booleanValue());
 
-                        // transform created structure using original transformation
-                        RenderableStructure rs = renderManager.getRenderableStructure(s);
-                        if (structures.size() == 1) {
-                            // -CT_created - (-CT_orig)
-                            Vector3f diffCT = new Vector3f(rs.getCenteringTranslation());
-                            diffCT.negate();
-                            diffCT.add(centeringTranslation);
+                            // transform created structure using original transformation
+                            RenderableStructure rs = renderManager.getRenderableStructure(s);
+                            if (structures.size() == 1) {
+                                // -CT_created - (-CT_orig)
+                                Vector3f diffCT = new Vector3f(rs.getCenteringTranslation());
+                                diffCT.negate();
+                                diffCT.add(centeringTranslation);
 
-                            // transform CT_diff to rotated structure space
-                            // FIXME rotation matrix is stored transposed in Transformable
-                            Matrix4f invRotation = new Matrix4f(rotation);
-                            invRotation.transpose();
-                            invRotation.transform(diffCT);
+                                // transform CT_diff to rotated structure space
+                                // FIXME rotation matrix is stored transposed in Transformable
+                                Matrix4f invRotation = new Matrix4f(rotation);
+                                invRotation.transpose();
+                                invRotation.transform(diffCT);
 
-                            diffCT.add(translation); // combine with previous translation
-                            rs.setRotation(rotation);
-                            rs.setTranslation(diffCT);
-                        } else {
-                            rs.setTranslation(translation);
-                        }
+                                diffCT.add(translation); // combine with previous translation
+                                rs.setRotation(rotation);
+                                rs.setTranslation(diffCT);
+                            } else {
+                                rs.setTranslation(translation);
+                            }
 
-                        // center structure
-                        CenteringUtils.center(s);
-                    }, EventQueue::invokeLater);
+                            // center structure
+                            CenteringUtils.center(s);
+                        }, EventQueue::invokeLater);
             } catch (IOException ex) {
                 log.error("Creation of structure from selection failed", ex);
             } catch (InterruptedException ex) {
                 // never happens
             }
-            
+
             ph.finish();
         });
 
@@ -1449,17 +1444,15 @@ public final class Functions {
 //        }
 //        return task.cancel();
 //    }
-    
     /**
-     * Performs channel computation on a single structure frame. Only for
-     * testing purposes! Async variant should be used!
-     * TODO remove, used in PoreDetectionTopComponent
+     * Performs channel computation on a single structure frame. Only for testing purposes! Async variant should be
+     * used! TODO remove, used in PoreDetectionTopComponent
      *
      * @param params
      * @param openStatistics
-     * 
+     *
      * @return
-     * 
+     *
      * @deprecated DEBUG only
      */
     @Deprecated
@@ -1470,7 +1463,7 @@ public final class Functions {
 
         TunnelResult computedTunnels = new TunnelResult(tunnelController.generateTunnelResultId(),
                 siteController.getCurrentSite(), tunnelController.getIncludedResidueTypes());
-        
+
         // message for progress handle is determined
         String message = "Computing tunnels";
         message += " for " + structure + "...";
@@ -1508,9 +1501,9 @@ public final class Functions {
             if (computedTunnels.getTunnelCount() > 0) {
                 tunnelController.addTunnelResult(structure, computedTunnels, params);
             }
-            
+
             TunnelTopComponent ctc = (TunnelTopComponent) WindowManager.getDefault().findTopComponent("TunnelTopComponent");
-            
+
             if (!structureController.getActiveStructures().isEmpty()) {
                 ctc.setGUIEnabled(true);
             }
@@ -1518,8 +1511,7 @@ public final class Functions {
 
         WindowManager.getDefault().invokeWhenUIReady(() -> {
             if (openStatistics) {
-                StatisticsTopComponent statistics = (StatisticsTopComponent)
-                        WindowManager.getDefault().findTopComponent("ComputationStatisticsTopComponent");
+                StatisticsTopComponent statistics = (StatisticsTopComponent) WindowManager.getDefault().findTopComponent("ComputationStatisticsTopComponent");
                 if (statistics != null) {
                     if (!statistics.isOpened()) {
                         statistics.open();
@@ -1528,10 +1520,9 @@ public final class Functions {
                     // addStatisticsPanel is called by handler after the tunnel result is added
                 }
             }
-            
+
             // Disables structure removing when a computation is being performed.
-            StructureTopComponent stp = (StructureTopComponent)
-                    WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+            StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
             if (stp != null) {
                 stp.getStructurePanel(structure).setCloseEnabled(true);
             }
@@ -1545,8 +1536,8 @@ public final class Functions {
 
     /**
      * Exports structure surface as a mesh to PLY file format.
-     * 
-     * @param structure 
+     *
+     * @param structure
      */
     public static void exportStructureSurfaceToPLY(final Structure structure) {
         exportStructureSurface(structure,
@@ -1558,8 +1549,8 @@ public final class Functions {
 
     /**
      * Exports structure surface as a mesh to OBJ file format.
-     * 
-     * @param structure 
+     *
+     * @param structure
      */
     public static void exportStructureSurfaceToOBJ(final Structure structure) {
         exportStructureSurface(structure,
@@ -1571,9 +1562,9 @@ public final class Functions {
 
     /**
      * Exports structure surface as a mesh to STL file format.
-     * 
+     *
      * @param structure
-     * @param scale 
+     * @param scale
      */
     public static void exportStructureSurfaceToSTL(final Structure structure, final Vector3f scale) {
         exportStructureSurface(structure,
@@ -1582,29 +1573,28 @@ public final class Functions {
                 },
                 "Exporting to STL...");
     }
-    
+
     private static void exportStructureSurface(final Structure structure,
             final ExporterFactory ef, String progressMessage) {
         final ProgressHandle ph = ProgressHandleFactory.createHandle(progressMessage);
-        
+
         // computation task is created
         FutureTask<Void> ft = new FutureTask<>(() -> {
             ph.start();
-            
+
             structureController.lockStructureRead(structure);
             try {
                 RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
-                TransparentLevelSetSurfaceStrategy strategy = (TransparentLevelSetSurfaceStrategy)
-                        rm.getStructureRenderingStrategy(StructureRenderingType.STRUCTURE_SURFACE);
+                TransparentLevelSetSurfaceStrategy strategy = (TransparentLevelSetSurfaceStrategy) rm.getStructureRenderingStrategy(StructureRenderingType.STRUCTURE_SURFACE);
                 if (strategy == null) {
                     throw new NullPointerException("strategy");
                 }
-                
+
                 TransparentLevelSetSurfaceStrategy.ColoredMesh mesh = strategy.getMesh(structure);
                 if (mesh == null) {
                     throw new IllegalStateException("mesh");
                 }
-                
+
                 ExportManager.export(ef.newExporter(mesh), structure);
                 return null;
             } finally {
@@ -1642,22 +1632,21 @@ public final class Functions {
         // start task
         task.schedule(0);
     }
-    
+
     @FunctionalInterface
     private static interface ExporterFactory {
-        
+
         AbstractStructureFileExporter newExporter(TransparentLevelSetSurfaceStrategy.ColoredMesh mesh);
-        
+
     }
-    
+
     /**
-     * Exports tunnel surface defined using tunnel spheres as mesh to STL file
-     * format.
-     * 
+     * Exports tunnel surface defined using tunnel spheres as mesh to STL file format.
+     *
      * @param file
      * @param structure
      * @param spheres
-     * @param scale 
+     * @param scale
      */
     public static void exportTunnelSurfaceToSTL(File file, Structure structure, List<Vector4f> spheres, Vector3f scale) {
         ProgressHandle ph = ProgressHandleFactory.createHandle("Exporting to STL...");
@@ -1670,7 +1659,7 @@ public final class Functions {
                 LevelSetSurface surface = new LevelSetSurface(150, 0.9f, spheres, LevelSetSurfaceMode.STRUCTURE);
                 MarchingCubes mc = new MarchingCubes(surface.getResult(), 3);
                 Mesh mesh = mc.generateMesh(surface.getCellSize(), surface.getMinXYZ());
-                
+
                 // export mesh
                 structureController.lockStructureRead(structure);
                 try {
@@ -1689,10 +1678,10 @@ public final class Functions {
         // start task
         task.schedule(0);
     }
-    
+
     /**
      * Loads Dunbrack Backbone Dependent library using a worker thread.
-     * 
+     *
      * @param l listener or {@code null}
      */
     public static void loadDunbrackBackboneDependentLibrary(Listener l) {
@@ -1701,10 +1690,10 @@ public final class Functions {
         // computation task is created
         task = rp.create(() -> {
             ph.start();
-            
+
             MutationController mc = Lookup.getDefault().lookup(MutationController.class);
             mc.loadDunbrackBackboneDependentLibrary();
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 ph.finish();
                 if (l != null) {
@@ -1712,11 +1701,11 @@ public final class Functions {
                 }
             });
         });
-        
+
         // start task
         task.schedule(0);
     }
-    
+
     public static void updateStructureSymmetry(Structure structure, boolean symmetry, Listener l) {
         String message;
         if (symmetry) {
@@ -1742,7 +1731,7 @@ public final class Functions {
         task = rp.create(r);
         task.addTaskListener((Task t) -> {
             ph.finish();
-            
+
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 // fire elements added or removed if some
                 if (symmetry) {
@@ -1758,14 +1747,14 @@ public final class Functions {
 
         task.schedule(0);
     }
-    
+
     /**
      * Listener which is notified when a task is finished.
      */
     public static interface Listener extends EventListener {
-        
+
         void functionFinished();
-        
+
     }
-    
+
 }

@@ -44,6 +44,21 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
     protected boolean active;
 
 //==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link ActivatableControlPanel} with specified settings.
+     *
+     * @param active the flag determining if this panel is active
+     * @param height the requested height of the panel
+     *
+     */
+    public ActivatableControlPanel(boolean active, int height) {
+        super(height);
+        this.active = active;
+    }
+
+//==============================================================================
 // Methods
 //==============================================================================
     /**

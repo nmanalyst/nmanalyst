@@ -68,6 +68,9 @@ import org.openide.windows.WindowManager;
  * starting position).
  * <p>
  * TODO implement context menu using designer
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
 public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableComponent, GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
 

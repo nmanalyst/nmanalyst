@@ -620,7 +620,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
         }
     }
 
-    public void removeTunnelResults(Set<Structure> structures) {
+    public void removeTunnelResults(Collection<Structure> structures) {
         for (Structure structure : structures) {
             removeTunnelResults(structure);
         }

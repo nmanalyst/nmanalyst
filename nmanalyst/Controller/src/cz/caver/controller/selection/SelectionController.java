@@ -33,12 +33,319 @@ import org.openide.util.lookup.ServiceProvider;
 /**
  * Controls selections and events related to selections.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = SelectionController.class)
 @WorkspaceMember(uuid = "b531083c-a845-447c-93de-7ec29a4c5ddd", dependecies = {"com.caversoft.loader.LoaderController"})
 public final class SelectionController implements StructureListener, StructureModificationListener, WorkspaceListener {
 
+//==============================================================================
+// Enum
+//==============================================================================
+    /**
+     * The enum describing parts of a structure that can be selected.
+     */
+    public enum SelectableStructurePart {
+        AMINO_ACIDS, BACKBONE, BENZENS, DONORS, ACCEPTORS, LIGANDS, WATERS
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Selects a specified part of a structure.
+     *
+     * @param part      the part that will be selected
+     * @param structure the structure whose part will be selected
+     */
+    public void select(SelectableStructurePart part, Structure structure) {
+        switch (part) {
+            case AMINO_ACIDS:
+                selectAminoAcids(structure);
+                break;
+            case BACKBONE:
+                selectBackbone(structure);
+                break;
+            case BENZENS:
+                selectBenzens(structure);
+                break;
+            case DONORS:
+                selectDonors(structure);
+                break;
+            case ACCEPTORS:
+                selectAcceptors(structure);
+                break;
+            case LIGANDS:
+                selectLigands(structure);
+                break;
+            case WATERS:
+                selectWaters(structure);
+                break;
+        }
+    }
+
+    /**
+     * Selects amino acids of a specified structure.
+     *
+     * @param structure the structure whose amino acids will be selected
+     */
+    public void selectAminoAcids(Structure structure) {
+        selectAminoAcids(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects amino acids of specified structures.
+     *
+     * @param structures the structures whose amino acids will be selected
+     */
+    public void selectAminoAcids(Collection<Structure> structures) {
+        List<StructureElement> selectedElements = new ArrayList<>();
+        for (Structure s : structures) {
+            for (Residue r : s.getResidues()) {
+                if (r.isAminoAcid()) {
+                    selectedElements.add(r);
+                }
+            }
+        }
+
+        if (selectedElements.isEmpty()) {
+            return;
+        }
+
+        if (!getActiveSelections().isEmpty()) {
+            for (GlobalSelection selection : getActiveSelections()) {
+                selection.select(selectedElements);
+                fireSelectionElementsAdded(selection, selectedElements);
+            }
+        } else {
+            Structure first = structures.stream().findFirst().get();
+            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " amino acids");
+            selection.select(selectedElements);
+            addSelection(selection.getName(), selection, programmaticSelection);
+        }
+    }
+
+    /**
+     * Selects backbone atoms of a specified structure.
+     *
+     * @param structure the structure whose backbone atoms will be selected
+     */
+    public void selectBackbone(Structure structure) {
+        selectBackbone(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects backbone atoms of specified structures.
+     *
+     * @param structures the structures whose backbone atoms will be selected
+     */
+    public void selectBackbone(Collection<Structure> structures) {
+        List<StructureElement> selectedElements = new ArrayList<>();
+        for (Structure structure : structures) {
+            selectedElements.addAll(structure.getBackboneAtoms());
+        }
+
+        if (selectedElements.isEmpty()) {
+            return;
+        }
+
+        if (!getActiveSelections().isEmpty()) {
+            for (GlobalSelection selection : getActiveSelections()) {
+                selection.select(selectedElements);
+                fireSelectionElementsAdded(selection, selectedElements);
+            }
+        } else {
+            Structure first = structures.stream().findFirst().get();
+            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " backbone");
+            selection.select(selectedElements);
+            addSelection(selection.getName(), selection, programmaticSelection);
+        }
+    }
+
+    /**
+     * Selects benzen atoms of a specified structure.
+     *
+     * @param structure the structure whose benzen atoms will be selected
+     */
+    public void selectBenzens(Structure structure) {
+        selectBenzens(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects benzen atoms of specified structures.
+     *
+     * @param structures the structures whose benzen atoms will be selected
+     */
+    public void selectBenzens(Set<Structure> structures) {
+        Set<StructureElement> atomsToSelect = new HashSet<>();
+        for (Structure structure : structures) {
+            for (Residue r : structure.getResidues()) {
+                atomsToSelect.addAll(StructureHelper.getBenzeneAtoms(r));
+            }
+        }
+
+        Structure first = structures.stream().findFirst().get();
+        GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " benzenes");
+        selection.select(atomsToSelect);
+        addSelection(selection.getName(), selection, programmaticSelection);
+    }
+
+    /**
+     * Selects donor atoms of a specified structure.
+     *
+     * @param structure the structure whose donor atoms will be selected
+     */
+    public void selectDonors(Structure structure) {
+        selectDonors(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects donor atoms of specified structures.
+     *
+     * @param structures the structures whose donor atoms will be selected
+     */
+    public void selectDonors(Set<Structure> structures) {
+        List<StructureElement> selectedElements = new ArrayList<>();
+        for (Structure structure : structures) {
+            selectedElements.addAll(structure.getDonors());
+        }
+
+        if (selectedElements.isEmpty()) {
+            return;
+        }
+
+        if (!getActiveSelections().isEmpty()) {
+            for (GlobalSelection selection : getActiveSelections()) {
+                selection.select(selectedElements);
+                fireSelectionElementsAdded(selection, selectedElements);
+            }
+        } else {
+            Structure first = structures.stream().findFirst().get();
+            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " donors");
+            selection.select(selectedElements);
+            addSelection(selection.getName(), selection, programmaticSelection);
+        }
+    }
+
+    /**
+     * Selects acceptor atoms of a specified structure.
+     *
+     * @param structure the structure whose acceptor atoms will be selected
+     */
+    public void selectAcceptors(Structure structure) {
+        selectAcceptors(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects acceptor atoms of specified structures.
+     *
+     * @param structures the structures whose acceptor atoms will be selected
+     */
+    public void selectAcceptors(Set<Structure> structures) {
+        List<StructureElement> selectedElements = new ArrayList<>();
+        for (Structure structure : structures) {
+            selectedElements.addAll(structure.getAcceptors());
+        }
+
+        if (selectedElements.isEmpty()) {
+            return;
+        }
+
+        if (!getActiveSelections().isEmpty()) {
+            for (GlobalSelection selection : getActiveSelections()) {
+                selection.select(selectedElements);
+                fireSelectionElementsAdded(selection, selectedElements);
+            }
+        } else {
+            Structure first = structures.stream().findFirst().get();
+            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " acceptors");
+            selection.select(selectedElements);
+            addSelection(selection.getName(), selection, programmaticSelection);
+        }
+    }
+
+    /**
+     * Selects ligands within a specified structure.
+     *
+     * @param structure the structure whose ligands will be selected
+     */
+    public void selectLigands(Structure structure) {
+        selectLigands(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects ligands within specified structures.
+     *
+     * @param structures the structures whose ligands will be selected
+     */
+    public void selectLigands(Collection<Structure> structures) {
+        List<StructureElement> selectedElements = new ArrayList<>();
+        for (Structure structure : structures) {
+            selectedElements.addAll(structure.getLigands());
+        }
+
+        if (selectedElements.isEmpty()) {
+            return;
+        }
+
+        if (!getActiveSelections().isEmpty()) {
+            for (GlobalSelection selection : getActiveSelections()) {
+                selection.select(selectedElements);
+                fireSelectionElementsAdded(selection, selectedElements);
+            }
+        } else {
+            Structure first = structures.stream().findFirst().get();
+            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " ligands");
+            selection.select(selectedElements);
+            addSelection(selection.getName(), selection, programmaticSelection);
+        }
+    }
+
+    /**
+     * Selects water molecules within a specified structure.
+     *
+     * @param structure the structure whose water molecules will be selected
+     */
+    public void selectWaters(Structure structure) {
+        selectWaters(Collections.singleton(structure));
+    }
+
+    /**
+     * Selects water molecules within specified structures.
+     *
+     * @param structures the structures whose water molecules will be selected
+     */
+    public void selectWaters(Set<Structure> structures) {
+        List<StructureElement> selectedElements = new ArrayList<>();
+        for (Structure structure : structures) {
+            for (Residue residue : structure.getResidues()) {
+                if (residue.isSolvent()) {
+                    selectedElements.add(residue);
+                }
+            }
+        }
+
+        if (selectedElements.isEmpty()) {
+            return;
+        }
+
+        if (!getActiveSelections().isEmpty()) {
+            for (GlobalSelection selection : getActiveSelections()) {
+                selection.select(selectedElements);
+                fireSelectionElementsAdded(selection, selectedElements);
+            }
+        } else {
+            Structure first = structures.stream().findFirst().get();
+            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " waters");
+            selection.select(selectedElements);
+            addSelection(selection.getName(), selection, programmaticSelection);
+        }
+    }
+
+//==============================================================================
+// NOT CLEANED
+//==============================================================================
     private final Log log = new Log(SelectionController.class);
 
     /**
@@ -56,8 +363,7 @@ public final class SelectionController implements StructureListener, StructureMo
      */
     private int selectionIdCounter;
     /**
-     * Programmatic selection flag. If true, firing events is avoided. This is
-     * used because of speed.
+     * Programmatic selection flag. If true, firing events is avoided. This is used because of speed.
      */
     private boolean programmaticSelection;
     /**
@@ -134,8 +440,8 @@ public final class SelectionController implements StructureListener, StructureMo
      * Finds selection by given name.
      *
      * @param name name of desired selection
-     * @return selection with given name or null in case of such selection was
-     * not found
+     *
+     * @return selection with given name or null in case of such selection was not found
      */
     public GlobalSelection getSelection(String name) {
         for (GlobalSelection selection : selections.values()) {
@@ -493,7 +799,7 @@ public final class SelectionController implements StructureListener, StructureMo
     /**
      * Adds a selection to selection manager.
      *
-     * @param name currently added selection's name
+     * @param name            currently added selection's name
      * @param globalSelection selection to add
      *
      * @return selection
@@ -505,9 +811,9 @@ public final class SelectionController implements StructureListener, StructureMo
     /**
      * Adds a selection to selection manager.
      *
-     * @param name currently added selection's name
+     * @param name            currently added selection's name
      * @param globalSelection selection to add
-     * @param activate if true, selection is activated as well
+     * @param activate        if true, selection is activated as well
      *
      * @return selection
      */
@@ -646,6 +952,7 @@ public final class SelectionController implements StructureListener, StructureMo
      * Determines whether given selection is active.
      *
      * @param selection
+     *
      * @return true if selection is active, false otherwise
      */
     public boolean isActive(GlobalSelection selection) {
@@ -743,186 +1050,6 @@ public final class SelectionController implements StructureListener, StructureMo
         // TODO?
     }
 
-    public void selectAminoAcids(Structure structure) {
-        selectAminoAcids(Collections.singleton(structure));
-    }
-
-    public void selectAminoAcids(Set<Structure> structures) {
-        List<StructureElement> selectedElements = new ArrayList<>();
-        for (Structure s : structures) {
-            for (Residue r : s.getResidues()) {
-                if (r.isAminoAcid()) {
-                    selectedElements.add(r);
-                }
-            }
-        }
-
-        if (selectedElements.isEmpty()) {
-            return;
-        }
-
-        if (!getActiveSelections().isEmpty()) {
-            for (GlobalSelection selection : getActiveSelections()) {
-                selection.select(selectedElements);
-                fireSelectionElementsAdded(selection, selectedElements);
-            }
-        } else {
-            Structure first = structures.stream().findFirst().get();
-            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " amino acids");
-            selection.select(selectedElements);
-            addSelection(selection.getName(), selection, programmaticSelection);
-        }
-    }
-
-    public void selectBenzens(Structure structure) {
-        selectBenzens(Collections.singleton(structure));
-    }
-
-    public void selectBenzens(Set<Structure> structures) {
-        Set<StructureElement> atomsToSelect = new HashSet<>();
-        for (Structure structure : structures) {
-            for (Residue r : structure.getResidues()) {
-                atomsToSelect.addAll(StructureHelper.getBenzeneAtoms(r));
-            }
-        }
-
-        Structure first = structures.stream().findFirst().get();
-        GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " benzenes");
-        selection.select(atomsToSelect);
-        addSelection(selection.getName(), selection, programmaticSelection);
-    }
-
-    public void selectLigands(Structure structure) {
-        selectLigands(Collections.singleton(structure));
-    }
-
-    public void selectLigands(Set<Structure> structures) {
-        List<StructureElement> selectedElements = new ArrayList<>();
-        for (Structure structure : structures) {
-            selectedElements.addAll(structure.getLigands());
-        }
-
-        if (selectedElements.isEmpty()) {
-            return;
-        }
-
-        if (!getActiveSelections().isEmpty()) {
-            for (GlobalSelection selection : getActiveSelections()) {
-                selection.select(selectedElements);
-                fireSelectionElementsAdded(selection, selectedElements);
-            }
-        } else {
-            Structure first = structures.stream().findFirst().get();
-            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " ligands");
-            selection.select(selectedElements);
-            addSelection(selection.getName(), selection, programmaticSelection);
-        }
-    }
-
-    public void selectDonors(Set<Structure> structures) {
-        List<StructureElement> selectedElements = new ArrayList<>();
-        for (Structure structure : structures) {
-            selectedElements.addAll(structure.getDonors());
-        }
-
-        if (selectedElements.isEmpty()) {
-            return;
-        }
-
-        if (!getActiveSelections().isEmpty()) {
-            for (GlobalSelection selection : getActiveSelections()) {
-                selection.select(selectedElements);
-                fireSelectionElementsAdded(selection, selectedElements);
-            }
-        } else {
-            Structure first = structures.stream().findFirst().get();
-            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " donors");
-            selection.select(selectedElements);
-            addSelection(selection.getName(), selection, programmaticSelection);
-        }
-    }
-
-    public void selectAcceptors(Set<Structure> structures) {
-        List<StructureElement> selectedElements = new ArrayList<>();
-        for (Structure structure : structures) {
-            selectedElements.addAll(structure.getAcceptors());
-        }
-
-        if (selectedElements.isEmpty()) {
-            return;
-        }
-
-        if (!getActiveSelections().isEmpty()) {
-            for (GlobalSelection selection : getActiveSelections()) {
-                selection.select(selectedElements);
-                fireSelectionElementsAdded(selection, selectedElements);
-            }
-        } else {
-            Structure first = structures.stream().findFirst().get();
-            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " acceptors");
-            selection.select(selectedElements);
-            addSelection(selection.getName(), selection, programmaticSelection);
-        }
-    }
-
-    public void selectBackbone(Structure structure) {
-        selectBackbone(Collections.singleton(structure));
-    }
-
-    public void selectBackbone(Set<Structure> structures) {
-        List<StructureElement> selectedElements = new ArrayList<>();
-        for (Structure structure : structures) {
-            selectedElements.addAll(structure.getBackboneAtoms());
-        }
-
-        if (selectedElements.isEmpty()) {
-            return;
-        }
-
-        if (!getActiveSelections().isEmpty()) {
-            for (GlobalSelection selection : getActiveSelections()) {
-                selection.select(selectedElements);
-                fireSelectionElementsAdded(selection, selectedElements);
-            }
-        } else {
-            Structure first = structures.stream().findFirst().get();
-            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " backbone");
-            selection.select(selectedElements);
-            addSelection(selection.getName(), selection, programmaticSelection);
-        }
-    }
-
-    public void selectWaters(Structure structure) {
-        selectWaters(Collections.singleton(structure));
-    }
-
-    public void selectWaters(Set<Structure> structures) {
-        List<StructureElement> selectedElements = new ArrayList<>();
-        for (Structure structure : structures) {
-            for (Residue residue : structure.getResidues()) {
-                if (residue.isSolvent()) {
-                    selectedElements.add(residue);
-                }
-            }
-        }
-
-        if (selectedElements.isEmpty()) {
-            return;
-        }
-
-        if (!getActiveSelections().isEmpty()) {
-            for (GlobalSelection selection : getActiveSelections()) {
-                selection.select(selectedElements);
-                fireSelectionElementsAdded(selection, selectedElements);
-            }
-        } else {
-            Structure first = structures.stream().findFirst().get();
-            GlobalSelection selection = new GlobalSelection(generateSelectionId(), first.getName() + " waters");
-            selection.select(selectedElements);
-            addSelection(selection.getName(), selection, programmaticSelection);
-        }
-    }
-
     @Override
     public Object save(SaveContext context) throws Exception {
         List<StorableGlobalSelection> toSave = new ArrayList<>();
@@ -1006,8 +1133,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered listeners know, that selection's parameters have
-     * changed.
+     * Lets all the registered listeners know, that selection's parameters have changed.
      *
      * @param selection
      */
@@ -1021,8 +1147,7 @@ public final class SelectionController implements StructureListener, StructureMo
 //    }
     /**
      * *************************************************************************
-     * Event Listeners Management
-     * ************************************************************************
+     * Event Listeners Management ************************************************************************
      */
     /**
      * Adds a selection event listener to collection of listeners.
@@ -1064,8 +1189,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection event listeners know, that a selection
-     * has been added.
+     * Lets all the registered selection event listeners know, that a selection has been added.
      *
      * @param selection currently added selection
      */
@@ -1076,8 +1200,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection event listeners know, that a selection
-     * havs been removed.
+     * Lets all the registered selection event listeners know, that a selection havs been removed.
      *
      * @param selection currently removed selection
      */
@@ -1088,8 +1211,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection activity event listeners know, that
-     * selection(s) have been activated.
+     * Lets all the registered selection activity event listeners know, that selection(s) have been activated.
      *
      * @param selections currently activated selection(s)
      */
@@ -1100,8 +1222,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection activity event listeners know, that a
-     * selection has been activated.
+     * Lets all the registered selection activity event listeners know, that a selection has been activated.
      *
      * @param selection currently activated selection
      */
@@ -1112,8 +1233,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection activity event listeners know, that
-     * selection(s) have been deactivated.
+     * Lets all the registered selection activity event listeners know, that selection(s) have been deactivated.
      *
      * @param selections currently deactivated selection(s)
      */
@@ -1124,8 +1244,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection activity event listeners know, that a
-     * selection has been deactivated.
+     * Lets all the registered selection activity event listeners know, that a selection has been deactivated.
      *
      * @param selection currently deactivated selection
      */
@@ -1136,8 +1255,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection change event listeners know, that
-     * structure element(s) have been selected.
+     * Lets all the registered selection change event listeners know, that structure element(s) have been selected.
      *
      * @param elements added structure element(s)
      */
@@ -1148,8 +1266,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection change event listeners know, that a
-     * structure element has been selected.
+     * Lets all the registered selection change event listeners know, that a structure element has been selected.
      *
      * @param element added structure element
      */
@@ -1158,8 +1275,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection change event listeners know, that
-     * structure element(s) have been deselected.
+     * Lets all the registered selection change event listeners know, that structure element(s) have been deselected.
      *
      * @param elements removed structure element(s)
      */
@@ -1170,8 +1286,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection change event listeners know, that a
-     * structure element has been deselected.
+     * Lets all the registered selection change event listeners know, that a structure element has been deselected.
      *
      * @param element deselected structure element
      */
@@ -1180,8 +1295,7 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection event listeners know, that a
-     * selection's parameters have been changed.
+     * Lets all the registered selection event listeners know, that a selection's parameters have been changed.
      *
      * @param selection currently changed selection
      */
@@ -1192,8 +1306,8 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
     /**
-     * Lets all the registered selection change event listeners know, that
-     * selection elements have been added and/or removed (e.g. invert).
+     * Lets all the registered selection change event listeners know, that selection elements have been added and/or
+     * removed (e.g. invert).
      */
     private void fireSelectionChanged(GlobalSelection selection) {
         for (SelectionChangeListener listener : selectionChangeListeners) {

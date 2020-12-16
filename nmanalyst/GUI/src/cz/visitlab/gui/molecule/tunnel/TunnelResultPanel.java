@@ -42,6 +42,9 @@ import org.openide.windows.WindowManager;
 
 /**
  * A data panel representing and controlling a tunnel result computed for single structure and binding site.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
 public class TunnelResultPanel extends TunnelDataPanel<TunnelResult> implements ColorableComponent, TunnelListener, TunnelRenderingListener {
 

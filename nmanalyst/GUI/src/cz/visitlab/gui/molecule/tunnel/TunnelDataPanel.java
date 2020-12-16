@@ -1,17 +1,14 @@
 package cz.visitlab.gui.molecule.tunnel;
 
-import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
-import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.TunnelRenderingListener;
 import cz.visitlab.gui.molecule.MolecularDataPanel;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import java.util.Collection;
-import org.openide.util.Lookup;
 
 /**
  * An abstract panel representing and controlling {@link Tunnel}s or {@link TunnelResult}s in the
@@ -33,6 +30,7 @@ public abstract class TunnelDataPanel<T> extends MolecularDataPanel implements T
      * Constructs a new {@link TunnelDataPanel}.
      */
     public TunnelDataPanel() {
+        super(20);
         // Registers the listeners.
         tunnelController.addTunnelEventListener(this);
         renderManager.addTunnelRenderingListener(this);
