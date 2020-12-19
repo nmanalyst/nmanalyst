@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.dataprovider;
 
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 
 /**
  * The interface designed for receiving events from classes inhering from {@link IDataProvider}.

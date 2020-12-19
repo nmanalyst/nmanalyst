@@ -1,13 +1,13 @@
 package cz.visitlab.visualization.dataitem;
 
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.util.Collection;
 import java.util.Set;
 
 /**
- * The common super-interface for all data items. A data item is represented by a set of properties defined using
+ * The common interface for all data items. A data item is represented by a set of properties defined using
  * {@link IPropertyID} instances and corresponding values.
  *
  * Additionally each data item can register listeners that will be notified when the data item is modified.

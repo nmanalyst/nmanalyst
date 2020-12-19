@@ -3,7 +3,7 @@ package cz.visitlab.visualization.properties;
 import cz.caver.workspace.annotation.WorkspaceType;
 
 /**
- * The common super-interface for all enums that can identify a property.
+ * The common interface for all enums that can identify a property.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

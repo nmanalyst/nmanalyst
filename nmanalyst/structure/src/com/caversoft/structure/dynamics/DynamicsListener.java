@@ -1,7 +1,7 @@
 package com.caversoft.structure.dynamics;
 
 import com.caversoft.structure.Structure;
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 
 /**
  * Interface representing a component which is able to listen and react to

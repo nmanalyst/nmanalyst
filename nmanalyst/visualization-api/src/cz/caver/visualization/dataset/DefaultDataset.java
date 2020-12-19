@@ -1,7 +1,7 @@
 package cz.caver.visualization.dataset;
 
 import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.properties.DatasetPropertyValues;
 import cz.caver.visualization.properties.PropertyValue_OLD;

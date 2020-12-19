@@ -2,7 +2,7 @@ package cz.visitlab.visualization.properties;
 
 import com.caversoft.color.Color;
 import com.caversoft.log.Log;
-import cz.caver.core.controller.AbstractController;
+import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.visualization.color.ContinuousColorScale;
 import java.util.Collection;
 import java.util.Collections;

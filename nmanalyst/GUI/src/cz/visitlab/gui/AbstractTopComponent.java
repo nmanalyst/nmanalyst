@@ -4,8 +4,8 @@ import java.util.HashSet;
 import java.util.Set;
 import org.openide.util.*;
 import org.openide.windows.TopComponent;
-import cz.caver.core.controller.AbstractController;
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.controller.AbstractController;
+import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.core.assertion.Assert;
 import lombok.NonNull;
 

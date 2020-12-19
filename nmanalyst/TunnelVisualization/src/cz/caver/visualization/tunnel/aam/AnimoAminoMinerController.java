@@ -16,7 +16,7 @@ import com.caversoft.tunnel.model.StorableTunnel;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import cz.caver.core.controller.ListenableRunnable;
+import cz.visitlab.core.controller.progress.ListenableRunnable;
 import cz.caver.visualization.tunnel.gui.StructureTunnelProviderController;
 import cz.caver.visualization.tunnel.TunnelDataType;
 import cz.caver.visualization.tunnel.aam.data.AnimoAminoMinerDataItem;

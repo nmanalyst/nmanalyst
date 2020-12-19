@@ -1,9 +1,7 @@
-package cz.caver.core.events;
+package cz.visitlab.core.events;
 
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Set;
 import java.util.logging.Logger;
 import lombok.NonNull;
@@ -39,13 +37,20 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
      * {@inheritDoc}
      * <p>
      * The listener is added if and only if it is not yet presented, in order to prevent accidental multiple calls.
-     *
-     * @param listener {@inheritDoc}
      */
     @Override
     public void registerListener(@NonNull IGenericEventListener listener) throws IllegalArgumentException {
         listeners.add(listener);
     }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The listener is added if and only if it is not yet presented, in order to prevent accidental multiple calls.
+     */
+    //public <T> void registerListener(@NonNull IFunctionalEventListener<T> listener, @NonNull Class<T> clazz) {
+    //    listeners.add(listener);
+    //}
 
     /**
      * {@inheritDoc}

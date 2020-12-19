@@ -5,7 +5,16 @@ import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import cz.caver.renderer.RenderManager;
+import cz.caver.renderer.StructureRenderingType;
+import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.gui.controls.VisibilityControlPanel;
+import java.awt.event.ActionEvent;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.function.Consumer;
+import javax.swing.Icon;
+import javax.swing.JCheckBoxMenuItem;
+import lombok.NonNull;
 import org.openide.util.Lookup;
 
 /**
@@ -34,10 +43,17 @@ public abstract class MolecularDataPanel extends VisibilityControlPanel {
     /**
      * Constructs a new {@link MolecularDataPanel} with specified settings.
      *
-     * @param height the requested height of the panel
+     * @param icon                the resource for the icon in front of the name label
+     * @param height              the requested height of the panel
+     * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
+     *                            hierarchy bullet will be added
      */
-    public MolecularDataPanel(int height) {
-        super(false, height);
+    public MolecularDataPanel(String icon, int height, boolean showHierarchyBullet) {
+        super(false, icon, height, showHierarchyBullet);
     }
 
+//==============================================================================
+// Methods
+//==============================================================================
+    
 }

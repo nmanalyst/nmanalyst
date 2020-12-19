@@ -154,10 +154,11 @@
                 <package>com.thoughtworks.xstream.mapper</package>
                 <package>com.thoughtworks.xstream.persistence</package>
                 <package>com.thoughtworks.xstream.security</package>
-                <package>cz.caver.core.controller</package>
-                <package>cz.caver.core.events</package>
                 <package>cz.visitlab.core.assertion</package>
                 <package>cz.visitlab.core.collections</package>
+                <package>cz.visitlab.core.controller</package>
+                <package>cz.visitlab.core.controller.progress</package>
+                <package>cz.visitlab.core.events</package>
                 <package>cz.visitlab.core.math</package>
                 <package>cz.visitlab.core.math.geometry</package>
                 <package>javax.help</package>

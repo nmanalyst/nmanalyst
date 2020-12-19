@@ -1,6 +1,8 @@
-package cz.caver.core.controller;
+package cz.visitlab.core.controller;
 
-import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.controller.progress.ListenableRunnable;
+import cz.visitlab.core.controller.progress.ProgressMonitor;
+import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import com.caversoft.core.utilities.PromiseUtils;
 import cz.visitlab.core.assertion.Assert;
 import java.util.ArrayList;
@@ -15,26 +17,29 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import lombok.NonNull;
 import net.tascalate.concurrent.CompletableTask;
 import net.tascalate.concurrent.MultitargetException;
 import net.tascalate.concurrent.Promise;
-import org.netbeans.api.progress.*;
-import org.openide.util.Cancellable;
 import org.openide.util.RequestProcessor;
 import org.openide.windows.WindowManager;
 
 /**
- * The abstract base class for all controllers in CAVER Analyst. It extends {@link NotificationBroadcasterAdapter} to
- * ensure that each controller can register event listeners. In addition it provides means to run asynchronous requests
- * through a request processor.
+ * The abstract base class for all controllers. It extends {@link NotificationBroadcasterAdapter} to ensure that each
+ * controller can register event listeners. In addition it provides means to run asynchronous requests through a request
+ * processor.
  * <p>
  * Note that a proper @ServiceProvider(service = XXX.class) annotation has to be still defined in the extending class.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author06@nmanalyst.invalid ">Adam Jurčík</a>
  */
 public abstract class AbstractController extends NotificationBroadcasterAdapter {
+
+//==============================================================================
+// Template
+//==============================================================================
 //    /**
-//     * THE TAMPLATE ONLY.
 //     * Returns a default instance of this controller using the lookup API.
 //     *
 //     * @return the instance of this controller
@@ -42,7 +47,9 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
 //    public final static AbstractController getDefault() {
 //        return Lookup.getDefault().lookup(AbstractController.class);
 //    }
-
+//==============================================================================
+// Variables
+//==============================================================================
     /**
      * The request processor which is capable to perform asynchronous requests in a dedicated thread pool.
      */
@@ -55,15 +62,19 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      */
     protected Set<Promise<?>> tasks = ConcurrentHashMap.newKeySet();
 
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Constructs a controller with a single asynchronous request allowed to run at a time.
+     * Constructs a new {@link AbstractController} with a single asynchronous request allowed to run at a time.
      */
     protected AbstractController() {
         this(1);
     }
 
     /**
-     * Constructs a controller with defined amount of asynchronous requests allowed to run in parallel.
+     * Constructs a new {@link AbstractController} with defined amount of asynchronous requests allowed to run in
+     * parallel.
      *
      * @param throughtput the maximal number of asynchronous requests allowed to run in parallel
      */
@@ -71,10 +82,33 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
         requestProcessor = new RequestProcessor(getClass().getSimpleName() + "-Tasks", throughtput, true);
     }
 
+//==============================================================================
+// Static Methods
+//==============================================================================
     /**
-     * This method is invoked after an asynchronous task is finished. The method is called on UI thread.
-     * <p>
-     * The default implementation does nothing.
+     * Converts a specified {@link Runnable} to a {@link Callable} instance.
+     *
+     * @param runnable the runnable to convert
+     *
+     * @return the converted callable instance
+     */
+    private static Callable<List<Void>> toCallable(Runnable runnable) {
+        if (runnable instanceof ListenableRunnable) {
+            return (ListenableRunnable) runnable;
+        } else {
+            return () -> {
+                runnable.run();
+                return Collections.emptyList();
+            };
+        }
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * This method is invoked after an asynchronous task is finished. The method is called on UI thread and the default
+     * implementation does nothing.
      */
     protected void onAsynchronousTaskFinished() {
     }
@@ -86,21 +120,15 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      * @param callable the callable that should be executed on dedicated thread
      *
      * @return promise which can be used to cancel the task or chain other tasks
-     *
-     * @throws IllegalArgumentException if {@code message} is {@code null}
-     * @throws IllegalArgumentException if {@code callable} is {@code null}
      */
-    protected <T> Promise<T> computeAsyncTask(String message, Callable<T> callable) {
-         Assert.nonNull(message, "message");
-         Assert.nonNull(callable, "callable");
-
+    protected <T> Promise<T> computeAsyncTask(@NonNull String message, @NonNull Callable<T> callable) {
         return computeAsyncTask(message, Collections.singleton(callable))
                 .thenApply(r -> r.get(0));
     }
 
     /**
      * The starting point for running any asynchronous code in this controller. This method can be used to execute
-     * subtasks as {@code callables} in parallel.
+     * multiple sub tasks as {@code callables} in parallel.
      * <p>
      * @TODO allow running of multiple task sets with multiple progress handles
      *
@@ -110,11 +138,9 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      *
      * @return promise which can be used to cancel the task or chain other tasks
      *
-     * @throws IllegalArgumentException if {@code message} is {@code null}
-     * @throws IllegalArgumentException if {@code callables} is {@code null} or empty
+     * @throws IllegalArgumentException if {@code callables} is empty
      */
-    protected <T> Promise<List<T>> computeAsyncTask(String message, Collection<? extends Callable<T>> callables) {
-        Assert.nonNull(message, "message");
+    protected <T> Promise<List<T>> computeAsyncTask(@NonNull String message, @NonNull Collection<? extends Callable<T>> callables) {
         Assert.nonEmpty(callables, "callables");
 
         if (!tasks.isEmpty()) {
@@ -178,15 +204,9 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      *
      * @return promise which can be used to cancel the task or chain other tasks
      *
-     * @throws IllegalArgumentException if {@code message} is {@code null}
-     * @throws IllegalArgumentException if {@code runable} is {@code null}
-     *
      * @see #computeAsyncTask(String, Callable)
      */
-    protected Promise<Void> runAsyncTask(String message, Runnable runnable) {
-         Assert.nonNull(message, "message");
-         Assert.nonNull(runnable, "runnable");
-
+    protected Promise<Void> runAsyncTask(@NonNull String message, @NonNull Runnable runnable) {
         return runAsyncTask(message, Collections.singleton(runnable));
     }
 
@@ -198,12 +218,11 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      *
      * @return promise which can be used to cancel the task or chain other tasks
      *
-     * @throws IllegalArgumentException if {@code message} is {@code null}
-     * @throws IllegalArgumentException if {@code runables} is {@code null} or empty
+     * @throws IllegalArgumentException if {@code runables} is empty
      *
      * @see #computeAsyncTask(String, int, Collection<? extends Callable>)
      */
-    protected Promise<Void> runAsyncTask(String message, Collection<? extends Runnable> runnables) {
+    protected Promise<Void> runAsyncTask(@NonNull String message, @NonNull Collection<? extends Runnable> runnables) {
         Assert.nonEmpty(runnables, "runnables");
 
         List<Callable<List<Void>>> callables = runnables.stream()
@@ -215,32 +234,14 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
     }
 
     /**
-     * Converts the specied {@link Runnable} to a {@link Callable} instance.
-     *
-     * @param runnable the runable to convert
-     *
-     * @return the converted callable instance
-     */
-    private static Callable<List<Void>> toCallable(Runnable runnable) {
-        if (runnable instanceof ListenableRunnable) {
-            return (ListenableRunnable) runnable;
-        } else {
-            return () -> {
-                runnable.run();
-                return Collections.emptyList();
-            };
-        }
-    }
-
-    /**
-     * Checks if the specified throwable was thrown because an asynchronous task was canceled.
+     * Checks if a specified throwable was thrown because an asynchronous task was canceled.
      *
      * @param ex the throwable to check
      *
      * @return {@code true} if the throwable was thrown because an asynchronous task was canceled; {@code false}
      *         othwervise
      */
-    private boolean cancelled(Throwable ex) {
+    private boolean cancelled(@NonNull Throwable ex) {
         if (ex instanceof CancellationException) {
             return true;
         } else if (ex instanceof MultitargetException) {
@@ -254,11 +255,11 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
     }
 
     /**
-     * Reports the error from the specified throwable.
+     * Reports an error from a specified throwable.
      *
      * @param ex the throwable to report
      */
-    private void reportError(Throwable ex) {
+    private void reportError(@NonNull Throwable ex) {
         if (ex instanceof CompletionException) {
             // unwrap probable completion exception
             ex = ((CompletionException) ex).getCause();
@@ -268,11 +269,11 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
     }
 
     /**
-     * Returns {@code true} if there is <b>any</b> asynchronous task pending or {@code false} otherwise.
+     * Returns {@code true} if there is <b>any</b> asynchronous task pending; {@code false} otherwise.
      * <p>
-     * TODO mark tasks
+     * TODO: mark tasks
      *
-     * @return {@code true} if there is a pending task, {@code false} otherwise
+     * @return {@code true} if there is a pending task; {@code false} otherwise
      */
     public boolean isAsyncTaskPending() {
         return !tasks.isEmpty();
@@ -281,9 +282,9 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
     /**
      * Cancels <b>any</b> pending asynchronous task.
      * <p>
-     * TODO mark tasks
+     * TODO: mark tasks
      *
-     * @return {@code true} if the task was cancelled, {@code false} otherwise
+     * @return {@code true} if the task was cancelled; {@code false} otherwise
      */
     public boolean cancelAsyncTask() {
         if (tasks.isEmpty()) {
@@ -295,92 +296,6 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
             cancelled = cancelled && t.cancel(true);
         }
         return cancelled;
-    }
-
-    /**
-     * A custom implementation of {@link ProgressListener} allowing to track the progress of the currently running
-     * asynchronous tasks.
-     */
-    private static class ProgressMonitor implements ProgressListener {
-
-        /**
-         * The list of task that are monitored.
-         */
-        List<ListenableCallable<?>> listenableTasks;
-        /**
-         * The progress handle that is used for the output.
-         */
-        ProgressHandle ph;
-        /**
-         * The progress counter.
-         */
-        volatile int progress = 0;
-        /**
-         * The flag determining whether there is a running task.
-         */
-        volatile boolean running = true;
-
-        /**
-         * Creates a progress monitor.
-         *
-         * @param message      the default message for the progress handle
-         * @param tasks        the list of task to be monitored
-         * @param cancellation either null, if the task cannot be cancelled or an instance of {@link Cancellable} that
-         *                     will be called when user triggers cancel of the task
-         *
-         */
-        ProgressMonitor(String message, Collection<? extends Callable<?>> tasks, Cancellable cancellation) {
-            // get tasks that will report progress
-            listenableTasks = tasks.stream()
-                    .filter(t -> t instanceof ListenableCallable<?>)
-                    .map(t -> (ListenableCallable<?>) t)
-                    .collect(Collectors.toList());
-
-            // listen to tasks that will report progress
-            listenableTasks.forEach(t -> t.addProgressListener(this));
-
-            // create progress handle
-            ph = ProgressHandleFactory.createHandle(message, cancellation);
-            ph.start();
-
-            // switch to determinate if there are workunits to report
-            int workunits = listenableTasks.stream()
-                    .mapToInt(t -> t.getWorkunits())
-                    .sum();
-            if (workunits > 0) {
-                ph.switchToDeterminate(workunits);
-            }
-        }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void progressChanged(int progress) {
-            synchronized (this) {
-                if (running) {
-                    int totalProgress = listenableTasks.stream()
-                            .mapToInt(t -> t.getProgress())
-                            .sum();
-
-                    if (totalProgress > this.progress) {
-                        this.progress = totalProgress;
-                        ph.progress(this.progress);
-                    }
-                }
-            }
-        }
-
-        /**
-         * {@inheritDoc}
-         */
-        void finish() {
-            synchronized (this) {
-                running = false;
-                ph.finish();
-            }
-        }
-
     }
 
 }

@@ -3,7 +3,7 @@ package cz.visitlab.visualization.tunnel.molecollar;
 import com.caversoft.log.Log;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import cz.caver.core.controller.ListenableRunnable;
+import cz.visitlab.core.controller.progress.ListenableRunnable;
 import cz.visitlab.asymmetric.crosssection.Volume;
 import java.io.File;
 import java.io.IOException;

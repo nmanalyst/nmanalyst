@@ -1,14 +1,10 @@
 package cz.visitlab.gui.controls.actions;
 
-import cz.caver.renderer.StructureRenderingType;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import javax.swing.Icon;
-import javax.swing.ImageIcon;
 import javax.swing.JCheckBoxMenuItem;
-import javax.swing.JLabel;
 import javax.swing.JPopupMenu;
 
 /**
@@ -80,22 +76,23 @@ public class MenuAction extends ButtonAction {
         return item;
     }
 
-    /**
-     * Registers a new action for the mouse pressed event using the left mouse button.
-     *
-     * @param action the action that will be invoked when a user clicks on the label using left mouse button
-     */
-    public void registerAction(Runnable action) {
-        addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent evt) {
-                event = evt;
-                if (evt.getButton() == MouseEvent.BUTTON1) {
-                    action.run();
-                }
-                event = null;
-            }
-        });
-    }
+//    /**
+//     * Registers a new action for the mouse pressed event using the left mouse button.
+//     *
+//     * @param action the action that will be invoked when a user clicks on the label using left mouse button
+//     */
+//    @Override
+//    public void registerAction(Runnable action) {
+//        addMouseListener(new MouseAdapter() {
+//            @Override
+//            public void mousePressed(MouseEvent evt) {
+//                event = evt;
+//                if (evt.getButton() == MouseEvent.BUTTON1) {
+//                    action.run();
+//                }
+//                event = null;
+//            }
+//        });
+//    }
 
 }

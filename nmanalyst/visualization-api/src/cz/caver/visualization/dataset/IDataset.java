@@ -1,6 +1,6 @@
 package cz.caver.visualization.dataset;
 
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.caver.visualization.dataitem.DataItemEventListener;
 import cz.caver.visualization.properties.DatasetPropertyValues;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -22,7 +22,7 @@ import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.HashSet;
 
 /**
- * The common super-interface for all dataset storing a collection of data
+ * The common interface for all dataset storing a collection of data
  * items.
  * <p>
  * A dataset in the context of this framework is and extension of JFreeChart

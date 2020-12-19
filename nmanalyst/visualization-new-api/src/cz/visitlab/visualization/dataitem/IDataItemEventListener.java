@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.dataitem;
 
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 
 /**

@@ -1,6 +1,6 @@
 package cz.caver.visualization.controllers;
 
-import cz.caver.core.controller.AbstractController;
+import cz.visitlab.core.controller.AbstractController;
 import java.io.File;
 import java.util.HashMap;
 import java.util.Map;

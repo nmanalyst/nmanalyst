@@ -1,7 +1,7 @@
 package com.caversoft.structure.dynamics;
 
 import com.caversoft.structure.Structure;
-import cz.caver.core.controller.AbstractController;
+import cz.visitlab.core.controller.AbstractController;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.Iterator;

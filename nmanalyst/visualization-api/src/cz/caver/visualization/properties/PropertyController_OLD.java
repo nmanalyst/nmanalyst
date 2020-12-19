@@ -1,6 +1,6 @@
 package cz.caver.visualization.properties;
 
-import cz.caver.core.controller.AbstractController;
+import cz.visitlab.core.controller.AbstractController;
 import cz.caver.visualization.properties.basic.AlphabeticalProperty;
 import cz.caver.visualization.properties.basic.AreaProperty;
 import cz.caver.visualization.properties.basic.DataItemIDProperty;

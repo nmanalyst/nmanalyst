@@ -8,7 +8,7 @@ package cz.visitlab.visualization.deprecated;
 //import cz.caver.visualization.newAPI.data.IDataContainer;
 //
 ///**
-// * The common super-interface for all datasets. A dataset serves as a layer between one or more instances of
+// * The common interface for all datasets. A dataset serves as a layer between one or more instances of
 // * {@link IDataProvider} and one or more instances of {@link IDataView}. It handles mainly the selection and filtering
 // * of individual {@link IDataItemNew}s.
 // *

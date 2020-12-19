@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.data;
 
 import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.ContinuousAxis;
 import cz.visitlab.visualization.axis.DiscreteAxis;

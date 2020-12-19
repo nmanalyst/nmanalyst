@@ -3,6 +3,7 @@ package cz.visitlab.gui.controls;
 import com.caversoft.color.Color;
 import java.awt.event.MouseEvent;
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import lombok.NonNull;
 
 /**
@@ -49,12 +50,14 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
     /**
      * Constructs a new {@link ActivatableControlPanel} with specified settings.
      *
-     * @param active the flag determining if this panel is active
-     * @param height the requested height of the panel
-     *
+     * @param active              the flag determining if this panel will be active from the beginning
+     * @param icon                the resource for the icon in front of the name label (can be {@code null})
+     * @param height              the requested height of the panel
+     * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
+     *                            hierarchy bullet will be added
      */
-    public ActivatableControlPanel(boolean active, int height) {
-        super(height);
+    public ActivatableControlPanel(boolean active, String icon, int height, boolean showHierarchyBullet) {
+        super(icon, height, showHierarchyBullet);
         this.active = active;
     }
 

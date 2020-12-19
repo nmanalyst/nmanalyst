@@ -14,11 +14,9 @@ import java.util.Collection;
  * An abstract panel representing and controlling {@link Tunnel}s or {@link TunnelResult}s in the
  * {@link StructureTopComponent} whose visibility can be turned on and off.
  *
- * @param <T> the type of data controlled by this panel
- *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class TunnelDataPanel<T> extends MolecularDataPanel implements TunnelListener, TunnelRenderingListener {
+public abstract class TunnelDataPanel extends MolecularDataPanel implements TunnelListener, TunnelRenderingListener {
 
 //==============================================================================
 // Variables
@@ -28,9 +26,13 @@ public abstract class TunnelDataPanel<T> extends MolecularDataPanel implements T
 //==============================================================================
     /**
      * Constructs a new {@link TunnelDataPanel}.
+     *
+     * @param icon                the resource for the icon in front of the name label
+     * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
+     *                            hierarchy bullet will be added
      */
-    public TunnelDataPanel() {
-        super(20);
+    public TunnelDataPanel(String icon, boolean showHierarchyBullet) {
+        super(icon, 20, showHierarchyBullet);
         // Registers the listeners.
         tunnelController.addTunnelEventListener(this);
         renderManager.addTunnelRenderingListener(this);

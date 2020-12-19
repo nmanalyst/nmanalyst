@@ -1,6 +1,7 @@
 package cz.visitlab.gui.controls;
 
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
+import javax.swing.Icon;
 import javax.swing.ImageIcon;
 
 /**
@@ -25,15 +26,18 @@ public abstract class VisibilityControlPanel extends ActivatableControlPanel {
     /**
      * Constructs a new {@link VisibilityControlPanel} with specified settings.
      *
-     * @param active the flag determining if this panel is active
-     * @param height the requested height of the panel
+     * @param active              the flag determining if this panel is active
+     * @param icon                the resource for the icon in front of the name label (can be {@code null})
+     * @param height              the requested height of the panel
+     * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
+     *                            hierarchy bullet will be added
      */
-    public VisibilityControlPanel(boolean active, int height) {
-        super(active, height);
+    public VisibilityControlPanel(boolean active, String icon, int height, boolean showHierarchyBullet) {
+        super(active, icon, height, showHierarchyBullet);
 
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));
         ImageIcon invisibleIcon = new ImageIcon(this.getClass().getResource("/resources/invisible.png"));
-        visibleSwitch = registerSwitchAction(this::visibleSwitchMousePressed, "", "Hide", visibleIcon, "", "Show", invisibleIcon);
+        visibleSwitch = registerSwitchAction("", "Hide", visibleIcon, "", "Show", invisibleIcon, ControlsLocation.RIGHT, this::visibleSwitchMousePressed);
     }
 
 //==============================================================================

@@ -5,6 +5,7 @@ import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
 import cz.visitlab.gui.controls.actions.ButtonAction;
 import com.caversoft.color.Color;
 import cz.visitlab.core.assertion.Assert;
+import static cz.visitlab.gui.controls.actions.ButtonAction.EMPTY_ACTION;
 import cz.visitlab.gui.controls.actions.MenuAction;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -13,6 +14,7 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.HashMap;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.GroupLayout;
@@ -24,22 +26,32 @@ import javax.swing.JPanel;
 import lombok.NonNull;
 
 /**
- * An abstract panel representing and controlling a single data instance (e.g., loaded molecule, computed tunnel, etc.).
- * The class provides a common functionality necessary for registering additional components with custom functionality.
+ * An abstract panel representing and controlling a single data instance (e.g., loaded molecule, computed tunnel). The
+ * class provides a common functionality necessary for registering additional UI components with custom functionality.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractControlPanel extends JPanel {
 
 //==============================================================================
+// Enum
+//==============================================================================
+    /**
+     * Defines available locations for registering a new controls.
+     */
+    public enum ControlsLocation {
+        LEFT, RIGHT
+    }
+
+//==============================================================================
 // Variables
 //==============================================================================
     /**
-     * The last 'gridx' value for the GridBagConstraints used when registering a UI action element. The value starts at
-     * a hight number and it is gradually decreased to ensure that a new UI action element is always added from left
-     * side to the already added components.
+     * The last 'gridx' value for the GridBagConstraints used when registering a UI action element for a particular
+     * location. The value is gradually decreased (or increased) to ensure that a new UI action element is always added
+     * from the correct side to the already added components.
      */
-    protected int lastUsedGridX = 999;
+    HashMap<ControlsLocation, Integer> lastUsedGridX = new HashMap<>();
     /**
      * The outer wrapper panel spanning the whole data panel which is used show a border.
      */
@@ -61,20 +73,28 @@ public abstract class AbstractControlPanel extends JPanel {
      */
     protected final JLabel nameLabel = new JLabel();
 
-//==============================================================================
-// Constructors
-//==============================================================================
+    //==============================================================================
+    // Constructors
+    //==============================================================================
     /**
      * Constructs a new {@link AbstractDataPanel}.
      *
-     * @param height the requested height of the panel
+     * @param icon                the resource for the icon in front of the name label (can be {@code null})
+     * @param height              the requested height of the panel
+     * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
+     *                            hierarchy bullet will be added
      */
-    public AbstractControlPanel(int height) {
+    public AbstractControlPanel(String icon, int height, boolean showHierarchyBullet) {
+
+        // initialize the controlls gridx locations
+        lastUsedGridX.put(ControlsLocation.LEFT, -1);
+        lastUsedGridX.put(ControlsLocation.RIGHT, 1000);
+
         setBackground(Color.white);
         setBorder(BorderFactory.createEmptyBorder(0, 0, 2, 0));
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
-        // ---- wrapperPanel
+        // wrapperPanel
         GroupLayout wrapperPanelLayout = new GroupLayout(wrapperPanel);
         wrapperPanel.setLayout(wrapperPanelLayout);
         wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.CAVER_LIGHT_BLUE));
@@ -94,28 +114,37 @@ public abstract class AbstractControlPanel extends JPanel {
         );
         add(wrapperPanel);
 
-        // ---- innerPanel
+        // innerPanel
         innerPanel.setBackground(Color.LIGHT_BLUE_BACKGROUND);
         innerPanel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         innerPanel.setLayout(new GridBagLayout());
         wrapperPanel.add(innerPanel);
 
-        // ---- nameLabel
+        // treeLabel
+        //if (showHierarchyBullet) {
+        ButtonAction bullet = registerButtonAction("", "", getIcon("/resources/tree.png"), ControlsLocation.LEFT, EMPTY_ACTION);
+
+        // nameLabel
         nameLabel.setFont(new Font("Tahoma", 1, 11));
-        nameLabel.setIcon(new ImageIcon(getClass().getResource("/resources/structure_file.png")));
+        if (icon != null && !icon.isEmpty()) {
+            nameLabel.setIcon(getIcon(icon));
+        }
         nameLabel.setText("-");
-        nameLabel.setMinimumSize(new Dimension(150, 16));
-        nameLabel.setPreferredSize(new Dimension(150, 16));
-        GridBagConstraints gridBagConstraints = new GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.fill = GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = GridBagConstraints.NORTHWEST;
-        gridBagConstraints.weightx = 1.0;
+        nameLabel.setMinimumSize(new Dimension(150, 17));
+        nameLabel.setPreferredSize(new Dimension(150, 17));
+        GridBagConstraints nameLabeConstraints = new GridBagConstraints();
+        nameLabeConstraints.gridx = 500; // safe margin in between left (>0) and right (<1000) controls
+        nameLabeConstraints.gridy = 0;
+        nameLabeConstraints.fill = GridBagConstraints.HORIZONTAL;
+        nameLabeConstraints.anchor = GridBagConstraints.NORTHWEST;
+        nameLabeConstraints.weightx = 1.0;
+        innerPanel.add(nameLabel, nameLabeConstraints);
 
-        innerPanel.add(nameLabel, gridBagConstraints);
-
-        closeButton = registerButtonAction(this::onPanelClosed, "", "Remove", getIcon("/resources/close.png"));
+        // GridBagConstraints nameLabeConstraints = new GridBagConstraints();
+        //  nameLabeConstraints.fill = GridBagConstraints.HORIZONTAL;
+        //  nameLabeConstraints.weightx = 1.0;
+        // closeButton
+        closeButton = registerButtonAction("", "Remove", getIcon("/resources/close.png"), ControlsLocation.RIGHT, this::onPanelClosed);
     }
 
 //==============================================================================
@@ -123,36 +152,58 @@ public abstract class AbstractControlPanel extends JPanel {
 //==============================================================================
     /**
      * Appends a specified component to the list of controls on the right side of this panel. The component is attached
-     * from the left side (i.e., to the beginning).
+     * from a specified side.
      *
      * @param component the component to be added
+     * @param location  the location where the component will be added
      *
      * @return the registered label
+     *
+     * @throws UnsupportedOperationException if the specified {@code location} is not yet supported
      */
-    protected void addControls(@NonNull JComponent component) {
+    protected void addControls(@NonNull JComponent component, ControlsLocation location) {
         GridBagConstraints constraints = new GridBagConstraints();
+
+        // update last used location
+        int gridx = lastUsedGridX.get(location);
+        Insets insets = null;
+        switch (location) {
+            case LEFT:
+                ++gridx;
+                insets = new Insets(0, 0, 0, 3);
+                break;
+            case RIGHT:
+                --gridx;
+                insets = new Insets(0, 3, 0, 0);
+                break;
+            default:
+                throw new UnsupportedOperationException("The location '" + location + "' is not yet supported.");
+        }
+        lastUsedGridX.put(location, gridx);
+
         constraints.anchor = GridBagConstraints.NORTHWEST;
-        constraints.insets = new Insets(0, 3, 0, 0);
-        constraints.gridx = --lastUsedGridX;
+        constraints.insets = insets;
+        constraints.gridx = gridx;
         constraints.gridy = 0;
 
         innerPanel.add(component, constraints);
     }
 
     /**
-     * Registers a new button and a corresponding action and appends it to the list of controls on the right side of
+     * Registers a new button with a corresponding action and appends it to the list of controls on the right side of
      * this panel.
      *
-     * @param action  the action that will be invoked when a user clicks on the label using left mouse button
-     * @param text    the text to be displayed by the button (can be {@code null})
-     * @param tooltip the string to display as tool tip text (can be {@code null})
-     * @param icon    the icon to be displayed by the button (can be {@code null})
+     * @param text     the text to be displayed by the button (can be {@code null})
+     * @param tooltip  the string to display as tool tip text (can be {@code null})
+     * @param icon     the icon to be displayed by the button (can be {@code null})
+     * @param location the location where the component will be added
+     * @param action   the action that will be invoked when a user clicks on the label using left mouse button
      *
      * @return the registered button
      */
-    protected ButtonAction registerButtonAction(@NonNull Runnable action, String text, String tooltip, ImageIcon icon) {
-        ButtonAction button = new ButtonAction(action, text, tooltip, icon);
-        addControls(button);
+    protected ButtonAction registerButtonAction(String text, String tooltip, ImageIcon icon, @NonNull ControlsLocation location, @NonNull Runnable action) {
+        ButtonAction button = new ButtonAction(text, tooltip, icon, action);
+        addControls(button, location);
         return button;
     }
 
@@ -160,44 +211,48 @@ public abstract class AbstractControlPanel extends JPanel {
      * Registers a new button what will show a popup menu and appends it to the list of controls on the right side of
      * this panel.
      *
-     * @param text    the text to be displayed by the button (can be {@code null})
-     * @param tooltip the string to display as tool tip text (can be {@code null})
-     * @param icon    the icon to be displayed by the button (can be {@code null})
+     * @param location the location where the component will be added
+     * @param text     the text to be displayed by the button (can be {@code null})
+     * @param tooltip  the string to display as tool tip text (can be {@code null})
+     * @param icon     the icon to be displayed by the button (can be {@code null})
      *
      * @return the registered menu
      */
-    protected MenuAction registerMenuAction(String text, String tooltip, ImageIcon icon) {
+    protected MenuAction registerMenuAction(String text, String tooltip, ImageIcon icon, @NonNull ControlsLocation location) {
         MenuAction button = new MenuAction(text, tooltip, icon);
-        addControls(button);
+        addControls(button, location);
         return button;
     }
 
     /**
-     * Registers a new switchable button and a corresponding action and appends it to the list of controls on the right
+     * Registers a new switchable button with a corresponding action and appends it to the list of controls on the right
      * side of this panel.
      *
-     * @param action     the action that will be invoked when a user clicks on the label using left mouse button
      * @param onText     the text to be displayed by the button when it is in ON state (can be {@code null})
      * @param onTooltip  the string to display as tool tip text when it is in ON state (can be {@code null})
      * @param onIcon     the icon to be displayed by the button when it is in ON state (can be {@code null})
      * @param offText    the text to be displayed by the button when it is in OFF state (can be {@code null})
      * @param offTooltip the string to display as tool tip text when it is in OFF state (can be {@code null})
      * @param offIcon    the icon to be displayed by the button when it is in OFF state (can be {@code null})
+     * @param location   the location where the component will be added
+     * @param action     the action that will be invoked when a user clicks on the label using left mouse button
      *
      * @return the registered switchable button
      */
-    protected SwitchableButtonAction registerSwitchAction(@NonNull Runnable action, String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon) {
-        SwitchableButtonAction button = new SwitchableButtonAction(action, onText, onTooltip, onIcon, offText, offTooltip, offIcon);
-        addControls(button);
+    protected SwitchableButtonAction registerSwitchAction(String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon, @NonNull ControlsLocation location, @NonNull Runnable action) {
+        SwitchableButtonAction button = new SwitchableButtonAction(onText, onTooltip, onIcon, offText, offTooltip, offIcon, action);
+        addControls(button, location);
         return button;
     }
 
     /**
      * A helper method that returns an icon for specified resource path.
+     *
+     * @param resource the resource path
      */
-    protected ImageIcon getIcon(@NonNull String path) {
-        Assert.nonEmpty(path, "path");
-        return new ImageIcon(getClass().getResource(path));
+    protected ImageIcon getIcon(@NonNull String resource) {
+        Assert.nonEmpty(resource, "path");
+        return new ImageIcon(getClass().getResource(resource));
     }
 
     /**

@@ -7,7 +7,7 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
-import cz.caver.core.controller.AbstractController;
+import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.gui.AbstractTopComponent;
 import static cz.visitlab.gui.molecule.structure.StructurePropertiesTopComponent.DISPLAY_NAME;
 import java.util.List;

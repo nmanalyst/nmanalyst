@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.data;
 
 import java.util.Collection;
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.dataitem.IDataItem;
 
 /**

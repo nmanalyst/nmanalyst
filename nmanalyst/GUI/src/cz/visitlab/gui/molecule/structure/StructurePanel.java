@@ -39,6 +39,7 @@ import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.gui.controls.actions.MenuAction;
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
 import cz.visitlab.gui.molecule.MolecularDataPanel;
+import java.awt.event.ActionEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -125,8 +126,8 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
      * @see StructureTopComponent
      */
     public StructurePanel(StructureTopComponent parent, Structure structure) {
-        super(25);
-        
+        super("/resources/structure_file.png", 25, false);
+
         // Sets the controlled structure and refreshes the title and tool tip.
         this.structure = structure;
         refreshTitleAndToolTip();
@@ -137,25 +138,28 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         renderManager.addStructureRenderingListener(this);
 
         // Locking
-        lockSwitch = registerSwitchAction(this::updateLocks,
+        lockSwitch = registerSwitchAction(
                 "", "Unlock for zoom and rotation.", getIcon("/resources/locked.png"),
-                "", "Lock for zoom and rotation.", getIcon("/resources/unlocked.png"));
+                "", "Lock for zoom and rotation.", getIcon("/resources/unlocked.png"),
+                ControlsLocation.RIGHT, this::updateLocks
+        );
         lockSwitch.updateState(false);
 
         // Symmetry
         boolean hasSymmetry = structure.getSymmetryCount() > 1;
-        symmetrySwitch = registerSwitchAction(this::updateSymmetry,
+        symmetrySwitch = registerSwitchAction(
                 "", "Disable Symmetry.", getIcon("/resources/symmetry_on.png"),
-                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", getIcon("/resources/symmetry_off.png")
+                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", getIcon("/resources/symmetry_off.png"),
+                ControlsLocation.RIGHT, this::updateSymmetry
         );
         symmetrySwitch.updateState(hasSymmetry);
         symmetrySwitch.setEnabled(hasSymmetry);
 
         // Colors
-        registerButtonAction(this::openColorTopComponent, "", "Configure Colors", getIcon("/resources/colors.png"));
+        registerButtonAction("", "Configure Colors", getIcon("/resources/colors.png"), ControlsLocation.RIGHT, this::openColorTopComponent);
 
         // Visualizations
-        MenuAction visualizationMenu = registerMenuAction("", "Visualization", getIcon("/resources/visualization.png"));
+        MenuAction visualizationMenu = registerMenuAction("", "Visualization", getIcon("/resources/visualization.png"), ControlsLocation.RIGHT);
         setUpRenderMenuItem(
                 visualizationMenu.addCheckBoxMenuItem("Points", getIcon("/resources/structure_points.png")),
                 StructureRenderingType.STRUCTURE_POINTS);
@@ -188,7 +192,7 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
                 StructureRenderingType.STRUCTURE_SURFACE);
 
         // Zoom
-        registerButtonAction(this::centerToStructure, "", "Zoom", getIcon("/resources/zoom.png"));
+        registerButtonAction("", "Zoom", getIcon("/resources/zoom.png"), ControlsLocation.RIGHT, this::centerToStructure);
 
         // Popup menu (Show)
         JMenu showMenu = popupMenu.registerMenu("Show");
@@ -470,6 +474,63 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 // Methods
 //==============================================================================
     /**
+     * A helper method that applies a specified action either to the structure corresponding to this panel or to all
+     * active structures if the corresponding structure is also active.
+     *
+     * @param action the action to be applied
+     */
+    protected void runOnThisStructureOrActiveStructures(Consumer<Structure> action) {
+        if (structureController.getActiveStructures().contains(structure)) {
+            for (Structure cs : structureController.getActiveStructures()) {
+                action.accept(cs);
+            }
+        } else {
+            action.accept(structure);
+        }
+    }
+
+    /**
+     * A helper method that returns the structure corresponding to this panel or to all active structures if the
+     * corresponding structure is also active.
+     *
+     * @return the collection of structures
+     */
+    protected Collection<Structure> getStructuresToRunActionOn() {
+        if (structureController.getActiveStructures().contains(structure)) {
+            return structureController.getActiveStructures();
+        } else {
+            return Collections.singleton(structure);
+        }
+    }
+
+    /**
+     * Initialize a specified render menu item.
+     *
+     * @param item  the item to initialize
+     * @param types the array of rendering types to bind with the specified item
+     *
+     * @throws IllegalArgumentException if the {@code types} is empty
+     */
+    protected void setUpRenderMenuItem(JCheckBoxMenuItem item, @NonNull StructureRenderingType... types) {
+        Assert.nonEmpty(types, "types");
+
+        for (StructureRenderingType type : types) {
+            item.addActionListener((ActionEvent evt) -> {
+                if (item.isSelected()) {
+                    runOnThisStructureOrActiveStructures(structure1 -> {
+                        renderManager.activateStructureRenderingType(structure1, type);
+                    });
+                } else {
+                    runOnThisStructureOrActiveStructures(structure2 -> {
+                        renderManager.deactivateStructureRenderingType(structure2, type);
+                    });
+                }
+            });
+            renderingMenuItems.put(type, item);
+        }
+    }
+
+    /**
      * Refreshes the 'active' state of all tunnel result panels.
      */
     public void refreshActiveTunnelResults() {
@@ -492,27 +553,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
             }
         }
         return count;
-    }
-
-    /**
-     * Initialize a specified render menu item.
-     *
-     * @param item  the item to initialize
-     * @param types the array of rendering types to bind with the specified item
-     *
-     * @throws IllegalArgumentException if the {@code types} is empty
-     */
-    private void setUpRenderMenuItem(JCheckBoxMenuItem item, @NonNull StructureRenderingType... types) {
-        Assert.nonEmpty(types, "types");
-
-        item.addActionListener(event -> {
-            for (StructureRenderingType type : types) {
-                changeStructureRenderingType(structure, type, item.isSelected());
-            }
-        });
-        for (StructureRenderingType type : types) {
-            renderingMenuItems.put(type, item);
-        }
     }
 
     /**
@@ -542,36 +582,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 //==============================================================================
 // Methods (UI Actions)
 //==============================================================================
-    /**
-     * A helper method that applies a specified action either to the structure corresponding to this panel or to all
-     * active structures if the corresponding structure is also active.
-     *
-     * @param action the action to be applied
-     */
-    private void runOnThisStructureOrActiveStructures(Consumer<Structure> action) {
-        if (structureController.getActiveStructures().contains(structure)) {
-            for (Structure cs : structureController.getActiveStructures()) {
-                action.accept(cs);
-            }
-        } else {
-            action.accept(structure);
-        }
-    }
-
-    /**
-     * A helper method that returns the structure corresponding to this panel or to all active structures if the
-     * corresponding structure is also active.
-     *
-     * @return the collection of structures
-     */
-    private Collection<Structure> getStructuresToRunActionOn() {
-        if (structureController.getActiveStructures().contains(structure)) {
-            return structureController.getActiveStructures();
-        } else {
-            return Collections.singleton(structure);
-        }
-    }
-
     /**
      * Invoked when a user clicks on the {@link #wrapperPanel}.
      * <p>
@@ -965,85 +975,6 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
 //==============================================================================
 // StructureRenderingListener
 //==============================================================================
-//==============================================================================
-// TO BE CLEANED
-//==============================================================================
-    private void changeStructureRenderingType(Structure structure, StructureRenderingType type, boolean selected) {
-        if (structureController.getActiveStructures().contains(structure)) {
-            for (Structure cs : structureController.getActiveStructures()) {
-                if (selected) {
-                    renderManager.activateStructureRenderingType(cs, type);
-                } else {
-                    renderManager.deactivateStructureRenderingType(cs, type);
-                }
-            }
-        } else if (selected) {
-            renderManager.activateStructureRenderingType(structure, type);
-        } else {
-            renderManager.deactivateStructureRenderingType(structure, type);
-        }
-    }
-
-    public Structure getStructure() {
-        return structure;
-    }
-
-    /**
-     * Refreshes {@link TunnelResultPanel}s that belong to s specified tunnel result.
-     *
-     * @param result the tunnel result whose panel will be refreshed
-     */
-    public void refreshTunnelSetPanels(@NonNull TunnelResult result) {
-        if (tunnelResultPanels.get(result) != null) {
-            removeTunnelResultPanel(result);
-        }
-
-        if (result.getTunnelCount() > 0) {
-            TunnelResultPanel tunel = new TunnelResultPanel(structure, result, this);
-            tunnelResultPanels.put(result, tunel);
-            add(tunel);
-
-            if (getParent() != null) {
-                getParent().validate();
-            }
-        }
-    }
-
-    public Collection<TunnelResultPanel> getTunnelResultPanels() {
-        return Collections.unmodifiableCollection(tunnelResultPanels.values());
-    }
-
-    public TunnelResultPanel getTunnelResultPanel(TunnelResult result) {
-        return tunnelResultPanels.get(result);
-    }
-
-    public Collection<TunnelResult> getTunnelResults() {
-        return Collections.unmodifiableCollection(this.tunnelResultPanels.keySet());
-    }
-
-    public void clearAllTunnelBorderHighlights() {
-        for (StructurePanel panel : structureTopComponent.getStructurePanels()) {
-            for (TunnelResultPanel trp : panel.getTunnelResultPanels()) {
-                trp.clearBorderHighlights();
-            }
-        }
-    }
-
-    public void removeTunnelPanel(TunnelResult result, Tunnel tunnel) {
-        tunnelResultPanels.get(result).removeTunnel(tunnel);
-    }
-
-    public void removeTunnelResultPanel(TunnelResult result) {
-        TunnelResultPanel tunnelSetPanel = tunnelResultPanels.get(result);
-        //if (tunnelSetPanel != null) { // in case that the tunnelSetPannel was removed already
-        remove(tunnelSetPanel);
-        //}
-        renderManager.removeTunnelRenderingListener(tunnelSetPanel);
-        tunnelResultPanels.remove(result);
-        revalidate();
-        repaint();
-    }
-
     /**
      * {@inheritDoc}
      * <p>
@@ -1111,6 +1042,11 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
     public void structureRenderingFinished() {
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the UI will be updated based on the visibility of the structure.
+     */
     @Override
     public void structureVisibilityChanged(StructureRenderingEvent e) {
         if (e.getStructure() == structure) {
@@ -1118,11 +1054,151 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the UI will be updated based on the visibility of the structure.
+     */
     @Override
     public void structureStateChanged(StructureRenderingEvent e) {
         if (e.getStructure() == structure) {
             lockSwitch.updateState(renderManager.getRenderableStructure(structure).isLocked());
         }
+    }
+
+//==============================================================================
+// StructureListener
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void structureAdded(StructureEvent e) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void structureRemoved(StructureEvent e) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the tile and tooltip will be refreshed.
+     */
+    @Override
+    public void structureChanged(StructureEvent e) {
+        if (e.getStructure() == structure) {
+            refreshTitleAndToolTip();
+        }
+    }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Returns the structure corresponding to this panel.
+     *
+     * @return the structure
+     */
+    public Structure getStructure() {
+        return structure;
+    }
+
+    /**
+     * Returns the collection of associated tunnel result panels.
+     *
+     * @return the tunnel result panels
+     */
+    public Collection<TunnelResultPanel> getTunnelResultPanels() {
+        return Collections.unmodifiableCollection(tunnelResultPanels.values());
+    }
+
+    /**
+     * Returns the collection of tunnel results associated with this panel.
+     *
+     * @return the tunnel result panels
+     */
+    public Collection<TunnelResult> getTunnelResults() {
+        return Collections.unmodifiableCollection(this.tunnelResultPanels.keySet());
+    }
+
+    /**
+     * Returns a tunnel result panel of associated with a specified tunnel result.
+     *
+     * @param result the tunnel result whose panel is requested
+     *
+     * @return the tunnel result panels
+     */
+    public TunnelResultPanel getTunnelResultPanel(TunnelResult result) {
+        return tunnelResultPanels.get(result);
+    }
+
+    /**
+     * Clears border highlights of all tunnel result panels.
+     * <p>
+     * TODO make generic
+     */
+    public void clearAllTunnelBorderHighlights() {
+        for (StructurePanel panel : structureTopComponent.getStructurePanels()) {
+            for (TunnelResultPanel trp : panel.getTunnelResultPanels()) {
+                trp.clearBorderHighlights();
+            }
+        }
+    }
+
+    /**
+     * Refreshes {@link TunnelResultPanel}s that belong to s specified tunnel result. The old tunnel panel is removed
+     * and a new one is created.
+     *
+     * @param result the tunnel result whose panel will be refreshed
+     */
+    public void refreshTunnelSetPanels(@NonNull TunnelResult result) {
+        if (tunnelResultPanels.get(result) != null) {
+            removeTunnelResultPanel(result);
+        }
+
+        if (result.getTunnelCount() > 0) {
+            TunnelResultPanel tunel = new TunnelResultPanel(structure, result, this);
+            tunnelResultPanels.put(result, tunel);
+            add(tunel);
+
+            if (getParent() != null) {
+                getParent().validate();
+            }
+        }
+    }
+
+    /**
+     * Removes a tunnel result panel associated with a specified tunnel result.
+     *
+     * @param result the tunnel result whose panel will be removed
+     */
+    public void removeTunnelResultPanel(TunnelResult result) {
+        TunnelResultPanel tunnelSetPanel = tunnelResultPanels.get(result);
+        //if (tunnelSetPanel != null) { // in case that the tunnelSetPannel was removed already
+        remove(tunnelSetPanel);
+        //}
+        renderManager.removeTunnelRenderingListener(tunnelSetPanel);
+        tunnelResultPanels.remove(result);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * Removes a tunnel from a tunnel result panel corresponding the a specified tunnel result.
+     *
+     * @param result the tunnel result identifying a tunnel result panel from which the specified tunnel will be removed
+     * @param tunnel the tunnel to remove
+     */
+    public void removeTunnelPanel(@NonNull TunnelResult result, @NonNull Tunnel tunnel) {
+        tunnelResultPanels.get(result).removeTunnel(tunnel);
     }
 
 //==============================================================================
@@ -1139,24 +1215,8 @@ public final class StructurePanel extends MolecularDataPanel implements Structur
         setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
     }// </editor-fold>//GEN-END:initComponents
 
-
     // Variables declaration - do not modify//GEN-BEGIN:variables
     // End of variables declaration//GEN-END:variables
-    @Override
-    public void structureAdded(StructureEvent e) {
-    }
-
-    @Override
-    public void structureRemoved(StructureEvent e) {
-    }
-
-    @Override
-    public void structureChanged(StructureEvent e) {
-        if (e.getStructure() == structure) {
-            refreshTitleAndToolTip();
-        }
-    }
-
 //==============================================================================
 // Deprecated Code
 //==============================================================================

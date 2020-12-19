@@ -13,6 +13,7 @@ import com.caversoft.statistics.StatisticsFunctions;
 import com.caversoft.statistics.gui.Dialogs;
 import com.caversoft.statistics.gui.StatisticsTopComponent;
 import com.caversoft.structure.Structure;
+import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
@@ -22,9 +23,11 @@ import cz.caver.gui.settings.SettingsDialog;
 import cz.visitlab.gui.molecule.structure.StructurePanel;
 import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
+import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.TunnelRenderingListener;
 import cz.caver.renderer.TunnelRenderingType;
+import cz.visitlab.gui.controls.VisibilityControlPanel;
 import java.awt.Component;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -38,6 +41,7 @@ import java.util.Map;
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import org.openide.util.Exceptions;
+import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
 /**
@@ -46,11 +50,19 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public class TunnelResultPanel extends TunnelDataPanel<TunnelResult> implements ColorableComponent, TunnelListener, TunnelRenderingListener {
+public class TunnelResultPanel extends VisibilityControlPanel implements ColorableComponent, TunnelListener, TunnelRenderingListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
+     /**
+     * The instance of the tunnel controller.
+     */
+    protected TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
+    /**
+     * The instance of the render manager. Note that the listener registration is left to the child classes.
+     */
+    protected RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
 //==============================================================================
 // AbstractControlPanel
 //==============================================================================
@@ -292,6 +304,8 @@ public class TunnelResultPanel extends TunnelDataPanel<TunnelResult> implements 
     private final Icon graphOnIcon = new ImageIcon(getClass().getResource(GRAPH_ON_ICON_PATH));
 
     public TunnelResultPanel(Structure structure, TunnelResult tunnelResult, StructurePanel parent) {
+        super(false, null, 20, false);
+
         // Sets the controled tunnel results and refreshes the title and tool tip.
         this.tunnelResult = tunnelResult;
         this.parentStructurePanel = parent;
@@ -1178,6 +1192,34 @@ public class TunnelResultPanel extends TunnelDataPanel<TunnelResult> implements 
                 }
             }
         }
+    }
+
+    @Override
+    public void tunnelResultAdded(TunnelEvent e) {
+    }
+
+    @Override
+    public void tunnelResultRemoved(TunnelEvent e) {
+    }
+
+    @Override
+    public void tunnelRemoved(TunnelEvent e) {
+    }
+
+    @Override
+    public void activeTunnelSetsChanged() {
+    }
+
+    @Override
+    public void tunnelRenderingTypesChanged() {
+    }
+
+    @Override
+    public void tunnelRenderingStarted() {
+    }
+
+    @Override
+    public void tunnelRenderingFinished() {
     }
 
 }

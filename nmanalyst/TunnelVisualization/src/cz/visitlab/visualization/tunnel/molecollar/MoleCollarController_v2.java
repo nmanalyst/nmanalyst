@@ -13,6 +13,7 @@ import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import cz.visitlab.visualization.dataprovider.AbstractDataProvider;
 import cz.caver.visualization.tunnel.options.TunnelVisualizationOptionsPanelController;
 import cz.visitlab.core.collections.NestedHashMap;
+import cz.visitlab.core.controller.progress.ChunkListener;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -40,7 +41,7 @@ import org.openide.util.lookup.ServiceProvider;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = MoleCollarController_v2.class)
-public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs> {
+public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs> implements ChunkListener<TunnelSliceDataItem> {
 
 //==============================================================================
 // Variables
@@ -231,7 +232,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
                 .map(snapshots -> {
                     ContourComputationTask cc = new ContourComputationTask(tunnel, snapshots, positions, normals, dirUp, residues, volumes);
                     // add chunk listeners
-                    cc.addChunkListener(this::addContours);
+                    cc.registerListener(this);
                     return cc;
                 })
                 .collect(Collectors.toSet());
@@ -303,7 +304,8 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      *
      * @param contours the contours to be added
      */
-    private void addContours(@NonNull List<TunnelSliceDataItem> item) {
+    @Override
+    public void chunksAvailable(@NonNull List<TunnelSliceDataItem> contours) {
         // TODO coallesce events, do this in a similar way as requestRefresh is done
         //EventQueue.invokeLater(() -> {
         //    this.<MoleCollarDataset>getDataset(TunnelDataType.MC).addDataItems(contours);

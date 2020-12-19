@@ -35,7 +35,9 @@ import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.controller.progress.ChunkListener;
 import cz.visitlab.core.math.geometry.Plane3f;
+import cz.visitlab.visualization.tunnel.molecollar.TunnelSliceDataItem;
 import java.awt.EventQueue;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -58,6 +60,7 @@ import javax.vecmath.Matrix3f;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Point3f;
 import javax.vecmath.Vector3f;
+import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import org.apache.commons.io.FilenameUtils;
 import org.openide.util.Lookup;
@@ -71,7 +74,7 @@ import org.openide.util.lookup.ServiceProvider;
  */
 @ServiceProvider(service = MoleCollarController.class)
 @WorkspaceMember(uuid = "23962978-e05f-460a-9e3c-ce122beb1137", dependecies = {"cz.caver.visualization.tunnel.aam.AnimoAminoMinerController"})
-public class MoleCollarController extends StructureTunnelProviderController implements DynamicsListener, WorkspaceListener {
+public class MoleCollarController extends StructureTunnelProviderController implements DynamicsListener, WorkspaceListener, ChunkListener<MoleCollarDataItem> {
 
     /**
      * Returns the instance of this controller using the default lookup API.
@@ -356,7 +359,7 @@ public class MoleCollarController extends StructureTunnelProviderController impl
                     ContourComputation cc = new ContourComputation(kfs, tunnel, positions, dirUp,
                             precomputedResidues, normals);
                     // add chunk listeners
-                    cc.addChunkListener(this::addContours);
+                    cc.registerListener(this);
                     return cc;
                 }).collect(Collectors.toList());
 
@@ -377,7 +380,7 @@ public class MoleCollarController extends StructureTunnelProviderController impl
      *
      * @param contours the contours to be added
      */
-    private void addContours(List<MoleCollarDataItem> contours) {
+    public void chunksAvailable(@NonNull List<MoleCollarDataItem> contours) {
         // add contour on EDT
         // TODO coallesce events, do this in a similar way as requestRefresh is done
         EventQueue.invokeLater(() -> {

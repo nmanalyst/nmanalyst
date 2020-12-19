@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.editable;
 
-import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.util.Arrays;
 import java.util.Collection;

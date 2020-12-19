@@ -6,7 +6,7 @@ package cz.visitlab.visualization.deprecated;
 //import com.caversoft.core.events.IGenericEventListener;
 //
 ///**
-// * The common super-interface designed for receiving events from classes inhering from {@link DefaultDataset}.
+// * The common interface designed for receiving events from classes inhering from {@link DefaultDataset}.
 // *
 // * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
 // */

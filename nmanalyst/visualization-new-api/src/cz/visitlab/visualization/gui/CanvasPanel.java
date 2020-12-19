@@ -1,8 +1,8 @@
 package cz.visitlab.visualization.gui;
 
 import com.caversoft.color.Color;
-import cz.caver.core.events.IGenericEventListener;
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.IGenericEventListener;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;

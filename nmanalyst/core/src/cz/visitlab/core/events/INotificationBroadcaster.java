@@ -1,9 +1,9 @@
-package cz.caver.core.events;
+package cz.visitlab.core.events;
 
 import java.util.Set;
 
 /**
- * A common super-interface for all classes that support registering event listeners.
+ * A common interface for all classes that support registering event listeners.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  *
@@ -20,13 +20,18 @@ public interface INotificationBroadcaster {
      */
     public void registerListener(IGenericEventListener listener);
 
+//    /**
+//     * Registers a new listener to receive events from this notification broadcaster.
+//     *
+//     * @param listener the new event lister to be added into the current pool
+//     */
+//    public void registerListener(IFunctionalEventListener listener);
+
     /**
-     * Alias for {@link #registerListener(GenericEventListener)} method for backward compatibility.
+     * An alias for {@link #registerListener(GenericEventListener)}.
      *
-     * @deprecated AJ: I like addSome more since it is shorter then registerSome
      * @param listener the new event lister to be added into the current pool
      */
-    @Deprecated
     public void addListener(IGenericEventListener listener);
 
     /**

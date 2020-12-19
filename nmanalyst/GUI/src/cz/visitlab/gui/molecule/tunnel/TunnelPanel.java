@@ -30,7 +30,6 @@ import cz.caver.controller.info.ChannelInfoDialog;
 import cz.caver.gui.functions.Functions;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.caver.gui.utilities.RenameDialog;
-import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.TunnelRenderingListener;
@@ -39,6 +38,9 @@ import cz.caver.renderer.renderable.RenderableChannelStateListener;
 import cz.caver.tunnelgraph.tunnels.GraphTunnelEvent;
 import cz.caver.tunnelgraph.tunnels.GraphTunnelListener;
 import cz.caver.tunnelgraph.tunnels.TunnelGraphController;
+import cz.visitlab.gui.controls.actions.MenuAction;
+import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
+import cz.visitlab.gui.molecule.MolecularDataPanel;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
@@ -66,21 +68,58 @@ import org.openide.windows.WindowManager;
 /**
  * A data panel which represents and controls a set of tunnels computed for a single structure and binding site (i.e.,
  * starting position).
- * <p>
- * TODO implement context menu using designer
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableComponent, GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
+public class TunnelPanel extends MolecularDataPanel implements ColorableComponent, GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
     /**
+     * The instance of the graph controller.
+     */
+    protected final GraphController graphController = Lookup.getDefault().lookup(GraphController.class);
+    /**
+     * The instance of the tunnel graph controller.
+     */
+    protected final TunnelGraphController tunnelGraphController = Lookup.getDefault().lookup(TunnelGraphController.class);
+    /**
+     * The instance of the color controller.
+     */
+    protected final TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
+    /**
      * The parent tunnel result panel.
      */
-    protected TunnelResultPanel parentTunnelResultPanel;
+    protected final TunnelResultPanel parentTunnelResultPanel;
+    /**
+     * The label controlling the depiction of the tunnel graph.
+     */
+    protected final SwitchableButtonAction graphSwitch;
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    public TunnelPanel(final Tunnel tunnel, TunnelResultPanel parent) {
+        super("/resources/channel_subdivision.png", 20, true);
+
+        // Sets the controled tunnel and refreshes the title and tool tip.
+        this.tunnel = tunnel;
+        this.parentTunnelResultPanel = parent;
+        refreshTitleAndToolTip();
+
+        graphSwitch = registerSwitchAction(
+                "", "Hide graph", getIcon("/resources/graph_on.png"),
+                "", "Show graph", getIcon("/resources/graph_off.png"),
+                ControlsLocation.RIGHT, this::openGraph
+        );
+        graphSwitch.updateState(false);
+
+        MenuAction visualization = registerMenuAction("", "Visualization", getIcon("/resources/channel_subdivision.png"), ControlsLocation.RIGHT);
+
+        originalConstructor(tunnel, parent);
+    }
 
 //==============================================================================
 // AbstractControlPanel
@@ -265,6 +304,31 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     }
 
 //==============================================================================
+// Methods (UI Actions)
+//==============================================================================    
+    protected void openGraph() {
+        boolean state = !graphSwitch.getState();
+        if (tunnelController.isActive(tunnel)) {
+            StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+            Tunnel foreignTunnel = null;
+            for (Tunnel t : tunnelController.getActiveTunnels()) {
+                if (t.getStructure() == tunnel.getStructure()) {
+                    TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
+                    tp.showGraph(state);
+                } else {
+                    foreignTunnel = t;
+                }
+            }
+            if (foreignTunnel != null) {
+                TunnelPanel ftp = tc.getStructurePanel(foreignTunnel.getStructure()).getTunnelResultPanel(foreignTunnel.getTunnelResult()).getTunnelPanel(foreignTunnel);
+                ftp.showGraph(state);
+            }
+        } else {
+            this.showGraph(state);
+        }
+    }
+
+//==============================================================================
 // TunnelListener
 //==============================================================================
     /**
@@ -286,10 +350,6 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
 //==============================================================================
 // NOT CLEANDED
 //==============================================================================    
-    private GraphController graphController;
-    private TunnelGraphController tunnelGraphController;
-    private TunnelColorController tunnelColorController;
-
     /**
      * Related tunnel.
      */
@@ -298,10 +358,6 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
      * Map of currently active channel rendering types and related menu items.
      */
     private Map<RenderingType, JMenuItem> tunnelRenderingMenuItems;
-    /**
-     * Tunnel graph is on.
-     */
-    private boolean graphOn;
     /**
      * popup menu.
      */
@@ -346,17 +402,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     private final Icon graphOffIcon = new ImageIcon(this.getClass().getResource(GRAPH_OFF_ICON_PATH));
     private final Icon graphOnIcon = new ImageIcon(this.getClass().getResource(GRAPH_ON_ICON_PATH));
 
-    public TunnelPanel(final Tunnel tunnel, TunnelResultPanel parent) {
-
-        // Initializes controllers.
-        graphController = Lookup.getDefault().lookup(GraphController.class);
-        tunnelGraphController = Lookup.getDefault().lookup(TunnelGraphController.class);
-        tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
-
-        // Sets the controled tunnel and refreshes the title and tool tip.
-        this.tunnel = tunnel;
-        this.parentTunnelResultPanel = parent;
-        refreshTitleAndToolTip();
+    public void originalConstructor(final Tunnel tunnel, TunnelResultPanel parent) {
 
         ///////////////////////////////////////////////////////////////
         //initComponents();
@@ -375,7 +421,6 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
 
         tunnelRenderingMenuItems = new HashMap<>();
 
-        graphOn = false;
         visibleSwitch_OLD.setToolTipText("Hide");
 
         mergeMenuItem = new JMenuItem("Merge");
@@ -605,7 +650,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     }
 
     public boolean isGraphOn() {
-        return graphOn;
+        return graphSwitch.getState();
     }
 
     public Map<RenderingType, JMenuItem> getActiveChannelViewMenuItems() {
@@ -652,7 +697,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
             return false;
         }
         //If graph wasn't already active and we want it to be, send request.
-        if (!graphOn && visibility) {
+        if (!graphSwitch.getState() && visibility) {
             if (tunnelGraphController != null) {
                 // TODO ensure call on EDT, remove invoke
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -1059,7 +1104,7 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
 
     private void tunnelGraphSwitchMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tunnelGraphSwitchMouseClicked
         if (evt.getButton() == 1) {
-            boolean state = !graphOn;
+            boolean state = !graphSwitch.getState();
             if (tunnelController.isActive(tunnel)) {
                 StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
                 Tunnel foreignTunnel = null;
@@ -1164,14 +1209,14 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     @Override
     public void tunnelsAddedToGraph(List<Tunnel> tunnels) {
         if (tunnels.contains(tunnel)) {
-            setGraphIconEnabled(true);
+            graphSwitch.updateState(true);
         }
     }
 
     @Override
     public void tunnelsRemovedFromGraph(List<Tunnel> tunnels) {
         if (tunnels.contains(tunnel)) {
-            setGraphIconEnabled(false);
+            graphSwitch.updateState(false);
         }
     }
 
@@ -1184,13 +1229,6 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
         JOptionPane.showMessageDialog(null, "Tip: For comparsion of tunnels from different structures use the Freeze button.",
                 "Information", JOptionPane.INFORMATION_MESSAGE);
         return false;
-    }
-
-    private void setGraphIconEnabled(boolean enable) {
-        tunnelGraphSwitch.setIcon(enable ? graphOnIcon : graphOffIcon);
-        tunnelGraphSwitch.setToolTipText(enable ? "Hide tunnel graph" : "Show tunnel graph");
-        parentTunnelResultPanel.markGraphVisibility(parentTunnelResultPanel.hasAllGraphsOn());
-        graphOn = enable;
     }
 
     /**
@@ -1254,14 +1292,14 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     @Override
     public void tunnelAdded(GraphTunnelEvent event) {
         if (event.getTunnel() == tunnel) {
-            setGraphIconEnabled(true);
+            graphSwitch.updateState(true);
         }
     }
 
     @Override
     public void tunnelRemoved(GraphTunnelEvent event) {
         if (event.getTunnel() == tunnel) {
-            setGraphIconEnabled(false);
+            graphSwitch.updateState(false);
         }
     }
 
@@ -1303,6 +1341,26 @@ public class TunnelPanel extends TunnelDataPanel<Tunnel> implements ColorableCom
     @Override
     public void refreshTunnelResultEvent(TunnelEvent e) {
         // nothing
+    }
+
+    @Override
+    public void tunnelResultAdded(TunnelEvent e) {
+        throw new UnsupportedOperationException("Not supported yet.");
+    }
+
+    @Override
+    public void tunnelResultRemoved(TunnelEvent e) {
+        throw new UnsupportedOperationException("Not supported yet.");
+    }
+
+    @Override
+    public void tunnelRemoved(TunnelEvent e) {
+        throw new UnsupportedOperationException("Not supported yet.");
+    }
+
+    @Override
+    public void activeTunnelSetsChanged() {
+        throw new UnsupportedOperationException("Not supported yet.");
     }
 
 }

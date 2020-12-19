@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.dataprovider;
 
 /**
- * The common super-interface for all classes specifying parameters used during the data computation inside
+ * The common interface for all classes specifying parameters used during the data computation inside
  * {@link IDataProvider} instances.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>

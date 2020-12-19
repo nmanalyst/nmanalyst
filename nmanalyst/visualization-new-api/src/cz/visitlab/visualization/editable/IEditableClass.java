@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.editable;
 
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.util.Collection;
 import lombok.NonNull;

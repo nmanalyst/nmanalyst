@@ -3,7 +3,7 @@ package cz.visitlab.visualization.renderer.shape;
 import cz.caver.workspace.annotation.WorkspaceType;
 
 /**
- * The common super-interface for all enums that can identify a data item shapes.
+ * The common interface for all enums that can identify a data item shapes.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

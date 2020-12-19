@@ -1,7 +1,7 @@
 package cz.caver.visualization.dataitem;
 
 import com.caversoft.color.Color;
-import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.workspace.IntermediateDataItem;

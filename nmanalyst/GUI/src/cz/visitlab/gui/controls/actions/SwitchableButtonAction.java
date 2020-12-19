@@ -30,18 +30,18 @@ public class SwitchableButtonAction extends ButtonAction {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link LabelSwitch} for specified values.
+     * Constructs a new {@link SwitchableButtonAction} for specified values.
      *
-     * @param action     the action that will be invoked when a user clicks on the label using left mouse button
      * @param onText     the text to be displayed by the button when it is in ON state (can be {@code null})
      * @param onTooltip  the string to display as tool tip text when it is in ON state (can be {@code null})
      * @param onIcon     the icon to be displayed by the button when it is in ON state (can be {@code null})
      * @param offText    the text to be displayed by the button when it is in OFF state (can be {@code null})
      * @param offTooltip the string to display as tool tip text when it is in OFF state (can be {@code null})
      * @param offIcon    the icon to be displayed by the button when it is in OFF state (can be {@code null})
+     * @param action     the action that will be invoked when a user clicks on the label using left mouse button
      */
-    public SwitchableButtonAction(@NonNull Runnable action, String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon) {
-        super(action, onText, onTooltip, onIcon); // we use ON state as default
+    public SwitchableButtonAction(String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon, @NonNull Runnable action) {
+        super(onText, onTooltip, onIcon, action); // we use ON state as default
         on = new UIStateSettings(onText, onTooltip, onIcon);
         off = new UIStateSettings(offText, offTooltip, offIcon);
         updateState(state);

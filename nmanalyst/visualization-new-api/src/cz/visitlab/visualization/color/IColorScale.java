@@ -4,7 +4,7 @@ import com.caversoft.color.Color;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 
 /**
- * The common super-interface for all color scales.
+ * The common interface for all color scales.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

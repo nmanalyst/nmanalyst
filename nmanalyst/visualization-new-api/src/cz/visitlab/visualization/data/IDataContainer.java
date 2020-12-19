@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.data;
 
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
@@ -13,7 +13,7 @@ import java.util.Set;
 import lombok.NonNull;
 
 /**
- * The common super-interface for data containers that can store data items. Each data container can register listeners
+ * The common interface for data containers that can store data items. Each data container can register listeners
  * (typically {@link IDataContainerEventListener}) that will be notified when the data container is modified.
  *
  * @param <T> the type of data items stored in this data container

@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.editable.variables;
 
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 
 /**
  * The interface designed for receiving events that were fired by classes implementing {@link IEditableVariable}

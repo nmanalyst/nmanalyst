@@ -1,10 +1,10 @@
 package cz.visitlab.visualization.dataprovider;
 
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import lombok.NonNull;
 
 /**
- * The common super-interface for all data providers. A data provider is responsible for computing the data and storing
+ * The common interface for all data providers. A data provider is responsible for computing the data and storing
  * them in the most efficient way.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>

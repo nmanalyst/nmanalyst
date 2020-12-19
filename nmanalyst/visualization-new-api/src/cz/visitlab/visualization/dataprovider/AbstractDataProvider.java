@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.dataprovider;
 
-import cz.caver.core.controller.AbstractController;
-import cz.caver.core.controller.ListenableRunnable;
+import cz.visitlab.core.controller.AbstractController;
+import cz.visitlab.core.controller.progress.ListenableRunnable;
 import lombok.NonNull;
 
 /**

@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.editable;
 
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.gui.ICanvasPainter;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.util.Collection;

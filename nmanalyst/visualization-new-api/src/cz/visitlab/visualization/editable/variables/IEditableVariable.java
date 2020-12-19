@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.editable.variables;
 
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
 import lombok.NonNull;
 
