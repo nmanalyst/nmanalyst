@@ -1,11 +1,8 @@
 package cz.visitlab.gui.controls.actions;
 
 import java.awt.event.ActionEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import javax.swing.Icon;
 import javax.swing.JCheckBoxMenuItem;
-import javax.swing.JPopupMenu;
 
 /**
  * The extension of a {@link ButtonAction} UI component that allows to display a popup menu when a user clicks on it.
@@ -20,7 +17,7 @@ public class MenuAction extends ButtonAction {
     /**
      * The popup menu that will be shown when user clicks on this UI component.
      */
-    private JPopupMenu menu = new JPopupMenu();
+    private AdvancedPopupMenu menu = new AdvancedPopupMenu();
 
 //==============================================================================
 // Constructors
@@ -40,42 +37,53 @@ public class MenuAction extends ButtonAction {
     }
 
 //==============================================================================
-// Methods
+// Getters & Setters
 //==============================================================================
     /**
-     * Appends a new menu item to the end of this menu.
+     * Returns the instance of the popup menu corresponding to this action.
      *
-     * @param text the text of the new menu item
-     * @param icon the icon of the new menu item
-     *
-     * @return the registered menu item
+     * @return the popup menu corresponding to this action
      */
-    public JCheckBoxMenuItem addCheckBoxMenuItem(String text, Icon icon) {
-        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon);
-        menu.add(item);
-
-        return item;
+    public AdvancedPopupMenu getPopupMenu() {
+        return menu;
     }
 
-    /**
-     * Appends a new menu item to the end of this menu.
-     *
-     * @param action the action that will be invoked when a user clicks on the new menu item
-     * @param text   the text of the new menu item
-     * @param icon   the icon of the new menu item
-     *
-     * @return the registered menu item
-     */
-    public JCheckBoxMenuItem addCheckBoxMenuItem(Runnable action, String text, Icon icon) {
-        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon);
-        item.addActionListener((ActionEvent e) -> {
-            action.run();
-        });
-        menu.add(item);
-
-        return item;
-    }
-
+//==============================================================================
+// Methods
+//==============================================================================
+//    /**
+//     * Appends a new menu item to the end of this menu.
+//     *
+//     * @param text the text of the new menu item
+//     * @param icon the icon of the new menu item
+//     *
+//     * @return the registered menu item
+//     */
+//    public JCheckBoxMenuItem addCheckBoxMenuItem(String text, Icon icon) {
+//        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon);
+//        menu.add(item);
+//
+//        return item;
+//    }
+//
+//    /**
+//     * Appends a new menu item to the end of this menu.
+//     *
+//     * @param action the action that will be invoked when a user clicks on the new menu item
+//     * @param text   the text of the new menu item
+//     * @param icon   the icon of the new menu item
+//     *
+//     * @return the registered menu item
+//     */
+//    public JCheckBoxMenuItem addCheckBoxMenuItem(Runnable action, String text, Icon icon) {
+//        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon);
+//        item.addActionListener((ActionEvent e) -> {
+//            action.run();
+//        });
+//        menu.add(item);
+//
+//        return item;
+//    }
 //    /**
 //     * Registers a new action for the mouse pressed event using the left mouse button.
 //     *
@@ -94,5 +102,4 @@ public class MenuAction extends ButtonAction {
 //            }
 //        });
 //    }
-
 }

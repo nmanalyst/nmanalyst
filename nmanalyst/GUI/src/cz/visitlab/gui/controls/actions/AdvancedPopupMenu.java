@@ -206,17 +206,71 @@ public class AdvancedPopupMenu extends JPopupMenu {
     /**
      * Creates and registers a new checkbox menu item.
      *
+     * @param text      the text for the menu item (can be {@code null})
+     * @param icon      the icon for the menu item (can be {@code null})
+     * @param selected  the selected state of the checkbox menu item
+     * @param menu      the menu where the items should be placed (can be {@code null})
+     * @param action    the action that will be invoked when a user clicks on the item (can be {@code null})
+     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
+     *
+     * @return the created checkbox menu item
+     */
+    public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, Icon icon, boolean selected, JMenu menu, Runnable action, Supplier<Boolean> activator) {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon, selected);
+        registerMenuItem(item, action, menu, activator);
+        return item;
+    }
+
+    /**
+     * Creates and registers a new checkbox menu item.
+     *
+     * @param text      the text for the menu item (can be {@code null})
+     * @param icon      the icon for the menu item (can be {@code null})
+     * @param activator the activator that determines if the item should be enabled or not (can be {@code null})
+     *
+     * @return the created checkbox menu item
+     */
+    public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, Icon icon, Supplier<Boolean> activator) {
+        return registerCheckBoxMenuItem(text, icon, false, null, null, activator);
+    }
+
+    /**
+     * Creates and registers a new checkbox menu item.
+     *
      * @param text     the text for the menu item (can be {@code null})
      * @param icon     the icon for the menu item (can be {@code null})
      * @param selected the selected state of the checkbox menu item
      * @param menu     the menu where the items should be placed (can be {@code null})
      *
-     * @return the created menu item
+     * @return the created checkbox menu item
      */
     public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, Icon icon, boolean selected, JMenu menu) {
-        JCheckBoxMenuItem item = new JCheckBoxMenuItem(text, icon, selected);
-        registerMenuItem(item, null, menu, null);
-        return item;
+        return registerCheckBoxMenuItem(text, icon, selected, menu, null, null);
+    }
+    
+     /**
+     * Creates and registers a new checkbox menu item.
+     *
+     * @param text     the text for the menu item (can be {@code null})
+     * @param selected the selected state of the checkbox menu item
+     * @param menu     the menu where the items should be placed (can be {@code null})
+     *
+     * @return the created checkbox menu item
+     */
+    public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, boolean selected, JMenu menu) {
+        return registerCheckBoxMenuItem(text, null, selected, menu, null, null);
+    }
+
+    /**
+     * Creates and registers a new checkbox menu item.
+     *
+     * @param text the text for the menu item (can be {@code null})
+     * @param icon the icon for the menu item (can be {@code null})
+     *
+     * @return the created checkbox menu item
+     */
+    public JCheckBoxMenuItem registerCheckBoxMenuItem(String text, Icon icon) {
+        return registerCheckBoxMenuItem(text, icon, false, null, null, null);
     }
 
     /**

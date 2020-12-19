@@ -6,7 +6,7 @@ import com.caversoft.clipplane.ClipPlaneManager;
 import com.caversoft.clipplane.ClipPlane;
 import com.caversoft.clipplane.Clippable;
 import com.caversoft.color.Color;
-import com.caversoft.color.gui.ColorChooser;
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;

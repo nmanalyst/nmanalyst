@@ -94,7 +94,7 @@ public final class MeasurementTopComponent extends TopComponent implements Measu
     }
     
     public Atom validateAtom(String atomText) {
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
         if (structure == null) {
             return null;
         }

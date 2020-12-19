@@ -84,8 +84,8 @@ public final class StructureCartoonViewAction extends BooleanStateAction impleme
     }
 
     private boolean verifyEnabled() {
-        if (!structureController.getActiveStructures().isEmpty()) {
-            for (Structure structure : structureController.getActiveStructures()) {
+        if (!structureController.getActiveDataItems().isEmpty()) {
+            for (Structure structure : structureController.getActiveDataItems()) {
                 if (structure.isSecondaryStructureFailed()) {
                     return false;
                 }

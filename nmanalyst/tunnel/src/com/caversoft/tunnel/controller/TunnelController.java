@@ -33,11 +33,13 @@ import com.caversoft.tunnel.model.StorableTunnelSnapshot;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.model.TunnelSnapshot;
+import cz.caver.caver2.computation.exceptions.StartingPointOutsideStructureException;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
+import cz.visitlab.core.controller.AbstractDataActivityController;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.File;
@@ -59,8 +61,7 @@ import org.openide.util.lookup.ServiceProvider;
  */
 @ServiceProvider(service = TunnelController.class)
 @WorkspaceMember(uuid = "bc12d7ef-3577-4f99-b307-d9647847162f", dependecies = {"com.caversoft.loader.LoaderController"})
-public class TunnelController implements StructureListener, StructureActivityListener,
-        SiteListener, WorkspaceListener {
+public class TunnelController extends AbstractDataActivityController<Tunnel> implements StructureListener, StructureActivityListener, SiteListener, WorkspaceListener {
 
     private final Log log = new Log(TunnelController.class);
 
@@ -99,10 +100,6 @@ public class TunnelController implements StructureListener, StructureActivityLis
      */
     private Set<TunnelResult> activeTunnelResults;
     private TunnelResult lastActiveTunnelResult;
-    /**
-     * The set of active tunnels.
-     */
-    private final Set<Tunnel> activeTunnels;
     private Tunnel lastActiveTunnel;
     /**
      * Residue types included into tunnel computation (eg. HOH - water, AA - amino acids, ...).
@@ -130,7 +127,6 @@ public class TunnelController implements StructureListener, StructureActivityLis
         tunnelIdCounter = MIN_TUNNEL_ID;
         tunnelResults = new HashMap<>();
         activeTunnelResults = new HashSet<>();
-        activeTunnels = new HashSet<>();
         includedResidueTypes = new HashSet<>();
         includedResidues = new HashSet<>();
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
@@ -275,8 +271,8 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     /**
-     * Eliminates atoms of currently active structure given by currently selected active binding site and according to
-     * items included into computation.
+     * Eliminates atoms of currently activeDataItems structure given by currently selected activeDataItems binding site and according to
+ items included into computation.
      *
      * @return eliminated list of atoms
      */
@@ -288,7 +284,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     /**
-     * Eliminates atoms of structure given by active binding site and according to items included into computation.
+     * Eliminates atoms of structure given by activeDataItems binding site and according to items included into computation.
      *
      * @param structure
      * @param residueTypes
@@ -603,7 +599,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
         if (tunnelResults.get(structure) != null) {
             tunnelResults.get(structure).remove(result);
             for (Tunnel tunnel : result.getTunnels()) {
-                if (activeTunnels.contains(tunnel)) {
+                if (activeDataItems.contains(tunnel)) {
                     removeActiveTunnel(tunnel);
                     if (resultParams.containsKey(result)) {
                         resultParams.remove(result);
@@ -681,7 +677,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
     public void removeTunnel(Structure structure, TunnelResult result, Tunnel tunnel) {
         result.removeTunnel(tunnel);
         //structure.removeTunnel(result, tunnel);
-        if (activeTunnels.contains(tunnel)) {
+        if (activeDataItems.contains(tunnel)) {
             removeActiveTunnel(tunnel);
             if (lastActiveTunnel == tunnel) {
                 lastActiveTunnel = null;
@@ -698,7 +694,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
         TunnelResult result = tunnel.getTunnelResult();
         result.removeTunnel(tunnel);
         //structure.removeTunnel(result, tunnel);
-        if (activeTunnels.contains(tunnel)) {
+        if (activeDataItems.contains(tunnel)) {
             removeActiveTunnel(tunnel);
             if (lastActiveTunnel == tunnel) {
                 lastActiveTunnel = null;
@@ -712,54 +708,19 @@ public class TunnelController implements StructureListener, StructureActivityLis
         }
     }
 
-    /**
-     * Returns a set of the active tunnel.
-     * <p>
-     * When calling outside EDT, the programmer should create a new copy before passing to a separate thread as this is
-     * not "thread safe" and can cause {@code java.util.ConcurrentModificationException}.
-     * <p>
-     * Do not use {@code size()}, {@code contains()}, or {@code isEmpty()} methods on the returned set. Use {@link #getActiveTunnelCount()},
-     * {@link #isActive(Tunnel)}, or {@link #hasActiveTunnels()} methods instead. AJ: why? it seems that they only
-     * delegate to size, contains, isEmpty
-     *
-     * @return the set of active tunnel.
-     */
-    public Set<Tunnel> getActiveTunnels() {
-        return activeTunnels;
-    }
 
     /**
-     * Returns the number of active tunnels.
+     * Checks whether there are some tunnels activeDataItems.
      *
-     * @return the number of active tunnel
-     */
-    public int getActiveTunnelCount() {
-        return activeTunnels.size();
-    }
-
-    /**
-     * Checks whether there are some tunnels active.
-     *
-     * @return {@code true} if there are some active tunnels; {@code false} otherwise
+     * @return {@code true} if there are some activeDataItems tunnels; {@code false} otherwise
      */
     public boolean hasActiveTunnels() {
-        return !activeTunnels.isEmpty();
-    }
-
-    /**
-     * Checks whether a given tunnel is active.
-     *
-     * @param tunnel the tunnel to check
-     *
-     * @return result {@code true} if the given tunnel is active; {@code false} otherwise
-     */
-    public boolean isActive(Tunnel tunnel) {
-        return activeTunnels.contains(tunnel);
+        return !activeDataItems.isEmpty();
     }
 
     public Set<Tunnel> getActiveTunnels(TunnelResult result) {
         Set<Tunnel> selectedTunnels = new HashSet<>();
-        for (Tunnel t : activeTunnels) {
+        for (Tunnel t : activeDataItems) {
             if (t.getTunnelResult().equals(result)) {
                 selectedTunnels.add(t);
             }
@@ -768,31 +729,20 @@ public class TunnelController implements StructureListener, StructureActivityLis
         return selectedTunnels;
     }
 
-    /**
-     * Returns first active tunnel.
-     *
-     * @return first active tunnel
-     *
-     * @throws NoSuchMethodException when there is no active tunnel
-     */
-    public Tunnel getFirstActiveTunnel() {
-        return activeTunnels.stream().findFirst().get();
-    }
-
     public void addActiveTunnels(TunnelResult result) {
-        activeTunnels.addAll(result.getTunnels());
+        activeDataItems.addAll(result.getTunnels());
         lastActiveTunnel = result.getTunnels().get(result.getTunnelCount() - 1);
         fireActiveTunnelsChangedEvent(result, null);
     }
 
     public void setActiveTunnels(TunnelResult result) {
-        activeTunnels.clear();
+        activeDataItems.clear();
         addActiveTunnels(result);
     }
 
     public void addActiveTunnel(Tunnel tunnel) {
-        if (!activeTunnels.contains(tunnel)) {
-            activeTunnels.add(tunnel);
+        if (!activeDataItems.contains(tunnel)) {
+            activeDataItems.add(tunnel);
             lastActiveTunnel = tunnel;
             fireActiveTunnelsChangedEvent(tunnel.getTunnelResult(), tunnel);
         }
@@ -806,8 +756,8 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     public void setActiveTunnel(Tunnel tunnel) {
-        activeTunnels.clear();
-        activeTunnels.add(tunnel);
+        activeDataItems.clear();
+        activeDataItems.add(tunnel);
 //        if (tunnel.getStructure() != lastActiveTunnel.getStructure()) {
 //            structureController.removeActiveStructure(structureController.getStructure(lastActiveTunnel.getStructure()));
 //        }
@@ -816,7 +766,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     public void removeActiveTunnel(Tunnel tunnel) {
-        activeTunnels.remove(tunnel);
+        activeDataItems.remove(tunnel);
         if (tunnel == lastActiveTunnel) {
             lastActiveTunnel = null;
         }
@@ -825,7 +775,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
 
     public void removeActiveTunnels(TunnelResult result) {
         for (Tunnel tunnel : result.getTunnels()) {
-            activeTunnels.remove(tunnel);
+            activeDataItems.remove(tunnel);
             if (tunnel == lastActiveTunnel) {
                 lastActiveTunnel = null;
             }
@@ -834,7 +784,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     public void setActiveTunnels(Structure structure) {
-        activeTunnels.clear();
+        activeDataItems.clear();
         for (TunnelResult result : getTunnelResults(structure)) {
             for (Tunnel tunnel : result.getTunnels()) {
                 addActiveTunnel(tunnel);
@@ -864,7 +814,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
         for (Structure structure : structureController.getStructures()) {
             for (TunnelResult tr : getTunnelResults(structure)) {
                 for (Tunnel t : tr.getTunnels()) {
-                    if (activeTunnels.contains(t)) {
+                    if (activeDataItems.contains(t)) {
                         removeActiveTunnel(t);
                     } else {
                         addActiveTunnel(t);
@@ -875,7 +825,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     public void clearActiveTunnels() {
-        activeTunnels.clear();
+        activeDataItems.clear();
         lastActiveTunnel = null;
         fireActiveTunnelsChangedEvent(null, null);
     }
@@ -1050,7 +1000,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     /**
-     * Lets all the registered listeners know, that active tunnels have been changed.
+     * Lets all the registered listeners know, that activeDataItems tunnels have been changed.
      *
      * @param result
      * @param tunnel
@@ -1190,9 +1140,9 @@ public class TunnelController implements StructureListener, StructureActivityLis
         // save config
         storableTunnels.caverConfig = Caver3.getConfigData();
 
-        // save active tunnels
+        // save activeDataItems tunnels
         storableTunnels.activeTunnels = new HashSet<>();
-        for (Tunnel tunnel : getActiveTunnels()) {
+        for (Tunnel tunnel : getActiveDataItems()) {
             StorableTunnel storableTunnel = tunnelsContext.get(tunnel);
             storableTunnels.activeTunnels.add(storableTunnel);
         }
@@ -1327,7 +1277,7 @@ public class TunnelController implements StructureListener, StructureActivityLis
                 }
             }
 
-            // set active tunnels
+            // set activeDataItems tunnels
             if (storableTunnels.activeTunnels != null) {
                 try {
                     clearActiveTunnels();
@@ -1381,8 +1331,8 @@ public class TunnelController implements StructureListener, StructureActivityLis
     }
 
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() == 1) {
-            return structureController.getFirstActiveStructure();
+        if (structureController.getActiveDataItemsCount() == 1) {
+            return structureController.getFirstActiveDataItem();
         }
         return null;
     }

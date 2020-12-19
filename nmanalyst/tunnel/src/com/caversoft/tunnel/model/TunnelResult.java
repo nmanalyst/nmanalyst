@@ -22,11 +22,11 @@ import org.openide.util.Lookup;
  * <p>
  * Such design can capture clustering, tracking and also dynamic tunnels.
  *
- * @author Petr Beneš <author17@nmanalyst.invalid>
- * @author Ondřej Strnad <author07@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @author Matúš Kotry <author16@nmanalyst.invalid>
+ * @author <a href="mailto:author17@nmanalyst.invalid">Petr Beneš</a>
+ * @author <a href="mailto:author07@nmanalyst.invalid">Ondřej Strnad</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author15@nmanalyst.invalid">Martin Bezděka</a>
+ * @author <a href="mailto:author16@nmanalyst.invalid">Matúš Kotry</a>
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> {
@@ -35,7 +35,7 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
 // Variables
 //==============================================================================
     /**
-     * The instance of tunnel controller.
+     * The instance of the tunnel controller.
      */
     protected static TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
 
@@ -43,7 +43,7 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
 // Methods
 //==============================================================================    
     /**
-     * Checks if all tunnels in this tunnel result are are active.
+     * Checks if all tunnels in this tunnel result are active.
      *
      * @return {@code true} if all tunnels are active; {@code false} otherwise
      */

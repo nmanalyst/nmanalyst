@@ -140,7 +140,7 @@ public final class TunnelPointsViewAction extends BooleanStateAction implements 
 
     @Override
     public void activeTunnelSetsChanged() {
-        if (!tunnelController.hasActiveTunnels()|| tunnelController.getActiveTunnelCount() != 1) {
+        if (!tunnelController.hasActiveTunnels()|| tunnelController.getActiveDataItemsCount() != 1) {
             setEnabled(false);
         } else if (tunnelController.getActiveTunnelResults().isEmpty()) {
             setEnabled(true);

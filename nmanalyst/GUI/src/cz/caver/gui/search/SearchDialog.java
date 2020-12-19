@@ -411,8 +411,8 @@ public class SearchDialog extends AbstractDialog implements StructureActivityLis
         }
         structureComboBoxUpdating = false;
 
-        if (structureController.getActiveStructures().size() == 1) {
-            String name = structureController.getFirstActiveStructure().getName();
+        if (structureController.getActiveDataItems().size() == 1) {
+            String name = structureController.getFirstActiveDataItem().getName();
             structureComboBox.setSelectedItem(name);
         } else if (hasStructures) {
             structureComboBox.setSelectedIndex(0);

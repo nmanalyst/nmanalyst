@@ -104,7 +104,7 @@ public final class TunnelClusterViewAction extends BooleanStateAction implements
 
     private boolean verifyEnabled() {
         if (tunnelController.hasActiveTunnels()) {
-            for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+            for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
                 if ((tunnel.getStructure().getSnapshotCount() == 1)) {
                     return false;
                 }

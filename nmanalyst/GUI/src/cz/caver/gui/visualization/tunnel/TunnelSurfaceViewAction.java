@@ -111,7 +111,7 @@ public final class TunnelSurfaceViewAction extends BooleanStateAction implements
     private void refreshEnabled() {
         if (!tunnelController.hasActiveTunnels()) {
             setEnabled(false);
-        } else if (tunnelController.getActiveTunnelCount() != 1) {
+        } else if (tunnelController.getActiveDataItemsCount() != 1) {
             setEnabled(false);
         } else {
             setEnabled(true);

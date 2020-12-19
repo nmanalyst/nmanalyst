@@ -5,7 +5,7 @@ import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.color.Color;
-import com.caversoft.color.gui.ColorChooser;
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.sites.Site;
@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import lombok.NonNull;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
@@ -50,12 +51,12 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public class TunnelResultPanel extends VisibilityControlPanel implements ColorableComponent, TunnelListener, TunnelRenderingListener {
+public class TunnelResultPanel extends VisibilityControlPanel<TunnelResult> implements ColorableComponent, TunnelListener, TunnelRenderingListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
-     /**
+    /**
      * The instance of the tunnel controller.
      */
     protected TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
@@ -63,6 +64,22 @@ public class TunnelResultPanel extends VisibilityControlPanel implements Colorab
      * The instance of the render manager. Note that the listener registration is left to the child classes.
      */
     protected RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link TunnelResultPanel}.
+     *
+     * @param sctructure   the corresponding structure
+     * @param tunnelResult the tunnel result that will be controlled by this panel
+     * @param the          the parent structure panel
+     */
+    public TunnelResultPanel(@NonNull Structure structure, @NonNull TunnelResult tunnelResult, @NonNull StructurePanel parent) {
+        super(tunnelResult, TunnelResultActivityController.getDefault(), null, 20, false);
+        originalConstructor(structure, tunnelResult, parent);
+    }
+
 //==============================================================================
 // AbstractControlPanel
 //==============================================================================
@@ -303,8 +320,7 @@ public class TunnelResultPanel extends VisibilityControlPanel implements Colorab
     private final Icon graphOffIcon = new ImageIcon(getClass().getResource(GRAPH_OFF_ICON_PATH));
     private final Icon graphOnIcon = new ImageIcon(getClass().getResource(GRAPH_ON_ICON_PATH));
 
-    public TunnelResultPanel(Structure structure, TunnelResult tunnelResult, StructurePanel parent) {
-        super(false, null, 20, false);
+    public void originalConstructor(Structure structure, TunnelResult tunnelResult, StructurePanel parent) {
 
         // Sets the controled tunnel results and refreshes the title and tool tip.
         this.tunnelResult = tunnelResult;

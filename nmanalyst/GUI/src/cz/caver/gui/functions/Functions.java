@@ -298,7 +298,7 @@ public final class Functions {
                 TunnelTopComponent ttc = (TunnelTopComponent) WindowManager.getDefault()
                         .findTopComponent(TunnelTopComponent.ID);
 
-                if (!structureController.getActiveStructures().isEmpty()) {
+                if (!structureController.getActiveDataItems().isEmpty()) {
                     ttc.setGUIEnabled(true);
                 }
             });
@@ -356,7 +356,7 @@ public final class Functions {
         TunnelController tc = Lookup.getDefault().lookup(TunnelController.class);
 
         // structure for tunnel computation
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
 
         int startFrame = params.getStartFrame();
         int endFrame = params.getEndFrame();
@@ -1504,7 +1504,7 @@ public final class Functions {
 
             TunnelTopComponent ctc = (TunnelTopComponent) WindowManager.getDefault().findTopComponent("TunnelTopComponent");
 
-            if (!structureController.getActiveStructures().isEmpty()) {
+            if (!structureController.getActiveDataItems().isEmpty()) {
                 ctc.setGUIEnabled(true);
             }
         });

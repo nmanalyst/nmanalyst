@@ -16,18 +16,18 @@ import cz.caver.renderer.strategy.tunnel.TunnelRenderingStrategy;
 import cz.caver.renderer.util.RenderingUtils;
 import cz.caver.renderer.util.RenderingUtils.Rendering;
 import java.util.*;
+import lombok.NonNull;
 import org.openide.util.Lookup;
 
 /**
- * Represents a channel, which can be rendered with its currently active
- * rendering strategies.
+ * Represents a channel, which can be rendered with its currently active rendering strategies.
  */
 public class RenderableTunnel extends DefaultTransparentRenderable {
 
     private static final Log log = new Log(RenderableTunnel.class);
-    
+
     private static RenderStateManager renderStateManager = Lookup.getDefault().lookup(RenderStateManager.class);
-    
+
     /**
      * Related channel.
      */
@@ -49,10 +49,9 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
      */
     private Map<RenderingType, TunnelRenderingStrategy> renderingStrategies;
     /**
-     * Map of all used rendering strategies. The second map is used to determine
-     * whether a rendering strategy will need recoloring in the future. Note
-     * that the first use of a strategy sets the dirty to false, since we can
-     * assume that the strategy will handle this itself.
+     * Map of all used rendering strategies. The second map is used to determine whether a rendering strategy will need
+     * recoloring in the future. Note that the first use of a strategy sets the dirty to false, since we can assume that
+     * the strategy will handle this itself.
      */
     private Map<TunnelRenderingStrategy, Map<ColoringGlobalType, Boolean>> renderingStrategyColoring;
     /**
@@ -125,13 +124,12 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
     }
 
     /**
-     * Adds a rendering strategy corresponding to given rendering type to active
-     * rendering strategies.
+     * Adds a rendering strategy corresponding to given rendering type to active rendering strategies.
      *
      * @param renderingType
      * @param renderingStrategy
      */
-    public void addRenderingStrategy(RenderingType renderingType, TunnelRenderingStrategy renderingStrategy) {
+    public void addRenderingStrategy(@NonNull RenderingType renderingType, @NonNull TunnelRenderingStrategy renderingStrategy) {
         if (!renderingStrategies.containsKey(renderingType)) {
             renderingStrategies.put(renderingType, renderingStrategy);
         }
@@ -143,8 +141,7 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
     }
 
     /**
-     * Adds a rendering strategy corresponding to given rendering type to active
-     * rendering strategies.
+     * Adds a rendering strategy corresponding to given rendering type to active rendering strategies.
      *
      * @param renderingType
      */
@@ -163,8 +160,7 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
     }
 
     /**
-     * Removes a rendering strategy corresponding to given rendering type from
-     * active rendering strategies.
+     * Removes a rendering strategy corresponding to given rendering type from active rendering strategies.
      *
      * @param renderingType
      */
@@ -190,7 +186,7 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
         if (!visible) {
             return;
         }
-        
+
         for (Map.Entry<RenderingType, TunnelRenderingStrategy> rs : renderingStrategies.entrySet()) {
             renderStrategy(gl, rs.getKey(), rs.getValue());
         }
@@ -201,7 +197,7 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
         if (!visible) {
             return;
         }
-        
+
         for (Map.Entry<RenderingType, TunnelRenderingStrategy> rs : renderingStrategies.entrySet()) {
             TunnelRenderingStrategy trs = rs.getValue();
             if (trs instanceof TransparentRenderingStrategy) {
@@ -219,7 +215,7 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
         if (!visible) {
             return;
         }
-        
+
         for (Rendering<TunnelRenderingStrategy> r : getRenderings()) {
             if (r.hasTransparentStrategy()) {
                 // render only transparent objects
@@ -244,7 +240,7 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
         if (!visible) {
             return;
         }
-        
+
         for (Rendering<TunnelRenderingStrategy> r : getRenderings()) {
             if (r.hasTransparentStrategy()) {
                 // render only transparent objects
@@ -267,8 +263,8 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
     private List<Rendering<TunnelRenderingStrategy>> getRenderings() {
         return RenderingUtils.getRenderings(renderingStrategies);
     }
-    
-    private void renderStrategy(GL2GL3 gl, RenderingType type, TunnelRenderingStrategy strategy) {
+
+    private void renderStrategy(@NonNull GL2GL3 gl, @NonNull RenderingType type, @NonNull TunnelRenderingStrategy strategy) {
         renderStateManager.beginRender(gl);
         try {
             strategy.setTunnel(this);
@@ -279,19 +275,19 @@ public class RenderableTunnel extends DefaultTransparentRenderable {
             renderStateManager.endRender(gl);
         }
     }
-    
+
     private void deactivateRendering(RenderingType rendering, Exception cause) {
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
-        
+
         // deactivate rendering to suppress further exceptions
         rm.deactivateTunnelRenderingType(tunnel, rendering);
         log.warn("Rendering " + rendering + " deactivated for tunnel " + tunnel.getName());
-        
+
         // re-throw exception later, outside rendering
         EventQueueUtils.throwLater("Rendering " + rendering + " failed", cause);
         log.error("Rendering " + rendering + " failed", cause);
     }
-    
+
     public synchronized void addStateListener(RenderableChannelStateListener listener) {
         stateListeners.add(listener);
     }

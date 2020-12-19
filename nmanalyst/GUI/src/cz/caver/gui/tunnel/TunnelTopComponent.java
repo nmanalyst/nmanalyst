@@ -302,10 +302,10 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() != 1) {
+        if (structureController.getActiveDataItemsCount() != 1) {
             return null;
         }
-        return structureController.getFirstActiveStructure();
+        return structureController.getFirstActiveDataItem();
     }
 
     /**
@@ -1097,7 +1097,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
 
     @Override
     public void tunnelResultAdded(TunnelEvent e) {
-        if (!structureController.getActiveStructures().isEmpty()) {
+        if (!structureController.getActiveDataItems().isEmpty()) {
             setGUIEnabled(true);
         }
         repaint();
@@ -2359,7 +2359,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
     @Override
     public void currentSiteChanged(Site site) {
         // ignore site change events when closed
-        if (!isOpened() || structureController.getActiveStructureCount() != 1) {
+        if (!isOpened() || structureController.getActiveDataItemsCount() != 1) {
             return;
         }
         
@@ -2461,7 +2461,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
     }
 
     private void caverParamsPropertyChanged(PropertyChangeEvent evt) {
-        if (!isOpened() || structureController.getActiveStructureCount() != 1) {
+        if (!isOpened() || structureController.getActiveDataItemsCount() != 1) {
             return;
         }
         

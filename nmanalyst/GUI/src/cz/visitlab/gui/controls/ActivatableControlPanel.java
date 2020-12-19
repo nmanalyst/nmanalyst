@@ -1,18 +1,25 @@
 package cz.visitlab.gui.controls;
 
 import com.caversoft.color.Color;
+import com.caversoft.structure.Structure;
+import cz.visitlab.core.controller.AbstractDataActivityController;
 import java.awt.event.MouseEvent;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
-import javax.swing.Icon;
 import lombok.NonNull;
 
 /**
  * An extension of {@link AbstractDataPanel} panel providing the common functionality allowing to activate and
  * deactivate the control panel.
  *
+ * @param <T> the type of the data item that can be controlled by this panel
+ *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class ActivatableControlPanel extends AbstractControlPanel {
+public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T> {
 
 //==============================================================================
 // Enums
@@ -40,9 +47,9 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
 // Variables
 //==============================================================================
     /**
-     * The flag determining if this panel is active.
+     * The associated data activity controller.
      */
-    protected boolean active;
+    protected final AbstractDataActivityController<T> controller;
 
 //==============================================================================
 // Constructors
@@ -50,20 +57,53 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
     /**
      * Constructs a new {@link ActivatableControlPanel} with specified settings.
      *
-     * @param active              the flag determining if this panel will be active from the beginning
+     * @param item                the data item controlled by this panel
+     * @param controller          the controller that will be used to control the data activity
      * @param icon                the resource for the icon in front of the name label (can be {@code null})
      * @param height              the requested height of the panel
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public ActivatableControlPanel(boolean active, String icon, int height, boolean showHierarchyBullet) {
-        super(icon, height, showHierarchyBullet);
-        this.active = active;
+    public ActivatableControlPanel(@NonNull T item, @NonNull AbstractDataActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+        super(item, icon, height, showHierarchyBullet);
+        this.controller = controller;
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * A helper method that applies a specified action either to the date item corresponding to this panel or to all
+     * active data items if the data item corresponding to this panel was also active.
+     *
+     * @param action the action to be applied
+     */
+    protected void runOnThisOrAllActive(Consumer<T> action) {
+        HashSet<T> activeItems = controller.getActiveDataItems();
+        if (activeItems.contains(item)) {
+            for (T activeItem : activeItems) {
+                action.accept(activeItem);
+            }
+        } else {
+            action.accept(item);
+        }
+    }
+
+    /**
+     * A helper method that returns the data item corresponding to this panel or all active data items if the data item
+     * corresponding to this panel was also active.
+     *
+     * @return the collection of data items
+     */
+    protected Collection<T> getThisOrAllActive() {
+        HashSet<T> activeItems = controller.getActiveDataItems();
+        if (activeItems.contains(item)) {
+            return activeItems;
+        } else {
+            return Collections.singleton(item);
+        }
+    }
+
     /**
      * {@inheritDoc}
      * <p>
@@ -76,7 +116,7 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
 
         // left mouse button activates or deactivates the panel
         if (evt.getButton() == MouseEvent.BUTTON1) {
-            if (!active) {
+            if (!controller.isActive(item)) {
                 if (evt.isControlDown()) {
                     activate(ActivationRules.ACTIVATE_THIS_AND_KEEP_REST);
                 } else if (evt.isShiftDown()) {
@@ -108,7 +148,6 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
      * @param rules the rules that will be applied when activating the actual data
      */
     public void activate(@NonNull ActivationRules rules) {
-        active = true;
         innerPanel.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
         wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.CAVER_ORANGE));
         activateImpl(rules);
@@ -128,7 +167,6 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
      * @param rules the rules that will be applied when deactivating the actual data
      */
     public void deactivate(@NonNull DeactivationRules rules) {
-        active = false;
         innerPanel.setBackground(Color.LIGHT_BLUE_BACKGROUND);
         wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.CAVER_LIGHT_BLUE));
         deactivateImpl(rules);
@@ -147,11 +185,11 @@ public abstract class ActivatableControlPanel extends AbstractControlPanel {
 // Getters & Setters
 //==============================================================================
     /**
-     * Returns a current value of the {@link #active} flag.
+     * Determines whether a data item controlled by this panel is active.
      *
-     * @return {@code true} if the panel is activated; {@code false} otherwise
+     * @return {@code true} if data item is active, {@code false} otherwise
      */
     public boolean isActive() {
-        return active;
+        return controller.isActive(item);
     }
 }

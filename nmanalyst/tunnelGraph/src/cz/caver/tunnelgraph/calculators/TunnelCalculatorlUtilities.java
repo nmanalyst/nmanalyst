@@ -24,7 +24,7 @@ public class TunnelCalculatorlUtilities {
     public static Structure getSelectedStructure(StructureController structureManager) {
         //List<Structure> activeStructures = structureManager.getActiveStructures();
         //activeStructures.size() == 1) ? activeStructures.get(0) : null;
-        Structure selected = structureManager.getFirstActiveStructure(); 
+        Structure selected = structureManager.getFirstActiveDataItem(); 
         return selected;
     }
 

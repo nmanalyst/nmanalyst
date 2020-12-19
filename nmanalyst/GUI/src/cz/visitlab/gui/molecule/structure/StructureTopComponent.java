@@ -48,7 +48,7 @@ import org.openide.windows.WindowManager;
 @ActionID(category = "Window", id = StructureTopComponent.UNIQUE_ID)
 @ActionReference(path = "Menu/Structure", position = 10)
 @TopComponent.OpenActionRegistration(displayName = StructureTopComponent.DISPLAY_NAME, preferredID = StructureTopComponent.UNIQUE_ID)
-public final class StructureTopComponent extends AbstractTopComponent<StructureController> implements StructureListener, StructureActivityListener, TunnelListener, ColorListener {
+public final class StructureTopComponent extends AbstractTopComponent<StructureController> implements StructureListener, StructureActivityListener, TunnelListener {
 
 //==============================================================================
 // Variables
@@ -65,10 +65,6 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
      * The instance of tunnel controller.
      */
     private final TunnelController tunnelController;
-    /**
-     * The instance of tunnel color controller.
-     */
-    private final TunnelColorController tunnelColorController;
     /**
      * The map of structure panels for all loaded structures.
      */
@@ -97,13 +93,12 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
 
         // Stors the references to all required controllers. 
         tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-        tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
 
         // Registers all required listeners.
         controller.addStructureListener(this);
         controller.addStructureActivityListener(this);
         tunnelController.addTunnelEventListener(this);
-        tunnelColorController.addColorListener(this);
+        
 
         // Updates UI.
         refreshStructures();
@@ -276,7 +271,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
      */
     private void refreshActiveStructures() {
         for (Structure structure : structurePanels.keySet()) {
-            if (controller.getActiveStructures().contains(structure)) {
+            if (controller.getActiveDataItems().contains(structure)) {
                 activateStructure(structure);
             } else {
                 deactivateStructure(structure);
@@ -479,66 +474,6 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
     }
 
 //==============================================================================
-// ColorListener
-//==============================================================================
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void colorableAdded(@NonNull Colorable colorable) {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void colorableRemoved(@NonNull Colorable colorable) {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void activeColorableChanged(Colorable colorable /*can be null*/) {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the color of all tunnel panel results will be refreshed.
-     */
-    @Override
-    public void coloringChanged(@NonNull ColoringGlobalType type) {
-        for (StructurePanel sp : structurePanels.values()) {
-            for (TunnelResultPanel trp : sp.getTunnelResultPanels()) {
-                boolean resultPanelRefreshed = false;
-                for (TunnelPanel tp : trp.getTunnelPanels()) {
-                    Color color = tp.refreshColorSwitch();
-                    if (!resultPanelRefreshed) {
-                        trp.setColorSwitchColor(color);
-                        resultPanelRefreshed = true;
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void coloringGroupRegistered() {
-    }
-
-//==============================================================================
 //  Auto Generated Code
 //==============================================================================
     /**
@@ -590,13 +525,13 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
 //                swa.actionPerformed(evt);
 //            }
             if (dialog.removeStructures()) {
-                List<Structure> structuresToRemove = new ArrayList<>(controller.getActiveStructures());
+                List<Structure> structuresToRemove = new ArrayList<>(controller.getActiveDataItems());
                 for (Structure structure : structuresToRemove) {
                     controller.removeStructure(structure);
                 }
             }
             if (dialog.removeTunnels()) {
-                List<Tunnel> tunnelsToRemove = new ArrayList<>(tunnelController.getActiveTunnels());
+                List<Tunnel> tunnelsToRemove = new ArrayList<>(tunnelController.getActiveDataItems());
                 for (Tunnel tunnel : tunnelsToRemove) {
                     //System.out.println(tunnel.getStructure() + " " + tunnel.getTunnelResult() + " " + tunnel);
                     tunnelController.removeTunnel(tunnel);

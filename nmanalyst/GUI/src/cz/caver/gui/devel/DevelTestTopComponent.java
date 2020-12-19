@@ -971,7 +971,7 @@ public final class DevelTestTopComponent extends TopComponent implements CenterP
             return;
         }
 
-        Structure cs = this.sc.getFirstActiveStructure();
+        Structure cs = this.sc.getFirstActiveDataItem();
 
         AtomsStability as = new AtomsStability();
         as.compute(cs);
@@ -990,9 +990,9 @@ public final class DevelTestTopComponent extends TopComponent implements CenterP
     }//GEN-LAST:event_jButton12ActionPerformed
 
     private void hydrogenBondsButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_hydrogenBondsButtonActionPerformed
-        if (!structureController.getActiveStructures().isEmpty()) {
+        if (!structureController.getActiveDataItems().isEmpty()) {
             if (hydrogenBondsButton.isSelected()) {
-                for (Structure struct : structureController.getActiveStructures()) {
+                for (Structure struct : structureController.getActiveDataItems()) {
                     if (!struct.isHydrogenPresent()) {
                         Functions.computeHydrogens(Collections.singleton(struct));
                     }
@@ -1012,7 +1012,7 @@ public final class DevelTestTopComponent extends TopComponent implements CenterP
     }//GEN-LAST:event_jButton13ActionPerformed
 
     private void jButton14ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton14ActionPerformed
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
         PseudoDynamicsGenerator.create(structure, (int) this.jSpinner1.getValue(), (float) maxJitterSpinner.getValue());
 
         structureController.updateStructure(structure);
@@ -1045,7 +1045,7 @@ public final class DevelTestTopComponent extends TopComponent implements CenterP
 
     private void jButton15ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton15ActionPerformed
 
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
         RenderableStructure rs = renderManager.getRenderableStructure(structure);
 
         Vector3f pos = new Vector3f(1f, 0f, 0f);
@@ -1080,7 +1080,7 @@ public final class DevelTestTopComponent extends TopComponent implements CenterP
             return;
         }
 
-        Structure cs = this.sc.getFirstActiveStructure();
+        Structure cs = this.sc.getFirstActiveDataItem();
 
         //cs.setAtomsColors(as.getAtomsColors());
         this.renderManager.activateStructureRenderingType(cs, StructureRenderingType.STRUCTURE_PARTIAL_CHARGE);
@@ -1089,7 +1089,7 @@ public final class DevelTestTopComponent extends TopComponent implements CenterP
     private void exportSSButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_exportSSButtonActionPerformed
         // generate SS file
         StructureController sc = Lookup.getDefault().lookup(StructureController.class);
-        Structure structure = sc.getFirstActiveStructure();
+        Structure structure = sc.getFirstActiveDataItem();
         RenderableStructure renderable = renderManager.getRenderableStructure(structure);
         PrintWriter writer;
         try {

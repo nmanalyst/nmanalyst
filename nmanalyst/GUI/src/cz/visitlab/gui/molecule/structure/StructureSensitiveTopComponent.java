@@ -66,9 +66,9 @@ public abstract class StructureSensitiveTopComponent<T extends AbstractControlle
      */
     protected void refresh() {
         // if single structure is selected
-        if (StructureController.getDefault().getActiveStructures().size() == 1) {
+        if (StructureController.getDefault().getActiveDataItems().size() == 1) {
             // currently active structure is set
-            setStructure(StructureController.getDefault().getFirstActiveStructure());
+            setStructure(StructureController.getDefault().getFirstActiveDataItem());
         } else {
             setStructure(null);
         }

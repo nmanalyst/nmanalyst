@@ -96,7 +96,7 @@ public class TunnelObserver implements Runnable {
     }
 
     private void setCameraPosition(Vector3f position) {
-        Set<Structure> structures = structureController.getActiveStructures();
+        Set<Structure> structures = structureController.getActiveDataItems();
 
         for (Structure struct : structures) {
             RenderableStructure rs = this.renderManager.getRenderableStructure(struct);

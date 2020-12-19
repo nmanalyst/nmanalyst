@@ -1,0 +1,131 @@
+package cz.visitlab.gui.controls.actions;
+
+import com.caversoft.color.Color;
+import com.caversoft.color.ColorController;
+import com.caversoft.color.ColorListener;
+import com.caversoft.color.Colorable;
+import com.caversoft.color.ColoringGlobalType;
+import cz.visitlab.color.gui.ColorChooser;
+import com.caversoft.color.gui.ColorableComponent;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import lombok.NonNull;
+
+/**
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ */
+public class ColorAction extends ButtonAction implements ColorListener, ColorableComponent {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The registered color supplier which is used to obtain the color.
+     */
+    private final Supplier<Color> supplier;
+    /**
+     * The color consumer that can be used to customize how the selected color is applied.
+     */
+    private final Consumer<Color> consumer;
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link ColorAction}.
+     *
+     * @param text       the text for the popup color chooser
+     * @param tooltip    the string to display as tool tip text (can be {@code null})
+     * @param controller the controller that this action will listen to for color updates
+     * @param supplier   the color supplier that can be used to customize how the color is computed
+     * @param consumer   the color consumer that can be used to customize how the selected color is applied
+     */
+    public ColorAction(String text, String tooltip, @NonNull ColorController controller, @NonNull Supplier<Color> supplier, @NonNull Consumer<Color> consumer) {
+        super("", tooltip, null);
+        
+        controller.addColorListener(this);
+        this.supplier = supplier;
+        this.consumer = consumer;
+        
+        setBorder(javax.swing.BorderFactory.createLineBorder(Color.DARK_GRAY));
+        setMaximumSize(new java.awt.Dimension(13, 13));
+        setMinimumSize(new java.awt.Dimension(13, 13));
+        setPreferredSize(new java.awt.Dimension(13, 13));
+
+        // sets the background
+        setBackground(supplier.get().toColor());
+        setOpaque(true);
+        
+        registerAction(() -> {
+            ColorChooser dialog = new ColorChooser(text, this, supplier.get().toColor());
+            dialog.setVisible(true);
+            if (dialog.getReturnStatus() == ColorChooser.RET_OK) {
+                applyColor(dialog.getColor());
+            }
+        });
+    }
+
+//==============================================================================
+// ColorListener
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void colorableAdded(Colorable colorable) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void colorableRemoved(Colorable colorable) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void activeColorableChanged(Colorable colorable) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the background of this element will be updated using the registered color supplier.
+     */
+    @Override
+    public void coloringChanged(ColoringGlobalType type) {
+        setBackground(supplier.get().toColor());
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void coloringGroupRegistered() {
+    }
+
+//==============================================================================
+// ColorableComponent
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void applyColor(Color color) {
+        consumer.accept(color);
+    }
+    
+}

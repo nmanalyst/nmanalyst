@@ -712,7 +712,7 @@ public class RenderManager implements StructureListener,
     public void activateStructureRenderingType(RenderingType renderingType, boolean activeOnly) {
         Collection<Structure> structures;
         if (activeOnly) {
-            structures = structureController.getActiveStructures();
+            structures = structureController.getActiveDataItems();
         } else {
             structures = structureController.getStructures();
         }
@@ -756,7 +756,7 @@ public class RenderManager implements StructureListener,
     public void deactivateStructureRenderingType(RenderingType renderingType, boolean activeOnly) {
         Collection<Structure> structures;
         if (activeOnly) {
-            structures = structureController.getActiveStructures();
+            structures = structureController.getActiveDataItems();
         } else {
             structures = structureController.getStructures();
         }
@@ -820,10 +820,10 @@ public class RenderManager implements StructureListener,
      * @param renderingType rendering type to be activated
      */
     public void activateTunnelRenderingType(RenderingType renderingType) {
-        for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+        for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
             getRenderableTunnel(tunnel).addRenderingStrategy(renderingType, getTunnelRenderingStrategy(renderingType));
         }
-        fireTunnelRenderingTypeActivated(tunnelController.getActiveTunnels(), renderingType);
+        fireTunnelRenderingTypeActivated(tunnelController.getActiveDataItems(), renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -890,7 +890,7 @@ public class RenderManager implements StructureListener,
      */
     public void deactivateTunnelRenderingType(RenderingType renderingType) {
         //boolean changeFlag = false;
-        for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+        for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
             //RenderableTunnel rt = getRenderableTunnel(tunnel);
             //if (rt != null) {
             //rt.removeRenderingStrategy(renderingType);
@@ -902,7 +902,7 @@ public class RenderManager implements StructureListener,
         }
 
         //if (changeFlag) {
-        fireTunnelRenderingTypeDeactivated(tunnelController.getActiveTunnels(), renderingType);
+        fireTunnelRenderingTypeDeactivated(tunnelController.getActiveDataItems(), renderingType);
         RenderingRefresher.requestRefresh();
         //}
     }
@@ -940,7 +940,7 @@ public class RenderManager implements StructureListener,
      * @return true if at least one active tunnel has given rendering type active, false otherwise.
      */
     public boolean isTunnelRenderingTypePresent(RenderingType type) {
-        for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+        for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
             if (renderableTunnels.containsKey(tunnel) && getRenderableTunnel(tunnel).isRenderingStrategyActive(type)) {
                 return true;
             }
@@ -1537,14 +1537,14 @@ public class RenderManager implements StructureListener,
 //                rs.setActive(false);
 //            }
 //        }
-        if (structureController.getActiveStructures().isEmpty()) {
+        if (structureController.getActiveDataItems().isEmpty()) {
             if (renderingStarted) {
                 fireStructureRenderingFinished();
                 fireChannelRenderingFinished();
             }
         } else {
             // first found active structure's renderable types are activated
-            for (RenderingType renderingType : getRenderableStructure(structureController.getFirstActiveStructure()).getRenderingTypes()) {
+            for (RenderingType renderingType : getRenderableStructure(structureController.getFirstActiveDataItem()).getRenderingTypes()) {
                 fireStructureRenderingTypeActivated(null, renderingType);
             }
         }
@@ -1654,7 +1654,7 @@ public class RenderManager implements StructureListener,
                         }
                     } else {
                         // first found active channel's renderable types are activated
-                        for (Tunnel t : tunnelController.getActiveTunnels()) {
+                        for (Tunnel t : tunnelController.getActiveDataItems()) {
                             for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
                                 fireTunnelRenderingTypeActivated(Arrays.asList(t), renderingType);
                             }

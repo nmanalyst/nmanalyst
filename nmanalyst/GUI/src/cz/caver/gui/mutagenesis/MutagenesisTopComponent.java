@@ -142,7 +142,7 @@ public final class MutagenesisTopComponent extends TopComponent implements Struc
         });
         
         // initial enabling/disabling controls
-        selectedStructure = structureController.getFirstActiveStructure();
+        selectedStructure = structureController.getFirstActiveDataItem();
         if (selectedStructure == null) {
             setStructureMutationsGUIEnabled(false);
             setAddMutationGUIEnabled(false);
@@ -1193,7 +1193,7 @@ public final class MutagenesisTopComponent extends TopComponent implements Struc
     private void residuePickerStructureElementChanged(java.util.EventObject evt) {//GEN-FIRST:event_residuePickerStructureElementChanged
         Residue residue = residuePicker.getResidue();
         if (residue != null) {
-            Structure active = structureController.getFirstActiveStructure();
+            Structure active = structureController.getFirstActiveDataItem();
             if (!residue.getStructure().equals(active)) {
                 structureController.setActiveStructure(residue.getStructure());
                 // residue is cleared when another structure activated
@@ -1304,8 +1304,8 @@ public final class MutagenesisTopComponent extends TopComponent implements Struc
     }
     
     private void updateSelectedStructure() {
-        if (structureController.getActiveStructureCount() == 1) {
-            Structure structure = structureController.getFirstActiveStructure();
+        if (structureController.getActiveDataItemsCount() == 1) {
+            Structure structure = structureController.getFirstActiveDataItem();
             selectedStructure = !structure.isDynamic() ? structure : null;
             setMutagenesisGUIEnabled(!structure.isDynamic());
             // show/hide dynamics tip

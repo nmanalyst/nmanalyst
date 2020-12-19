@@ -1,7 +1,7 @@
 package cz.caver.gui.tunnel.intramolecular;
 
 import com.caversoft.color.Color;
-import com.caversoft.color.gui.ColorChooser;
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
 import com.caversoft.sites.Site;
 import cz.caver.controller.gizmo.Gizmo;

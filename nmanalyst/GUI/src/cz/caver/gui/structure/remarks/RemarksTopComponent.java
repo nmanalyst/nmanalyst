@@ -49,8 +49,8 @@ public final class RemarksTopComponent extends TopComponent implements Structure
     }
 
     private void refresh() {
-        if (structureController.getActiveStructures().size() == 1) {
-            currentStructure = structureController.getFirstActiveStructure();
+        if (structureController.getActiveDataItems().size() == 1) {
+            currentStructure = structureController.getFirstActiveDataItem();
             setGUIEnabled(true);
             resetGUI();
             loadRemarkComboBox();
@@ -99,7 +99,7 @@ public final class RemarksTopComponent extends TopComponent implements Structure
             }
         }
         currentStructure.setRemark(remarkLines);
-        currentStructure = structureController.getFirstActiveStructure();
+        currentStructure = structureController.getFirstActiveDataItem();
     }
 
     private void printRemark(int id) {
@@ -253,7 +253,7 @@ public final class RemarksTopComponent extends TopComponent implements Structure
 
     private void remarkTextAreaFocusLost(java.awt.event.FocusEvent evt) {//GEN-FIRST:event_remarkTextAreaFocusLost
         try {
-            if (structureController.getActiveStructures().size() == 1) {
+            if (structureController.getActiveDataItems().size() == 1) {
                 Integer selectedRemark = (Integer) remarkComboBox.getSelectedItem();
                 saveRemark(selectedRemark);
             }

@@ -322,7 +322,7 @@ public final class AnimoAminoMinerTopComponent extends StructureTunnelProviderTo
         setGUIEnabled(false, false);
 
         TunnelController tc = Lookup.getDefault().lookup(TunnelController.class);
-        controller.compareAsync(new HashSet<>(tc.getActiveTunnels()))
+        controller.compareAsync(new HashSet<>(tc.getActiveDataItems()))
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
                     WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
@@ -394,7 +394,7 @@ public final class AnimoAminoMinerTopComponent extends StructureTunnelProviderTo
      * selected tunnels.
      */
     private void validateAnalyzeButton() {
-        compareButton.setEnabled(tunnelController.getActiveTunnelCount() > 0);
+        compareButton.setEnabled(tunnelController.getActiveDataItemsCount() > 0);
     }
 
     /**

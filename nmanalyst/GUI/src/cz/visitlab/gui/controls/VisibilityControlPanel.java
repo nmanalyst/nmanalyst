@@ -1,16 +1,19 @@
 package cz.visitlab.gui.controls;
 
+import cz.visitlab.core.controller.AbstractDataActivityController;
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
-import javax.swing.Icon;
 import javax.swing.ImageIcon;
+import lombok.NonNull;
 
 /**
  * An extension of {@link ActivatableControlPanel} panel providing the common functionality allowing to change the
  * visibility of the controlled data.
  *
+ * @param <T> the type of the data item that can be controlled by this panel
+ *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class VisibilityControlPanel extends ActivatableControlPanel {
+public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<T> {
 
 //==============================================================================
 // Variables (UI)
@@ -26,14 +29,15 @@ public abstract class VisibilityControlPanel extends ActivatableControlPanel {
     /**
      * Constructs a new {@link VisibilityControlPanel} with specified settings.
      *
-     * @param active              the flag determining if this panel is active
+     * @param item                the data item controlled by this panel
+     * @param controller          the controller that will be used to control the data activity
      * @param icon                the resource for the icon in front of the name label (can be {@code null})
      * @param height              the requested height of the panel
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public VisibilityControlPanel(boolean active, String icon, int height, boolean showHierarchyBullet) {
-        super(active, icon, height, showHierarchyBullet);
+    public VisibilityControlPanel(@NonNull T item,@NonNull AbstractDataActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+        super(item, controller, icon, height, showHierarchyBullet);
 
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));
         ImageIcon invisibleIcon = new ImageIcon(this.getClass().getResource("/resources/invisible.png"));

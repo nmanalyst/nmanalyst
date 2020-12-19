@@ -7,7 +7,7 @@ import com.caversoft.caverapi.caver2.importexport.TXTExporter;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.caverapi.caver3.api.TunnelMerger;
 import com.caversoft.color.Color;
-import com.caversoft.color.gui.ColorChooser;
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.core.gui.dialog.Dialogs;
@@ -20,6 +20,7 @@ import com.caversoft.loader.txt.TXTFileFilter;
 import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.color.TunnelColorController;
 import com.caversoft.tunnel.color.strategy.TunnelSimpleUniformColoringStrategy;
+import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
@@ -41,7 +42,6 @@ import cz.caver.tunnelgraph.tunnels.TunnelGraphController;
 import cz.visitlab.gui.controls.actions.MenuAction;
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
 import cz.visitlab.gui.molecule.MolecularDataPanel;
-import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
 import java.io.File;
@@ -55,11 +55,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.swing.*;
-import javax.swing.event.PopupMenuEvent;
-import javax.swing.event.PopupMenuListener;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.vecmath.Vector4f;
+import lombok.NonNull;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
@@ -72,7 +71,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public class TunnelPanel extends MolecularDataPanel implements ColorableComponent, GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
+public class TunnelPanel extends MolecularDataPanel<Tunnel> implements GraphListener, GraphTunnelListener, TunnelListener, TunnelRenderingListener {
 
 //==============================================================================
 // Variables
@@ -86,10 +85,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
      */
     protected final TunnelGraphController tunnelGraphController = Lookup.getDefault().lookup(TunnelGraphController.class);
     /**
-     * The instance of the color controller.
-     */
-    protected final TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
-    /**
      * The parent tunnel result panel.
      */
     protected final TunnelResultPanel parentTunnelResultPanel;
@@ -101,14 +96,21 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
 //==============================================================================
 // Constructors
 //==============================================================================
-    public TunnelPanel(final Tunnel tunnel, TunnelResultPanel parent) {
-        super("/resources/channel_subdivision.png", 20, true);
+    /**
+     * Constructs a new {@link TunnelPanel}.
+     *
+     * @param tunnel the tunnel that will be controlled by this panel
+     * @param parent the tunnel result parent
+     */
+    public TunnelPanel(@NonNull Tunnel tunnel, @NonNull TunnelResultPanel parent) {
+        super(tunnel, TunnelController.getDefault(), "/resources/channel_subdivision.png", 20, true);
 
         // Sets the controled tunnel and refreshes the title and tool tip.
         this.tunnel = tunnel;
         this.parentTunnelResultPanel = parent;
         refreshTitleAndToolTip();
 
+        // graphSwitch
         graphSwitch = registerSwitchAction(
                 "", "Hide graph", getIcon("/resources/graph_on.png"),
                 "", "Show graph", getIcon("/resources/graph_off.png"),
@@ -116,7 +118,34 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         );
         graphSwitch.updateState(false);
 
-        MenuAction visualization = registerMenuAction("", "Visualization", getIcon("/resources/channel_subdivision.png"), ControlsLocation.RIGHT);
+        // colorSwitch
+        registerColorAction("Set color for " + tunnel.toString(), "Color", ControlsLocation.RIGHT, Lookup.getDefault().lookup(TunnelColorController.class),
+                () -> {
+                    return TunnelUtils.getColor(tunnel);
+                }, this::applyColor);
+
+        // visualizationMenu
+        MenuAction visualizationMenu = registerMenuAction("", "Visualization", getIcon("/resources/channel_subdivision.png"), ControlsLocation.RIGHT);
+        setUpRenderMenuItem(
+                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Points", getIcon("/resources/tunnel_points.png")),
+                TunnelRenderingType.TUNNEL_DOTS);
+        setUpRenderMenuItem(
+                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Centerline", getIcon("/resources/channel_centerline.png")),
+                TunnelRenderingType.TUNNEL_CENTERLINE);
+        setUpRenderMenuItem(
+                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Spheres", getIcon("/resources/channel_spheres.png")),
+                TunnelRenderingType.TUNNEL_SPHERES);
+        setUpRenderMenuItem(
+                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Detailed Surface", getIcon("/resources/tunnel_detailed_surface.png")),
+                TunnelRenderingType.TUNNEL_DETAILED_SURFACE);
+        setUpRenderMenuItem(
+                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Asymmetric Surface", getIcon("/resources/channel_subdivision.png"),
+                        () -> {
+                            // we do not want this to be active on pores or 
+                            // if multiple tunnels are selected and the tunnel controled by this panel is one of them
+                            return !tunnel.isPore() && (tunnelController.getActiveDataItemsCount() < 2 || !tunnelController.isActive(tunnel));
+                        }),
+                AsymmetricRenderingType.TUNNEL_ASYMMETRIC);
 
         originalConstructor(tunnel, parent);
     }
@@ -133,11 +162,11 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
     public void onPanelClosed() {
         Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
 
-        if (tunnelController.getActiveTunnelCount() > 0 && tunnelController.isActive(tunnel)) {
+        if (tunnelController.getActiveDataItemsCount() > 0 && tunnelController.isActive(tunnel)) {
             if (parentTunnelResultPanel.getTunnelResult().hasAllTunnelsActive()) {
                 tunnelController.removeTunnelResult(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult());
             }
-            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
+            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveDataItems());
 
             for (int i = tunnels.size() - 1; i >= 0; i--) {
                 Tunnel t = tunnels.get(i);
@@ -221,7 +250,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
      */
     @Override
     protected boolean isMultiplePanelsActive() {
-        return tunnelController.getActiveTunnelCount() > 1;
+        return tunnelController.getActiveDataItemsCount() > 1;
     }
 
     /**
@@ -284,7 +313,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
     protected void visibleSwitchMousePressed() {
         boolean state = !visibleSwitch.getState();
         if (tunnelController.isActive(tunnel)) {
-            for (Tunnel t : tunnelController.getActiveTunnels()) {
+            for (Tunnel t : tunnelController.getActiveDataItems()) {
                 renderManager.setRenderableTunnelVisible(t, state);
             }
         } else {
@@ -311,7 +340,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         if (tunnelController.isActive(tunnel)) {
             StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
             Tunnel foreignTunnel = null;
-            for (Tunnel t : tunnelController.getActiveTunnels()) {
+            for (Tunnel t : tunnelController.getActiveDataItems()) {
                 if (t.getStructure() == tunnel.getStructure()) {
                     TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
                     tp.showGraph(state);
@@ -325,6 +354,51 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
             }
         } else {
             this.showGraph(state);
+        }
+    }
+
+    /**
+     * Applies a specified color to the tunnel corresponding to this panel or active tunnels.
+     *
+     * @param color the color that will be applied
+     */
+    public void applyColor(Color color) {
+        if (tunnelController.isActive(tunnel)) {
+            StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+            for (Tunnel t : tunnelController.getActiveDataItems()) {
+                TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
+                tp.applyColorImpl(color);
+            }
+        } else {
+            applyColorImpl(color);
+        }
+    }
+
+    /**
+     * Applies a specified color to the corresponding tunnel.
+     *
+     * @param color the color that will be applied
+     */
+    protected void applyColorImpl(Color color) {
+        TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
+
+        ColoringStrategy uniform = tunnelColorController.getColoringStrategy(
+                TunnelColorController.getDefault().UNIFORM_COLORING_TYPE,
+                TunnelSimpleUniformColoringStrategy.NAME);
+
+        if (tunnelController.isActive(tunnel)) {
+            tunnelColorController.applyColoringStrategy(uniform);
+            for (Tunnel t : tunnelController.getActiveDataItems()) {
+                tunnelColorController.setColoringStrategy(uniform, t);
+                tunnelColorController.setColor(t, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE, t.getId(), color);
+            }
+        } else {
+            tunnelColorController.setColoringStrategy(uniform, tunnel);
+            tunnelColorController.setColor(tunnel, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE, tunnel.getId(), color);
+        }
+
+        if (tunnel.getTunnelResult().getTunnels().indexOf(tunnel) == 0) {
+            parentTunnelResultPanel.setColorSwitchColor(color);
         }
     }
 
@@ -355,10 +429,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
      */
     private Tunnel tunnel;
     /**
-     * Map of currently active channel rendering types and related menu items.
-     */
-    private Map<RenderingType, JMenuItem> tunnelRenderingMenuItems;
-    /**
      * popup menu.
      */
     private JMenuItem renameMenuItem;
@@ -369,31 +439,11 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
     /**
      * Visualization popup menu.
      */
-    private JPopupMenu visualizationPopupMenu;
-    private JCheckBoxMenuItem channelDotsViewItem;
-    private JCheckBoxMenuItem channelCenterlineViewItem;
-    private JCheckBoxMenuItem channelPointsViewItem;
-    private JCheckBoxMenuItem channelSpheresViewItem;
-    //private JCheckBoxMenuItem channelReducedSurfaceViewItem;
-    //private JCheckBoxMenuItem tunnelSurfaceItem;
-    //private JCheckBoxMenuItem tunnelSubdivisionSurfaceItem;
-    private JCheckBoxMenuItem tunnelDetailedSurfaceItem;
-    private JCheckBoxMenuItem tunnelClusterCenterlineItem;
-    private JCheckBoxMenuItem tunnelAsymmetricItem;
     /**
      * Icons paths.
      */
     static final String RENAME_ICON_PATH = "/resources/rename.png";
     static final String PROPERTIES_ICON_PATH = "/resources/properties.png";
-    static final String CHANNEL_DOTS_ICON_PATH = "/resources/tunnel_points.png";
-    static final String CHANNEL_CENTERLINE_ICON_PATH = "/resources/channel_centerline.png";
-    static final String CHANNEL_POINTS_ICON_PATH = "/resources/channel_points.png";
-    static final String CHANNEL_SPHERES_ICON_PATH = "/resources/channel_spheres.png";
-    static final String CHANNEL_DETAILED_SURFACE_ICON_PATH = "/resources/tunnel_detailed_surface.png";
-    static final String CHANNEL_SUBDIVISION_SURFACE_ICON_PATH = "/resources/channel_subdivision.png";
-    //static final String CHANNEL_TUBE_ICON_PATH = "/resources/channel_subdivision.png";
-    static final String CHANNEL_CLUSTERS_ICON_PATH = "/resources/tunnel_clusters.png";
-    static final String CHANNEL_ASYMMETRIC_ICON_PATH = "/resources/channel_subdivision.png";
     static final String GRAPH_OFF_ICON_PATH = "/resources/graph_off.png";
     static final String GRAPH_ON_ICON_PATH = "/resources/graph_on.png";
     /**
@@ -419,8 +469,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         updateNameAndToolTip();
         colorSwitch.setBackground(TunnelUtils.getColor(tunnel).toColor());
 
-        tunnelRenderingMenuItems = new HashMap<>();
-
         visibleSwitch_OLD.setToolTipText("Hide");
 
         mergeMenuItem = new JMenuItem("Merge");
@@ -428,79 +476,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         renameMenuItem = new JMenuItem("Rename...", new ImageIcon(this.getClass().getResource(RENAME_ICON_PATH)));
         propertiesMenuItem = new JMenuItem("Properties...", new ImageIcon(this.getClass().getResource(PROPERTIES_ICON_PATH)));
         removeMenuItem = new JMenuItem("Remove");
-
-        visualizationPopupMenu = new JPopupMenu();
-        visualizationPopupMenu.addPopupMenuListener(new PopupMenuListener() {
-            @Override
-            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
-                if (tunnelController.getActiveTunnelCount() > 1 && tunnelController.isActive(tunnel)) {
-                    channelPointsViewItem.setEnabled(false);
-                    //tunnelSurfaceItem.setEnabled(false);
-                    tunnelDetailedSurfaceItem.setEnabled(false);
-                } else {
-                    channelPointsViewItem.setEnabled(true);
-                    //tunnelSurfaceItem.setEnabled(true);
-                    tunnelDetailedSurfaceItem.setEnabled(true);
-                }
-            }
-
-            @Override
-            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
-            }
-
-            @Override
-            public void popupMenuCanceled(PopupMenuEvent e) {
-            }
-        });
-        channelDotsViewItem = new JCheckBoxMenuItem("Points", new ImageIcon(this.getClass().getResource(CHANNEL_DOTS_ICON_PATH)));
-        channelCenterlineViewItem = new JCheckBoxMenuItem("Centerline", new ImageIcon(this.getClass().getResource(CHANNEL_CENTERLINE_ICON_PATH)));
-        channelPointsViewItem = new JCheckBoxMenuItem("Dots", new ImageIcon(this.getClass().getResource(CHANNEL_POINTS_ICON_PATH)));
-        channelSpheresViewItem = new JCheckBoxMenuItem("Spheres", new ImageIcon(this.getClass().getResource(CHANNEL_SPHERES_ICON_PATH)));
-        //channelReducedSurfaceViewItem = new JCheckBoxMenuItem("Tunnel Reduced Surface", new ImageIcon(this.getClass().getResource(CHANNEL_REDUCED_SURFACE_ICON_PATH)));
-        //tunnelSurfaceItem = new JCheckBoxMenuItem("Tube Surface", new ImageIcon(this.getClass().getResource(CHANNEL_TUBE_ICON_PATH)));
-        //tunnelSubdivisionSurfaceItem = new JCheckBoxMenuItem("Tunnel Subdivision Surface", new ImageIcon(this.getClass().getResource(CHANNEL_SUBDIVISION_SURFACE_ICON_PATH)));
-        tunnelDetailedSurfaceItem = new JCheckBoxMenuItem("Detailed Surface", new ImageIcon(this.getClass().getResource(CHANNEL_DETAILED_SURFACE_ICON_PATH)));
-        tunnelClusterCenterlineItem = new JCheckBoxMenuItem("Clusters (all snapshots in one)", new ImageIcon(this.getClass().getResource(CHANNEL_CLUSTERS_ICON_PATH)));
-        tunnelAsymmetricItem = new JCheckBoxMenuItem("Asymmetric Surface", new ImageIcon(this.getClass().getResource(CHANNEL_ASYMMETRIC_ICON_PATH)));
-
-        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_DOTS, channelDotsViewItem);
-        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_CENTERLINE, channelCenterlineViewItem);
-        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_POINTS, channelPointsViewItem);
-        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_SPHERES, channelSpheresViewItem);
-        //activeChannelViewMenuItems.put(ChannelRenderingType.CHANNEL_REDUCED_SURFACE, channelReducedSurfaceViewItem);
-        //tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_SURFACE, tunnelSurfaceItem);
-        //activeChannelViewMenuItems.put(ChannelRenderingType.TUNNEL_SUBDIVISION_SURFACE, tunnelSubdivisionSurfaceItem);
-        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_DETAILED_SURFACE, tunnelDetailedSurfaceItem);
-        tunnelRenderingMenuItems.put(TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE, tunnelClusterCenterlineItem);
-        tunnelRenderingMenuItems.put(AsymmetricRenderingType.TUNNEL_ASYMMETRIC, tunnelAsymmetricItem);
-
-        channelDotsViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(channelDotsViewItem.isSelected(), TunnelRenderingType.TUNNEL_DOTS);
-            }
-        });
-
-        channelCenterlineViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(channelCenterlineViewItem.isSelected(), TunnelRenderingType.TUNNEL_CENTERLINE);
-            }
-        });
-
-        channelPointsViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(channelPointsViewItem.isSelected(), TunnelRenderingType.TUNNEL_POINTS);
-            }
-        });
-
-        channelSpheresViewItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(channelSpheresViewItem.isSelected(), TunnelRenderingType.TUNNEL_SPHERES);
-            }
-        });
 
 //        channelReducedSurfaceViewItem.addActionListener(new ActionListener() {
 //            @Override
@@ -528,27 +503,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
 //                }
 //            }
 //        });
-        tunnelDetailedSurfaceItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(tunnelDetailedSurfaceItem.isSelected(), TunnelRenderingType.TUNNEL_DETAILED_SURFACE);
-            }
-        });
-
-        tunnelClusterCenterlineItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(tunnelClusterCenterlineItem.isSelected(), TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE);
-            }
-        });
-
-        tunnelAsymmetricItem.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                changeTunnelRenderingStrategy(tunnelAsymmetricItem.isSelected(), AsymmetricRenderingType.TUNNEL_ASYMMETRIC);
-            }
-        });
-
         exportMenuItem.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -597,20 +551,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
             }
         });
 
-        visualizationPopupMenu.add(channelDotsViewItem);
-        visualizationPopupMenu.add(channelCenterlineViewItem);
-        visualizationPopupMenu.add(channelPointsViewItem);
-        visualizationPopupMenu.add(channelSpheresViewItem);
-        //visualizationPopupMenu.add(channelReducedSurfaceViewItem);
-        //visualizationPopupMenu.add(tunnelSurfaceItem);
-        //visualizationPopupMenu.add(tunnelSubdivisionSurfaceItem);
-        visualizationPopupMenu.add(tunnelDetailedSurfaceItem);
-        if (!tunnel.isPore()) {
-            visualizationPopupMenu.add(tunnelAsymmetricItem);
-        }
-        if (parentTunnelResultPanel.getStructure().isDynamic()) {
-            visualizationPopupMenu.add(tunnelClusterCenterlineItem);
-        }
         popupMenu.add(exportMenuItem);
         popupMenu.addSeparator();
         // AJ: tunnel merging disabled
@@ -633,56 +573,12 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         renderManager.addTunnelRenderingListener(this);
     }
 
-    private void changeTunnelRenderingStrategy(boolean state, RenderingType type) {
-        if (state) {
-            if (tunnelController.isActive(tunnel)) {
-                renderManager.activateTunnelRenderingType(tunnelController.getActiveTunnels(), type);
-            } else {
-                renderManager.activateTunnelRenderingType(tunnel, type);
-            }
-        } else {
-            if (tunnelController.isActive(tunnel)) {
-                renderManager.deactivateTunnelRenderingType(tunnelController.getActiveTunnels(), type);
-            } else {
-                renderManager.deactivateTunnelRenderingType(tunnel, type);
-            }
-        }
-    }
-
     public boolean isGraphOn() {
         return graphSwitch.getState();
     }
 
     public Map<RenderingType, JMenuItem> getActiveChannelViewMenuItems() {
-        return Collections.unmodifiableMap(tunnelRenderingMenuItems);
-    }
-
-    @Override
-    public void applyColor(Color color) {
-        ColoringStrategy uniform = tunnelColorController.getColoringStrategy(
-                TunnelColorController.getDefault().UNIFORM_COLORING_TYPE,
-                TunnelSimpleUniformColoringStrategy.NAME);
-
-        if (tunnelController.isActive(tunnel)) {
-            tunnelColorController.applyColoringStrategy(uniform);
-            for (Tunnel t : tunnelController.getActiveTunnels()) {
-                tunnelColorController.setColoringStrategy(uniform, t);
-                tunnelColorController.setColor(t, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE, t.getId(), color);
-            }
-        } else {
-            tunnelColorController.setColoringStrategy(uniform, tunnel);
-            tunnelColorController.setColor(tunnel, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE, tunnel.getId(), color);
-        }
-
-        if (tunnel.getTunnelResult().getTunnels().indexOf(tunnel) == 0) {
-            parentTunnelResultPanel.setColorSwitchColor(color);
-        }
-    }
-
-    public Color refreshColorSwitch() {
-        Color color = TunnelUtils.getColor(tunnel);
-        colorSwitch.setBackground(color.toColor());
-        return color;
+        return Collections.unmodifiableMap(renderingMenuItems);
     }
 
 //    public void setSelected(boolean selected) {
@@ -726,21 +622,6 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         parentTunnelResultPanel.markGraphVisibility(parentTunnelResultPanel.hasAllGraphsOn());
 
         return true;
-    }
-
-    private void mergeActionPerformed(java.awt.event.ActionEvent evt) {
-        List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
-
-        Tunnel mergedTunnel = TunnelMerger.merge(tunnels.get(0), tunnels.get(1));
-
-        if (mergedTunnel != null) {
-            Caver3Params params = tunnelController.getParams(tunnel.getTunnelResult());
-            //tunnelController.removeTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult());
-            //tunnelController.addTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult(), params);
-            tunnelController.refreshTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult(), params);
-
-            RenderingRefresher.requestRefresh();
-        }
     }
 
     /**
@@ -1055,7 +936,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
 //                    tunnelController.setActiveTunnel(tunnel);
 //                }
 //            } else {
-//                if ((tunnelController.getActiveTunnelCount() > 1) && (!evt.isControlDown())) {
+//                if ((tunnelController.getActiveDataItemsCount() > 1) && (!evt.isControlDown())) {
 //                    tunnelController.setActiveTunnel(tunnel);
 //                } else {
 //                    tunnelController.removeActiveTunnel(tunnel);
@@ -1077,27 +958,26 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
     }//GEN-LAST:event_wrapperPanel_OLDMousePressed
 
     private void colorSwitchMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_colorSwitchMouseClicked
-        if (evt.getButton() == 1) {
-            ColorChooser dialog = new ColorChooser("Set color for " + tunnel.toString(), this, colorSwitch.getBackground());
-            dialog.setVisible(true);
-            if (dialog.getReturnStatus() == 1) {
-                if (tunnelController.isActive(tunnel)) {
-                    StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
-                    for (Tunnel t : tunnelController.getActiveTunnels()) {
-                        TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
-                        tp.applyColor(dialog.getColor());
-                    }
-                } else {
-                    applyColor(dialog.getColor());
-                }
-            }
-        }
+//        if (evt.getButton() == 1) {
+//            ColorChooser dialog = new ColorChooser("Set color for " + tunnel.toString(), this, colorSwitch.getBackground());
+//            dialog.setVisible(true);
+//            if (dialog.getReturnStatus() == 1) {
+//                if (tunnelController.isActive(tunnel)) {
+//                    StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+//                    for (Tunnel t : tunnelController.getActiveDataItems()) {
+//                        TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
+//                        tp.applyColor(dialog.getColor());
+//                    }
+//                } else {
+//                    applyColor(dialog.getColor());
+//                }
+//            }
+//        }
     }//GEN-LAST:event_colorSwitchMouseClicked
 
     private void visualizationButtonMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_visualizationButtonMousePressed
         if (evt.getButton() == 1) {
             //updateVisualizationMenu();
-            visualizationPopupMenu.show(visualizationButton, evt.getX(), evt.getY());
             highlightPanel();
         }
     }//GEN-LAST:event_visualizationButtonMousePressed
@@ -1108,7 +988,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
             if (tunnelController.isActive(tunnel)) {
                 StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
                 Tunnel foreignTunnel = null;
-                for (Tunnel t : tunnelController.getActiveTunnels()) {
+                for (Tunnel t : tunnelController.getActiveDataItems()) {
                     if (t.getStructure() == tunnel.getStructure()) {
                         TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
                         tp.showGraph(state);
@@ -1129,11 +1009,11 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
     private void closeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_closeButtonActionPerformed
         Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
 
-        if (tunnelController.getActiveTunnelCount() > 0 && tunnelController.isActive(tunnel)) {
+        if (tunnelController.getActiveDataItemsCount() > 0 && tunnelController.isActive(tunnel)) {
             if (parentTunnelResultPanel.getTunnelResult().hasAllTunnelsActive()) {
                 tunnelController.removeTunnelResult(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult());
             }
-            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveTunnels());
+            List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveDataItems());
 
             for (int i = tunnels.size() - 1; i >= 0; i--) {
                 Tunnel t = tunnels.get(i);
@@ -1171,7 +1051,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         if (evt.getButton() == 1) {
             boolean state = !visibleSwitch.getState();
             if (tunnelController.isActive(tunnel)) {
-                for (Tunnel t : tunnelController.getActiveTunnels()) {
+                for (Tunnel t : tunnelController.getActiveDataItems()) {
                     renderManager.setRenderableTunnelVisible(t, state);
                 }
             } else {
@@ -1235,42 +1115,42 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
      * Activates items corresponding to active rendering strategies.
      */
     private void updateVisualizationMenu() {
-        for (JMenuItem item : tunnelRenderingMenuItems.values()) {
+        for (JMenuItem item : renderingMenuItems.values()) {
             item.setSelected(false);
         }
         for (RenderingType rt : renderManager.getRenderableTunnel(tunnel).getRenderingTypes()) {
-            if (tunnelRenderingMenuItems.containsKey(rt)) {
-                tunnelRenderingMenuItems.get(rt).setSelected(true);
+            if (renderingMenuItems.containsKey(rt)) {
+                renderingMenuItems.get(rt).setSelected(true);
             }
         }
     }
 
     @Override
     public void tunnelRenderingTypeActivated(Collection<Tunnel> tunnels, RenderingType type) {
-        if (tunnelRenderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
-            tunnelRenderingMenuItems.get(type).setSelected(true);
+        if (renderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
+            renderingMenuItems.get(type).setSelected(true);
         }
     }
 
     private void deactivateAllTunnelRenderingMenuItems() {
-        for (RenderingType renderingType : tunnelRenderingMenuItems.keySet()) {
-            tunnelRenderingMenuItems.get(renderingType).setSelected(false);
+        for (RenderingType renderingType : renderingMenuItems.keySet()) {
+            renderingMenuItems.get(renderingType).setSelected(false);
         }
     }
 
     @Override
     public void tunnelRenderingTypeSet(Collection<Tunnel> tunnels, RenderingType type) {
-        if (tunnelRenderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
+        if (renderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
             deactivateAllTunnelRenderingMenuItems();
-            tunnelRenderingMenuItems.get(type).setSelected(true);
+            renderingMenuItems.get(type).setSelected(true);
             //updateVisualizationMenu();
         }
     }
 
     @Override
     public void tunnelRenderingTypeDeactivated(Collection<Tunnel> tunnels, RenderingType type) {
-        if (tunnelRenderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
-            tunnelRenderingMenuItems.get(type).setSelected(false);
+        if (renderingMenuItems.containsKey(type) && tunnels.contains(tunnel)) {
+            renderingMenuItems.get(type).setSelected(false);
         }
     }
 
@@ -1315,7 +1195,7 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
      */
     public String isMergeAvailable() {
         Set<TunnelResult> results = new HashSet<>();
-        Set<Tunnel> tunnels = tunnelController.getActiveTunnels();
+        Set<Tunnel> tunnels = tunnelController.getActiveDataItems();
 
         for (Tunnel t : tunnels) {
             results.add(t.getTunnelResult());
@@ -1363,4 +1243,21 @@ public class TunnelPanel extends MolecularDataPanel implements ColorableComponen
         throw new UnsupportedOperationException("Not supported yet.");
     }
 
+//==============================================================================
+// Deprecated Code
+//==============================================================================
+//    private void mergeActionPerformed(java.awt.event.ActionEvent evt) {
+//        List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveDataItems());
+//
+//        Tunnel mergedTunnel = TunnelMerger.merge(tunnels.get(0), tunnels.get(1));
+//
+//        if (mergedTunnel != null) {
+//            Caver3Params params = tunnelController.getParams(tunnel.getTunnelResult());
+//            //tunnelController.removeTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult());
+//            //tunnelController.addTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult(), params);
+//            tunnelController.refreshTunnelResult(tunnel.getStructure(), tunnel.getTunnelResult(), params);
+//
+//            RenderingRefresher.requestRefresh();
+//        }
+//    }
 }

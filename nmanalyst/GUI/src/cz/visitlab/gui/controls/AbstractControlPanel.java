@@ -4,8 +4,10 @@ import cz.visitlab.gui.controls.actions.AdvancedPopupMenu;
 import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
 import cz.visitlab.gui.controls.actions.ButtonAction;
 import com.caversoft.color.Color;
+import com.caversoft.color.ColorController;
 import cz.visitlab.core.assertion.Assert;
 import static cz.visitlab.gui.controls.actions.ButtonAction.EMPTY_ACTION;
+import cz.visitlab.gui.controls.actions.ColorAction;
 import cz.visitlab.gui.controls.actions.MenuAction;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -15,6 +17,8 @@ import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.HashMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.GroupLayout;
@@ -29,9 +33,11 @@ import lombok.NonNull;
  * An abstract panel representing and controlling a single data instance (e.g., loaded molecule, computed tunnel). The
  * class provides a common functionality necessary for registering additional UI components with custom functionality.
  *
+ * @param <T> the type of the data item that can be controlled by this panel
+ *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class AbstractControlPanel extends JPanel {
+public abstract class AbstractControlPanel<T> extends JPanel {
 
 //==============================================================================
 // Enum
@@ -46,6 +52,10 @@ public abstract class AbstractControlPanel extends JPanel {
 //==============================================================================
 // Variables
 //==============================================================================
+    /**
+     * The data item controlled by this panel.
+     */
+    protected T item;
     /**
      * The last 'gridx' value for the GridBagConstraints used when registering a UI action element for a particular
      * location. The value is gradually decreased (or increased) to ensure that a new UI action element is always added
@@ -79,12 +89,14 @@ public abstract class AbstractControlPanel extends JPanel {
     /**
      * Constructs a new {@link AbstractDataPanel}.
      *
+     * @param item                the data item controlled by this panel
      * @param icon                the resource for the icon in front of the name label (can be {@code null})
      * @param height              the requested height of the panel
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public AbstractControlPanel(String icon, int height, boolean showHierarchyBullet) {
+    public AbstractControlPanel(@NonNull T item, String icon, int height, boolean showHierarchyBullet) {
+        this.item = item;
 
         // initialize the controlls gridx locations
         lastUsedGridX.put(ControlsLocation.LEFT, -1);
@@ -181,7 +193,7 @@ public abstract class AbstractControlPanel extends JPanel {
         }
         lastUsedGridX.put(location, gridx);
 
-        constraints.anchor = GridBagConstraints.NORTHWEST;
+        constraints.anchor = GridBagConstraints.CENTER;
         constraints.insets = insets;
         constraints.gridx = gridx;
         constraints.gridy = 0;
@@ -241,6 +253,25 @@ public abstract class AbstractControlPanel extends JPanel {
      */
     protected SwitchableButtonAction registerSwitchAction(String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon, @NonNull ControlsLocation location, @NonNull Runnable action) {
         SwitchableButtonAction button = new SwitchableButtonAction(onText, onTooltip, onIcon, offText, offTooltip, offIcon, action);
+        addControls(button, location);
+        return button;
+    }
+
+    /**
+     * Registers a new switchable button with a corresponding action and appends it to the list of controls on the right
+     * side of this panel.
+     *
+     * @param text       the text for the popup color chooser
+     * @param tooltip    the string to display as tool tip text (can be {@code null})
+     * @param location   the location where the component will be added
+     * @param controller the controller that the color action will listen to for color updates
+     * @param supplier   the color supplier that can be used to customize how the color is computed
+     * @param consumer   the color consumer that can be used to customize how the selected color is applied
+     *
+     * @return the registered switchable button
+     */
+    protected ColorAction registerColorAction(String text, String tooltip, @NonNull ControlsLocation location, @NonNull ColorController controller, @NonNull Supplier<Color> supplier, @NonNull Consumer<Color> consumer) {
+        ColorAction button = new ColorAction(text, tooltip, controller, supplier, consumer);
         addControls(button, location);
         return button;
     }

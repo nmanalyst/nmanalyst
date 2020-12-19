@@ -74,8 +74,8 @@ public final class DynamicsTopComponent extends AbstractTopComponent<DynamicsCon
         structureController = Lookup.getDefault().lookup(StructureController.class);
         init();
 
-        if (structureController.getActiveStructures().size() == 1) {
-            setStructure(structureController.getFirstActiveStructure());
+        if (structureController.getActiveDataItems().size() == 1) {
+            setStructure(structureController.getFirstActiveDataItem());
         } else {
             this.structure = null;
         }
@@ -164,8 +164,8 @@ public final class DynamicsTopComponent extends AbstractTopComponent<DynamicsCon
         if (controller.isRunning()) {
             controller.pause();
         }
-        if (structureController.getActiveStructures().size() == 1) {
-            setStructure(structureController.getFirstActiveStructure());
+        if (structureController.getActiveDataItems().size() == 1) {
+            setStructure(structureController.getFirstActiveDataItem());
         } else {
             structure = null;
         }

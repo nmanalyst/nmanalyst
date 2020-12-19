@@ -650,10 +650,10 @@ public final class ConstrainedDynamicTunnelTopComponent extends TopComponent {
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructures().isEmpty()) {
+        if (structureController.getActiveDataItems().isEmpty()) {
             return null;
         }
-        return structureController.getFirstActiveStructure();
+        return structureController.getFirstActiveDataItem();
     }
 
     /**

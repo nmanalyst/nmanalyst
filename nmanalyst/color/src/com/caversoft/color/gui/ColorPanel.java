@@ -1,5 +1,6 @@
 package com.caversoft.color.gui;
 
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorController;
 

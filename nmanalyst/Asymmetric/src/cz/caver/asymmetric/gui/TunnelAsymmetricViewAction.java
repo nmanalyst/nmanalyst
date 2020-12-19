@@ -141,10 +141,10 @@ public final class TunnelAsymmetricViewAction extends BooleanStateAction impleme
     private void refreshEnabled() {
         if (!tunnelController.hasActiveTunnels()) {
             setEnabled(false);
-        } else if (tunnelController.getActiveTunnelCount() != 1) {
+        } else if (tunnelController.getActiveDataItemsCount() != 1) {
             setEnabled(false);
         } else {
-            for (Tunnel t : tunnelController.getActiveTunnels()) {
+            for (Tunnel t : tunnelController.getActiveDataItems()) {
                 if (t.isPore()) {
                     setEnabled(false);
                     return;
