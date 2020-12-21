@@ -1,7 +1,7 @@
 package cz.visitlab.gui.controls;
 
-import cz.visitlab.core.controller.AbstractDataActivityController;
-import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
+import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import javax.swing.ImageIcon;
 import lombok.NonNull;
 
@@ -21,7 +21,7 @@ public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<
     /**
      * The label controlling the visibility of the data.
      */
-    protected final SwitchableButtonAction visibleSwitch;
+    protected final SwitchableActionButton visibleSwitch;
 
 //==============================================================================
 // Constructors
@@ -36,12 +36,12 @@ public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public VisibilityControlPanel(@NonNull T item,@NonNull AbstractDataActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public VisibilityControlPanel(@NonNull T item,@NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
 
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));
         ImageIcon invisibleIcon = new ImageIcon(this.getClass().getResource("/resources/invisible.png"));
-        visibleSwitch = registerSwitchAction("", "Hide", visibleIcon, "", "Show", invisibleIcon, ControlsLocation.RIGHT, this::visibleSwitchMousePressed);
+        visibleSwitch = registerSwitchableActionButton("", "Hide", visibleIcon, "", "Show", invisibleIcon, ControlsLocation.RIGHT_CONTROLLS_START, this::visibleSwitchMousePressed);
     }
 
 //==============================================================================
@@ -60,7 +60,7 @@ public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<
      *
      * @return the visible switch instance
      */
-    public SwitchableButtonAction getVisibleSwitch() {
+    public SwitchableActionButton getVisibleSwitch() {
         return visibleSwitch;
     }
 

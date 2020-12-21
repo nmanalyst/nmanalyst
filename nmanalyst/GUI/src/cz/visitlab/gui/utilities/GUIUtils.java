@@ -2,14 +2,44 @@ package cz.visitlab.gui.utilities;
 
 import cz.caver.gui.settings.GUIOptionsPanelController;
 import com.caversoft.core.gui.dialog.ConfirmDialog;
+import cz.visitlab.core.assertion.Assert;
+import java.awt.Font;
+import javax.swing.ImageIcon;
 import lombok.NonNull;
 
 /**
- * The utility class that contains methods relevant to GUI.
+ * The utility class storing various default settings and other useful functions relevant to GUI that can be used across
+ * the application.
  *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class GUIUtils {
+
+//==============================================================================
+// Static Variables
+//==============================================================================
+    /**
+     * The default font.
+     */
+    public final static Font DEFAULT_FONT = new Font("Tahoma", 0, 11);
+
+//==============================================================================
+// Static Methods
+//==============================================================================
+    /**
+     * Returns an icon loaded from a specified resource path. The method is using GUIManager
+     *
+     * @param resource the resource path
+     *
+     * @return the icon
+     *
+     * @throws IllegalArgumentException if the {@code resource} is empty
+     */
+    public static ImageIcon getIcon(@NonNull String resource) {
+        Assert.nonEmpty(resource, "path");
+        return new ImageIcon(GUIUtils.class.getResource(resource));
+    }
 
     /**
      * Shows a remove confirmation dialog if the user wants a confirmation to appear (yes by default). The showing can

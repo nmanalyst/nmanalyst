@@ -1,8 +1,8 @@
 package cz.visitlab.gui.controls;
 
 import com.caversoft.color.Color;
-import com.caversoft.structure.Structure;
-import cz.visitlab.core.controller.AbstractDataActivityController;
+import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.gui.controls.actions.Activator;
 import java.awt.event.MouseEvent;
 import java.util.Collection;
 import java.util.Collections;
@@ -47,9 +47,23 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
 // Variables
 //==============================================================================
     /**
-     * The associated data activity controller.
+     * The associated controlledDataItem activity controller.
      */
-    protected final AbstractDataActivityController<T> controller;
+    protected final AbstractDataController<T> controller;
+    /**
+     * The default background color.
+     */
+    protected java.awt.Color activeBackgroundColor = Color.LIGHT_BLUE_BACKGROUND;
+    /**
+     * The default border color.
+     */
+    protected java.awt.Color activeBorderColor = Color.CAVER_LIGHT_BLUE;
+    /**
+     * An activator that returns {@code true} only if there is one active panel.
+     */
+    public Activator singleActivePanelActivator = () -> {
+        return !isMultipleDataItemsActive();
+    };
 
 //==============================================================================
 // Constructors
@@ -58,13 +72,13 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      * Constructs a new {@link ActivatableControlPanel} with specified settings.
      *
      * @param item                the data item controlled by this panel
-     * @param controller          the controller that will be used to control the data activity
+     * @param controller          the controller that will be used to control the controlledDataItem activity
      * @param icon                the resource for the icon in front of the name label (can be {@code null})
      * @param height              the requested height of the panel
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public ActivatableControlPanel(@NonNull T item, @NonNull AbstractDataActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public ActivatableControlPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, icon, height, showHierarchyBullet);
         this.controller = controller;
     }
@@ -73,19 +87,19 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
 // Methods
 //==============================================================================
     /**
-     * A helper method that applies a specified action either to the date item corresponding to this panel or to all
-     * active data items if the data item corresponding to this panel was also active.
+     * A helper method that applies a specified action either to the date controlledDataItem corresponding to this panel
+     * or to all active data items if the data item corresponding to this panel is also active.
      *
      * @param action the action to be applied
      */
-    protected void runOnThisOrAllActive(Consumer<T> action) {
+    public void runOnThisOrAllActive(Consumer<T> action) {
         HashSet<T> activeItems = controller.getActiveDataItems();
-        if (activeItems.contains(item)) {
+        if (activeItems.contains(controlledDataItem)) {
             for (T activeItem : activeItems) {
                 action.accept(activeItem);
             }
         } else {
-            action.accept(item);
+            action.accept(controlledDataItem);
         }
     }
 
@@ -97,10 +111,10 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      */
     protected Collection<T> getThisOrAllActive() {
         HashSet<T> activeItems = controller.getActiveDataItems();
-        if (activeItems.contains(item)) {
+        if (activeItems.contains(controlledDataItem)) {
             return activeItems;
         } else {
-            return Collections.singleton(item);
+            return Collections.singleton(controlledDataItem);
         }
     }
 
@@ -116,7 +130,7 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
 
         // left mouse button activates or deactivates the panel
         if (evt.getButton() == MouseEvent.BUTTON1) {
-            if (!controller.isActive(item)) {
+            if (!controller.isActive(controlledDataItem)) {
                 if (evt.isControlDown()) {
                     activate(ActivationRules.ACTIVATE_THIS_AND_KEEP_REST);
                 } else if (evt.isShiftDown()) {
@@ -125,7 +139,7 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
                     activate(ActivationRules.ACTIVATE_THIS_AND_DEACTIVATE_REST);
                 }
             } else {
-                if (isMultiplePanelsActive() && !evt.isControlDown()) {
+                if (isMultipleDataItemsActive() && !evt.isControlDown()) {
                     deactivate(DeactivationRules.KEEP_THIS_DEACTIVATE_REST);
                 } else {
                     deactivate(DeactivationRules.DEACTIVATE_THIS_AND_KEEP_REST);
@@ -140,12 +154,14 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      *
      * @return {@code true} if there are multiple panels of the same type active; {@code false} otherwise
      */
-    protected abstract boolean isMultiplePanelsActive();
+    protected boolean isMultipleDataItemsActive() {
+        return controller.getActiveDataItemsCount() > 1;
+    }
 
     /**
-     * Selects the panel and the corresponding data according to the specified rules.
+     * Selects the panel and the corresponding controlledDataItem according to the specified rules.
      *
-     * @param rules the rules that will be applied when activating the actual data
+     * @param rules the rules that will be applied when activating the actual controlledDataItem
      */
     public void activate(@NonNull ActivationRules rules) {
         innerPanel.setBackground(Color.LIGHT_ORANGE_BACKGROUND);
@@ -157,18 +173,18 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      * This method is invoked when this panel is activated. The implementation is left to the child classes so the
      * actual data can be activated according to the specified rules.
      *
-     * @param rules the rules that will be applied when activating the actual data
+     * @param rules the rules that will be applied when activating the actual controlledDataItem
      */
     protected abstract void activateImpl(@NonNull ActivationRules rules);
 
     /**
-     * Deactivates the panel and the corresponding data according to the specified rules.
+     * Deactivates the panel and the corresponding controlledDataItem according to the specified rules.
      *
-     * @param rules the rules that will be applied when deactivating the actual data
+     * @param rules the rules that will be applied when deactivating the actual controlledDataItem
      */
     public void deactivate(@NonNull DeactivationRules rules) {
-        innerPanel.setBackground(Color.LIGHT_BLUE_BACKGROUND);
-        wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.CAVER_LIGHT_BLUE));
+        innerPanel.setBackground(defaultBackgroundColor);
+        wrapperPanel.setBorder(BorderFactory.createLineBorder(defaultBorderColor));
         deactivateImpl(rules);
 
     }
@@ -177,7 +193,7 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      * This method is invoked when this panel is deactivated. The implementation is left to the child classes so the
      * actual data can be deactivated according to the specified rules.
      *
-     * @param rules the rules that will be applied when deactivating the actual data
+     * @param rules the rules that will be applied when deactivating the actual controlledDataItem
      */
     protected abstract void deactivateImpl(@NonNull DeactivationRules rules);
 
@@ -190,6 +206,57 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      * @return {@code true} if data item is active, {@code false} otherwise
      */
     public boolean isActive() {
-        return controller.isActive(item);
+        return controller.isActive(controlledDataItem);
     }
+
+    /**
+     * Sets a new active background color.
+     *
+     * @param color the color to be set
+     */
+    public void setActiveBackgroundColor(java.awt.Color color) {
+        activeBackgroundColor = color;
+        if (isActive()) {
+            wrapperPanel.setBackground(color);
+        }
+    }
+
+    /**
+     * Sets a new active border color.
+     *
+     * @param color the color to be set
+     */
+    public void setActiveBorderColor(java.awt.Color color) {
+        activeBorderColor = color;
+        if (isActive()) {
+            wrapperPanel.setBorder(BorderFactory.createLineBorder(color));
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * This method considers the current 'active' state and updates the UI accordingly.
+     */
+    @Override
+    public void setDefaultBackgroundColor(java.awt.Color color) {
+        defaultBackgroundColor = color;
+        if (!isActive()) {
+            wrapperPanel.setBackground(color);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * This method considers the current 'active' state and updates the UI accordingly.
+     */
+    @Override
+    public void setDefaultBorderColor(java.awt.Color color) {
+        defaultBorderColor = color;
+        if (!isActive()) {
+            wrapperPanel.setBorder(BorderFactory.createLineBorder(color));
+        }
+    }
+
 }

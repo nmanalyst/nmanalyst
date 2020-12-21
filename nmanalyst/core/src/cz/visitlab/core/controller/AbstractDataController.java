@@ -3,13 +3,13 @@ package cz.visitlab.core.controller;
 import java.util.HashSet;
 
 /**
- * The abstract controller providing common functionality for controlling the data activity.
+ * The abstract controller providing common functionality for controlling the data.
  * <p>
  * Note that a proper @ServiceProvider(service = XXX.class) annotation has to be still defined in the extending class.
  *
  * @param <T> the type of the data items whose activity can be controlled by this controller
  */
-public class AbstractDataActivityController<T> extends AbstractController {
+public class AbstractDataController<T> extends AbstractController {
 
 //==============================================================================
 // Variables

@@ -3,6 +3,7 @@ package cz.visitlab.gui;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
+import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
@@ -16,7 +17,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = GUIManager.class)
-public class GUIManager implements StructureListener {
+public class GUIManager extends AbstractController implements StructureListener {
 
 //==============================================================================
 // Constructors
@@ -27,6 +28,15 @@ public class GUIManager implements StructureListener {
     public GUIManager() {
         StructureController structureControler = Lookup.getDefault().lookup(StructureController.class);
         structureControler.addStructureListener(this);
+    }
+
+    /**
+     * Returns a default instance of this controller using the lookup API.
+     *
+     * @return the instance of this controller
+     */
+    public final static GUIManager getDefault() {
+        return Lookup.getDefault().lookup(GUIManager.class);
     }
 
 //==============================================================================

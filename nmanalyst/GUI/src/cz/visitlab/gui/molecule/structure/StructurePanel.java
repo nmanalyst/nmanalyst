@@ -35,11 +35,11 @@ import cz.caver.renderer.*;
 import cz.caver.renderer.filter.AtomFilter;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.caver.renderer.util.CenteringUtils;
-import cz.visitlab.core.assertion.Assert;
-import cz.visitlab.gui.controls.actions.MenuAction;
-import cz.visitlab.gui.controls.actions.SwitchableButtonAction;
-import cz.visitlab.gui.molecule.MolecularDataPanel;
-import java.awt.event.ActionEvent;
+import cz.visitlab.gui.controls.VisibilityControlPanel;
+import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
+import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
+import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.SUB_MENU;
+import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -48,7 +48,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import javax.swing.*;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -59,26 +58,30 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * A data panel representing and controlling a single loaded structure.
+ * A controlledDataItem panel representing and controlling a single loaded controlledDataItem.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public final class StructurePanel extends MolecularDataPanel<Structure> implements StructureListener, StructureRenderingListener {
+public final class StructurePanel extends VisibilityControlPanel<Structure> implements StructureListener, StructureRenderingListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
     /**
-     * The molecule structure associated with this panel.
+     * The instance of the tunnel controller.
      */
-    private final Structure structure;
+    protected TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
+    /**
+     * The instance of the render manager. Note that the listener registration is left to the child classes.
+     */
+    protected RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     /**
      * The map of related tunnel result panels.
      */
     private Map<TunnelResult, TunnelResultPanel> tunnelResultPanels = new HashMap<>();
     /**
-     * The instance of the structure controller.
+     * The instance of the controlledDataItem controller.
      */
     protected final StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     /**
@@ -98,16 +101,16 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
      */
     private final StructureTopComponent structureTopComponent;
     /**
-     * The label controlling the structure lock.
+     * The label controlling the controlledDataItem lock.
      */
-    protected final SwitchableButtonAction lockSwitch;
+    protected final SwitchableActionButton lockSwitch;
     /**
-     * The label controlling the structure symmetry.
+     * The label controlling the controlledDataItem symmetry.
      */
-    protected final SwitchableButtonAction symmetrySwitch;
+    protected final SwitchableActionButton symmetrySwitch;
 
     /**
-     * The remove menu item.
+     * The remove menu controlledDataItem.
      */
     private final JMenu removeMenu;
 
@@ -117,16 +120,15 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * Creates new {@link StructurePanel}. The panel represents a structure in the structure overview window.
      *
-     * @param parent    the parent structure top component
-     * @param structure the structure that will be controlled by this panel
+     * @param parent    the parent controlledDataItem top component
+     * @param structure the controlledDataItem that will be controlled by this panel
      *
      * @see StructureTopComponent
      */
     public StructurePanel(@NonNull StructureTopComponent parent, @NonNull Structure structure) {
         super(structure, StructureController.getDefault(), "/resources/structure_file.png", 22, false);
 
-        // Sets the controlled structure and refreshes the title and tool tip.
-        this.structure = structure;
+        // Sets the controlled controlledDataItem and refreshes the title and tool tip.
         refreshTitleAndToolTip();
         structureTopComponent = parent;
 
@@ -135,208 +137,151 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         renderManager.addStructureRenderingListener(this);
 
         // Locking
-        lockSwitch = registerSwitchAction(
-                "", "Unlock for zoom and rotation.", getIcon("/resources/locked.png"),
-                "", "Lock for zoom and rotation.", getIcon("/resources/unlocked.png"),
-                ControlsLocation.RIGHT, this::updateLocks
+        lockSwitch = registerSwitchableActionButton(
+                "", "Unlock for zoom and rotation.", GUIUtils.getIcon("/resources/locked.png"),
+                "", "Lock for zoom and rotation.", GUIUtils.getIcon("/resources/unlocked.png"),
+                ControlsLocation.RIGHT_CONTROLLS_START, this::updateLocks
         );
         lockSwitch.updateState(false);
 
         // Symmetry
         boolean hasSymmetry = structure.getSymmetryCount() > 1;
-        symmetrySwitch = registerSwitchAction(
-                "", "Disable Symmetry.", getIcon("/resources/symmetry_on.png"),
-                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", getIcon("/resources/symmetry_off.png"),
-                ControlsLocation.RIGHT, this::updateSymmetry
+        symmetrySwitch = registerSwitchableActionButton(
+                "", "Disable Symmetry.", GUIUtils.getIcon("/resources/symmetry_on.png"),
+                "", hasSymmetry ? "Enable Symmetry" : "Structure has no symmetry.", GUIUtils.getIcon("/resources/symmetry_off.png"),
+                ControlsLocation.RIGHT_CONTROLLS_START, this::updateSymmetry
         );
         symmetrySwitch.updateState(hasSymmetry);
         symmetrySwitch.setEnabled(hasSymmetry);
 
         // Colors
-        registerButtonAction("", "Configure Colors", getIcon("/resources/colors.png"), ControlsLocation.RIGHT, this::openColorTopComponent);
+        registerActionButton("", "Configure Colors", GUIUtils.getIcon("/resources/colors.png"), ControlsLocation.RIGHT_CONTROLLS_START, this::openColorTopComponent);
 
         // Visualizations
-        MenuAction visualizationMenu = registerMenuAction("", "Visualization", getIcon("/resources/visualization.png"), ControlsLocation.RIGHT);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Points", getIcon("/resources/structure_points.png")),
-                StructureRenderingType.STRUCTURE_POINTS);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Dots", getIcon("/resources/structure_dots.png")),
-                StructureRenderingType.STRUCTURE_DOTS);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Wireframe", getIcon("/resources/structure_lines.png")),
-                StructureRenderingType.STRUCTURE_LINES,
-                StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Alpha Trace", getIcon("/resources/structure_atrace.png")),
-                StructureRenderingType.STRUCTURE_ATRACE);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Sticks", getIcon("/resources/structure_sticks.png")),
-                StructureRenderingType.STRUCTURE_STICKS_AO);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Balls & Sticks", getIcon("/resources/structure_bsticks.png")),
-                StructureRenderingType.STRUCTURE_BSTICKS_AO,
-                StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Van der Waals Radii", getIcon("/resources/structure_vdw.png")),
-                StructureRenderingType.STRUCTURE_VDW_AO,
-                StructureRenderingType.STRUCTURE_VDW_PATCH);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Cartoon", getIcon("/resources/structure_ss.png")),
-                StructureRenderingType.STRUCTURE_CARTOON);
-        setUpRenderMenuItem(
-                visualizationMenu.getPopupMenu().registerCheckBoxMenuItem("Surface", getIcon("/resources/structure_surface.png")),
-                StructureRenderingType.STRUCTURE_SURFACE);
+        StructureRenderActionMenu visualizationMenu = new StructureRenderActionMenu(this);
+        addControls(visualizationMenu, ControlsLocation.RIGHT_CONTROLLS_START);
+        visualizationMenu.setUpRenderMenuItem("Points", GUIUtils.getIcon("/resources/structure_points.png"), StructureRenderingType.STRUCTURE_POINTS);
+        visualizationMenu.setUpRenderMenuItem("Dots", GUIUtils.getIcon("/resources/structure_dots.png"), StructureRenderingType.STRUCTURE_DOTS);
+        visualizationMenu.setUpRenderMenuItem("Wireframe", GUIUtils.getIcon("/resources/structure_lines.png"), StructureRenderingType.STRUCTURE_LINES, StructureRenderingType.STRUCTURE_POINTS_NOBONDS);
+        visualizationMenu.setUpRenderMenuItem("Alpha Trace", GUIUtils.getIcon("/resources/structure_atrace.png"), StructureRenderingType.STRUCTURE_ATRACE);
+        visualizationMenu.setUpRenderMenuItem("Sticks", GUIUtils.getIcon("/resources/structure_sticks.png"), StructureRenderingType.STRUCTURE_STICKS_AO);
+        visualizationMenu.setUpRenderMenuItem("Balls & Sticks", GUIUtils.getIcon("/resources/structure_bsticks.png"), StructureRenderingType.STRUCTURE_BSTICKS_AO, StructureRenderingType.STRUCTURE_BSTICKS_PATCH);
+        visualizationMenu.setUpRenderMenuItem("Van der Waals Radii", GUIUtils.getIcon("/resources/structure_vdw.png"), StructureRenderingType.STRUCTURE_VDW_AO, StructureRenderingType.STRUCTURE_VDW_PATCH);
+        visualizationMenu.setUpRenderMenuItem("Cartoon", GUIUtils.getIcon("/resources/structure_ss.png"), StructureRenderingType.STRUCTURE_CARTOON);
+        visualizationMenu.setUpRenderMenuItem("Surface", GUIUtils.getIcon("/resources/structure_surface.png"), StructureRenderingType.STRUCTURE_SURFACE);
 
         // Zoom
-        registerButtonAction("", "Zoom", getIcon("/resources/zoom.png"), ControlsLocation.RIGHT, this::centerToStructure);
+        registerActionButton("", "Zoom", GUIUtils.getIcon("/resources/zoom.png"), ControlsLocation.RIGHT_CONTROLLS_START, this::centerToStructure);
 
         // Popup menu (Show)
-        JMenu showMenu = popupMenu.registerMenu("Show");
+        JMenu showMenu = (JMenu) popupMenu.add(SUB_MENU, "Show");
         addFilterMenuItem("Amino Acids", true, AtomFilter.AMINO_ACID, showMenu);
         addFilterMenuItem("Hydrogens", true, AtomFilter.HYDROGEN, showMenu);
         addFilterMenuItem("Waters", true, AtomFilter.WATER, showMenu);
         addFilterMenuItem("Ligands", true, AtomFilter.LIGAND, showMenu);
 
         // Popup menu (Show Labels)
-        setUpRenderMenuItem(
-                popupMenu.registerCheckBoxMenuItem("Show Labels", null, false, null),
-                StructureRenderingType.STRUCTURE_LABELS);
+//        setUpRenderMenuItem(
+//                popupMenu.add(CHECKBOX_MENU_ITEM, "Show Labels"),
+//                StructureRenderingType.STRUCTURE_LABELS);
 
         // Popup menu (Tunnel Computation)
         popupMenu.addSeparator();
-        JMenu tunnelComputationMenu = popupMenu.registerMenu(
-                "Tunnel Computation",
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
-        popupMenu.registerMenuItem(
-                "Compute Tunnels...", getIcon("/resources/tunnel_computation.png"), tunnelComputationMenu, this::openTunnelTopComponent,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
-        popupMenu.registerMenuItem(
-                "Import Tunnels...", tunnelComputationMenu, this::importTunnels,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
-        popupMenu.registerMenuItem(
-                "Import Caver 3 Outputs...", tunnelComputationMenu, this::importCaver3Outputs,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
+        JMenu tunnelComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Tunnel Computation", singleActivePanelActivator);
+        popupMenu.add(MENU_ITEM, "Compute Tunnels...", GUIUtils.getIcon("/resources/tunnel_computation.png"), tunnelComputationMenu, this::openTunnelTopComponent, singleActivePanelActivator);
+        popupMenu.add(MENU_ITEM, "Import Tunnels...", tunnelComputationMenu, this::importTunnels, singleActivePanelActivator);
+        popupMenu.add(MENU_ITEM, "Import Caver 3 Outputs...", tunnelComputationMenu, this::importCaver3Outputs, singleActivePanelActivator);
 
         // Popup menu (Hydrogen Computation)
-        JMenu hydrogenComputationMenu = popupMenu.registerMenu("Hydrogen Computation");
-        popupMenu.registerMenuItem("Compute Hydrogens", hydrogenComputationMenu, this::computeHydrogens);
-        popupMenu.registerMenuItem(
-                "Configure Protonation of Titratable Residues...", hydrogenComputationMenu, this::openTitratableResiduesConfigurationDialog,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
+        JMenu hydrogenComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Hydrogen Computation");
+        popupMenu.add(MENU_ITEM, "Compute Hydrogens", hydrogenComputationMenu, this::computeHydrogens);
+        popupMenu.add(MENU_ITEM, "Configure Protonation of Titratable Residues...", hydrogenComputationMenu, this::openTitratableResiduesConfigurationDialog, singleActivePanelActivator);
 
         // Popup menu (Align With)
         popupMenu.addSeparator();
-        popupMenu.registerMenuItem("Align With...", this::openAlignmentTopComponent,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
+        popupMenu.add(MENU_ITEM, "Align With...", this::openAlignmentTopComponent, singleActivePanelActivator);
 
         // Popup menu (Select)
         popupMenu.addSeparator();
-        JMenu selectMenu = popupMenu.registerMenu("Select");
-        popupMenu.registerMenuItem("Amino Acids", selectMenu,
+        JMenu selectMenu = (JMenu) popupMenu.add(SUB_MENU, "Select");
+        popupMenu.add(MENU_ITEM, "Amino Acids", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
                         selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
                     });
                 });
-        popupMenu.registerMenuItem("Backbone", selectMenu,
+        popupMenu.add(MENU_ITEM, "Backbone", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
-                        selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
+                        selectionController.select(SelectableStructurePart.BACKBONE, s);
                     });
                 });
-        popupMenu.registerMenuItem("Benzens", selectMenu,
+        popupMenu.add(MENU_ITEM, "Benzens", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
-                        selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
+                        selectionController.select(SelectableStructurePart.BENZENS, s);
                     });
                 });
-        popupMenu.registerMenuItem("Waters", selectMenu,
+        popupMenu.add(MENU_ITEM, "Waters", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
-                        selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
+                        selectionController.select(SelectableStructurePart.WATERS, s);
                     });
                 });
-        popupMenu.registerMenuItem("Ligands", selectMenu,
+        popupMenu.add(MENU_ITEM, "Ligands", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
-                        selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
+                        selectionController.select(SelectableStructurePart.LIGANDS, s);
                     });
                 });
-        popupMenu.registerMenuItem("Donors", selectMenu,
+        popupMenu.add(MENU_ITEM, "Donors", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
-                        selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
+                        selectionController.select(SelectableStructurePart.DONORS, s);
                     });
                 });
-        popupMenu.registerMenuItem("Acceptors", selectMenu,
+        popupMenu.add(MENU_ITEM, "Acceptors", selectMenu,
                 // runs the selection action
                 () -> {
                     runOnThisOrAllActive((s) -> {
-                        selectionController.select(SelectableStructurePart.AMINO_ACIDS, s);
+                        selectionController.select(SelectableStructurePart.ACCEPTORS, s);
                     });
                 });
 
         // Popup menu (Export)
         popupMenu.addSeparator();
-        JMenu exportMenu = popupMenu.registerMenu("Export");
-        popupMenu.registerMenuItem("Export to PDB...", exportMenu, this::exportPDBMenuItem);
-        popupMenu.registerMenuItem("Export Trajectory to PDB...", exportMenu, this::exportTrajectoryToPDBMenuItem,
+        JMenu exportMenu = (JMenu) popupMenu.add(SUB_MENU, "Export");
+        popupMenu.add(MENU_ITEM, "Export to PDB...", exportMenu, this::exportPDBMenuItem);
+        popupMenu.add(MENU_ITEM, "Export Trajectory to PDB...", exportMenu, this::exportTrajectoryToPDBMenuItem,
                 () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected nor when the stucture is not dynamic
-                    return !isMultiplePanelsActive() && structure.isDynamic();
+                    // we do not want the controlledDataItem to be active when there is multiple stuctures selected nor when the stucture is not dynamic
+                    return !isMultipleDataItemsActive() && structure.isDynamic();
                 });
-        popupMenu.registerMenuItem("Export to FASTA...", exportMenu, this::exportFASTAMenuItem);
-        popupMenu.registerMenuItem("Export to OBJ...", exportMenu, this::exportOBJMenuItem);
-        popupMenu.registerMenuItem("Export to PLY...", exportMenu, this::exportPLYMenuItem);
-        popupMenu.registerMenuItem("Export to STL...", exportMenu, this::exportSTLMenuItem);
+        popupMenu.add(MENU_ITEM, "Export to FASTA...", exportMenu, this::exportFASTAMenuItem);
+        popupMenu.add(MENU_ITEM, "Export to OBJ...", exportMenu, this::exportOBJMenuItem);
+        popupMenu.add(MENU_ITEM, "Export to PLY...", exportMenu, this::exportPLYMenuItem);
+        popupMenu.add(MENU_ITEM, "Export to STL...", exportMenu, this::exportSTLMenuItem);
 
         // Popup menu (Rename)
-        popupMenu.registerMenuItem("Rename...", getIcon("/resources/rename.png"), this::openRenameDialog,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
+        popupMenu.add(MENU_ITEM, "Rename...", GUIUtils.getIcon("/resources/rename.png"), this::openRenameDialog, singleActivePanelActivator);
 
         // Popup menu (Properties)
-        popupMenu.registerMenuItem("Properties...", getIcon("/resources/properties.png"), this::openPropertiesTopComponent,
-                () -> {
-                    // we do not want the item to be active when there is multiple stuctures selected
-                    return !isMultiplePanelsActive();
-                });
+        popupMenu.add(MENU_ITEM, "Properties...", GUIUtils.getIcon("/resources/properties.png"), this::openPropertiesTopComponent, singleActivePanelActivator);
 
         // Popup menu (Remove)
         popupMenu.addSeparator();
-        removeMenu = popupMenu.registerMenu("Remove");
-        popupMenu.registerMenuItem("Structure", removeMenu, this::removeStructureMenuItem);
-        popupMenu.registerMenuItem("Water Molecules", removeMenu, this::removeWaterResiduesMenuItem);
-        popupMenu.registerMenuItem("Hydrogens", removeMenu, this::removeHydrogensMenuItem);
-        popupMenu.registerMenuItem("All Tunnels", removeMenu, this::removeTunnelsMenuItem);
-        popupMenu.registerMenuItem("Ligands...", removeMenu, this::removeLigandsMenuItem);
+        removeMenu = (JMenu) popupMenu.add(SUB_MENU, "Remove");
+        popupMenu.add(MENU_ITEM, "Structure", removeMenu, this::removeStructureMenuItem);
+        popupMenu.add(MENU_ITEM, "Water Molecules", removeMenu, this::removeWaterResiduesMenuItem);
+        popupMenu.add(MENU_ITEM, "Hydrogens", removeMenu, this::removeHydrogensMenuItem);
+        popupMenu.add(MENU_ITEM, "All Tunnels", removeMenu, this::removeTunnelsMenuItem);
+        popupMenu.add(MENU_ITEM, "Ligands...", removeMenu, this::removeLigandsMenuItem);
 
         // Refresh (creates) the tunnel result panels. 
         if (tunnelController.hasTunnels(structure)) {
@@ -352,7 +297,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the structure corresponding to this panel will be removed.
+     * When invoked the controlledDataItem corresponding to this panel will be removed.
      */
     @Override
     public void onPanelClosed() {
@@ -361,32 +306,32 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         if (!remove) {
             return;
         }
-        if (structureController.getActiveDataItems().size() > 1 && structureController.getActiveDataItems().contains(structure)) {
+        if (structureController.getActiveDataItems().size() > 1 && structureController.getActiveDataItems().contains(controlledDataItem)) {
             List<Structure> structures = new ArrayList<>(structureController.getActiveDataItems());
             structureController.removeStructures(structures);
         } else {
-            structureController.removeStructure(structure);
+            structureController.removeStructure(controlledDataItem);
         }
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The method returns the name of the corresponding structure.
+     * The method returns the name of the corresponding controlledDataItem.
      */
     @Override
     protected String getTitle() {
-        return structure.getName();
+        return controlledDataItem.getName();
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The method returns the tool tip of the corresponding structure.
+     * The method returns the tool tip of the corresponding controlledDataItem.
      */
     @Override
     protected String getToolTip() {
-        return structure.getToolTipText();
+        return controlledDataItem.getToolTipText();
     }
 
 //==============================================================================
@@ -395,30 +340,20 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * This method uses the number of active structures to determine the number of active panels.
-     */
-    @Override
-    protected boolean isMultiplePanelsActive() {
-        return structureController.getActiveDataItemsCount() > 1;
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the corresponding structure (and potentially some other structures) will be activated according to
-     * the specified rules.
+     * When invoked the corresponding controlledDataItem (and potentially some other structures) will be activated
+     * according to the specified rules.
      */
     @Override
     public void activateImpl(ActivationRules rules) {
         switch (rules) {
             case ACTIVATE_THIS_AND_KEEP_REST:
-                structureController.addActiveStructure(structure);
+                structureController.addActiveStructure(controlledDataItem);
                 break;
             case ACTIVATE_ALL_FROM_LAST_TO_THIS:
-                structureController.addActiveStructures(structureTopComponent.findStructuresBetween(structure));
+                structureController.addActiveStructures(structureTopComponent.findStructuresBetween(controlledDataItem));
                 break;
             case ACTIVATE_THIS_AND_DEACTIVATE_REST:
-                structureController.setActiveStructure(structure);
+                structureController.setActiveStructure(controlledDataItem);
                 break;
             case UI_UPDATE_ONLY:
                 // do nothing
@@ -429,17 +364,17 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the corresponding structure (and potentially some other structures) will be deactivated according to
-     * the specified rules.
+     * When invoked the corresponding controlledDataItem (and potentially some other structures) will be deactivated
+     * according to the specified rules.
      */
     @Override
     public void deactivateImpl(DeactivationRules rules) {
         switch (rules) {
             case DEACTIVATE_THIS_AND_KEEP_REST:
-                structureController.removeActiveStructure(structure);
+                structureController.removeActiveStructure(controlledDataItem);
                 break;
             case KEEP_THIS_DEACTIVATE_REST:
-                structureController.setActiveStructure(structure);
+                structureController.setActiveStructure(controlledDataItem);
                 break;
             case UI_UPDATE_ONLY:
                 // do nothing
@@ -457,13 +392,14 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
      */
     @Override
     protected void visibleSwitchMousePressed() {
-        if (structureController.getActiveDataItems().contains(structure)) {
-            boolean state = !visibleSwitch.getState();
+        boolean state = visibleSwitch.getState();
+        if (structureController.getActiveDataItems().contains(controlledDataItem)) {
+            ;
             structureController.getActiveDataItems().forEach(s -> {
                 renderManager.setRenderableStructureVisible(s, state);
             });
         } else {
-            renderManager.setRenderableStructureVisible(structure, !visibleSwitch.getState());
+            renderManager.setRenderableStructureVisible(controlledDataItem, state);
         }
     }
 
@@ -496,16 +432,17 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Adds a new filter menu item that allows changing what should be rendered.
+     * Adds a new filter menu controlledDataItem that allows changing what should be rendered.
      *
-     * @param menu the menu action where the item will be added
-     * @param text the text for the new menu item
+     * @param menu the menu action where the controlledDataItem will be added
+     * @param text the text for the new menu controlledDataItem
      * @param icon the path to the icon resource
      */
     protected void addFilterMenuItem(@NonNull String text, boolean selected, @NonNull AtomFilter filter, @NonNull JMenu menu) {
-        JCheckBoxMenuItem item = popupMenu.registerCheckBoxMenuItem(text, selected, menu);
+        JCheckBoxMenuItem item = (JCheckBoxMenuItem) popupMenu.add(CHECKBOX_MENU_ITEM, text, menu);
+        item.setSelected(selected);
         item.addActionListener(event -> {
-            filterManager.setFilterEnabled(structure, filter, !item.isSelected());
+            filterManager.setFilterEnabled(controlledDataItem, filter, !item.isSelected());
         });
     }
 
@@ -525,41 +462,40 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * Invoked when a user clicks on the {@link #wrapperPanel}.
      * <p>
-     * When invoked the corresponding structure or all active structures if there are multiple will be locked/unlocked.
+     * When invoked the corresponding controlledDataItem or all active structures if there are multiple will be
+     * locked/unlocked.
      */
     private void updateLocks() {
-        boolean state = !lockSwitch.getState();
         runOnThisOrAllActive(structure -> {
-            renderManager.setRenderableStructureTransformationLocked(structure, state);
+            renderManager.setRenderableStructureTransformationLocked(structure, lockSwitch.getState());
         });
     }
 
     /**
      * Invoked when a user clicks on the {@link #symmetrySwitch}.
      * <p>
-     * When invoked the symmetry of the corresponding structure will be updated.
+     * When invoked the symmetry of the corresponding controlledDataItem will be updated.
      */
     private void updateSymmetry() {
         if (symmetrySwitch.isEnabled()) {
-            // Disables GUI to prevent user from removing the structure during the computation.
+            // Disables GUI to prevent user from removing the controlledDataItem during the computation.
             setCloseEnabled(false);
             symmetrySwitch.setEnabled(false);
-            boolean state = !symmetrySwitch.getState();
 
-            Functions.updateStructureSymmetry(structure, state, () -> {
+            Functions.updateStructureSymmetry(controlledDataItem, symmetrySwitch.getState(), () -> {
                 // Enables GUI again.
                 setCloseEnabled(true);
                 symmetrySwitch.setEnabled(true);
             });
-            symmetrySwitch.updateState(state);
+            //symmetrySwitch.updateState(state);
         }
     }
 
     /**
      * Invoked when a user clicks on the {@link #colorsButton}.
      * <p>
-     * When invoked the {@link ColorTopComponent} will be displayed and the structure corresponding to this panel will
-     * be selected.
+     * When invoked the {@link ColorTopComponent} will be displayed and the controlledDataItem corresponding to this
+     * panel will be selected.
      */
     private void openColorTopComponent() {
         ColorTopComponent ctc = (ColorTopComponent) WindowManager.getDefault().findTopComponent("ColorTopComponent");
@@ -569,26 +505,26 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         ctc.requestActive();
 
         StructureColorController scc = Lookup.getDefault().lookup(StructureColorController.class);
-        scc.setActiveColorable(structure);
+        scc.setActiveColorable(controlledDataItem);
         ctc.setSelectedColoringPanel(scc.getPanel());
     }
 
     /**
      * Invoked when a user clicks on the {@link #zoomButton}.
      * <p>
-     * When invoked the 3D view will zoom on the structure corresponding to this panel or all active structures if
-     * multiple are selected.
+     * When invoked the 3D view will zoom on the controlledDataItem corresponding to this panel or all active structures
+     * if multiple are selected.
      */
     private void centerToStructure() {
-        if (structureController.getActiveDataItems().size() > 1 && structureController.getActiveDataItems().contains(structure)) {
+        if (structureController.getActiveDataItems().size() > 1 && structureController.getActiveDataItems().contains(controlledDataItem)) {
             CenteringUtils.centerStructures(structureController.getActiveDataItems());
         } else {
-            CenteringUtils.center(structure);
+            CenteringUtils.center(controlledDataItem);
         }
     }
 
     /**
-     * Invoked when a user clicks on the 'Compute Tunnels...' menu item.
+     * Invoked when a user clicks on the 'Compute Tunnels...' popup menu item.
      * <p>
      * When invoked the {@link TunnelTopComponent} will be opened.
      */
@@ -601,7 +537,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Import Tunnels...' menu item.
+     * Invoked when a user clicks on the 'Import Tunnels...' popup menu item.
      * <p>
      * When invoked the user will be presented with a possibility to select and import tunnels from hard disk.
      */
@@ -628,14 +564,14 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
 
         try {
             if (chooser.showDialog(null, "Import") == JFileChooser.APPROVE_OPTION) {
-                Site site = new Site(structure, SiteSource.CUSTOM);
+                Site site = new Site(controlledDataItem, SiteSource.CUSTOM);
                 TunnelResult result = new TunnelResult(tunnelController.generateTunnelResultId(), site, new HashSet<>());
-                List<Tunnel> tunnels = TunnelImporter.importTunnels(chooser.getSelectedFiles(), structure);
+                List<Tunnel> tunnels = TunnelImporter.importTunnels(chooser.getSelectedFiles(), controlledDataItem);
 
                 for (Tunnel tunnel : tunnels) {
                     result.addTunnel(tunnel);
                 }
-                tunnelController.addTunnelResult(structure, result, null);
+                tunnelController.addTunnelResult(controlledDataItem, result, null);
             }
         } catch (NullPointerException exc) {
             Exceptions.printStackTrace(exc);
@@ -648,39 +584,39 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Import Caver 3 Outputs...' menu item.
+     * Invoked when a user clicks on the 'Import Caver 3 Outputs...' popup menu item.
      * <p>
      * When invoked the user will be presented with a possibility to select and import results from CAVER algorithm.
      */
     private void importCaver3Outputs() {
-        Functions.importCaver3Results(structure);
+        Functions.importCaver3Results(controlledDataItem);
     }
 
     /**
-     * Invoked when a user clicks on the 'Compute Hydrogens' menu item.
+     * Invoked when a user clicks on the 'Compute Hydrogens' popup menu item.
      * <p>
-     * When invoked the hydrogen atoms will be computed for the structure corresponding to this panel or all active
-     * structures if multiple are selected.
+     * When invoked the hydrogen atoms will be computed for the controlledDataItem corresponding to this panel or all
+     * active structures if multiple are selected.
      */
     private void computeHydrogens() {
         Functions.computeHydrogens(getThisOrAllActive());
     }
 
     /**
-     * Invoked when a user clicks on the 'Configure Protonation of Titratable Residues...' menu item.
+     * Invoked when a user clicks on the 'Configure Protonation of Titratable Residues...' popup menu item.
      * <p>
      * When invoked the {@link TitratableResiduesConfigurationDialog} will be displayed.
      */
     private void openTitratableResiduesConfigurationDialog() {
-        TitratableResiduesConfigurationDialog dialog = new TitratableResiduesConfigurationDialog(structure);
+        TitratableResiduesConfigurationDialog dialog = new TitratableResiduesConfigurationDialog(controlledDataItem);
         dialog.setVisible(true);
         if (dialog.getReturnStatus() == TitratableResiduesConfigurationDialog.RET_OK) {
-            Functions.computeHydrogens(structure, dialog);
+            Functions.computeHydrogens(controlledDataItem, dialog);
         }
     }
 
     /**
-     * Invoked when a user clicks on the 'Align With...' menu item.
+     * Invoked when a user clicks on the 'Align With...' popup menu item.
      * <p>
      * When invoked the {@link AlignmentTopComponent} will be displayed.
      */
@@ -693,17 +629,17 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Rename...' menu item.
+     * Invoked when a user clicks on the 'Rename...' popup menu item.
      * <p>
      * When invoked the {@link RenameDialog} will be displayed.
      */
     private void openRenameDialog() {
         RenameDialog dialog = new RenameDialog(WindowManager.getDefault().getMainWindow(), true, "Rename Structure", "resources/rename.png", "New name:");
-        dialog.setText(structure.getName());
+        dialog.setText(controlledDataItem.getName());
         dialog.setVisible(true);
         while (true) {
             if (dialog.getReturnStatus() == 1) {
-                if (structureController.renameStructure(structure, dialog.getText())) {
+                if (structureController.renameStructure(controlledDataItem, dialog.getText())) {
                     return;
                 } else {
                     JOptionPane.showMessageDialog(null, "Structure with name " + dialog.getText() + " already exists! Choose a unique structure name!");
@@ -716,7 +652,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Properties...' menu item.
+     * Invoked when a user clicks on the 'Properties...' popup menu item.
      * <p>
      * When invoked the {@link StructurePropertiesTopComponent} will be opened.
      */
@@ -725,14 +661,14 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         if (!tc.isOpened()) {
             tc.open();
         }
-        ((StructurePropertiesTopComponent) tc).setStructure(structure);
+        ((StructurePropertiesTopComponent) tc).setStructure(controlledDataItem);
         tc.requestActive();
     }
 
     /**
-     * Invoked when a user clicks on the 'Export to PDB...' menu item.
+     * Invoked when a user clicks on the 'Export to PDB...' popup menu item.
      * <p>
-     * When invoked the structure will be exported to PDB file.
+     * When invoked the controlledDataItem will be exported to PDB file.
      */
     private void exportPDBMenuItem() {
         SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class);
@@ -746,7 +682,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         chooser.setDialogTitle("Export Structure to PDB File...");
 
         if (structureController.getActiveDataItems().size() > 1
-                && structureController.getActiveDataItems().contains(structure)) {
+                && structureController.getActiveDataItems().contains(controlledDataItem)) {
             chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         } else {
             chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
@@ -760,7 +696,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
 
         File file;
         if (structureController.getActiveDataItems().size() > 1
-                && structureController.getActiveDataItems().contains(structure)) {
+                && structureController.getActiveDataItems().contains(controlledDataItem)) {
             file = chooser.getSelectedFile();
         } else {
             file = FileUtilities.ensureExtension(chooser.getSelectedFile(), ".pdb");
@@ -770,7 +706,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
 
         if (file.isFile()) {
             if (FileUtilities.rewriteFileConfirm(file)) {
-                Functions.exportStructureToPDB(Collections.singleton(structure), file);
+                Functions.exportStructureToPDB(Collections.singleton(controlledDataItem), file);
             }
         } else {
             Functions.exportStructureToPDB(new HashSet<>(structureController.getActiveDataItems()), file);
@@ -778,9 +714,9 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Export Trajectory to PDB...' menu item.
+     * Invoked when a user clicks on the 'Export Trajectory to PDB...' popup menu item.
      * <p>
-     * When invoked the structure trajectory will be exported to PDB files.
+     * When invoked the controlledDataItem trajectory will be exported to PDB files.
      */
     private void exportTrajectoryToPDBMenuItem() {
         SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class);
@@ -809,40 +745,40 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Export to FASTA...' menu item.
+     * Invoked when a user clicks on the 'Export to FASTA...' popup menu item.
      * <p>
-     * When invoked the structure will be exported to FASTA file.
+     * When invoked the controlledDataItem will be exported to FASTA file.
      */
     private void exportFASTAMenuItem() {
         try {
-            ExportManager.export(new FASTAStructureExporter(), structure);
+            ExportManager.export(new FASTAStructureExporter(), controlledDataItem);
         } catch (StructureExportException ex) {
             Exceptions.printStackTrace(ex);
         }
     }
 
     /**
-     * Invoked when a user clicks on the 'Export to OBJ...' menu item.
+     * Invoked when a user clicks on the 'Export to OBJ...' popup menu item.
      * <p>
-     * When invoked the structure will be exported to OBJ file.
+     * When invoked the controlledDataItem will be exported to OBJ file.
      */
     private void exportOBJMenuItem() {
-        Functions.exportStructureSurfaceToOBJ(structure);
+        Functions.exportStructureSurfaceToOBJ(controlledDataItem);
     }
 
     /**
-     * Invoked when a user clicks on the 'Export to PLY...' menu item.
+     * Invoked when a user clicks on the 'Export to PLY...' popup menu item.
      * <p>
-     * When invoked the structure will be exported to PLY file.
+     * When invoked the controlledDataItem will be exported to PLY file.
      */
     private void exportPLYMenuItem() {
-        Functions.exportStructureSurfaceToPLY(structure);
+        Functions.exportStructureSurfaceToPLY(controlledDataItem);
     }
 
     /**
-     * Invoked when a user clicks on the 'Export to STL...' menu item.
+     * Invoked when a user clicks on the 'Export to STL...' popup menu item.
      * <p>
-     * When invoked the structure will be exported to STL file.
+     * When invoked the controlledDataItem will be exported to STL file.
      */
     private void exportSTLMenuItem() {
         STLStructureExporterDlg dlg = new STLStructureExporterDlg(null, true);
@@ -850,14 +786,14 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         dlg.setVisible(true);
 
         if (dlg.getDialogResult() == 1) {
-            Functions.exportStructureSurfaceToSTL(structure, dlg.getScale());
+            Functions.exportStructureSurfaceToSTL(controlledDataItem, dlg.getScale());
         }
     }
 
     /**
-     * Invoked when a user clicks on the 'Remove Ligands' menu item.
+     * Invoked when a user clicks on the 'Remove Ligands' popup menu item.
      * <p>
-     * When invoked the ligands within the structure will be removed.
+     * When invoked the ligands within the controlledDataItem will be removed.
      */
     public void removeLigandsMenuItem() {
         Collection<Structure> structures = getThisOrAllActive();
@@ -872,36 +808,36 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Invoked when a user clicks on the 'Remove Hydrogens' menu item.
+     * Invoked when a user clicks on the 'Remove Hydrogens' popup menu item.
      * <p>
-     * When invoked the hydrogen atoms within the structure will be removed.
+     * When invoked the hydrogen atoms within the controlledDataItem will be removed.
      */
     public void removeHydrogensMenuItem() {
         Functions.removeHydrogenAtoms(getThisOrAllActive());
     }
 
     /**
-     * Invoked when a user clicks on the 'Remove Water Molecules' menu item.
+     * Invoked when a user clicks on the 'Remove Water Molecules' popup menu item.
      * <p>
-     * When invoked the water molecules within the structure will be removed.
+     * When invoked the water molecules within the controlledDataItem will be removed.
      */
     public void removeWaterResiduesMenuItem() {
         Functions.removeWaterResidues(getThisOrAllActive());
     }
 
     /**
-     * Invoked when a user clicks on the 'Remove Structure' menu item.
+     * Invoked when a user clicks on the 'Remove Structure' popup menu item.
      * <p>
-     * When invoked the whole structure will be removed.
+     * When invoked the whole controlledDataItem will be removed.
      */
     public void removeStructureMenuItem() {
         onPanelClosed();
     }
 
     /**
-     * Invoked when a user clicks on the 'Remove All Tunnels' menu item.
+     * Invoked when a user clicks on the 'Remove All Tunnels' popup menu item.
      * <p>
-     * When invoked the tunnels within the structure will be removed.
+     * When invoked the tunnels within the controlledDataItem will be removed.
      */
     public void removeTunnelsMenuItem() {
         TunnelController tc = Lookup.getDefault().lookup(TunnelController.class);
@@ -918,41 +854,19 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the UI will be updated based on the rendering types that were activated.
+     * There is no action mapped to this event yet.
      */
     @Override
     public void structureRenderingTypeActivated(StructureRenderingEvent e) {
-        if (e.getStructure() == null) {
-            if (structureController.isActive(structure)) {
-                if (renderingMenuItems.containsKey(e.getRenderingType())) {
-                    renderingMenuItems.get(e.getRenderingType()).setSelected(true);
-                }
-            }
-        } else if (e.getStructure() == structure) {
-            if (renderingMenuItems.containsKey(e.getRenderingType())) {
-                renderingMenuItems.get(e.getRenderingType()).setSelected(true);
-            }
-        }
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the UI will be updated based on the rendering types that were deactivated.
+     * There is no action mapped to this event yet.
      */
     @Override
     public void structureRenderingTypeDeactivated(StructureRenderingEvent e) {
-        if (e.getStructure() == null) {
-            if (structureController.isActive(structure)) {
-                if (renderingMenuItems.containsKey(e.getRenderingType())) {
-                    renderingMenuItems.get(e.getRenderingType()).setSelected(false);
-                }
-            }
-        } else if (e.getStructure() == structure) {
-            if (renderingMenuItems.containsKey(e.getRenderingType())) {
-                renderingMenuItems.get(e.getRenderingType()).setSelected(false);
-            }
-        }
     }
 
     /**
@@ -985,11 +899,11 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the UI will be updated based on the visibility of the structure.
+     * When invoked the UI will be updated based on the visibility of the controlledDataItem.
      */
     @Override
     public void structureVisibilityChanged(StructureRenderingEvent e) {
-        if (e.getStructure() == structure) {
+        if (e.getStructure() == controlledDataItem) {
             visibleSwitch.updateState(renderManager.getRenderableStructure(e.getStructure()).isVisible());
         }
     }
@@ -997,12 +911,12 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the UI will be updated based on the visibility of the structure.
+     * When invoked the UI will be updated based on the visibility of the controlledDataItem.
      */
     @Override
     public void structureStateChanged(StructureRenderingEvent e) {
-        if (e.getStructure() == structure) {
-            lockSwitch.updateState(renderManager.getRenderableStructure(structure).isLocked());
+        if (e.getStructure() == controlledDataItem) {
+            lockSwitch.updateState(renderManager.getRenderableStructure(controlledDataItem).isLocked());
         }
     }
 
@@ -1030,11 +944,11 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the tile and tooltip will be refreshed.
+     * When invoked the tile and tool tip will be refreshed.
      */
     @Override
     public void structureChanged(StructureEvent e) {
-        if (e.getStructure() == structure) {
+        if (e.getStructure() == controlledDataItem) {
             refreshTitleAndToolTip();
         }
     }
@@ -1043,12 +957,12 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
 // Getters & Setters
 //==============================================================================
     /**
-     * Returns the structure corresponding to this panel.
+     * Returns the controlledDataItem corresponding to this panel.
      *
-     * @return the structure
+     * @return the controlledDataItem
      */
     public Structure getStructure() {
-        return structure;
+        return controlledDataItem;
     }
 
     /**
@@ -1081,19 +995,6 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
     /**
-     * Clears border highlights of all tunnel result panels.
-     * <p>
-     * TODO make generic
-     */
-    public void clearAllTunnelBorderHighlights() {
-        for (StructurePanel panel : structureTopComponent.getStructurePanels()) {
-            for (TunnelResultPanel trp : panel.getTunnelResultPanels()) {
-                trp.clearBorderHighlights();
-            }
-        }
-    }
-
-    /**
      * Refreshes {@link TunnelResultPanel}s that belong to s specified tunnel result. The old tunnel panel is removed
      * and a new one is created.
      *
@@ -1105,7 +1006,7 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         }
 
         if (result.getTunnelCount() > 0) {
-            TunnelResultPanel tunel = new TunnelResultPanel(structure, result, this);
+            TunnelResultPanel tunel = new TunnelResultPanel(controlledDataItem, result, this);
             tunnelResultPanels.put(result, tunel);
             add(tunel);
 
@@ -1125,7 +1026,9 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
         //if (tunnelSetPanel != null) { // in case that the tunnelSetPannel was removed already
         remove(tunnelSetPanel);
         //}
-        renderManager.removeTunnelRenderingListener(tunnelSetPanel);
+        
+        //TODO TODO TODO TODO
+        //renderManager.removeTunnelRenderingListener(tunnelSetPanel);
         tunnelResultPanels.remove(result);
         revalidate();
         repaint();
@@ -1142,39 +1045,23 @@ public final class StructurePanel extends MolecularDataPanel<Structure> implemen
     }
 
 //==============================================================================
-// Generated Code
-//==============================================================================
-    /**
-     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
-     * content of this method is always regenerated by the Form Editor.
-     */
-    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
-    private void initComponents() {
-
-        setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 2, 0));
-        setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
-    }// </editor-fold>//GEN-END:initComponents
-
-    // Variables declaration - do not modify//GEN-BEGIN:variables
-    // End of variables declaration//GEN-END:variables
-//==============================================================================
 // Deprecated Code
 //==============================================================================
 //    public void refresResidueSequenceNumbers() {
-//        if (!structure.getRemovedResidues().isEmpty()) {
+//        if (!controlledDataItem.getRemovedResidues().isEmpty()) {
 //            int reply = JOptionPane.showConfirmDialog(
 //                    null,
-//                    "The structure has some removed residues, these residues will be deleted permanently. Do you want to continue?",
+//                    "The controlledDataItem has some removed residues, these residues will be deleted permanently. Do you want to continue?",
 //                    "Warning",
 //                    JOptionPane.YES_NO_OPTION
 //            );
 //
 //            if (reply == JOptionPane.YES_OPTION) {
-//                structure.clearRemovedResidues();
-//                structure.refreshResidueSequenceNumbers();
+//                controlledDataItem.clearRemovedResidues();
+//                controlledDataItem.refreshResidueSequenceNumbers();
 //            }
 //        } else {
-//            structure.refreshResidueSequenceNumbers();
+//            controlledDataItem.refreshResidueSequenceNumbers();
 //        }
 //    }
 }

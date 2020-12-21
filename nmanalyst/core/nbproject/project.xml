@@ -159,6 +159,7 @@
                 <package>cz.visitlab.core.controller</package>
                 <package>cz.visitlab.core.controller.progress</package>
                 <package>cz.visitlab.core.events</package>
+                <package>cz.visitlab.core.function</package>
                 <package>cz.visitlab.core.math</package>
                 <package>cz.visitlab.core.math.geometry</package>
                 <package>javax.help</package>

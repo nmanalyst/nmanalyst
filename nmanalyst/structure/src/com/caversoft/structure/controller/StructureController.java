@@ -8,15 +8,13 @@ import com.caversoft.structure.symmetry.SymmetryController;
 import com.caversoft.structure.algorithm.BondComputation;
 import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
-import cz.visitlab.core.controller.AbstractController;
 import cz.caver.workspace.WorkspaceController;
-import cz.visitlab.core.controller.AbstractDataActivityController;
+import cz.visitlab.core.controller.AbstractDataController;
 import java.awt.EventQueue;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +32,7 @@ import org.openide.util.lookup.ServiceProvider;
  * Singleton class for controlling structures and related events.
  */
 @ServiceProvider(service = StructureController.class)
-public class StructureController extends AbstractDataActivityController<Structure> {
+public class StructureController extends AbstractDataController<Structure> {
 
     /**
      * Log.

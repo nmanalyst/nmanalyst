@@ -97,8 +97,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
         // Registers all required listeners.
         controller.addStructureListener(this);
         controller.addStructureActivityListener(this);
-        tunnelController.addTunnelEventListener(this);
-        
+        tunnelController.addTunnelEventListener(this); //// TODO REMOVE THIS
 
         // Updates UI.
         refreshStructures();

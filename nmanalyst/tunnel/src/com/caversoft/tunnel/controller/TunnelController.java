@@ -39,7 +39,7 @@ import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
-import cz.visitlab.core.controller.AbstractDataActivityController;
+import cz.visitlab.core.controller.AbstractDataController;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.File;
@@ -61,7 +61,7 @@ import org.openide.util.lookup.ServiceProvider;
  */
 @ServiceProvider(service = TunnelController.class)
 @WorkspaceMember(uuid = "bc12d7ef-3577-4f99-b307-d9647847162f", dependecies = {"com.caversoft.loader.LoaderController"})
-public class TunnelController extends AbstractDataActivityController<Tunnel> implements StructureListener, StructureActivityListener, SiteListener, WorkspaceListener {
+public class TunnelController extends AbstractDataController<Tunnel> implements StructureListener, StructureActivityListener, SiteListener, WorkspaceListener {
 
     private final Log log = new Log(TunnelController.class);
 
