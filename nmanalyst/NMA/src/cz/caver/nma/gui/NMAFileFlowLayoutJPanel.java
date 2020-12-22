@@ -9,12 +9,12 @@ package cz.caver.nma.gui;
  *
  * @author Guest
  */
-public class NewJPanel1 extends javax.swing.JPanel {
+public class NMAFileFlowLayoutJPanel extends javax.swing.JPanel {
 
     /**
      * Creates new form NewJPanel1
      */
-    public NewJPanel1() {
+    public NMAFileFlowLayoutJPanel() {
         initComponents();
     }
 
@@ -27,24 +27,15 @@ public class NewJPanel1 extends javax.swing.JPanel {
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
-        newJPanel1 = new cz.caver.nma.gui.NewJPanel();
-        newJPanel2 = new cz.caver.nma.gui.NewJPanel();
-
         setMaximumSize(new java.awt.Dimension(560, 4800));
         setMinimumSize(new java.awt.Dimension(110, 15));
         setPreferredSize(new java.awt.Dimension(406, 125));
         java.awt.FlowLayout flowLayout1 = new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0);
         flowLayout1.setAlignOnBaseline(true);
         setLayout(flowLayout1);
-
-        newJPanel2.setMaximumSize(new java.awt.Dimension(606, 66));
-        newJPanel2.setPreferredSize(new java.awt.Dimension(600, 65));
-        add(newJPanel2);
     }// </editor-fold>//GEN-END:initComponents
 
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
-    private cz.caver.nma.gui.NewJPanel newJPanel1;
-    private cz.caver.nma.gui.NewJPanel newJPanel2;
     // End of variables declaration//GEN-END:variables
 }

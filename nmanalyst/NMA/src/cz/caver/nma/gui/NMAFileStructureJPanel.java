@@ -14,6 +14,8 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.JScrollPane;
+import javax.swing.UIManager;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
@@ -21,25 +23,39 @@ import org.openide.util.Lookup;
  *
  * @author Guest
  */
-public class NewJPanel extends javax.swing.JPanel {
+public class NMAFileStructureJPanel extends javax.swing.JPanel {
 
     private File file;
 
     /**
      * Creates new form NewJPanel
      */
-    public NewJPanel() {
+    public NMAFileStructureJPanel() {
         initComponents();
     }
 
     /**
      * Creates new form NewJPanel
      */
-    public NewJPanel(File file) {
+    public NMAFileStructureJPanel(File file) {
         initComponents();
         this.file = file;
 
-        jLabel1.setText(file.getAbsolutePath());
+        //jLabel1.setText(String.format("<html><body style=\"text-align: justify;  text-justify: inter-word;\">%s</body></html>",
+        //        file.getAbsolutePath()));
+        jTextArea1.setText(file.getAbsolutePath());
+        jTextArea1.setLineWrap(true);
+        jTextArea1.setWrapStyleWord(true);
+        jTextArea1.setOpaque(false);
+        jTextArea1.setEditable(false);
+        jTextArea1.setFocusable(false);
+        jTextArea1.setBackground(UIManager.getColor("Label.background"));
+        jTextArea1.setFont(UIManager.getFont("Label.font"));
+        jTextArea1.setBorder(UIManager.getBorder("Label.border"));
+        jScrollPane1.setBorder(null);
+        jScrollPane1.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_NEVER);
+        jScrollPane1.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+
         StructureController sc = Lookup.getDefault().lookup(StructureController.class);
         ((DefaultComboBoxModel<?>) jComboBox1.getModel()).removeAllElements();
         for (Structure s : sc.getStructures()) {
@@ -54,7 +70,7 @@ public class NewJPanel extends javax.swing.JPanel {
             computedForChainsJLabel.setText(sb.toString());
         } catch (IncompleteDataException | FileNotFoundException ex) {
             Exceptions.printStackTrace(ex);
-        } catch (IOException | InterruptedException ex) {
+        } catch (IOException | InterruptedException | NullPointerException ex) {
             Exceptions.printStackTrace(ex);
         }
     }
@@ -68,18 +84,14 @@ public class NewJPanel extends javax.swing.JPanel {
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
-        jLabel1 = new javax.swing.JLabel();
         jComboBox1 = new javax.swing.JComboBox<>();
         jLabel2 = new javax.swing.JLabel();
         computedForChainsJLabel = new javax.swing.JLabel();
+        jScrollPane1 = new javax.swing.JScrollPane();
+        jTextArea1 = new javax.swing.JTextArea();
 
         setMaximumSize(new java.awt.Dimension(606, 66));
         setPreferredSize(new java.awt.Dimension(600, 65));
-
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(NewJPanel.class, "NewJPanel.jLabel1.text")); // NOI18N
-        jLabel1.setMaximumSize(new java.awt.Dimension(820, 24));
-        jLabel1.setMinimumSize(new java.awt.Dimension(138, 24));
-        jLabel1.setPreferredSize(new java.awt.Dimension(280, 20));
 
         jComboBox1.setModel(new DefaultComboBoxModel<Structure>());
         jComboBox1.setMaximumSize(new java.awt.Dimension(238, 24));
@@ -91,9 +103,13 @@ public class NewJPanel extends javax.swing.JPanel {
             }
         });
 
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel2, org.openide.util.NbBundle.getMessage(NewJPanel.class, "NewJPanel.jLabel2.text")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(jLabel2, org.openide.util.NbBundle.getMessage(NMAFileStructureJPanel.class, "NMAFileStructureJPanel.jLabel2.text")); // NOI18N
 
-        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsJLabel, org.openide.util.NbBundle.getMessage(NewJPanel.class, "NewJPanel.computedForChainsJLabel.text")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsJLabel, org.openide.util.NbBundle.getMessage(NMAFileStructureJPanel.class, "NMAFileStructureJPanel.computedForChainsJLabel.text")); // NOI18N
+
+        jTextArea1.setColumns(20);
+        jTextArea1.setRows(5);
+        jScrollPane1.setViewportView(jTextArea1);
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
@@ -105,26 +121,27 @@ public class NewJPanel extends javax.swing.JPanel {
                     .addGroup(layout.createSequentialGroup()
                         .addComponent(jLabel2)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(computedForChainsJLabel, javax.swing.GroupLayout.DEFAULT_SIZE, 535, Short.MAX_VALUE))
+                        .addComponent(computedForChainsJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 512, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addGroup(layout.createSequentialGroup()
-                        .addComponent(jLabel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(jComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(0, 0, Short.MAX_VALUE)))
-                .addContainerGap())
+                        .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 426, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 26, Short.MAX_VALUE)
+                        .addComponent(jComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 133, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jLabel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addComponent(computedForChainsJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 14, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jLabel2))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addGap(6, 6, 6)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 24, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(layout.createSequentialGroup()
+                        .addGap(6, 6, 6)
+                        .addComponent(computedForChainsJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 24, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(layout.createSequentialGroup()
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(jLabel2))))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -136,8 +153,9 @@ public class NewJPanel extends javax.swing.JPanel {
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel computedForChainsJLabel;
     private javax.swing.JComboBox<Structure> jComboBox1;
-    private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
+    private javax.swing.JScrollPane jScrollPane1;
+    private javax.swing.JTextArea jTextArea1;
     // End of variables declaration//GEN-END:variables
 
     public Structure getSturcture() {

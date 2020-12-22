@@ -60,7 +60,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
     private String message;
     private Map<Map.Entry<Integer, File>, Structure> selectedFileStructMap = new HashMap<>();
 
-    private ArrayList<NewJPanel> panels = new ArrayList<>();
+    private ArrayList<NMAFileStructureJPanel> panels = new ArrayList<>();
 
     /**
      * Creates new form OpenModeVisualPanelPDB
@@ -178,7 +178,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
     }
 
     public Map<Map.Entry<Integer, File>, Structure> getSelectedFilesStructure() {
-        for (NewJPanel pan : getPanels()) {
+        for (NMAFileStructureJPanel pan : getPanels()) {
             if (!selectedFileStructMap.values().contains(pan.getSturcture())) {
                 selectedFileStructMap.put(new AbstractMap.SimpleEntry(pan.hashCode(), pan.getFile()), pan.getSturcture());
             }
@@ -222,7 +222,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
         jScrollPane1 = new javax.swing.JScrollPane();
         pdbList = new javax.swing.JList<>();
         jLabel2 = new javax.swing.JLabel();
-        newJPanel12 = new cz.caver.nma.gui.NewJPanel1();
+        newJPanel12 = new cz.caver.nma.gui.NMAFileFlowLayoutJPanel();
 
         org.openide.awt.Mnemonics.setLocalizedText(addButton, org.openide.util.NbBundle.getMessage(OpenModeVisualPanelWEBNMA.class, "OpenModeVisualPanelWEBNMA.addButton.text")); // NOI18N
         addButton.setFocusable(false);
@@ -289,8 +289,8 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(jLabel2)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(newJPanel12, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(119, Short.MAX_VALUE))
+                .addComponent(newJPanel12, javax.swing.GroupLayout.PREFERRED_SIZE, 217, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(27, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -308,7 +308,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             addSelectedFiles(fch.getSelectedFiles());
             configuration.setParameter(Configuration.PARAM_LAST_SOURCE_DIRECTORY, fch.getCurrentDirectory().getAbsolutePath());
             for (File f : fch.getSelectedFiles()) {
-                NewJPanel p = new NewJPanel(f);
+                NMAFileStructureJPanel p = new NMAFileStructureJPanel(f);
                 panels.add(p);
                 newJPanel12.add(p);
             }
@@ -323,7 +323,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
                 selValues = new int[listModel.getSize()];
             }
             listModel.setListenersEnabled(false);
-            ListIterator<NewJPanel> itPanels = panels.listIterator(panels.size());
+            ListIterator<NMAFileStructureJPanel> itPanels = panels.listIterator(panels.size());
             if (selValues.length == panels.size()) {
                 newJPanel12.removeAll();
                 listModel.removeAllElements();
@@ -338,7 +338,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             }
             for (int i = selValues.length - 1; i >= 0; i--) {
                 while (itPanels.hasPrevious()) {
-                    NewJPanel panel = itPanels.previous();
+                    NMAFileStructureJPanel panel = itPanels.previous();
                     if (listModel.getElementAt(selValues[i]) != null) {
                         if (panel.getFile().getPath() == null ? listModel.getElementAt(selValues[i]) == null : panel.getFile().getPath().equals(listModel.getElementAt(selValues[i]))) {
                             newJPanel12.remove(panel);
@@ -375,7 +375,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JScrollPane jScrollPane1;
-    private cz.caver.nma.gui.NewJPanel1 newJPanel12;
+    private cz.caver.nma.gui.NMAFileFlowLayoutJPanel newJPanel12;
     private javax.swing.JList<String> pdbList;
     private javax.swing.JButton removeButton;
     // End of variables declaration//GEN-END:variables
@@ -512,7 +512,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
         return Integer.parseInt(str.substring(start, end + 1));
     }
 
-    public ArrayList<NewJPanel> getPanels() {
+    public ArrayList<NMAFileStructureJPanel> getPanels() {
         return panels;
     }
 
