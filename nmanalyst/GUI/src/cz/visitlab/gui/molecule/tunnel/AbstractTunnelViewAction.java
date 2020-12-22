@@ -1,8 +1,6 @@
 package cz.visitlab.gui.molecule.tunnel;
 
 import com.caversoft.tunnel.controller.TunnelController;
-import com.caversoft.tunnel.controller.TunnelEvent;
-import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.gui.AbstractViewAction;
@@ -17,7 +15,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class AbstractTunnelViewAction extends AbstractViewAction implements ITunnelRenderingListener, TunnelListener {
+public abstract class AbstractTunnelViewAction extends AbstractViewAction implements ITunnelRenderingListener {
 
 //==============================================================================
 // Variables
@@ -33,17 +31,16 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
     /**
      * Constructs a new {@link AbstractTunnelViewAction}.
      *
-     * @param renderingType the rendering type of the controlled strategy
-     * @param name          the display name
-     * @param description   the sort description
-     * @param icon          the display icon
+     * @param name           the name to display
+     * @param description    the sort description to display
+     * @param icon           the icon resource path
+     * @param renderingTypes the rendering types controlled by this view action
      */
-    public AbstractTunnelViewAction(@NonNull RenderingType renderingType, @NonNull String name, @NonNull String description, @NonNull String icon) throws IllegalArgumentException {
-        super(renderingType, name, description, icon);
+    public AbstractTunnelViewAction(@NonNull String name, @NonNull String description, @NonNull String icon, @NonNull RenderingType... renderingTypes) {
+        super(name, description, icon, renderingTypes);
 
         // Registers the event listeners.
         renderManager.registerListener(this);
-        tunnelController.addTunnelEventListener(this);
     }
 
 //==============================================================================
@@ -53,11 +50,14 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
      * Refreshes the 'Boolean' state of this view action based on the currently active tunnel rendering types.
      */
     private void refreshBooleanState() {
-        if (renderManager.isTunnelRenderingTypePresent(renderingType)) {
-            setBooleanState(true);
-        } else {
-            setBooleanState(false);
+        boolean state = true;
+        for (RenderingType renderingType : renderingTypes) {
+            if (!renderManager.isTunnelRenderingTypePresent(renderingType)) {
+                state = false;
+                break;
+            }
         }
+        setBooleanState(state);
     }
 
     /**
@@ -77,15 +77,17 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked
+     * When invoked the rendering types will be activated or deactivated depending of the current 'Boolean' state.
      */
     @Override
     public void actionPerformed(ActionEvent e) {
         setBooleanState(!getBooleanState());
-        if (getBooleanState()) {
-            renderManager.activateTunnelRenderingType(renderingType);
-        } else {
-            renderManager.deactivateTunnelRenderingType(renderingType);
+        for (RenderingType renderingType : renderingTypes) {
+            if (getBooleanState()) {
+                renderManager.activateTunnelRenderingType(renderingType);
+            } else {
+                renderManager.deactivateTunnelRenderingType(renderingType);
+            }
         }
     }
 
@@ -99,7 +101,7 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
      */
     @Override
     public void tunnelRenderingTypeActivated(Collection<Tunnel> tunnels, RenderingType type) {
-        if (type == renderingType) {
+        if (renderingTypes.contains(type)) {
             refreshBooleanState();
         }
     }
@@ -111,7 +113,7 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
      */
     @Override
     public void tunnelRenderingTypeDeactivated(Collection<Tunnel> tunnels, RenderingType type) {
-        if (type == renderingType) {
+        if (renderingTypes.contains(type)) {
             refreshBooleanState();
         }
     }
@@ -123,21 +125,11 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
      */
     @Override
     public void tunnelRenderingTypeSet(Collection<Tunnel> tunnels, RenderingType type) {
-        if (type == renderingType) {
+        if (renderingTypes.contains(type)) {
             refreshBooleanState();
         } else {
             setBooleanState(false);
         }
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the 'Boolean' state of this view action will be refreshed.
-     */
-    @Override
-    public void tunnelRenderingTypesChanged() {
-        refreshBooleanState();
     }
 
     /**
@@ -160,62 +152,14 @@ public abstract class AbstractTunnelViewAction extends AbstractViewAction implem
         setEnabled(false);
     }
 
-//==============================================================================
-// TunnelListener
-//==============================================================================
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the 'Enabled' state of this view action will be refreshed.
+     * When invoked both the 'Boolean' and 'Enabled' states of this view action will be refreshed.
      */
     @Override
-    public void activeTunnelsChanged(TunnelEvent e) {
+    public void activeTunnelsChanged() {
+        refreshBooleanState();
         refreshEnabledState();
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the 'Enabled' state of this view action will be refreshed.
-     */
-    @Override
-    public void activeTunnelSetsChanged() {
-        refreshEnabledState();
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void tunnelResultAdded(TunnelEvent e) {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void tunnelResultRemoved(TunnelEvent e) {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void tunnelRemoved(TunnelEvent e) {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void refreshTunnelResultEvent(TunnelEvent e) {
     }
 }

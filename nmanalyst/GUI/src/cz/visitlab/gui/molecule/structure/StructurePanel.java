@@ -56,6 +56,7 @@ import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.renderer.events.IStructureRenderingListener;
 
 /**
  * A controlledDataItem panel representing and controlling a single loaded controlledDataItem.
@@ -63,7 +64,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public final class StructurePanel extends VisibilityControlPanel<Structure> implements StructureListener, StructureRenderingListener {
+public final class StructurePanel extends VisibilityControlPanel<Structure> implements StructureListener, IStructureRenderingListener {
 
 //==============================================================================
 // Variables
@@ -134,7 +135,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
 
         // Adds listeners.
         structureController.addStructureListener(this);
-        renderManager.addStructureRenderingListener(this);
+        renderManager.registerListener(this);
 
         // Locking
         lockSwitch = registerSwitchableActionButton(
@@ -184,7 +185,6 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
 //        setUpRenderMenuItem(
 //                popupMenu.add(CHECKBOX_MENU_ITEM, "Show Labels"),
 //                StructureRenderingType.STRUCTURE_LABELS);
-
         // Popup menu (Tunnel Computation)
         popupMenu.addSeparator();
         JMenu tunnelComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Tunnel Computation", singleActivePanelActivator);
@@ -875,7 +875,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
      * There is no action mapped to this event yet.
      */
     @Override
-    public void structureRenderingTypesChanged() {
+    public void activeStructuresRemoved() {
     }
 
     /**
@@ -914,7 +914,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
      * When invoked the UI will be updated based on the visibility of the controlledDataItem.
      */
     @Override
-    public void structureStateChanged(StructureRenderingEvent e) {
+    public void structureLockStateChanged(StructureRenderingEvent e) {
         if (e.getStructure() == controlledDataItem) {
             lockSwitch.updateState(renderManager.getRenderableStructure(controlledDataItem).isLocked());
         }
@@ -1026,7 +1026,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
         //if (tunnelSetPanel != null) { // in case that the tunnelSetPannel was removed already
         remove(tunnelSetPanel);
         //}
-        
+
         //TODO TODO TODO TODO
         //renderManager.removeTunnelRenderingListener(tunnelSetPanel);
         tunnelResultPanels.remove(result);

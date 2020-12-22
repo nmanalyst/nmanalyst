@@ -52,7 +52,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
      * @throws IllegalArgumentException if the {@code name} is an empty string
      * @throws IllegalStateException    if the method fails to initialize the controller
      */
-    public AbstractTopComponent(@NonNull Class<? extends T> controllerClass, @NonNull String name) throws IllegalArgumentException, IllegalStateException {
+    public AbstractTopComponent(@NonNull Class<? extends T> controllerClass, @NonNull String name) {
         this(controllerClass, Assert.nonEmpty(name, "name"), "", false);
     }
 

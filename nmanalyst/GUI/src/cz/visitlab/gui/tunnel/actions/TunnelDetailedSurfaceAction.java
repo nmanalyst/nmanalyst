@@ -12,7 +12,7 @@ import org.openide.awt.ActionRegistration;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@ActionID(category = "Visualization", id = "cz.caver.gui.visualization.channel.TunnelDetailedSurfaceAction")
+@ActionID(category = "Visualization", id = "cz.visitlab.gui.tunnel.actions.TunnelDetailedSurfaceAction")
 @ActionRegistration(displayName = "Detailed Surface", lazy = false)
 @ActionReferences({
     @ActionReference(path = "Menu/Visualization", position = 200),
@@ -25,7 +25,7 @@ public final class TunnelDetailedSurfaceAction extends AbstractTunnelViewAction 
     /**
      * Constructs a new {@link TunnelDetailedSurfaceAction}.
      */
-    public TunnelDetailedSurfaceAction() throws IllegalArgumentException {
-        super(TunnelRenderingType.TUNNEL_DETAILED_SURFACE, "Detailed Surface", "Tunnel Detailed Surface", "resources/tunnel_detailed_surface.png");
+    public TunnelDetailedSurfaceAction() {
+        super( "Detailed Surface", "Tunnel Detailed Surface", "resources/tunnel_detailed_surface.png", TunnelRenderingType.TUNNEL_DETAILED_SURFACE);
     }
 }

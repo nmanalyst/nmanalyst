@@ -20,13 +20,13 @@ import org.openide.awt.ActionRegistration;
 })
 public final class TunnelAsymmetricViewAction extends AbstractTunnelViewAction {
 
- //==============================================================================
+    //==============================================================================
 // Constructors
 //==============================================================================
     /**
      * Constructs a new {@link TunnelAsymmetricViewAction}.
      */
     public TunnelAsymmetricViewAction() throws IllegalArgumentException {
-        super(AsymmetricRenderingType.TUNNEL_ASYMMETRIC, "Asymmetric Surface", "Tunnel Asymmetric Surface", "resources/tunnel_asymetric.png");
-    }   
+        super("Asymmetric Surface", "Tunnel Asymmetric Surface", "resources/tunnel_asymetric.png", AsymmetricRenderingType.TUNNEL_ASYMMETRIC);
+    }
 }

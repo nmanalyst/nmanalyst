@@ -17,13 +17,13 @@ import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
 //})
 public final class TunnelVolumeViewAction extends AbstractTunnelViewAction {
 
- //==============================================================================
+//==============================================================================
 // Constructors
 //==============================================================================
     /**
      * Constructs a new {@link TunnelVolumeViewAction}.
      */
     public TunnelVolumeViewAction() throws IllegalArgumentException {
-        super(AsymmetricRenderingType.TUNNEL_VOLUME, "Volume", "Volume", "resources/structure_surface.png");
-    }   
+        super("Volume", "Volume", "resources/structure_surface.png", AsymmetricRenderingType.TUNNEL_VOLUME);
+    }
 }

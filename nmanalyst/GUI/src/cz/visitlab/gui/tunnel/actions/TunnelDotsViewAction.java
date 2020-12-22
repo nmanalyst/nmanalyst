@@ -12,7 +12,7 @@ import org.openide.awt.ActionRegistration;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@ActionID(category = "Visualization", id = "cz.caver.gui.visualization.channel.TunnelDotsViewAction")
+@ActionID(category = "Visualization", id = "cz.visitlab.gui.tunnel.actions.TunnelDotsViewAction")
 @ActionRegistration(displayName = "Points", lazy = false)
 @ActionReferences({
     @ActionReference(path = "Menu/Visualization", position = 150),
@@ -25,7 +25,7 @@ public final class TunnelDotsViewAction extends AbstractTunnelViewAction {
     /**
      * Constructs a new {@link TunnelDotsViewAction}.
      */
-    public TunnelDotsViewAction() throws IllegalArgumentException {
-        super(TunnelRenderingType.TUNNEL_DOTS, "Points", "Tunnel Points", "resources/tunnel_points.png");
+    public TunnelDotsViewAction() {
+        super( "Points", "Tunnel Points", "resources/tunnel_points.png", TunnelRenderingType.TUNNEL_DOTS);
     }
 }

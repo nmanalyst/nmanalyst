@@ -135,15 +135,6 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      * There is no action mapped to this event yet.
      */
     @Override
-    public void tunnelRenderingTypesChanged() {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
     public void tunnelRenderingStarted() {
     }
 
@@ -158,9 +149,19 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
 
     /**
      * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
+    @Override
+    public void activeTunnelsChanged() {
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     public IDisposableListenerTarget getDisposableTarget() {
         return (IDisposableListenerTarget) panel.getControlledDataItem();
     }
+
 }

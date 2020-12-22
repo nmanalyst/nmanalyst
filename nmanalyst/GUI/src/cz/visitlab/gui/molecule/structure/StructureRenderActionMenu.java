@@ -1,17 +1,13 @@
 package cz.visitlab.gui.molecule.structure;
 
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureController;
-import com.caversoft.structure.controller.StructureEvent;
-import com.caversoft.structure.controller.StructureListener;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.StructureRenderingEvent;
-import cz.caver.renderer.StructureRenderingListener;
-import cz.visitlab.core.events.IDisposableListener;
 import cz.visitlab.core.events.IDisposableListenerTarget;
 import cz.visitlab.gui.controls.ActivatableControlPanel;
 import cz.visitlab.gui.molecule.AbstractRenderActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
+import cz.visitlab.renderer.events.IDisposableStructureRenderingListener;
 import lombok.NonNull;
 
 /**
@@ -20,7 +16,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class StructureRenderActionMenu extends AbstractRenderActionMenu implements StructureRenderingListener {
+public class StructureRenderActionMenu extends AbstractRenderActionMenu implements IDisposableStructureRenderingListener {
 
 //==============================================================================
 // Constructors
@@ -32,7 +28,7 @@ public class StructureRenderActionMenu extends AbstractRenderActionMenu implemen
      */
     public StructureRenderActionMenu(ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
         super(GUIUtils.getIcon("/resources/visualization.png"), panel);
-        renderManager.addStructureRenderingListener(this);
+        renderManager.registerListener(this);
     }
 
     /**
@@ -106,7 +102,7 @@ public class StructureRenderActionMenu extends AbstractRenderActionMenu implemen
      * There is no action mapped to this event yet.
      */
     @Override
-    public void structureRenderingTypesChanged() {
+    public void activeStructuresRemoved() {
     }
 
     /**
@@ -142,7 +138,14 @@ public class StructureRenderActionMenu extends AbstractRenderActionMenu implemen
      * There is no action mapped to this event yet.
      */
     @Override
-    public void structureStateChanged(StructureRenderingEvent e) {
+    public void structureLockStateChanged(StructureRenderingEvent e) {
+    }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public IDisposableListenerTarget getDisposableTarget() {
+        return (IDisposableListenerTarget) panel.getControlledDataItem();
     }
 }

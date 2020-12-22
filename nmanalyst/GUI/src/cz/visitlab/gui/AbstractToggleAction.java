@@ -58,7 +58,7 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
         this.name = Assert.nonEmpty(name, "name");
         this.icon = Assert.nonEmpty(icon, "icon");
     }
-    
+
 //==============================================================================
 // BooleanStateAction
 //==============================================================================
@@ -69,7 +69,7 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
      * the controlled top component is opened or not.
      */
     @Override
-    protected void initialize() throws IllegalStateException {
+    protected void initialize() {
         super.initialize();
 
         putValue(Action.SHORT_DESCRIPTION, this.name);
@@ -133,7 +133,7 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
      * @param pce {@inheritDoc}
      */
     @Override
-    public void propertyChange(@NonNull PropertyChangeEvent pce) throws IllegalStateException {
+    public void propertyChange(@NonNull PropertyChangeEvent pce) {
         // Checks if the action boolean state has changed.
         if (BooleanStateAction.PROP_BOOLEAN_STATE.equals(pce.getPropertyName())) {
             Boolean state = (Boolean) pce.getNewValue();

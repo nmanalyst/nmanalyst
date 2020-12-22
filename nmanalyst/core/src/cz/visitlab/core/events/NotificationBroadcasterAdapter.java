@@ -51,6 +51,7 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
             disposables.get(target).forEach(listener -> {
                 removeListener(listener);
             });
+            disposables.remove(target); // the target was removed, so there is no reason to keep the listeners around
         }
     }
 

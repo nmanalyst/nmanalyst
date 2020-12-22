@@ -118,6 +118,7 @@ import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 import cz.visitlab.renderer.events.ITunnelRenderingListener;
+import cz.visitlab.renderer.events.IStructureRenderingListener;
 
 /**
  * The controller that is responsible for rendering all {@link Renderalbe}s in the visualization window. It is listening
@@ -140,6 +141,132 @@ public class RenderManager extends AbstractController implements StructureListen
         WorkspaceListener, WorkspaceStateListener, ConfigurationListener, ColorListener {
 
 //==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * Flag indicating, that an active structure is being rendered.
+     */
+    private boolean renderingStarted;
+
+//==============================================================================
+// Methods (Structure)
+//==============================================================================    
+    /**
+     * Activates a specified rendering type for all structures.
+     *
+     * @param renderingType the rendering type to be activated
+     */
+    public void activateStructureRenderingType(RenderingType renderingType) {
+        activateStructureRenderingType(renderingType, true);
+    }
+
+    /**
+     * Activates a specified rendering type either for all or only for active structures.
+     *
+     * @param renderingType the rendering type to be activated
+     * @param activeOnly    if {@code true} the rendering type will be activated only for all active structures; if
+     *                      {@code false} the rendering type will be activated for all structures
+     */
+    public void activateStructureRenderingType(RenderingType renderingType, boolean activeOnly) {
+        Collection<Structure> structures;
+        if (activeOnly) {
+            structures = structureController.getActiveDataItems();
+        } else {
+            structures = structureController.getStructures();
+        }
+        for (Structure structure : structures) {
+            activateStructureRenderingType(structure, renderingType);
+        }
+    }
+
+    /**
+     * Activates a specified rendering type for a specified structure.
+     *
+     * @param structure     the structure for which the specified rendering type will be activated
+     * @param renderingType rendering type to be activated
+     */
+    public void activateStructureRenderingType(Structure structure, RenderingType renderingType) {
+        if (getRenderableStructure(structure) == null) {
+            return;
+        }
+        getRenderableStructure(structure).addRenderingStrategy(renderingType, getStructureRenderingStrategy(renderingType));
+        if (structureController.isActive(structure)) {
+            IStructureRenderingListener.fireStructureRenderingTypeActivatedEvent(this, structure, renderingType);
+        }
+        RenderingRefresher.requestRefresh();
+    }
+
+    /**
+     * Deactivates a specified rendering type for all structures.
+     *
+     * @param renderingType the rendering type to be deactivated
+     */
+    public void deactivateStructureRenderingType(RenderingType renderingType) {
+        deactivateStructureRenderingType(renderingType, true);
+    }
+
+    /**
+     * Deactivates a specified rendering type either for all or only for active structures.
+     *
+     * @param renderingType the rendering type to be deactivated
+     * @param activeOnly    if {@code true} the rendering type will be deactivated only for all active structures; if
+     *                      {@code false} the rendering type will be deactivated for all structures
+     */
+    public void deactivateStructureRenderingType(RenderingType renderingType, boolean activeOnly) {
+        Collection<Structure> structures;
+        if (activeOnly) {
+            structures = structureController.getActiveDataItems();
+        } else {
+            structures = structureController.getStructures();
+        }
+        for (Structure structure : structures) {
+            getRenderableStructure(structure).removeRenderingStrategy(renderingType);
+        }
+        IStructureRenderingListener.fireStructureRenderingTypeDeactivatedEvent(this, null, renderingType);
+        RenderingRefresher.requestRefresh();
+    }
+
+    /**
+     * Deactivates a specified rendering type for a specified structure.
+     *
+     * @param structure     the structure for which the specified rendering type will be deactivated
+     * @param renderingType rendering type to be deactivated
+     */
+    public void deactivateStructureRenderingType(Structure structure, RenderingType renderingType) {
+        if (getRenderableStructure(structure) != null) {
+            getRenderableStructure(structure).removeRenderingStrategy(renderingType);
+            IStructureRenderingListener.fireStructureRenderingTypeDeactivatedEvent(this, structure, renderingType);
+            RenderingRefresher.requestRefresh();
+        }
+    }
+
+    /**
+     * Deactivates all rendering types for a specified structure.
+     *
+     * @param structure     the structure for which all rendering types will be deactivated
+     * @param renderingType rendering type to be deactivated
+     */
+    private void deactivateAllStructureRenderingTypes(Structure structure) {
+        RenderableStructure renderable = getRenderableStructure(structure);
+        Set<RenderingType> activeRenderingTypes = new HashSet<>(renderable.getRenderingTypes());
+        for (RenderingType renderingType : activeRenderingTypes) {
+            deactivateStructureRenderingType(structure, renderingType);
+        }
+    }
+
+    /**
+     * Sets a transformation lock for a specified structure.
+     *
+     * @param structure the structure for which a transformation lock will be set
+     * @param locked    the new value of the lock
+     */
+    public void setRenderableStructureTransformationLocked(Structure structure, boolean locked) {
+        getRenderableStructure(structure).setLocked(locked);
+        IStructureRenderingListener.fireStructureLockStateChangedEvent(this, structure);
+        RenderingRefresher.requestRefresh();
+    }
+
+//==============================================================================
 // Methods (Tunnels)
 //==============================================================================
     /**
@@ -151,7 +278,7 @@ public class RenderManager extends AbstractController implements StructureListen
         for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
             getRenderableTunnel(tunnel).addRenderingStrategy(renderingType, getTunnelRenderingStrategy(renderingType));
         }
-        ITunnelRenderingListener.fireTunnelRenderingTypeActivated(this, tunnelController.getActiveDataItems(), renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, tunnelController.getActiveDataItems(), renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -163,7 +290,7 @@ public class RenderManager extends AbstractController implements StructureListen
      */
     public void activateTunnelRenderingType(Tunnel tunnel, RenderingType renderingType) {
         getRenderableTunnel(tunnel).addRenderingStrategy(renderingType, getTunnelRenderingStrategy(renderingType));
-        ITunnelRenderingListener.fireTunnelRenderingTypeActivated(this, Arrays.asList(tunnel), renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(tunnel), renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -177,7 +304,7 @@ public class RenderManager extends AbstractController implements StructureListen
         for (Tunnel tunnel : tunnels) {
             getRenderableTunnel(tunnel).addRenderingStrategy(renderingType, getTunnelRenderingStrategy(renderingType));
         }
-        ITunnelRenderingListener.fireTunnelRenderingTypeActivated(this, tunnels, renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, tunnels, renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -191,7 +318,7 @@ public class RenderManager extends AbstractController implements StructureListen
         for (Tunnel tunnel : tunnels) {
             getRenderableTunnel(tunnel).setRenderingStrategy(renderingType, getTunnelRenderingStrategy(renderingType));
         }
-        ITunnelRenderingListener.fireTunnelRenderingTypeSet(this, tunnels, renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeSetEvent(this, tunnels, renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -206,7 +333,7 @@ public class RenderManager extends AbstractController implements StructureListen
                 getRenderableTunnel(tunnel).removeRenderingStrategy(renderingType);
             }
         }
-        ITunnelRenderingListener.fireTunnelRenderingTypeDeactivated(this, tunnelController.getActiveDataItems(), renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeDeactivatedEvent(this, tunnelController.getActiveDataItems(), renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -220,7 +347,7 @@ public class RenderManager extends AbstractController implements StructureListen
         if (renderableTunnels.containsKey(tunnel)) {
             getRenderableTunnel(tunnel).removeRenderingStrategy(renderingType);
         }
-        ITunnelRenderingListener.fireTunnelRenderingTypeDeactivated(this, Collections.singleton(tunnel), renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeDeactivatedEvent(this, Collections.singleton(tunnel), renderingType);
         RenderingRefresher.requestRefresh();
     }
 
@@ -234,7 +361,22 @@ public class RenderManager extends AbstractController implements StructureListen
         for (Tunnel tunnel : tunnels) {
             getRenderableTunnel(tunnel).removeRenderingStrategy(renderingType);
         }
-        ITunnelRenderingListener.fireTunnelRenderingTypeDeactivated(this, tunnels, renderingType);
+        ITunnelRenderingListener.fireTunnelRenderingTypeDeactivatedEvent(this, tunnels, renderingType);
+        RenderingRefresher.requestRefresh();
+    }
+
+    /**
+     * Deactivates all rendering types for a specified tunnel.
+     *
+     * @param structure     the tunnel for which all rendering types will be deactivated
+     * @param renderingType rendering type to be deactivated
+     */
+    private void deactivateAllTunnelRenderingTypes(Tunnel tunnel) {
+        RenderableTunnel renderable = getRenderableTunnel(tunnel);
+        Set<RenderingType> activeRenderingTypes = new HashSet<>(renderable.getRenderingTypes());
+        for (RenderingType renderingType : activeRenderingTypes) {
+            deactivateTunnelRenderingType(tunnel, renderingType);
+        }
         RenderingRefresher.requestRefresh();
     }
 
@@ -287,7 +429,7 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Registered rendering event listeners.
      */
-    private Set<StructureRenderingListener> structureRenderingListeners;
+    //private Set<IStructureRenderingListener> structureRenderingListeners;
     private Set<SelectionRenderingListener> selectionRenderingListeners;
     //private Set<ITunnelRenderingListener> tunnelRenderingListeners;
     /**
@@ -313,10 +455,7 @@ public class RenderManager extends AbstractController implements StructureListen
      * Post processors.
      */
     private Set<RenderingPostProcessor> postProcessors = new HashSet<>();
-    /**
-     * Flag indicating, that an active structure is being rendered.
-     */
-    private boolean renderingStarted;
+
     /**
      * Gizmo was selected.
      */
@@ -384,7 +523,6 @@ public class RenderManager extends AbstractController implements StructureListen
         Camera camera = displayManager.getCamera(DisplayType.DEFAULT);
         camera.setOrtho(settingsController.isOrthographicProjectionEnabled());
 
-        structureRenderingListeners = new HashSet<>();
         selectionRenderingListeners = new HashSet<>();
         //tunnelRenderingListeners = new HashSet<>();
 
@@ -803,101 +941,6 @@ public class RenderManager extends AbstractController implements StructureListen
         }
     }
 
-    /**
-     * Activates given rendering type for all active structures.
-     *
-     * @param renderingType
-     */
-    public void activateStructureRenderingType(RenderingType renderingType) {
-        activateStructureRenderingType(renderingType, true);
-    }
-
-    /**
-     * Activates given rendering type for either all or active only structures.
-     *
-     * @param renderingType
-     * @param activeOnly
-     */
-    public void activateStructureRenderingType(RenderingType renderingType, boolean activeOnly) {
-        Collection<Structure> structures;
-        if (activeOnly) {
-            structures = structureController.getActiveDataItems();
-        } else {
-            structures = structureController.getStructures();
-        }
-        for (Structure structure : structures) {
-            activateStructureRenderingType(structure, renderingType);
-        }
-    }
-
-    /**
-     * Activates given rendering type for given structure.
-     *
-     * @param structure
-     * @param renderingType
-     */
-    public void activateStructureRenderingType(Structure structure, RenderingType renderingType) {
-        if (getRenderableStructure(structure) == null) {
-            return;
-        }
-        getRenderableStructure(structure).addRenderingStrategy(renderingType, getStructureRenderingStrategy(renderingType));
-        if (structureController.isActive(structure)) {
-            fireStructureRenderingTypeActivated(structure, renderingType);
-        }
-        RenderingRefresher.requestRefresh();
-    }
-
-    /**
-     * Deactivates given rendering type for all active structures.
-     *
-     * @param renderingType
-     */
-    public void deactivateStructureRenderingType(RenderingType renderingType) {
-        deactivateStructureRenderingType(renderingType, true);
-    }
-
-    /**
-     * Deactivates given rendering type for either all or active only structures.
-     *
-     * @param renderingType
-     * @param activeOnly
-     */
-    public void deactivateStructureRenderingType(RenderingType renderingType, boolean activeOnly) {
-        Collection<Structure> structures;
-        if (activeOnly) {
-            structures = structureController.getActiveDataItems();
-        } else {
-            structures = structureController.getStructures();
-        }
-        for (Structure structure : structures) {
-            getRenderableStructure(structure).removeRenderingStrategy(renderingType);
-        }
-        fireStructureRenderingTypeDeactivated(null, renderingType);
-        RenderingRefresher.requestRefresh();
-    }
-
-    /**
-     * Deactivates given rendering type for given structure.
-     *
-     * @param structure
-     * @param renderingType
-     */
-    public void deactivateStructureRenderingType(Structure structure, RenderingType renderingType) {
-        if (getRenderableStructure(structure) != null) {
-            getRenderableStructure(structure).removeRenderingStrategy(renderingType);
-            fireStructureRenderingTypeDeactivated(structure, renderingType);
-            RenderingRefresher.requestRefresh();
-        }
-    }
-
-    private void deactivateAllStructureRenderingTypes(Structure structure) {
-        RenderableStructure renderable = getRenderableStructure(structure);
-        Set<RenderingType> activeRenderingTypes = new HashSet<>(renderable.getRenderingTypes());
-        for (RenderingType renderingType : activeRenderingTypes) {
-            deactivateStructureRenderingType(structure, renderingType);
-        }
-    }
-
     public void showBindingSite(Structure structure) {
 //        for (RenderableStructure rs : renderableStructures.values()) {
 //            rs.setActiveSiteGizmoActive(false);
@@ -939,15 +982,6 @@ public class RenderManager extends AbstractController implements StructureListen
 //        fireChannelRenderingTypeActivated(structure, renderingType);
 //        refresh();
 //    }
-    private void deactivateAllTunnelRenderingTypes(Tunnel tunnel) {
-        RenderableTunnel renderable = getRenderableTunnel(tunnel);
-        Set<RenderingType> activeRenderingTypes = new HashSet<>(renderable.getRenderingTypes());
-        for (RenderingType renderingType : activeRenderingTypes) {
-            deactivateTunnelRenderingType(tunnel, renderingType);
-        }
-        RenderingRefresher.requestRefresh();
-    }
-
     public boolean isStructureRenderingTypePresent(RenderingType type) {
         for (Structure structure : structureController.getStructures()) {
             if (getRenderableStructure(structure).isRenderingStrategyActive(type)) {
@@ -1046,7 +1080,7 @@ public class RenderManager extends AbstractController implements StructureListen
      */
     public void setRenderableStructureVisible(Structure structure, boolean visible) {
         getRenderableStructure(structure).setVisible(visible);
-        fireStructureVisibilityChanged(structure);
+        IStructureRenderingListener.fireStructureVisibilityChangedEvent(this, structure);
         RenderingRefresher.requestRefresh();
     }
 
@@ -1100,18 +1134,6 @@ public class RenderManager extends AbstractController implements StructureListen
             getRenderableTunnel(tunnel).setVisible(visible);
             //setRenderableTunnelVisible(tunnel, visible);
         }
-        RenderingRefresher.requestRefresh();
-    }
-
-    /**
-     * Sets given renderable structure given locked for transformation.
-     *
-     * @param structure
-     * @param locked
-     */
-    public void setRenderableStructureTransformationLocked(Structure structure, boolean locked) {
-        getRenderableStructure(structure).setLocked(locked);
-        fireStructureStateChanged(structure);
         RenderingRefresher.requestRefresh();
     }
 
@@ -1522,7 +1544,8 @@ public class RenderManager extends AbstractController implements StructureListen
     public void activeStructuresAdded(List<Structure> structures) {
         // if structure rendering hasn't been started yet
         if (!renderingStarted) {
-            fireStructureRenderingStarted();
+            renderingStarted = true;
+            IStructureRenderingListener.fireStructureRenderingStartedEvent(this);
         }
         // activate all added structures
         for (Structure structure : structures) {
@@ -1530,14 +1553,14 @@ public class RenderManager extends AbstractController implements StructureListen
         }
         // first activated structure's renderable types are activated
         for (RenderingType renderingType : getRenderableStructure(structures.get(0)).getRenderingTypes()) {
-            fireStructureRenderingTypeActivated(null, renderingType);
+            IStructureRenderingListener.fireStructureRenderingTypeActivatedEvent(this, null, renderingType);
         }
         //refresh();
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-        fireStructureRenderingTypesChanged();
+        IStructureRenderingListener.fireActiveStructuresRemovedEvent(this);
 //        if (structures != null) {
         for (Structure structure : structures) {
             setRenderableStructureActive(structure, false);
@@ -1550,13 +1573,14 @@ public class RenderManager extends AbstractController implements StructureListen
 //        }
         if (structureController.getActiveDataItems().isEmpty()) {
             if (renderingStarted) {
-                fireStructureRenderingFinished();
-                ITunnelRenderingListener.fireTunnelRenderingFinished(this);
+                IStructureRenderingListener.fireStructureRenderingFinishedEvent(this);
+                ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
+                renderingStarted = false;
             }
         } else {
             // first found active structure's renderable types are activated
             for (RenderingType renderingType : getRenderableStructure(structureController.getFirstActiveDataItem()).getRenderingTypes()) {
-                fireStructureRenderingTypeActivated(null, renderingType);
+                IStructureRenderingListener.fireStructureRenderingTypeActivatedEvent(this, null, renderingType);
             }
         }
         RenderingRefresher.requestRefresh();
@@ -1627,7 +1651,7 @@ public class RenderManager extends AbstractController implements StructureListen
         synchronizeRenderableStructures();
         removeRenderableTunnel(e.getStructure(), e.getTunnel());
         if (!tunnelController.hasTunnels(e.getStructure())) {
-            ITunnelRenderingListener.fireTunnelRenderingFinished(this);
+            ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
         }
         removeDisposableListeners(e.getTunnel());
         RenderingRefresher.requestRefresh();
@@ -1639,7 +1663,7 @@ public class RenderManager extends AbstractController implements StructureListen
         synchronizeRenderableStructures();
         removeRenderableTunnels(e.getStructure(), e.getTunnelResult());
         if (!tunnelController.hasTunnels(e.getStructure())) {
-            ITunnelRenderingListener.fireTunnelRenderingFinished(this);
+            ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
         }
         removeDisposableListeners(e.getTunnelResult());
         RenderingRefresher.requestRefresh();
@@ -1648,34 +1672,34 @@ public class RenderManager extends AbstractController implements StructureListen
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
         try {
-            ITunnelRenderingListener.fireTunnelRenderingTypesChangedEvent(this);
+            ITunnelRenderingListener.fireActiveTunnelsChangedEvent(this);
             if (tunnelController.hasActiveTunnels()) {
-                ITunnelRenderingListener.fireTunnelRenderingStarted(this);
+                ITunnelRenderingListener.fireTunnelRenderingStartedEvent(this);
                 // if structure wasn't removed
                 if (e.getTunnel() != null) {
                     // channel's renderable types are activated
                     for (RenderingType rt : getRenderableTunnel(e.getTunnel()).getRenderingTypes()) {
-                        ITunnelRenderingListener.fireTunnelRenderingTypeActivated(this, Arrays.asList(e.getTunnel()), rt);
+                        ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(e.getTunnel()), rt);
                     }
                 } else {
                     if (e.getTunnelResult() != null) {
                         // channelset's first channel's renredable types are activated
                         for (Tunnel t : e.getTunnelResult().getTunnels()) {
                             for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
-                                ITunnelRenderingListener.fireTunnelRenderingTypeActivated(this, Arrays.asList(t), renderingType);
+                                ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(t), renderingType);
                             }
                         }
                     } else {
                         // first found active channel's renderable types are activated
                         for (Tunnel t : tunnelController.getActiveDataItems()) {
                             for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
-                                ITunnelRenderingListener.fireTunnelRenderingTypeActivated(this, Arrays.asList(t), renderingType);
+                                ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(t), renderingType);
                             }
                         }
                     }
                 }
             } else {
-                ITunnelRenderingListener.fireTunnelRenderingFinished(this);
+                ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
             }
             // selected channels highlight
             if (settingsController.isChannelSelectionHighlightEnabled()) {
@@ -1842,132 +1866,6 @@ public class RenderManager extends AbstractController implements StructureListen
      * Event Listeners Management
      * **************************
      */
-    /**
-     * Adds a structure rendering event listener to collection of listeners.
-     *
-     * @param listener given structure rendering event listener to be added
-     */
-    public void addStructureRenderingListener(StructureRenderingListener listener) {
-        structureRenderingListeners.add(listener);
-    }
-
-    public void removeStructureRenderingListener(StructureRenderingListener listener) {
-        structureRenderingListeners.remove(listener);
-    }
-
-    /**
-     * Lets all the registered rendering listeners know, that some structure is being rendered.
-     */
-    private void fireStructureRenderingStarted() {
-        renderingStarted = true;
-        if (!structureRenderingListeners.isEmpty()) {
-            for (StructureRenderingListener l : structureRenderingListeners) {
-                l.structureRenderingStarted();
-            }
-        }
-    }
-
-    /**
-     * Lets all the registered rendering listeners know, that no structure is being rendered.
-     */
-    private void fireStructureRenderingFinished() {
-        renderingStarted = false;
-        if (!structureRenderingListeners.isEmpty()) {
-            for (StructureRenderingListener l : structureRenderingListeners) {
-                l.structureRenderingFinished();
-            }
-        }
-    }
-
-    /**
-     * Lets all the registered structure rendering event listeners know, that a rendering type has been activated.
-     *
-     * @param structure     related structure, if only one
-     * @param renderingType currently activated rendering type
-     */
-    private void fireStructureRenderingTypeActivated(final Structure structure, final RenderingType renderingType) {
-        if (!structureRenderingListeners.isEmpty()) {
-            EventQueue.invokeLater(new Runnable() {
-                @Override
-                public void run() {
-                    StructureRenderingEvent event = new StructureRenderingEvent(this, structure, renderingType);
-                    for (StructureRenderingListener l : structureRenderingListeners) {
-                        l.structureRenderingTypeActivated(event);
-                    }
-                }
-            });
-//            for (int i = 0; i < structureRenderingEventListeners.size(); i++) {
-//                structureRenderingEventListeners.get(i).structureRenderingTypeActivated(event);
-//            }
-        }
-    }
-
-    /**
-     * Lets all the registered structure rendering event listeners know, that a rendering type has been deactivated.
-     *
-     * @param structure     related structure, if only one
-     * @param renderingType currently deactivated rendering type
-     */
-    private void fireStructureRenderingTypeDeactivated(Structure structure, RenderingType renderingType) {
-        if (!structureRenderingListeners.isEmpty()) {
-            StructureRenderingEvent event = new StructureRenderingEvent(this, structure, renderingType);
-            for (StructureRenderingListener l : structureRenderingListeners) {
-                l.structureRenderingTypeDeactivated(event);
-            }
-//            for (int i = 0; i < structureRenderingEventListeners.size(); i++) {
-//                structureRenderingEventListeners.get(i).structureRenderingTypeDeactivated(event);
-//            }
-        }
-    }
-
-    /**
-     * Lets all the registered structure rendering event listeners know, that all rendering types have changed.
-     */
-    private void fireStructureRenderingTypesChanged() {
-        if (!structureRenderingListeners.isEmpty()) {
-            for (StructureRenderingListener l : structureRenderingListeners) {
-                l.structureRenderingTypesChanged();
-            }
-//            for (int i = 0; i < structureRenderingEventListeners.size(); i++) {
-//                structureRenderingEventListeners.get(i).structureRenderingTypesChanged();
-//            }
-        }
-    }
-
-    /**
-     * Lets all the registered structure rendering event listeners know, that a structure has been locked/unlocked.
-     *
-     * @param structure
-     */
-    private void fireStructureStateChanged(Structure structure) {
-        if (!structureRenderingListeners.isEmpty()) {
-            StructureRenderingEvent event = new StructureRenderingEvent(this, structure, null);
-            for (StructureRenderingListener l : structureRenderingListeners) {
-                l.structureStateChanged(event);
-            }
-//            for (int i = 0; i < structureRenderingEventListeners.size(); i++) {
-//                structureRenderingEventListeners.get(i).structureStateChanged(event);
-//            }
-        }
-    }
-
-    /**
-     * Lets all the registered structure rendering event listeners know, that a structure has been hiddens/shown.
-     *
-     * @param structure
-     */
-    protected synchronized void fireStructureVisibilityChanged(Structure structure) {
-        if (!structureRenderingListeners.isEmpty()) {
-            StructureRenderingEvent event = new StructureRenderingEvent(this, structure, null);
-            for (StructureRenderingListener l : structureRenderingListeners) {
-                l.structureVisibilityChanged(event);
-            }
-//            for (int i = 0; i < structureRenderingEventListeners.size(); i++) {
-//                structureRenderingEventListeners.get(i).structureVisibilityChanged(event);
-//            }
-        }
-    }
-
     /**
      * Adds a selection rendering event listener to collection of listeners.
      *

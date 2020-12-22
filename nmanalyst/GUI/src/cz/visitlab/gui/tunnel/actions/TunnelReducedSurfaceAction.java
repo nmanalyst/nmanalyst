@@ -8,13 +8,12 @@ import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-//@ActionID(category = "View", id = "cz.caver.gui.visualization.channel.TunnelReducedSurfaceAction")
-//@ActionRegistration(iconBase = "resources/channel_reduced_surface.png", displayName = "#CTL_ChannelReducedSurfaceAction")
+//@ActionID(category = "View", id = "cz.visitlab.gui.tunnel.actions.TunnelReducedSurfaceAction")
+//@ActionRegistration(iconBase = "resources/channel_reduced_surface.png", displayName = "Tunnel Reduced Surface")
 //@ActionReferences({
 //    @ActionReference(path = "Menu/Visualization", position = 150),
 //    @ActionReference(path = "Toolbars/Channel Visualization", position = 50)
 //})
-//@Messages("CTL_ChannelReducedSurfaceAction=")
 public final class TunnelReducedSurfaceAction extends AbstractTunnelViewAction {
 
 //==============================================================================
@@ -23,7 +22,7 @@ public final class TunnelReducedSurfaceAction extends AbstractTunnelViewAction {
     /**
      * Constructs a new {@link TunnelReducedSurfaceAction}.
      */
-    public TunnelReducedSurfaceAction() throws IllegalArgumentException {
-        super(TunnelRenderingType.TUNNEL_REDUCED_SURFACE, "Tunnel Reduced Surface", "Tunnel Reduced Surface", "resources/channel_reduced_surface.png");
+    public TunnelReducedSurfaceAction() {
+        super("Tunnel Reduced Surface", "Tunnel Reduced Surface", "resources/channel_reduced_surface.png", TunnelRenderingType.TUNNEL_REDUCED_SURFACE);
     }
 }

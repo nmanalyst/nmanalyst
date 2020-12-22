@@ -3,7 +3,8 @@ package cz.visitlab.gui;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.assertion.Assert;
-import java.awt.event.ActionEvent;
+import java.util.Arrays;
+import java.util.List;
 import javax.swing.Action;
 import lombok.NonNull;
 import org.openide.util.HelpCtx;
@@ -28,19 +29,19 @@ public abstract class AbstractViewAction extends BooleanStateAction {
      */
     protected RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     /**
-     * Stores a short description for the action.
+     * The short description for the action.
      */
     protected final String name;
     /**
-     * Stores a short description for the action.
+     * The description for the action.
      */
     protected final String description;
     /**
-     * The rendering type of a controlled strategy.
+     * The rendering types controlled by this view action.
      */
-    protected final RenderingType renderingType;
+    protected final List<RenderingType> renderingTypes;
     /**
-     * The button icon.
+     * The icon resource path for this view action.
      */
     protected final String iconResource;
 
@@ -50,18 +51,19 @@ public abstract class AbstractViewAction extends BooleanStateAction {
     /**
      * Constructs a new {@link AbstractViewAction} object with given values.
      *
-     * @param renderingType the rendering type of the controlled strategy
-     * @param name          the display name
-     * @param description   the sort description
-     * @param icon          the display icon
+     * @param name           the name to display
+     * @param description    the sort description to display
+     * @param icon           the icon resource path
+     * @param renderingTypes the rendering types controlled by this view action
      *
-     * @throws IllegalArgumentException if the {@code name} is an empty string.
-     * @throws IllegalArgumentException if the {@code icon} is an empty string.
+     * @throws IllegalArgumentException if the {@code name} is an empty string
+     * @throws IllegalArgumentException if the {@code icon} is an empty string
+     * @throws IllegalArgumentException if the {@code renderingTypes} is an empty array
      */
-    public AbstractViewAction(@NonNull RenderingType renderingType, @NonNull String name, @NonNull String description, @NonNull String icon) throws IllegalArgumentException {
+    public AbstractViewAction(@NonNull String name, @NonNull String description, @NonNull String icon, @NonNull RenderingType... renderingTypes) {
         this.description = description;
         this.name = Assert.nonEmpty(name, "name");
-        this.renderingType = renderingType;
+        this.renderingTypes = Assert.nonEmpty(Arrays.asList(renderingTypes));
         this.iconResource = Assert.nonEmpty(icon, "iconResource");
 
         setBooleanState(false);

@@ -12,7 +12,7 @@ import org.openide.awt.ActionRegistration;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@ActionID(category = "View", id = "cz.caver.gui.visualization.channel.TunnelClusterViewAction")
+@ActionID(category = "View", id = "cz.visitlab.gui.tunnel.actions.TunnelClusterViewAction")
 @ActionRegistration(displayName = "Clusters (all snapshots in one)", lazy = false)
 @ActionReferences({
     @ActionReference(path = "Menu/Visualization", position = 210),
@@ -25,7 +25,7 @@ public final class TunnelClusterViewAction extends AbstractTunnelViewAction {
     /**
      * Constructs a new {@link TunnelClusterViewAction}.
      */
-    public TunnelClusterViewAction() throws IllegalArgumentException {
-        super(TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE, "Clusters (all snapshots in one)", "Tunnel Clusters (all snapshots in one)", "resources/tunnel_clusters.png");
+    public TunnelClusterViewAction() {
+        super("Clusters (all snapshots in one)", "Tunnel Clusters (all snapshots in one)", "resources/tunnel_clusters.png", TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE);
     }
 }

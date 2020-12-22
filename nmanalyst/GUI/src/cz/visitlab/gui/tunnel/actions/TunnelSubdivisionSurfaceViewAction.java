@@ -8,7 +8,7 @@ import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-//@ActionID(category = "View", id = "cz.caver.gui.visualization.TunnelSubdivisionSurfaceViewAction")
+//@ActionID(category = "View", id = "cz.visitlab.gui.tunnel.actions.TunnelSubdivisionSurfaceViewAction")
 //@ActionRegistration(displayName = "Tunnel Subdivision Surface", lazy = false)
 //@ActionReferences({
 //    @ActionReference(path = "Menu/Visualization", position = 140),
@@ -22,7 +22,7 @@ public final class TunnelSubdivisionSurfaceViewAction extends AbstractTunnelView
     /**
      * Constructs a new {@link TunnelSubdivisionSurfaceViewAction}.
      */
-    public TunnelSubdivisionSurfaceViewAction() throws IllegalArgumentException {
-        super(TunnelRenderingType.TUNNEL_SUBDIVISION_SURFACE, "Tunnel Subdivision Surface", "Tunnel Subdivision Surface", "resources/channel_spheres.png");
+    public TunnelSubdivisionSurfaceViewAction() {
+        super("Tunnel Subdivision Surface", "Tunnel Subdivision Surface", "resources/channel_spheres.png", TunnelRenderingType.TUNNEL_SUBDIVISION_SURFACE);
     }
 }

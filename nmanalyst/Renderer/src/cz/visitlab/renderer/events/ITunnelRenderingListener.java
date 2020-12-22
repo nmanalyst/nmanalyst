@@ -1,5 +1,6 @@
 package cz.visitlab.renderer.events;
 
+import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.events.IGenericEventListener;
@@ -18,7 +19,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
 // Interface Methods
 //==============================================================================
     /**
-     * Represents a reaction on a tunnel rendering type activation.
+     * Invoked when a tunnel rendering type is activated.
      *
      * @param tunnels the tunnels relevant to the event
      * @param type    the activated rendering type
@@ -26,7 +27,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     public void tunnelRenderingTypeActivated(Collection<Tunnel> tunnels, RenderingType type);
 
     /**
-     * Represents a reaction on a tunnel rendering type deactivation.
+     * Invoked when a tunnel rendering type is deactivated.
      *
      * @param tunnels the tunnels relevant to the event
      * @param type    the deactivated rendering type
@@ -34,7 +35,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     public void tunnelRenderingTypeDeactivated(Collection<Tunnel> tunnels, RenderingType type);
 
     /**
-     * Represents a reaction on setting a single tunnel rendering type.
+     * Invoked when a single tunnel rendering type is set.
      *
      * @param tunnels the tunnels relevant to the event
      * @param type    the rendering type that was set
@@ -42,20 +43,20 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     public void tunnelRenderingTypeSet(Collection<Tunnel> tunnels, RenderingType type);
 
     /**
-     * Represents a reaction on change of the active tunnel rendering types set.
-     */
-    //@Deprecated - xjurc: why? similar event exists in StructureRenderingListener
-    public void tunnelRenderingTypesChanged();
-
-    /**
-     * Represents a reaction on tunnel rendering start.
+     * Invoked when the rendering of a tunnel has started.
      */
     public void tunnelRenderingStarted();
 
     /**
-     * Represents a reaction on tunnel rendering finish.
+     * Invoked when the rendering of all tunnels has finished.
      */
     public void tunnelRenderingFinished();
+
+    /**
+     * A convenience method that is invoked when the currently active tunnels have changed. The main intention for this
+     * event is to enable reaction to tunnels activity changes without the need to register {@link TunnelListener}.
+     */
+    public void activeTunnelsChanged();
 
 //==============================================================================
 // Deault mehotds
@@ -67,7 +68,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the activated rendering type
      */
-    public static void fireTunnelRenderingTypeActivated(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
+    public static void fireTunnelRenderingTypeActivatedEvent(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingTypeActivated(tunnels, renderingType);
         });
@@ -80,7 +81,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the deactivated rendering type
      */
-    public static void fireTunnelRenderingTypeDeactivated(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
+    public static void fireTunnelRenderingTypeDeactivatedEvent(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingTypeDeactivated(tunnels, renderingType);
         });
@@ -93,42 +94,42 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the rendering type that was set
      */
-    public static void fireTunnelRenderingTypeSet(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
-         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+    public static void fireTunnelRenderingTypeSetEvent(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
+        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingTypeSet(tunnels, renderingType);
         });
     }
 
     /**
-     * Notifies all listeners registered with a specified broadcaster that rendering types have changed.
+     * Notifies all listeners registered with a specified broadcaster that the rendering of a tunnel has started.
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
-    public static void fireTunnelRenderingTypesChangedEvent(INotificationBroadcaster broadcaster) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.tunnelRenderingTypesChanged();
-        });
-    }
-
-    /**
-     * Notifies all listeners registered with a specified broadcaster that a tunnel is being rendered.
-     *
-     * @param broadcaster the relevant broadcaster whose listeners will be notified
-     */
-    public static void fireTunnelRenderingStarted(INotificationBroadcaster broadcaster) {
+    public static void fireTunnelRenderingStartedEvent(INotificationBroadcaster broadcaster) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingStarted();
         });
     }
 
     /**
-     * Notifies all listeners registered with a specified broadcaster that rendering types have changed.
+     * Notifies all listeners registered with a specified broadcaster that the rendering of all tunnels has finished.
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
-    public static void fireTunnelRenderingFinished(INotificationBroadcaster broadcaster) {
+    public static void fireTunnelRenderingFinishedEvent(INotificationBroadcaster broadcaster) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingFinished();
+        });
+    }
+
+    /**
+     * Notifies all listeners registered with a specified broadcaster that the currently active tunnels have changed.
+     *
+     * @param broadcaster the relevant broadcaster whose listeners will be notified
+     */
+    public static void fireActiveTunnelsChangedEvent(INotificationBroadcaster broadcaster) {
+        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+            listener.activeTunnelsChanged();
         });
     }
 }

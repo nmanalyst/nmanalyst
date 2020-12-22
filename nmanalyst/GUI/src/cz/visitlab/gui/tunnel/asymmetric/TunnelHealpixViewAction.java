@@ -16,13 +16,13 @@ import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
 //})
 public final class TunnelHealpixViewAction extends AbstractTunnelViewAction {
 
- //==============================================================================
+    //==============================================================================
 // Constructors
 //==============================================================================
     /**
      * Constructs a new {@link TunnelHealpixViewAction}.
      */
     public TunnelHealpixViewAction() throws IllegalArgumentException {
-        super(AsymmetricRenderingType.TUNNEL_HEALPIX, "Healpix", "Healpix", "resources/structure_dots.png");
-    }   
+        super("Healpix", "Healpix", "resources/structure_dots.png", AsymmetricRenderingType.TUNNEL_HEALPIX);
+    }
 }

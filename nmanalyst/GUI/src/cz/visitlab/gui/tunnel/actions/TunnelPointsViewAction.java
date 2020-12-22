@@ -8,7 +8,7 @@ import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-//@ActionID(category = "View", id = "cz.caver.gui.visualization.TunnelPointsViewAction")
+//@ActionID(category = "View", id = "cz.visitlab.gui.tunnel.actions.TunnelPointsViewAction")
 //@ActionRegistration(displayName = "Dots", lazy = false)
 //@ActionReferences({
 //    @ActionReference(path = "Menu/Visualization", position = 170),
@@ -21,7 +21,7 @@ public final class TunnelPointsViewAction extends AbstractTunnelViewAction {
     /**
      * Constructs a new {@link TunnelPointsViewAction}.
      */
-    public TunnelPointsViewAction() throws IllegalArgumentException {
-        super(TunnelRenderingType.TUNNEL_POINTS, "Dots", "Tunnel Dots Surface", "resources/channel_points.png");
+    public TunnelPointsViewAction() {
+        super("Dots", "Tunnel Dots Surface", "resources/channel_points.png", TunnelRenderingType.TUNNEL_POINTS);
     }
 }
