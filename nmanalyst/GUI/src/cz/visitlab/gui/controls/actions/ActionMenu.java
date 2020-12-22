@@ -30,7 +30,7 @@ public class ActionMenu extends ActionButton {
      * @param icon    the icon to be displayed by the button (can be {@code null})
      * @param panel   the parent control panel
      */
-    public ActionMenu(String text, String tooltip, Icon icon, @NonNull AbstractControlPanel panel) {
+    public ActionMenu(String text, String tooltip, Icon icon, @NonNull AbstractControlPanel<?> panel) {
         super(text, tooltip, icon, panel);
         registerAction(() -> {
             menu.show(this, event.getX(), event.getY());

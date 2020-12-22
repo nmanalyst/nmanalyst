@@ -1,6 +1,5 @@
 package cz.caver.renderer.glsl;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.utilities.DebugUtils;
 import com.caversoft.log.Log;
 import com.jogamp.opengl.GL2GL3;

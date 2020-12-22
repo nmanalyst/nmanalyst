@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.dataview;
 
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.axis.ContinuousAxis;
 import cz.visitlab.visualization.data.DefaultDataContainer;
 import cz.visitlab.visualization.data.IDataContainer;
@@ -367,9 +367,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                 for (IPropertyID property : properties) {
                     PropertyValue value = item.getPropertyValue(property);
                     if (value instanceof ComposedValue) {
-                        CodeUtils.addToMapOfArrayLists(values, property, ((ComposedValue) value).values());
+                        CollectionUtils.addToMapOfArrayLists(values, property, ((ComposedValue) value).values());
                     } else {
-                        CodeUtils.addToMapOfArrayLists(values, property, value);
+                        CollectionUtils.addToMapOfArrayLists(values, property, value);
                     }
                     pointers.put(property, 0);
                 }

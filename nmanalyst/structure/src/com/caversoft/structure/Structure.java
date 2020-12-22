@@ -19,6 +19,7 @@ import com.caversoft.structure.symmetry.Symmetry;
 import com.caversoft.structure.tertiary.AtomPositions;
 import com.caversoft.structure.tertiary.BufferedAtomPositions;
 import com.caversoft.structure.tertiary.FastAtomPositions;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import java.io.File;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -33,7 +34,7 @@ import org.openide.util.Lookup;
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Barbora Kozlíková <author25@nmanalyst.invalid>
  */
-public class Structure extends ColorableStructure implements Cloneable {
+public class Structure extends ColorableStructure implements Cloneable, IDisposableListenerTarget {
 
     /**
      * Used to optimize {@link #getSourceFileByName(String)} method.

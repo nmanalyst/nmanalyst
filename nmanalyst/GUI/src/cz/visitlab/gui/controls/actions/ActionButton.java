@@ -45,7 +45,7 @@ public class ActionButton extends JLabel {
      * @param icon    the icon to be displayed by the button (can be {@code null})
      * @param panel   the parent control panel
      */
-    public ActionButton(String text, String tooltip, Icon icon, @NonNull AbstractControlPanel panel) {
+    public ActionButton(String text, String tooltip, Icon icon, @NonNull AbstractControlPanel<?> panel) {
         this(text, tooltip, icon, panel, Action.EMPTY_ACTION);
     }
 
@@ -59,7 +59,7 @@ public class ActionButton extends JLabel {
      * @param action  the action that will be invoked when a user clicks on the label using left mouse button (can be
      *                {@code null})
      */
-    public ActionButton(String text, String tooltip, Icon icon, @NonNull AbstractControlPanel panel, @NonNull Action action) {
+    public ActionButton(String text, String tooltip, Icon icon, @NonNull AbstractControlPanel<?> panel, @NonNull Action action) {
         this.panel = panel;
 
         setFont(GUIUtils.DEFAULT_FONT);

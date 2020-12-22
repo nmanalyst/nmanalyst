@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.gui.layout;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.renderer.IRenderer;
@@ -13,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.NonNull;
 import com.caversoft.log.Log;
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.editable.EditableClassAdapter;
 import cz.visitlab.visualization.editable.IEditableEventListener;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
@@ -274,7 +274,7 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
         if (!hooks.containsKey(hook)) {
             throw new IllegalStateException("The specified hook (" + hook + ") is not registered with this layout.");
         }
-        CodeUtils.addToMapOfArrayLists(renderers, hook, renderer);
+        CollectionUtils.addToMapOfArrayLists(renderers, hook, renderer);
         renderer.registerListener(this);
     }
 

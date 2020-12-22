@@ -3,6 +3,7 @@ package com.caversoft.tunnel.model;
 import com.caversoft.structure.Structure;
 import com.caversoft.sites.Site;
 import com.caversoft.tunnel.controller.TunnelController;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,7 +30,7 @@ import org.openide.util.Lookup;
  * @author <a href="mailto:author16@nmanalyst.invalid">Matúš Kotry</a>
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> {
+public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult>, IDisposableListenerTarget {
 
 //==============================================================================
 // Variables

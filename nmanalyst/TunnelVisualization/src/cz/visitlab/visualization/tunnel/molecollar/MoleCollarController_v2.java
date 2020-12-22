@@ -1,7 +1,6 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
 import com.caversoft.configuration.Configuration;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
@@ -12,6 +11,7 @@ import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
 import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import cz.visitlab.visualization.dataprovider.AbstractDataProvider;
 import cz.caver.visualization.tunnel.options.TunnelVisualizationOptionsPanelController;
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.core.collections.NestedHashMap;
 import cz.visitlab.core.controller.progress.ChunkListener;
 import java.io.File;
@@ -133,7 +133,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
             if (!(frame < startFrame || frame > endFrame)) {
                 // Assigns a tunnel snapshot to a processor.
                 int processor = frame % processors;
-                CodeUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, ts);
+                CollectionUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, ts);
             }
         });
 
@@ -224,7 +224,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
         positions.keySet().stream()
                 .forEach((snapshot) -> {
                     int processor = snapshot % processors;
-                    CodeUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, snapshot);
+                    CollectionUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, snapshot);
                 });
 
         // Creates the individual tasks for each processor.

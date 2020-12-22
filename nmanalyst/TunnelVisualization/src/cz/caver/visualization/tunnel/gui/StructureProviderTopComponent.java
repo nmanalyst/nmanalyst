@@ -1,6 +1,5 @@
 package cz.caver.visualization.tunnel.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;

@@ -20,17 +20,12 @@ public interface INotificationBroadcaster {
      */
     public void registerListener(IGenericEventListener listener);
 
-//    /**
-//     * Registers a new listener to receive events from this notification broadcaster.
-//     *
-//     * @param listener the new event lister to be added into the current pool
-//     */
-//    public void registerListener(IFunctionalEventListener listener);
-
     /**
      * An alias for {@link #registerListener(GenericEventListener)}.
      *
      * @param listener the new event lister to be added into the current pool
+     *
+     * @deprecated use {@link INotificationBroadcaster#registerListener} instead
      */
     public void addListener(IGenericEventListener listener);
 

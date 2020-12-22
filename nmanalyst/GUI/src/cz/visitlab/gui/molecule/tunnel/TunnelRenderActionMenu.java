@@ -3,21 +3,22 @@ package cz.visitlab.gui.molecule.tunnel;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import cz.caver.renderer.RenderingType;
-import cz.caver.renderer.TunnelRenderingListener;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import cz.visitlab.gui.controls.ActivatableControlPanel;
 import cz.visitlab.gui.molecule.AbstractRenderActionMenu;
 import cz.visitlab.gui.molecule.structure.StructureRenderActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
+import cz.visitlab.renderer.events.IDisposableTunnelRenderingListener;
 import java.util.Collection;
 import lombok.NonNull;
 
 /**
  * Specialization of {@link AbstractRenderActionMenu} that provides functionality for activating and deactivating
- * {@link Tunnel} rendering types.
+ * {@link Tunnel} and {@link TunnelResult} rendering types.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements TunnelRenderingListener {
+public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements IDisposableTunnelRenderingListener {
 
 //==============================================================================
 // Constructors
@@ -27,9 +28,9 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      *
      * @param panel the parent control panel
      */
-    public TunnelRenderActionMenu(ActivatableControlPanel<Tunnel> panel) {
+    public TunnelRenderActionMenu(ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
         super(GUIUtils.getIcon("/resources/channel_subdivision.png"), panel);
-        renderManager.addTunnelRenderingListener(this);
+        renderManager.registerListener(this);
     }
 
 //==============================================================================
@@ -41,6 +42,8 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
     protected void activateRenderingType(@NonNull Object item, @NonNull RenderingType type) {
         if (item instanceof Tunnel) {
             renderManager.activateTunnelRenderingType((Tunnel) item, type);
+        } else if (item instanceof TunnelResult) {
+            renderManager.activateTunnelRenderingType(((TunnelResult) item).getTunnels(), type);
         }
     }
 
@@ -50,6 +53,8 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
     protected void deactivateRenderingType(@NonNull Object item, @NonNull RenderingType type) {
         if (item instanceof Tunnel) {
             renderManager.deactivateTunnelRenderingType((Tunnel) item, type);
+        } else if (item instanceof TunnelResult) {
+            renderManager.deactivateTunnelRenderingType(((TunnelResult) item).getTunnels(), type);
         }
     }
 
@@ -57,16 +62,42 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
 // Methods
 //==============================================================================
     /**
-     * Deactivates all tunnel rendering menu items.
+     * Updates the GUI for a specified rendering type.
+     *
+     * @param tunnels    the tunnels for which this update was invoked
+     * @param type       the rendering type for which this update was invoked
+     * @param state      the value that determines if the GUI should be activated or deactivated (meaningful only for
+     *                   tunnels type)
+     * @param deactivate if {@code true} the GUI for other rendering types will be deactivated; if {@code false} only
+     *                   the GUI for the specified rendering type is updated (meaningful only for tunnels type)
      */
-    protected void deactivateAll() {
-        for (RenderingType renderingType : renderingMenuItems.keySet()) {
-            renderingMenuItems.get(renderingType).setSelected(false);
+    protected void updateUI(Collection<Tunnel> tunnels, RenderingType type, boolean state, boolean deactivate) {
+        if (renderingMenuItems.containsKey(type)) {
+            // Tunnel
+            if (panel.getControlledDataItem() instanceof Tunnel) {
+                if (renderingMenuItems.containsKey(type) && tunnels.contains(panel.getControlledDataItem())) {
+                    if (deactivate) {
+                        deactivateAll();
+                    }
+                    renderingMenuItems.get(type).setSelected(state);
+                }
+            }
+            // TunnelResult
+            if (panel.getControlledDataItem() instanceof TunnelResult) {
+                boolean allActive = true;
+                for (Tunnel tunnel : ((TunnelResult) panel.getControlledDataItem()).getTunnels()) {
+                    if (!renderManager.getRenderableTunnel(tunnel).isRenderingStrategyActive(type)) {
+                        allActive = false;
+                        break;
+                    }
+                }
+                renderingMenuItems.get(type).setSelected(allActive);
+            }
         }
     }
 
 //==============================================================================
-// TunnelRenderingListener
+// IDisposableTunnelRenderingListener
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -75,9 +106,7 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      */
     @Override
     public void tunnelRenderingTypeActivated(Collection<Tunnel> tunnels, RenderingType type) {
-        if (renderingMenuItems.containsKey(type) && tunnels.contains(panel.getControlledDataItem())) {
-            renderingMenuItems.get(type).setSelected(true);
-        }
+        updateUI(tunnels, type, true, false);
     }
 
     /**
@@ -87,9 +116,7 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      */
     @Override
     public void tunnelRenderingTypeDeactivated(Collection<Tunnel> tunnels, RenderingType type) {
-        if (renderingMenuItems.containsKey(type) && tunnels.contains((Tunnel) panel.getControlledDataItem())) {
-            renderingMenuItems.get(type).setSelected(false);
-        }
+        updateUI(tunnels, type, false, false);
     }
 
     /**
@@ -99,12 +126,8 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      */
     @Override
     public void tunnelRenderingTypeSet(Collection<Tunnel> tunnels, RenderingType type) {
-        if (renderingMenuItems.containsKey(type) && tunnels.contains((Tunnel) panel.getControlledDataItem())) {
-            deactivateAll();
-            renderingMenuItems.get(type).setSelected(true);
-        }
+        updateUI(tunnels, type, true, true);
     }
-   
 
     /**
      * {@inheritDoc}
@@ -131,5 +154,13 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      */
     @Override
     public void tunnelRenderingFinished() {
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public IDisposableListenerTarget getDisposableTarget() {
+        return (IDisposableListenerTarget) panel.getControlledDataItem();
     }
 }

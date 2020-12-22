@@ -5,7 +5,6 @@ import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.caverapi.caver3.api.parsers.StatisticsParser;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.statistics.StatisticsCalculator;
 import com.caversoft.statistics.gui.StatisticsHelper;
 import com.caversoft.structure.Structure;
@@ -40,6 +39,7 @@ import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -330,7 +330,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
                     if (!residuesLookupTable.containsKey(residue)) {
                         residuesLookupTable.put(residue, new TunnelLiningResidueDataItem(residue, tunnel));
                     }
-                    CodeUtils.addToMapOfArrayLists(liningResidues, residuesLookupTable.get(residue), sphereIndex);
+                    CollectionUtils.addToMapOfArrayLists(liningResidues, residuesLookupTable.get(residue), sphereIndex);
                 }
             }
 

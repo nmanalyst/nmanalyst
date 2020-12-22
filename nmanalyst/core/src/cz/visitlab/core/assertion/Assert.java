@@ -1,6 +1,5 @@
 package cz.visitlab.core.assertion;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.util.Collection;
 import java.util.Objects;
 

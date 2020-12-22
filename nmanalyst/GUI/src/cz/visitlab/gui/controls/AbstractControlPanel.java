@@ -5,8 +5,6 @@ import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import cz.visitlab.gui.controls.actions.ActionButton;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorController;
-import com.caversoft.structure.Structure;
-import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.function.Action;
 import cz.visitlab.gui.controls.actions.ColorActionButton;
 import cz.visitlab.gui.controls.actions.ActionMenu;
@@ -27,7 +25,6 @@ import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.GroupLayout;
 import javax.swing.Icon;
-import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
@@ -180,17 +177,17 @@ public abstract class AbstractControlPanel<T> extends JPanel {
             nameLabel.setIcon(GUIUtils.getIcon(icon));
         }
         nameLabel.setText("-");
-        nameLabel.setPreferredSize(new Dimension(150, 17));
+        nameLabel.setPreferredSize(new Dimension(120, 17));
         GridBagConstraints nameLabelConstraints = new GridBagConstraints();
         nameLabelConstraints.gridx
                 = lastUsedGridX.get(ControlsLocation.LEFT_CONTROLLS_END)
                 + lastUsedGridX.get(ControlsLocation.RIGHT_CONTROLLS_START)
                 / 2; // safe margin in between
         nameLabelConstraints.gridy = 0;
-        nameLabelConstraints.fill = GridBagConstraints.HORIZONTAL;
         nameLabelConstraints.anchor = GridBagConstraints.CENTER;
         nameLabelConstraints.insets = new Insets(0, 3, 0, 15);
-        nameLabelConstraints.weightx = 1.0;
+        //nameLabelConstraints.fill = GridBagConstraints.HORIZONTAL;
+        //nameLabelConstraints.weightx = 1.0;
         innerPanel.add(nameLabel, nameLabelConstraints);
 
         // descriptionLabel
@@ -201,8 +198,8 @@ public abstract class AbstractControlPanel<T> extends JPanel {
         GridBagConstraints descriptionLabelConstraints = new GridBagConstraints();
         descriptionLabelConstraints.gridx = nameLabelConstraints.gridx + 1;
         descriptionLabelConstraints.gridy = 0;
-        descriptionLabelConstraints.fill = GridBagConstraints.HORIZONTAL;
         descriptionLabelConstraints.anchor = GridBagConstraints.CENTER;
+        descriptionLabelConstraints.fill = GridBagConstraints.HORIZONTAL;
         descriptionLabelConstraints.weightx = 1.0;
         innerPanel.add(descriptionLabel, descriptionLabelConstraints);
 

@@ -4,7 +4,8 @@ import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
- * The interface designed for receiving events from data items.
+ * The interface representing a component which is able to listen and react to events fired by an instance of
+ * {@link IDataItem}.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type data item that can fire the events

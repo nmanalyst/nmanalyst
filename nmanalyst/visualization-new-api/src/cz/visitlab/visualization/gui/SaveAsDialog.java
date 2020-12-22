@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.awt.Frame;
 import java.io.File;
 import javax.swing.JFileChooser;

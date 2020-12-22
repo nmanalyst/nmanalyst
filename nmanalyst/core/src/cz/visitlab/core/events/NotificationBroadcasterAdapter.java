@@ -1,7 +1,9 @@
 package cz.visitlab.core.events;
 
-import java.util.Collections;
+import cz.visitlab.core.collections.CollectionUtils;
+import cz.visitlab.core.collections.IdentityHashSet;
 import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
 import lombok.NonNull;
@@ -22,13 +24,35 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
     protected final Logger LOG = Logger.getLogger(getClass().getName());
     /**
      * The event listeners that can receive events from this notification broadcaster. We are using
-     * {@link Collections.newSetFromMap} to get a set that compares items based on reference-equality.
+     * {@link IdentityHashMap} to get a set that compares items based on reference-equality. The reference-equality set
+     * is required to avoid possible problems raising from the user defined equals since there can be two instances that
+     * are considered equal, but the listener should be invoked on both of them.
      */
-    private final Set<IGenericEventListener> listeners = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final IdentityHashSet<IGenericEventListener> listeners = new IdentityHashSet<>();
+    /**
+     * The map of disposable listeners linked to their targets.
+     */
+    private final Map<IDisposableListenerTarget, IdentityHashSet<IDisposableListener>> disposables = new IdentityHashMap<>();
     /**
      * The flag that can be used to temporarily suppress event notifications.
      */
     private boolean notify = true;
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Removes the listeners associated with a specified target
+     *
+     * @param target the target identifying what listeners will be removed
+     */
+    public void removeDisposableListeners(@NonNull IDisposableListenerTarget target) {
+        if (disposables.containsKey(target)) {
+            disposables.get(target).forEach(listener -> {
+                removeListener(listener);
+            });
+        }
+    }
 
 //==============================================================================
 // INotificationBroadcaster
@@ -37,34 +61,35 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
      * {@inheritDoc}
      * <p>
      * The listener is added if and only if it is not yet presented, in order to prevent accidental multiple calls.
+     * <p>
+     * Note that if the argument implements multiple listeners all of them will be registered.
      */
     @Override
     public void registerListener(@NonNull IGenericEventListener listener) throws IllegalArgumentException {
         listeners.add(listener);
+        if (listener instanceof IDisposableListener) {
+            IDisposableListener disposable = (IDisposableListener) listener;
+            IDisposableListenerTarget target = disposable.getDisposableTarget();
+            CollectionUtils.addToMapOfCollections(disposables, target, disposable, IdentityHashSet.class);
+        }
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The listener is added if and only if it is not yet presented, in order to prevent accidental multiple calls.
-     */
-    //public <T> void registerListener(@NonNull IFunctionalEventListener<T> listener, @NonNull Class<T> clazz) {
-    //    listeners.add(listener);
-    //}
-
-    /**
-     * {@inheritDoc}
+     * The method internally calls {@link #registerListener(IGenericEventListener)}
      *
      * @deprecated use {@link INotificationBroadcaster#registerListener} instead
      */
     @Override
-    @Deprecated
     public void addListener(@NonNull IGenericEventListener listener) throws IllegalArgumentException {
         registerListener(listener);
     }
 
     /**
      * {@inheritDoc}
+     * <p>
+     * Note that if the argument implements multiple listeners all of them will be removed.
      */
     @Override
     public void removeListener(@NonNull IGenericEventListener listener) {
@@ -84,7 +109,7 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
      */
     @Override
     public <T extends IGenericEventListener> Set<T> getSpecificListeners(@NonNull Class<T> clazz) throws IllegalArgumentException {
-        Set<T> result = Collections.newSetFromMap(new IdentityHashMap<>()); // we need reference-equality based set
+        IdentityHashSet<T> result = new IdentityHashSet<>(); // we need reference-equality based set {@see #listeners} for explanation
         listeners.stream().forEach((listener) -> {
             if (clazz.isAssignableFrom(listener.getClass())) {
                 result.add(clazz.cast(listener));

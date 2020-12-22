@@ -1,10 +1,8 @@
 package cz.visitlab.visualization.data;
 
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.visualization.axis.Axis;
-import cz.visitlab.visualization.axis.ContinuousAxis;
-import cz.visitlab.visualization.axis.DiscreteAxis;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataitem.IDataItemEventListener;
@@ -79,10 +77,10 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             // unfold composed values
             if (value instanceof ComposedValue) {
                 for (PropertyValue composed : ((ComposedValue) value).values()) {
-                    CodeUtils.addToMapOfCollections(lookuptable.get(property), composed, item, HashSet.class);
+                    CollectionUtils.addToMapOfCollections(lookuptable.get(property), composed, item, HashSet.class);
                 }
             } else {
-                CodeUtils.addToMapOfCollections(lookuptable.get(property), value, item, HashSet.class);
+                CollectionUtils.addToMapOfCollections(lookuptable.get(property), value, item, HashSet.class);
             }
         });
     }
@@ -376,7 +374,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         }
         if (!axes.containsKey(property) || !axes.get(property).containsKey(discrete)) {
             Axis axis = PropertyController.getDefault().getProperty(property).getAxis(this, discrete);
-            CodeUtils.putToMapOfHashMaps(axes, property, discrete, axis);
+            CollectionUtils.putToMapOfHashMaps(axes, property, discrete, axis);
         }
         return axes.get(property).get(discrete);
     }
@@ -492,8 +490,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                 }
             }
         }
-        CodeUtils.putToMapOfHashMaps(sortedUniqueValues, property, rules, values);
-        CodeUtils.putToMapOfHashMaps(sortedUniqueValuesIndices, property, rules, indices);
+        CollectionUtils.putToMapOfHashMaps(sortedUniqueValues, property, rules, values);
+        CollectionUtils.putToMapOfHashMaps(sortedUniqueValuesIndices, property, rules, indices);
     }
 
     /**

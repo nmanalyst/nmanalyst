@@ -3,7 +3,8 @@ package cz.visitlab.visualization.dataprovider;
 import cz.visitlab.core.events.IGenericEventListener;
 
 /**
- * The interface designed for receiving events from classes inhering from {@link IDataProvider}.
+ * The interface representing a component which is able to listen and react to events fired by an instance of
+ * {@link IDataProvider}.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

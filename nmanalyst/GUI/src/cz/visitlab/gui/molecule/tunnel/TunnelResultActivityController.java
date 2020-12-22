@@ -6,7 +6,7 @@ import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * TODO if kept
+ * A dummy controller that is doing nothing.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

@@ -1,14 +1,11 @@
 package cz.visitlab.gui.molecule.tunnel;
 
-import com.caversoft.caverapi.caver2.importexport.TXTExporter;
 import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.color.Color;
 import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
-import com.caversoft.core.utilities.file.FileUtilities;
-import com.caversoft.sites.Site;
 import com.caversoft.statistics.StatisticsFunctions;
 import com.caversoft.statistics.gui.Dialogs;
 import com.caversoft.statistics.gui.StatisticsTopComponent;
@@ -24,8 +21,6 @@ import cz.visitlab.gui.molecule.structure.StructurePanel;
 import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.RenderManager;
-import cz.caver.renderer.RenderingType;
-import cz.caver.renderer.TunnelRenderingListener;
 import cz.caver.renderer.TunnelRenderingType;
 import cz.visitlab.gui.controls.AbstractControlPanel;
 import cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules;
@@ -42,14 +37,12 @@ import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.SU
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import java.awt.Component;
 import java.io.File;
-import java.io.IOException;
 import java.text.DecimalFormat;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.*;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import lombok.NonNull;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
@@ -93,7 +86,7 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
     /**
      * Constructs a new {@link TunnelResultPanel}.
      *
-     * @param sctructure   the corresponding structure
+     * @param structure    the corresponding structure
      * @param tunnelResult the tunnel result that will be controlled by this panel
      * @param parent       the parent structure panel
      */
@@ -125,7 +118,7 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
         registerActionButton("", "Color", GUIUtils.getIcon("/resources/colors.png"), ControlsLocation.RIGHT_CONTROLLS_START, this::showColorChooser);
 
         // visualizationMenu
-        TunnelResultRenderActionMenu visualizationMenu = new TunnelResultRenderActionMenu(this);
+        TunnelRenderActionMenu visualizationMenu = new TunnelRenderActionMenu(this);
         addControls(visualizationMenu, ControlsLocation.RIGHT_CONTROLLS_START);
         visualizationMenu.setUpRenderMenuItem("Points", GUIUtils.getIcon("/resources/tunnel_points.png"), TunnelRenderingType.TUNNEL_DOTS);
         visualizationMenu.setUpRenderMenuItem("Centerline", GUIUtils.getIcon("/resources/channel_centerline.png"), TunnelRenderingType.TUNNEL_CENTERLINE);
@@ -269,6 +262,35 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * Adds a new tunnel panel for a specified tunnel.
+     *
+     * @param tunnel the tunnel for which a panel will be added
+     */
+    private void addTunnelPanel(Tunnel tunnel) {
+        TunnelPanel tp = new TunnelPanel(tunnel, this);
+        tunnelPanels.put(tunnel, tp);
+        add(tp);
+    }
+
+    /**
+     * Removes a tunnel panel for a specified tunnel.
+     *
+     * @param tunnel the tunnel for which a panel will be removed
+     */
+    public void removeTunnel(Tunnel tunnel) {
+        TunnelPanel tunnelPanel = tunnelPanels.get(tunnel);
+        //tunnelController.removeTunnelEventListener(tunnelPanel);
+        if (tunnelPanel != null) {
+            // TODO TODOTODOTODOTODOTODOTODOTODOTODOTODOTODO
+            //renderManager.removeTunnelRenderingListener(tunnelPanel);
+            remove(tunnelPanel);
+            tunnelPanels.remove(tunnel);
+            revalidate();
+            repaint();
+        }
+    }
+
     /**
      * Refreshes the 'active' state of the active tunnels.
      */
@@ -495,8 +517,15 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
     }
 
 //==============================================================================
-// NOT CLEANDED
+// Getters & Setters
 //==============================================================================
+    /**
+     * Returns a tunnel panel corresponding to a specified tunnel.
+     *
+     * @param tunel the tunnel whose panel is requested
+     *
+     * @return the panel corresponding to the specified tunnel
+     */
     public TunnelPanel getTunnelPanel(Tunnel tunnel) {
         if (tunnelPanels.containsKey(tunnel)) {
             return tunnelPanels.get(tunnel);
@@ -505,78 +534,27 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
         }
     }
 
-    public TunnelResult getTunnelResult() {
-        return controlledDataItem;
-    }
-
+    /**
+     * Returns all tunnel panels.
+     *
+     * @return the collection of tunnel panels
+     */
     public Collection<TunnelPanel> getTunnelPanels() {
         return tunnelPanels.values();
     }
 
-    public Structure getStructure() {
-        return parentStructurePanel.getStructure();
-    }
-
-    public void setTunnelResult(TunnelResult result) {
-        controlledDataItem = result;
-        for (Component c : getComponents()) {
-            if (c instanceof TunnelPanel) {
-                remove(c);
-            }
-        }
-        for (Tunnel tunnel : result.getTunnels()) {
-            addTunnelPanel(tunnel);
-        }
-        revalidate();
-        repaint();
-    }
-
-    private void addTunnelPanel(Tunnel tunnel) {
-        TunnelPanel tp = new TunnelPanel(tunnel, this);
-        tunnelPanels.put(tunnel, tp);
-        add(tp);
-    }
-
-    public void removeTunnel(Tunnel tunnel) {
-        TunnelPanel tunnelPanel = tunnelPanels.get(tunnel);
-        //tunnelController.removeTunnelEventListener(tunnelPanel);
-        if (tunnelPanel != null) {
-            // TODO TODOTODOTODOTODOTODOTODOTODOTODOTODOTODO
-            //renderManager.removeTunnelRenderingListener(tunnelPanel);
-            remove(tunnelPanel);
-            tunnelPanels.remove(tunnel);
-            revalidate();
-            repaint();
-        }
-    }
-
-    public StructurePanel getParentStructurePanel() {
-        return parentStructurePanel;
-    }
-
-    public void toggleBorderHighlight(boolean highlight) {
-        if (highlight) {
-            wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.DARK_GRAY, 1));
-        } else {
-            wrapperPanel.setBorder(BorderFactory.createLineBorder(Color.LIGHT_GRAY, 1));
-        }
-    }
-
     /**
-     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
-     * content of this method is always regenerated by the Form Editor.
+     * Returns a corresponding structure.
+     *
+     * @reutnr the structure
      */
-    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
-    private void initComponents() {
+    public Structure getStructure() {
+        return controlledDataItem.getStructure();
+    }
 
-        setBorder(javax.swing.BorderFactory.createEmptyBorder(1, 8, 1, 0));
-        setRequestFocusEnabled(false);
-        setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
-    }// </editor-fold>//GEN-END:initComponents
-
-
-    // Variables declaration - do not modify//GEN-BEGIN:variables
-    // End of variables declaration//GEN-END:variables
+//==============================================================================
+// TunnelListener
+//==============================================================================
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
         refreshTitleAndToolTip();
@@ -594,22 +572,57 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void tunnelResultAdded(TunnelEvent e) {
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void tunnelResultRemoved(TunnelEvent e) {
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void tunnelRemoved(TunnelEvent e) {
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action mapped to this event yet.
+     */
     @Override
     public void activeTunnelSetsChanged() {
     }
 
+    /**
+     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
+     * content of this method is always regenerated by the Form Editor.
+     */
+    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
+    private void initComponents() {
+
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(1, 8, 1, 0));
+        setRequestFocusEnabled(false);
+        setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
+    }// </editor-fold>//GEN-END:initComponents
+
+
+    // Variables declaration - do not modify//GEN-BEGIN:variables
+    // End of variables declaration//GEN-END:variables
 //==============================================================================
 // Deprecatd Code
 //==============================================================================

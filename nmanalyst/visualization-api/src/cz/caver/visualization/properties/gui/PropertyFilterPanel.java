@@ -1,7 +1,6 @@
 package cz.caver.visualization.properties.gui;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import java.awt.Dimension;
 import java.util.ArrayList;
@@ -20,6 +19,7 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
@@ -127,7 +127,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
         dataset.registerListener(this);
 
         properties.forEach((property) -> {
-            CodeUtils.addToMapOfHashSets(this.properties, property, dataset);
+            CollectionUtils.addToMapOfHashSets(this.properties, property, dataset);
         });
 
         update();
@@ -152,7 +152,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
         for (IPropertyID propertyID : properties) {
             GenericProperty property = PropertyController_OLD.getDefault().getProperty(propertyID);
             if (dataset.getDataItemsProperties().contains(property)) {
-                CodeUtils.addToMapOfHashSets(this.properties, property, dataset);
+                CollectionUtils.addToMapOfHashSets(this.properties, property, dataset);
             }
         }
 

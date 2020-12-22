@@ -92,7 +92,7 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      *
      * @return the converted callable instance
      */
-    private static Callable<List<Void>> toCallable(Runnable runnable) {
+    private static Callable<List<Void>> toCallable(@NonNull Runnable runnable) {
         if (runnable instanceof ListenableRunnable) {
             return (ListenableRunnable) runnable;
         } else {

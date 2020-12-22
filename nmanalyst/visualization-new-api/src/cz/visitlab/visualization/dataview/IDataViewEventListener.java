@@ -5,7 +5,8 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import java.util.Collection;
 
 /**
- * The common interface designed for receiving events from data views.
+ * The interface representing a component which is able to listen and react to events fired by an instance of
+ * {@link IDataView}.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

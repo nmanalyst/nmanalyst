@@ -173,8 +173,8 @@ public class TunnelPanel extends VisibilityControlPanel<Tunnel> implements /*Gra
         Map<Integer, Tunnel> tunnelsToRemove = new HashMap<>();
 
         if (tunnelController.getActiveDataItemsCount() > 0 && tunnelController.isActive(controlledDataItem)) {
-            if (parentTunnelResultPanel.getTunnelResult().hasAllTunnelsActive()) {
-                tunnelController.removeTunnelResult(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult());
+            if (parentTunnelResultPanel.getControlledDataItem().hasAllTunnelsActive()) {
+                tunnelController.removeTunnelResult(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getControlledDataItem());
             }
             List<Tunnel> tunnels = new ArrayList<>(tunnelController.getActiveDataItems());
 
@@ -206,7 +206,7 @@ public class TunnelPanel extends VisibilityControlPanel<Tunnel> implements /*Gra
 
         // removes all tunnels
         for (Tunnel t : tunnelsToRemove.values()) {
-            tunnelController.removeTunnel(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getTunnelResult(), t);
+            tunnelController.removeTunnel(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getControlledDataItem(), t);
         }
     }
 
@@ -524,7 +524,7 @@ public class TunnelPanel extends VisibilityControlPanel<Tunnel> implements /*Gra
                     } else if (chooser.getSelectedFile().getName().contains(".txt") || chooser.getFileFilter().equals(txtFilter)) {
                         exporter = new TXTExporter(file);
 
-                        TunnelResult result = this.parentTunnelResultPanel.getTunnelResult();
+                        TunnelResult result = this.parentTunnelResultPanel.getControlledDataItem();
 
                         ((TXTExporter) exporter).exportStatic(this.controlledDataItem, this.controlledDataItem.getStructure(), result.getIncludedItems(), result.getBindingSite().getPosition());
                     } else if (chooser.getSelectedFile().getName().contains(".stl") || chooser.getFileFilter().equals(stlFilter)) {

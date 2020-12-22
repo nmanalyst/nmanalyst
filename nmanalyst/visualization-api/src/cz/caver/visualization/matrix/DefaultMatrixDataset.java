@@ -1,6 +1,5 @@
 package cz.caver.visualization.matrix;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -14,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
 
 /**
  * The default implementation of the {@link IMatixDataset}
@@ -49,7 +49,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
             lookupTable = new HashMap<>();
         }
 
-        CodeUtils.putToMapOfHashMaps(lookupTable, getRowKey(item), getColumnKey(item), item);
+        CollectionUtils.putToMapOfHashMaps(lookupTable, getRowKey(item), getColumnKey(item), item);
         return result;
     }
 

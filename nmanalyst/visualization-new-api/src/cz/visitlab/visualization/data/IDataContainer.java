@@ -22,6 +22,9 @@ import lombok.NonNull;
  */
 public interface IDataContainer<T extends IDataItem> extends INotificationBroadcaster {
 
+//==============================================================================
+// Interface Methods
+//==============================================================================
     /**
      * Adds a data item into this container.
      *

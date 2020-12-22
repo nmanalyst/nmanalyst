@@ -5,11 +5,11 @@ import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import cz.visitlab.gui.controls.ActivatableControlPanel;
 import cz.visitlab.gui.controls.actions.ActionMenu;
 import cz.visitlab.gui.controls.actions.Activator;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
-import cz.visitlab.gui.utilities.GUIUtils;
 import java.awt.event.ActionEvent;
 import java.util.HashMap;
 import java.util.Map;
@@ -43,12 +43,15 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
      *
      * @param panel the parent control panel
      */
-    public AbstractRenderActionMenu(Icon icon, ActivatableControlPanel<?> panel) {
+    public AbstractRenderActionMenu(Icon icon, ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
         super("", "Visualization", icon, panel);
     }
 
+//==============================================================================
+// Methods
+//==============================================================================s
     /**
-     * Initialize a specified render menu item.
+     * Adds a new render menu item.
      *
      * @param text  the optional text for the menu item (can be {@code null})
      * @param icon  the optional icon for the menu item (can be {@code null})
@@ -61,7 +64,7 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
     }
 
     /**
-     * Initialize a specified render menu item.
+     * Adds a new render menu item.
      *
      * @param text      the optional text for the menu item (can be {@code null})
      * @param icon      the optional icon for the menu item (can be {@code null})
@@ -90,6 +93,18 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
                 }
             });
             renderingMenuItems.put(type, menuItem);
+        }
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Deactivates all registered rendering menu items.
+     */
+    protected void deactivateAll() {
+        for (RenderingType renderingType : renderingMenuItems.keySet()) {
+            renderingMenuItems.get(renderingType).setSelected(false);
         }
     }
 

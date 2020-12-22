@@ -3,7 +3,6 @@ package com.caversoft.structure.color;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.core.math.utilities.MathUtilities;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureHelper;

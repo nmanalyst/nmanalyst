@@ -1,9 +1,14 @@
 package cz.visitlab.gui.molecule.structure;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.caver.renderer.StructureRenderingListener;
+import cz.visitlab.core.events.IDisposableListener;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import cz.visitlab.gui.controls.ActivatableControlPanel;
 import cz.visitlab.gui.molecule.AbstractRenderActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
@@ -25,7 +30,7 @@ public class StructureRenderActionMenu extends AbstractRenderActionMenu implemen
      *
      * @param panel the parent control panel
      */
-    public StructureRenderActionMenu(ActivatableControlPanel panel) {
+    public StructureRenderActionMenu(ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
         super(GUIUtils.getIcon("/resources/visualization.png"), panel);
         renderManager.addStructureRenderingListener(this);
     }

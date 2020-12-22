@@ -46,7 +46,7 @@ public class SwitchableActionButton extends ActionButton {
      * @param panel      the parent control panel
      * @param action     the action that will be invoked when a user clicks on the label using left mouse button
      */
-    public SwitchableActionButton(String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon, @NonNull AbstractControlPanel panel, @NonNull Action action) {
+    public SwitchableActionButton(String onText, String onTooltip, Icon onIcon, String offText, String offTooltip, Icon offIcon, @NonNull AbstractControlPanel<?> panel, @NonNull Action action) {
         super(onText, onTooltip, onIcon, panel, action); // we use ON state by default but it will be updated anyway
         on = new GUIStateSettings(onText, onTooltip, onIcon);
         off = new GUIStateSettings(offText, offTooltip, offIcon);

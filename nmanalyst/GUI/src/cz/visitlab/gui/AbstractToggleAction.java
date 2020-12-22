@@ -1,6 +1,7 @@
 package cz.visitlab.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
+import com.caversoft.tunnel.controller.TunnelController;
+import cz.caver.renderer.RenderManager;
 import cz.visitlab.core.assertion.Assert;
 import java.awt.event.ActionEvent;
 import java.beans.PropertyChangeEvent;
@@ -9,6 +10,7 @@ import java.util.Objects;
 import javax.swing.Action;
 import lombok.NonNull;
 import org.openide.util.HelpCtx;
+import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
@@ -56,7 +58,7 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
         this.name = Assert.nonEmpty(name, "name");
         this.icon = Assert.nonEmpty(icon, "icon");
     }
-
+    
 //==============================================================================
 // BooleanStateAction
 //==============================================================================
@@ -75,16 +77,16 @@ public abstract class AbstractToggleAction extends BooleanStateAction implements
         TopComponent tc = WindowManager.getDefault().findTopComponent(componentName);
         Objects.requireNonNull(tc, "The top component " + componentName + " was not found. Perhaps there is a problem in a constuctor of this top component?");
 
-        if (tc instanceof AbstractTopComponent) {
-            ((AbstractTopComponent) tc).registerToggleAction(this);
+        if (tc != null) {
+            if (tc instanceof AbstractTopComponent) {
+                ((AbstractTopComponent) tc).registerToggleAction(this);
+            }
+            if (tc.isOpened()) {
+                setBooleanState(true);
+            } else {
+                setBooleanState(false);
+            }
         }
-
-        if (tc.isOpened()) {
-            setBooleanState(true);
-        } else {
-            setBooleanState(false);
-        }
-
         addPropertyChangeListener(this);
     }
 

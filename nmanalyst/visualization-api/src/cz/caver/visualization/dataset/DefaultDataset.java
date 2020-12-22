@@ -1,6 +1,5 @@
 package cz.caver.visualization.dataset;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.properties.DatasetPropertyValues;
@@ -42,6 +41,7 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 
@@ -514,7 +514,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public Map<PropertyValue_OLD, HashSet<T>> getLookupTable(GenericProperty property) {
         Map<PropertyValue_OLD, HashSet<T>> table = new LinkedHashMap<>();
         data.forEach((item) -> {
-            CodeUtils.addToMapOfHashSets(table, item.getPropertyValue(property), item);
+            CollectionUtils.addToMapOfHashSets(table, item.getPropertyValue(property), item);
         });
         return table;
     }
