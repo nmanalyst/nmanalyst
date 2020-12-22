@@ -2,6 +2,7 @@ package cz.visitlab.core.events;
 
 import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.core.collections.IdentityHashSet;
+import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -52,6 +53,17 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
                 removeListener(listener);
             });
             disposables.remove(target); // the target was removed, so there is no reason to keep the listeners around
+        }
+    }
+
+    /**
+     * Removes the listeners associated with a specified target
+     *
+     * @param targets the targets identifying what listeners will be removed
+     */
+    public void removeDisposableListeners(@NonNull Collection<? extends IDisposableListenerTarget> targets) {
+        for (IDisposableListenerTarget target : targets) {
+            removeDisposableListeners(target);
         }
     }
 

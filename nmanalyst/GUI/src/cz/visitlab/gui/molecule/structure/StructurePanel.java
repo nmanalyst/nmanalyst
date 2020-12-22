@@ -35,11 +35,13 @@ import cz.caver.renderer.*;
 import cz.caver.renderer.filter.AtomFilter;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.caver.renderer.util.CenteringUtils;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import cz.visitlab.gui.controls.VisibilityControlPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.SUB_MENU;
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
+import cz.visitlab.renderer.events.IDisposableStructureRenderingListener;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -56,7 +58,6 @@ import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
-import cz.visitlab.renderer.events.IStructureRenderingListener;
 
 /**
  * A controlledDataItem panel representing and controlling a single loaded controlledDataItem.
@@ -64,7 +65,7 @@ import cz.visitlab.renderer.events.IStructureRenderingListener;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public final class StructurePanel extends VisibilityControlPanel<Structure> implements StructureListener, IStructureRenderingListener {
+public final class StructurePanel extends VisibilityControlPanel<Structure> implements StructureListener, IDisposableStructureRenderingListener {
 
 //==============================================================================
 // Variables
@@ -109,7 +110,6 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
      * The label controlling the controlledDataItem symmetry.
      */
     protected final SwitchableActionButton symmetrySwitch;
-
     /**
      * The remove menu controlledDataItem.
      */
@@ -849,7 +849,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
     }
 
 //==============================================================================
-// StructureRenderingListener
+// IDisposableStructureRenderingListener
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -918,6 +918,11 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
         if (e.getStructure() == controlledDataItem) {
             lockSwitch.updateState(renderManager.getRenderableStructure(controlledDataItem).isLocked());
         }
+    }
+
+    @Override
+    public IDisposableListenerTarget getDisposableTarget() {
+        return this.getControlledDataItem();
     }
 
 //==============================================================================

@@ -1666,6 +1666,7 @@ public class RenderManager extends AbstractController implements StructureListen
             ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
         }
         removeDisposableListeners(e.getTunnelResult());
+        removeDisposableListeners(e.getTunnelResult().getTunnels());
         RenderingRefresher.requestRefresh();
     }
 
