@@ -8,8 +8,6 @@ import cz.visitlab.gui.controls.ActivatableControlPanel;
 import cz.visitlab.gui.molecule.AbstractRenderActionMenu;
 import cz.visitlab.gui.molecule.structure.StructureRenderActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
-import cz.visitlab.renderer.events.IDisposableTunnelRenderingListener;
-import java.util.Collection;
 import lombok.NonNull;
 
 /**
@@ -18,7 +16,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements IDisposableTunnelRenderingListener {
+public class TunnelRenderActionMenu extends AbstractRenderActionMenu {
 
 //==============================================================================
 // Constructors
@@ -30,12 +28,34 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
      */
     public TunnelRenderActionMenu(ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
         super(GUIUtils.getIcon("/resources/channel_subdivision.png"), panel);
-        renderManager.registerListener(this);
     }
 
 //==============================================================================
 // RenderActionMenu
 //==============================================================================
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected boolean isActive(RenderingType type) {
+        // Tunnel
+        if (panel.getControlledDataItem() instanceof Tunnel) {
+            return renderManager.getRenderableTunnel((Tunnel) panel.getControlledDataItem()).isRenderingStrategyActive(type);
+        }
+        // TunnelResult
+        if (panel.getControlledDataItem() instanceof TunnelResult) {
+            for (Tunnel tunnel : ((TunnelResult) panel.getControlledDataItem()).getTunnels()) {
+                if (!renderManager.getRenderableTunnel(tunnel).isRenderingStrategyActive(type)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // this should never happen
+        throw new UnsupportedOperationException("The controlled item is not supported.");
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -57,111 +77,4 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu implements 
             renderManager.deactivateTunnelRenderingType(((TunnelResult) item).getTunnels(), type);
         }
     }
-
-//==============================================================================
-// Methods
-//==============================================================================
-    /**
-     * Updates the GUI for a specified rendering type.
-     *
-     * @param tunnels    the tunnels for which this update was invoked
-     * @param type       the rendering type for which this update was invoked
-     * @param state      the value that determines if the GUI should be activated or deactivated (meaningful only for
-     *                   tunnels type)
-     * @param deactivate if {@code true} the GUI for other rendering types will be deactivated; if {@code false} only
-     *                   the GUI for the specified rendering type is updated (meaningful only for tunnels type)
-     */
-    protected void updateUI(Collection<Tunnel> tunnels, RenderingType type, boolean state, boolean deactivate) {
-        if (renderingMenuItems.containsKey(type)) {
-            // Tunnel
-            if (panel.getControlledDataItem() instanceof Tunnel) {
-                if (renderingMenuItems.containsKey(type) && tunnels.contains(panel.getControlledDataItem())) {
-                    if (deactivate) {
-                        deactivateAll();
-                    }
-                    renderingMenuItems.get(type).setSelected(state);
-                }
-            }
-            // TunnelResult
-            if (panel.getControlledDataItem() instanceof TunnelResult) {
-                boolean allActive = true;
-                for (Tunnel tunnel : ((TunnelResult) panel.getControlledDataItem()).getTunnels()) {
-                    if (!renderManager.getRenderableTunnel(tunnel).isRenderingStrategyActive(type)) {
-                        allActive = false;
-                        break;
-                    }
-                }
-                renderingMenuItems.get(type).setSelected(allActive);
-            }
-        }
-    }
-
-//==============================================================================
-// IDisposableTunnelRenderingListener
-//==============================================================================
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the UI will be updated based on the rendering types that were activated.
-     */
-    @Override
-    public void tunnelRenderingTypeActivated(Collection<Tunnel> tunnels, RenderingType type) {
-        updateUI(tunnels, type, true, false);
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the UI will be updated based on the rendering types that were deactivated.
-     */
-    @Override
-    public void tunnelRenderingTypeDeactivated(Collection<Tunnel> tunnels, RenderingType type) {
-        updateUI(tunnels, type, false, false);
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the UI will be updated based on the rendering types that were set.
-     */
-    @Override
-    public void tunnelRenderingTypeSet(Collection<Tunnel> tunnels, RenderingType type) {
-        updateUI(tunnels, type, true, true);
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void tunnelRenderingStarted() {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void tunnelRenderingFinished() {
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
-     * There is no action mapped to this event yet.
-     */
-    @Override
-    public void activeTunnelsChanged() {
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public IDisposableListenerTarget getDisposableTarget() {
-        return (IDisposableListenerTarget) panel.getControlledDataItem();
-    }
-
 }

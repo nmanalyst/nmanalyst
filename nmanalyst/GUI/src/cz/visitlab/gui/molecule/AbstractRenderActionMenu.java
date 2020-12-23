@@ -14,7 +14,9 @@ import java.awt.event.ActionEvent;
 import java.util.HashMap;
 import java.util.Map;
 import javax.swing.Icon;
-import javax.swing.JMenuItem;
+import javax.swing.JCheckBoxMenuItem;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import lombok.NonNull;
 import org.openide.util.Lookup;
 
@@ -29,7 +31,7 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
     /**
      * The map of available rendering types and related menu items.
      */
-    protected final Map<RenderingType, JMenuItem> renderingMenuItems = new HashMap<>();
+    protected final Map<RenderingType, JCheckBoxMenuItem> renderingMenuItems = new HashMap<>();
     /**
      * The instance of the render manager. Note that the listener registration is left to the child classes.
      */
@@ -45,6 +47,39 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
      */
     public AbstractRenderActionMenu(Icon icon, ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
         super("", "Visualization", icon, panel);
+
+        // Prepares the popup menu listeners that will automatically activate and deactivate the menu items.
+        getPopupMenu().addPopupMenuListener(new PopupMenuListener() {
+            /**
+             * {@inheritDoc}
+             * <p>
+             * When invoked the individual menu items are activated based on their corresponding rendering types.
+             */
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                for (RenderingType renderingType : renderingMenuItems.keySet()) {
+                    renderingMenuItems.get(renderingType).setSelected(isActive(renderingType));
+                }
+            }
+
+            /**
+             * {@inheritDoc}
+             * <p>
+             * There is no action mapped to this event yet.
+             */
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            /**
+             * {@inheritDoc}
+             * <p>
+             * There is no action mapped to this event yet.
+             */
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
     }
 
 //==============================================================================
@@ -77,7 +112,7 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
         Assert.nonEmpty(types, "types");
 
         // Registers a new menu item.
-        JMenuItem menuItem = getPopupMenu().add(CHECKBOX_MENU_ITEM, text, icon, activator);
+        JCheckBoxMenuItem menuItem = (JCheckBoxMenuItem) getPopupMenu().add(CHECKBOX_MENU_ITEM, text, icon, activator);
 
         // Registers an action that activates or deactivates the rendering types.
         for (RenderingType type : types) {
@@ -111,6 +146,11 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
 //==============================================================================
 // Abstract Methods
 //==============================================================================
+    /**
+     * Checks if a specified rendering type should be active or not.
+     */
+    protected abstract boolean isActive(@NonNull RenderingType type);
+
     /**
      * Activates a specified rendering type on a data item.
      *
