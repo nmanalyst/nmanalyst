@@ -397,7 +397,7 @@ public class StructureController extends AbstractDataController<Structure> {
         }
         addActiveStructure(strucutre);
     }
-
+    
     /**
      * Adds given structure to activeDataItems structures.
      *

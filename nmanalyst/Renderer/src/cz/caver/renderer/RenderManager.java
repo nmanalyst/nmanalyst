@@ -141,12 +141,159 @@ public class RenderManager extends AbstractController implements StructureListen
         WorkspaceListener, WorkspaceStateListener, ConfigurationListener, ColorListener {
 
 //==============================================================================
+// Variables (Controllers and Managers)
+//==============================================================================
+    private DisplayManager displayManager = Lookup.getDefault().lookup(DisplayManager.class);
+    private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
+    private SiteController siteController = Lookup.getDefault().lookup(SiteController.class);
+    private WindowTextController windowTextController = Lookup.getDefault().lookup(WindowTextController.class);
+    private SelectionController selectionController = Lookup.getDefault().lookup(SelectionController.class);
+    private DynamicsController dynamicsController = Lookup.getDefault().lookup(DynamicsController.class);
+    private SettingsController settingsController = Lookup.getDefault().lookup(SettingsController.class);
+    private GizmoController gizmoController = Lookup.getDefault().lookup(GizmoController.class);
+    private PickManager pickManager = Lookup.getDefault().lookup(PickManager.class);
+    private ClipPlaneManager clipPlaneManager = Lookup.getDefault().lookup(ClipPlaneManager.class);
+    private FogManager fogManager = Lookup.getDefault().lookup(FogManager.class);
+    private Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
+    private TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
+    private StructureColorController structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
+    private SelectionColorController selectionColorController = Lookup.getDefault().lookup(SelectionColorController.class);
+    private ScreenshotManager screenshotManager = Lookup.getDefault().lookup(ScreenshotManager.class);
+    private TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
+
+//==============================================================================
 // Variables
 //==============================================================================
     /**
      * Flag indicating, that an active structure is being rendered.
      */
-    private boolean renderingStarted;
+    private boolean renderingStarted = false;
+    /**
+     * Font used for the performance reporting.
+     */
+    private Font performanceFont = new Font(Font.MONOSPACED, Font.BOLD, 16);
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link RenderManager}. The constructor mainly registered the listeners and the default rendering
+     * strategies.
+     */
+    public RenderManager() {
+        // Registers various listeners.
+        structureController.addStructureListener(this);
+        structureController.addStructureActivityListener(this);
+        structureController.addStructureModificationListener(this);
+        selectionController.addSelectionListener(this);
+        selectionController.addSelectionChangeListener(this);
+        tunnelController.addTunnelEventListener(this);
+        siteController.addSiteListener(this);
+        dynamicsController.registerListener(this);
+        clipPlaneManager.addClipPlaneListener(this);
+        settingsController.addSettingsListener(this);
+        configuration.addConfigurationListener(this);
+        tunnelColorController.addColorListener(this);
+        structureColorController.addColorListener(this);
+        selectionColorController.addColorListener(this);
+        // Registers screenshot manager as rendering postprocessor.
+        registerPreProcessor(screenshotManager);
+        registerPostProcessor(screenshotManager);
+
+        // Sets up the camera.
+        Camera camera = displayManager.getCamera(DisplayType.DEFAULT);
+        camera.setOrtho(settingsController.isOrthographicProjectionEnabled());
+
+        // Registers the default rendering strategies.
+        registerStrategies();
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Registers the default rendering strategies.
+     */
+    protected void registerStrategies() {
+        // structure rendering strategies are registered
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_POINTS, new PointStrategy(10, .25f, false));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_POINTS_NOBONDS, new PointStrategy(10, .25f, true));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_DOTS, new DotStrategy(2, 12));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_ATRACE, new AlphaTraceStrategy(20.0f, 24));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_LINES, new NonBatchedLineStrategy(40));
+
+        int lodDistsSpheres[] = {15, 80, 140};
+        int lodDistsSpheresHQ[] = {30, 160, 280};
+        int lodDistsSticks[] = {10, 20, 50};
+        int lodDistsSticksHQ[] = {40, 80, 200};
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_VDW, new TestingSphereStrategy(2, 25, false));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_VDW_AO, new SphereAOStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 25, false));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_VDW_PATCH, new SpherePatchStrategy(2, 25, false));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_STICKS, new StickStrategy(3, 2f, 25));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_STICKS_AO, new StickAOStrategy(4, lodDistsSticks, lodDistsSticksHQ, 2f, 25));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_BSTICKS, new BallAndStickStrategy(3, 25, 3, 25));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_BSTICKS_AO, new BallAndStickAOStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 5, 4, lodDistsSticks, lodDistsSticksHQ, 5));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_BSTICKS_PATCH, new SpherePatchStrategy(2, 25, true));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_CARTOON, new CartoonStrategy(10));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_SURFACE, new TransparentLevelSetSurfaceStrategy(200, 70, 1.4f, 3, true));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_LABELS, new LabelingStrategy(new Font(Font.DIALOG, Font.PLAIN, 9)));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_CUSTOM_LABELS, new CustomLabelingStrategy(Font.DIALOG, Font.BOLD));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_SPHERE_COLLISIONS, new SphereIntersectionStrategy());
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_PORE_AXIS, new PoreAxisStrategy(8)); // new TestingSphereStrategy(4, 10, false));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_GENERAL_GIZMO, new GeneralGizmoStrategy(10));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_GIZMO, new GizmoStrategy(30, 10));
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_HIGHLIGHTED, new HighlightStrategy(2, 25, 1.05f, 0.2f));
+
+        // some test, old and probably deprecated strategies
+        // TODO probably remove in release2, used from Bioprodict and Developement only
+        renderingStrategies.put(StructureRenderingType.STRUCTURE_ATOM_COLOR, new AtomColorStrategy(2, 25, false));
+
+        // selection rendering strategies are registered
+        renderingStrategies.put(SelectionRenderingType.SELECTION_DOTS, new SelectionDotStrategy());
+        renderingStrategies.put(SelectionRenderingType.SELECTION_VDW, new SelectionSphereStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 15, false));
+        renderingStrategies.put(SelectionRenderingType.SELECTION_STICKS, new SelectionStickStrategy(4, lodDistsSticks, lodDistsSticksHQ, 2f, 15));
+        renderingStrategies.put(SelectionRenderingType.SELECTION_BSTICKS, new SelectionBallAndStickStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 15, 4, lodDistsSticks, lodDistsSticksHQ, 15));
+        renderingStrategies.put(SelectionRenderingType.SELECTION_VDW_PATCH, new SelectionSpherePatchStrategy(2, 15, false));
+        renderingStrategies.put(SelectionRenderingType.SELECTION_BSTICKS_PATCH, new SelectionSpherePatchStrategy(2, 15, true));
+        renderingStrategies.put(SelectionRenderingType.SELECTION_SURFACE, new TransparentSelectionSurfaceStrategy(200, 70, 1.0f, 3, true));
+        renderingStrategies.put(SelectionRenderingType.SELECTION_RESIDUE_LABELS, new SelectionResidueLabelingStrategy(new Font(Font.DIALOG, Font.PLAIN, 14)));
+        // tunnel rendering strategies are registered
+        renderingStrategies.put(TunnelRenderingType.TUNNEL_DOTS, new TunnelDotStrategy());
+        renderingStrategies.put(TunnelRenderingType.TUNNEL_CENTERLINE, new TunnelCenterlineStrategy(14, false));
+        renderingStrategies.put(TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE, new TunnelCenterlineStrategy(200, true)); // batchSize originally 40
+        renderingStrategies.put(TunnelRenderingType.TUNNEL_SPHERES, new TunnelSphereStrategy(2, 25, 0.2f));
+        renderingStrategies.put(TunnelRenderingType.TUNNEL_DETAILED_SURFACE, new TransparentTunnelDetailedStrategy(180, 3, true));
+        renderingStrategies.put(TunnelRenderingType.TUNNEL_HIGHLIGHT, new TunnelHighlightStrategy(2, 25));
+
+        // info text on screen
+        renderingStrategies.put(GeneralRenderingType.GENERAL_WINDOWTEXT, new WindowTextStrategy());
+        // measurement strategy
+        renderingStrategies.put(GeneralRenderingType.GENERAL_MEASUREMENT, new MeasurementsStrategy(new Font(Font.DIALOG, Font.BOLD, 11), this));
+
+        /* No longer used strategies */
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_BINDING_SITE, new BindingSiteStrategy(3.0f));
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_POINTS, new SphereIntersectionStrategy());
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_DOTS, new TriangulationStrategy());
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_VALENCES, new ValencesStrategy(24));
+        //renderingStrategies.put(TunnelRenderingType.TUNNEL_POINTS, new TunnelSimpleMeshStrategy(6, 2, 1, 2, false));
+        //renderingStrategies.put(TunnelRenderingType.TUNNEL_SURFACE, new TunnelSimpleMeshStrategy(6, 2, 1, 2, true));
+        //renderingStrategies.put(TunnelRenderingType.TUNNEL_REDUCED_SURFACE, new TunnelSurfaceStrategy(180, 4, 2f, true));
+        //renderingStrategies.put(TunnelRenderingType.TUNNEL_SUBDIVISION_SURFACE, new TunnelSubdivisionStrategy(3, 2));
+        //renderingStrategies.put(ChannelRenderingType.TUNNEL_REDUCED_SURFACE, new ChannelReducedSurfaceStrategy(2.0f, 0.4f, 4));
+        //renderingStrategies.put(ChannelRenderingType.TUNNEL_SURFACE, new TunnelSurfaceStrategy(120, 4, 2f));
+        //renderingStrategies.put(TunnelRenderingType.TUNNEL_TEST_SPHERES, new DynamicChannelSphereTestStrategy(2, 25));
+        //renderingStrategies.put(TunnelRenderingType.TUNNEL_TEST_SPHERES, new DynamicChannelSphereTestStrategy(2, 25));
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_CAVITIES, new LevelSetSurfaceStrategy(200, 70, 1.0f, 3, false));
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_MEASUREMENT, new MeasurementStrategy(12));
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_VOLUME_TEXTURE, new Volume3DTextureStrategy());
+        //renderingStrategies.put(SelectionRenderingType.SELECTION_BOUNDING_BOX, new SelectionBoundingBoxStrategy());
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_BINDING_SITE_VOLUME, new BindingSiteVolumeStrategy(2, 25));
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_BINDING_SITE_SURFACE, new BindingSiteSurfaceStrategy(20, 3, 1.0f));
+        //renderingStrategies.put(SelectionRenderingType.SELECTION_LABELS, new SelectionLabelingStrategy(new Font(Font.DIALOG, Font.PLAIN, 9)));
+        //renderingStrategies.put(StructureRenderingType.STRUCTURE_CAVITIES, new CavitySphereStrategy(0.001f, 2, 25));
+        //customLabelingStrategy = new CustomLabelingStrategy(Font.DIALOG, Font.PLAIN);
+        emptyStructureRenderingStrategy = new EmptyStructureRenderingStrategy();
+    }
 
 //==============================================================================
 // Methods (Structure)
@@ -381,32 +528,71 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
 //==============================================================================
+// TunnelListener
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked selected tunnels will be highlighted and multiple events for updating GUI will be fired.
+     */
+    @Override
+    public void activeTunnelsChanged(TunnelEvent e) {
+        try {
+
+            // Highlights selected tunnels.
+            if (settingsController.isChannelSelectionHighlightEnabled()) {
+                for (Tunnel tunnel : renderableTunnels.keySet()) {
+                    if (tunnelController.isActive(tunnel)) {
+                        getRenderableTunnel(tunnel).addRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS, getTunnelRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS));
+                    } else {
+                        getRenderableTunnel(tunnel).removeRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS);
+                    }
+                }
+            }
+
+            // Fires events that will essentially update GUI.
+            ITunnelRenderingListener.fireActiveTunnelsChangedEvent(this);
+            if (tunnelController.hasActiveTunnels()) {
+                ITunnelRenderingListener.fireTunnelRenderingStartedEvent(this);
+                if (e.getTunnel() != null) {
+                    // tunnels's renderable types are activated
+                    for (RenderingType rt : getRenderableTunnel(e.getTunnel()).getRenderingTypes()) {
+                        ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(e.getTunnel()), rt);
+                    }
+                } else {
+                    if (e.getTunnelResult() != null) {
+                        // tunnel result's first tunnel's renredable types are activated
+                        for (Tunnel t : e.getTunnelResult().getTunnels()) {
+                            for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
+                                ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(t), renderingType);
+                            }
+                        }
+                    } else {
+                        // first found active tunnel's renderable types are activated
+                        for (Tunnel t : tunnelController.getActiveDataItems()) {
+                            for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
+                                ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(t), renderingType);
+                            }
+                        }
+                    }
+                }
+            } else {
+                ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
+            }
+            RenderingRefresher.requestRefresh();
+        } catch (Exception ex) {
+            log.error(ex);
+        }
+    }
+
+//==============================================================================
 // NOT CLEANED
 //==============================================================================
     /**
      * Log.
      */
     private Log log = new Log(RenderManager.class);
-    /**
-     * Controllers and managers.
-     */
-    private DisplayManager displayManager;
-    private StructureController structureController;
-    private SiteController siteController = Lookup.getDefault().lookup(SiteController.class);
-    private WindowTextController windowTextController = Lookup.getDefault().lookup(WindowTextController.class);
-    private TunnelController tunnelController;
-    private SelectionController selectionController;
-    private DynamicsController dynamicsController;
-    private SettingsController settingsController;
-    private GizmoController gizmoController;
-    private PickManager pickManager;
-    private ClipPlaneManager clipPlaneManager = Lookup.getDefault().lookup(ClipPlaneManager.class);
-    private FogManager fogManager;
-    private Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
-    private TunnelColorController tunnelColorController;
-    private StructureColorController structureColorController;
-    private SelectionColorController selectionColorController;
-    private ScreenshotManager screenshotManager;
+
     /**
      * Rendering pipelines.
      */
@@ -430,12 +616,12 @@ public class RenderManager extends AbstractController implements StructureListen
      * Registered rendering event listeners.
      */
     //private Set<IStructureRenderingListener> structureRenderingListeners;
-    private Set<SelectionRenderingListener> selectionRenderingListeners;
+    private Set<SelectionRenderingListener> selectionRenderingListeners = new HashSet<>();
     //private Set<ITunnelRenderingListener> tunnelRenderingListeners;
     /**
      * Rendering strategies.
      */
-    private Map<RenderingType, RenderingStrategy> renderingStrategies;
+    private Map<RenderingType, RenderingStrategy> renderingStrategies = new HashMap<>();
     // For jogamp bug workaround
     private EmptyStructureRenderingStrategy emptyStructureRenderingStrategy;
 //    // Custom labels - can label even arbitrary point in space
@@ -444,9 +630,9 @@ public class RenderManager extends AbstractController implements StructureListen
      * Renderables. Can become out sync when something depending on the renderable is removed and the manager is asked
      * to refresh the image.
      */
-    private Map<Structure, RenderableStructure> renderableStructures;
-    private Map<Tunnel, RenderableTunnel> renderableTunnels;
-    private Set<Renderable> renderables2d;
+    private Map<Structure, RenderableStructure> renderableStructures = new LinkedHashMap<>();
+    private Map<Tunnel, RenderableTunnel> renderableTunnels = new LinkedHashMap<>();
+    private Set<Renderable> renderables2d = new LinkedHashSet<>();
     /**
      * Pre processors.
      */
@@ -468,10 +654,7 @@ public class RenderManager extends AbstractController implements StructureListen
      * Axes renderer.
      */
     private AxesRenderer axesRenderer = new AxesRenderer();
-    /**
-     * Font used for performance reporting.
-     */
-    private Font performanceFont;
+
     /**
      * For rendering axis labels
      */
@@ -502,140 +685,6 @@ public class RenderManager extends AbstractController implements StructureListen
      * Debug properties.
      */
     private boolean debugRenderWireframe = false;
-
-    public RenderManager() {
-        displayManager = Lookup.getDefault().lookup(DisplayManager.class);
-        structureController = Lookup.getDefault().lookup(StructureController.class);
-        selectionController = Lookup.getDefault().lookup(SelectionController.class);
-        tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-        dynamicsController = Lookup.getDefault().lookup(DynamicsController.class);
-        pickManager = Lookup.getDefault().lookup(PickManager.class);
-        settingsController = Lookup.getDefault().lookup(SettingsController.class);
-        fogManager = Lookup.getDefault().lookup(FogManager.class);
-        gizmoController = Lookup.getDefault().lookup(GizmoController.class);
-        tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
-        structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
-        selectionColorController = Lookup.getDefault().lookup(SelectionColorController.class);
-        screenshotManager = Lookup.getDefault().lookup(ScreenshotManager.class);
-
-        init();
-
-        Camera camera = displayManager.getCamera(DisplayType.DEFAULT);
-        camera.setOrtho(settingsController.isOrthographicProjectionEnabled());
-
-        selectionRenderingListeners = new HashSet<>();
-        //tunnelRenderingListeners = new HashSet<>();
-
-        renderingStrategies = new HashMap<>();
-
-        renderableStructures = new LinkedHashMap<>();
-        renderableTunnels = new LinkedHashMap<>();
-        renderables2d = new LinkedHashSet<>();
-
-        // structure rendering strategies are registered
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_POINTS, new PointStrategy(10, .25f, false));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_POINTS_NOBONDS, new PointStrategy(10, .25f, true));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_DOTS, new DotStrategy(2, 12));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_ATRACE, new AlphaTraceStrategy(20.0f, 24));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_LINES, new NonBatchedLineStrategy(40));
-
-        int lodDistsSpheres[] = {15, 80, 140};
-        int lodDistsSpheresHQ[] = {30, 160, 280};
-        int lodDistsSticks[] = {10, 20, 50};
-        int lodDistsSticksHQ[] = {40, 80, 200};
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_VDW, new TestingSphereStrategy(2, 25, false));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_VDW_AO, new SphereAOStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 25, false));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_VDW_PATCH, new SpherePatchStrategy(2, 25, false));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_STICKS, new StickStrategy(3, 2f, 25));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_STICKS_AO, new StickAOStrategy(4, lodDistsSticks, lodDistsSticksHQ, 2f, 25));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_BSTICKS, new BallAndStickStrategy(3, 25, 3, 25));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_BSTICKS_AO, new BallAndStickAOStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 5, 4, lodDistsSticks, lodDistsSticksHQ, 5));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_BSTICKS_PATCH, new SpherePatchStrategy(2, 25, true));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_CARTOON, new CartoonStrategy(10));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_SURFACE, new TransparentLevelSetSurfaceStrategy(200, 70, 1.4f, 3, true));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_LABELS, new LabelingStrategy(new Font(Font.DIALOG, Font.PLAIN, 9)));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_CUSTOM_LABELS, new CustomLabelingStrategy(Font.DIALOG, Font.BOLD));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_SPHERE_COLLISIONS, new SphereIntersectionStrategy());
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_PORE_AXIS, new PoreAxisStrategy(8)); // new TestingSphereStrategy(4, 10, false));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_GENERAL_GIZMO, new GeneralGizmoStrategy(10));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_GIZMO, new GizmoStrategy(30, 10));
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_HIGHLIGHTED, new HighlightStrategy(2, 25, 1.05f, 0.2f));
-
-        // some test, old and probably deprecated strategies
-        // TODO probably remove in release2, used from Bioprodict and Developement only
-        renderingStrategies.put(StructureRenderingType.STRUCTURE_ATOM_COLOR, new AtomColorStrategy(2, 25, false));
-
-        // selection rendering strategies are registered
-        renderingStrategies.put(SelectionRenderingType.SELECTION_DOTS, new SelectionDotStrategy());
-        renderingStrategies.put(SelectionRenderingType.SELECTION_VDW, new SelectionSphereStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 15, false));
-        renderingStrategies.put(SelectionRenderingType.SELECTION_STICKS, new SelectionStickStrategy(4, lodDistsSticks, lodDistsSticksHQ, 2f, 15));
-        renderingStrategies.put(SelectionRenderingType.SELECTION_BSTICKS, new SelectionBallAndStickStrategy(4, lodDistsSpheres, lodDistsSpheresHQ, 15, 4, lodDistsSticks, lodDistsSticksHQ, 15));
-        renderingStrategies.put(SelectionRenderingType.SELECTION_VDW_PATCH, new SelectionSpherePatchStrategy(2, 15, false));
-        renderingStrategies.put(SelectionRenderingType.SELECTION_BSTICKS_PATCH, new SelectionSpherePatchStrategy(2, 15, true));
-        renderingStrategies.put(SelectionRenderingType.SELECTION_SURFACE, new TransparentSelectionSurfaceStrategy(200, 70, 1.0f, 3, true));
-        renderingStrategies.put(SelectionRenderingType.SELECTION_RESIDUE_LABELS, new SelectionResidueLabelingStrategy(new Font(Font.DIALOG, Font.PLAIN, 14)));
-        // tunnel rendering strategies are registered
-        renderingStrategies.put(TunnelRenderingType.TUNNEL_DOTS, new TunnelDotStrategy());
-        renderingStrategies.put(TunnelRenderingType.TUNNEL_CENTERLINE, new TunnelCenterlineStrategy(14, false));
-        renderingStrategies.put(TunnelRenderingType.TUNNEL_CLUSTER_CENTERLINE, new TunnelCenterlineStrategy(200, true)); // batchSize originally 40
-        renderingStrategies.put(TunnelRenderingType.TUNNEL_SPHERES, new TunnelSphereStrategy(2, 25, 0.2f));
-        renderingStrategies.put(TunnelRenderingType.TUNNEL_DETAILED_SURFACE, new TransparentTunnelDetailedStrategy(180, 3, true));
-        renderingStrategies.put(TunnelRenderingType.TUNNEL_HIGHLIGHT, new TunnelHighlightStrategy(2, 25));
-
-        // info text on screen
-        renderingStrategies.put(GeneralRenderingType.GENERAL_WINDOWTEXT, new WindowTextStrategy());
-        // measurement strategy
-        renderingStrategies.put(GeneralRenderingType.GENERAL_MEASUREMENT, new MeasurementsStrategy(new Font(Font.DIALOG, Font.BOLD, 11), this));
-
-        /* No longer used strategies */
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_BINDING_SITE, new BindingSiteStrategy(3.0f));
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_POINTS, new SphereIntersectionStrategy());
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_DOTS, new TriangulationStrategy());
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_VALENCES, new ValencesStrategy(24));
-        //renderingStrategies.put(TunnelRenderingType.TUNNEL_POINTS, new TunnelSimpleMeshStrategy(6, 2, 1, 2, false));
-        //renderingStrategies.put(TunnelRenderingType.TUNNEL_SURFACE, new TunnelSimpleMeshStrategy(6, 2, 1, 2, true));
-        //renderingStrategies.put(TunnelRenderingType.TUNNEL_REDUCED_SURFACE, new TunnelSurfaceStrategy(180, 4, 2f, true));
-        //renderingStrategies.put(TunnelRenderingType.TUNNEL_SUBDIVISION_SURFACE, new TunnelSubdivisionStrategy(3, 2));
-        //renderingStrategies.put(ChannelRenderingType.TUNNEL_REDUCED_SURFACE, new ChannelReducedSurfaceStrategy(2.0f, 0.4f, 4));
-        //renderingStrategies.put(ChannelRenderingType.TUNNEL_SURFACE, new TunnelSurfaceStrategy(120, 4, 2f));
-        //renderingStrategies.put(TunnelRenderingType.TUNNEL_TEST_SPHERES, new DynamicChannelSphereTestStrategy(2, 25));
-        //renderingStrategies.put(TunnelRenderingType.TUNNEL_TEST_SPHERES, new DynamicChannelSphereTestStrategy(2, 25));
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_CAVITIES, new LevelSetSurfaceStrategy(200, 70, 1.0f, 3, false));
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_MEASUREMENT, new MeasurementStrategy(12));
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_VOLUME_TEXTURE, new Volume3DTextureStrategy());
-        //renderingStrategies.put(SelectionRenderingType.SELECTION_BOUNDING_BOX, new SelectionBoundingBoxStrategy());
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_BINDING_SITE_VOLUME, new BindingSiteVolumeStrategy(2, 25));
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_BINDING_SITE_SURFACE, new BindingSiteSurfaceStrategy(20, 3, 1.0f));
-        //renderingStrategies.put(SelectionRenderingType.SELECTION_LABELS, new SelectionLabelingStrategy(new Font(Font.DIALOG, Font.PLAIN, 9)));
-        //renderingStrategies.put(StructureRenderingType.STRUCTURE_CAVITIES, new CavitySphereStrategy(0.001f, 2, 25));
-        //customLabelingStrategy = new CustomLabelingStrategy(Font.DIALOG, Font.PLAIN);
-        emptyStructureRenderingStrategy = new EmptyStructureRenderingStrategy();
-
-        renderingStarted = false;
-
-        performanceFont = new Font(Font.MONOSPACED, Font.BOLD, 16);
-    }
-
-    private void init() {
-        structureController.addStructureListener(this);
-        structureController.addStructureActivityListener(this);
-        structureController.addStructureModificationListener(this);
-        selectionController.addSelectionListener(this);
-        selectionController.addSelectionChangeListener(this);
-        tunnelController.addTunnelEventListener(this);
-        siteController.addSiteListener(this);
-        dynamicsController.registerListener(this);
-        clipPlaneManager.addClipPlaneListener(this);
-        settingsController.addSettingsListener(this);
-        configuration.addConfigurationListener(this);
-        tunnelColorController.addColorListener(this);
-        structureColorController.addColorListener(this);
-        selectionColorController.addColorListener(this);
-
-        // register screenshot manager as rendering postprocessor
-        registerPreProcessor(screenshotManager);
-        registerPostProcessor(screenshotManager);
-    }
 
     public void registerRenderingStrategy(RenderingType type, AbstractRenderingStrategy strategy) {
         if (renderingStrategies.containsKey(type)) {
@@ -732,7 +781,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Returns channel rendering strategy corresponding to given channel rendering type.
+     * Returns tunnel rendering strategy corresponding to given tunnel rendering type.
      *
      * @param type
      *
@@ -777,11 +826,11 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Returns renderable channel corresponding to given channel id.
+     * Returns renderable tunnel corresponding to given tunnel id.
      *
      * @param tunnel
      *
-     * @return renderable channel
+     * @return renderable tunnel
      */
     public RenderableTunnel getRenderableTunnel(Tunnel tunnel) {
         return renderableTunnels.get(tunnel);
@@ -887,7 +936,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Adds renderable channel.
+     * Adds renderable tunnel.
      *
      * @param structure
      * @param tunnel
@@ -902,7 +951,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Removes renderable channel.
+     * Removes renderable tunnel.
      *
      * @param structure
      * @param tunnel
@@ -917,7 +966,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Removes renderable channels present in given channel set.
+     * Removes renderable tunnels present in given tunnel set.
      *
      * @param structure
      * @param result
@@ -967,7 +1016,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
 //    /**
-//     * Activates given rendering type for all channels belonging to given
+//     * Activates given rendering type for all tunnels belonging to given
 //     * structure.
 //     *
 //     * @param structure given structure
@@ -1027,7 +1076,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
 //    /**
-//     * Deactivates given rendering type for all channels belonging to given
+//     * Deactivates given rendering type for all tunnels belonging to given
 //     * structure.
 //     *
 //     * @param structure given structure
@@ -1109,7 +1158,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Sets given renderable channel given visibility flag.
+     * Sets given renderable tunnel given visibility flag.
      *
      * @param tunnel
      * @param visible
@@ -1124,13 +1173,13 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Sets given renderable channel set given visibility flag.
+     * Sets given renderable tunnel set given visibility flag.
      *
-     * @param channelSet
+     * @param tunnelResult
      * @param visible
      */
-    public void setRenderableTunnelResultVisible(TunnelResult channelSet, boolean visible) {
-        for (Tunnel tunnel : channelSet.getTunnels()) {
+    public void setRenderableTunnelResultVisible(TunnelResult tunnelResult, boolean visible) {
+        for (Tunnel tunnel : tunnelResult.getTunnels()) {
             getRenderableTunnel(tunnel).setVisible(visible);
             //setRenderableTunnelVisible(tunnel, visible);
         }
@@ -1670,54 +1719,6 @@ public class RenderManager extends AbstractController implements StructureListen
         RenderingRefresher.requestRefresh();
     }
 
-    @Override
-    public void activeTunnelsChanged(TunnelEvent e) {
-        try {
-            ITunnelRenderingListener.fireActiveTunnelsChangedEvent(this);
-            if (tunnelController.hasActiveTunnels()) {
-                ITunnelRenderingListener.fireTunnelRenderingStartedEvent(this);
-                // if structure wasn't removed
-                if (e.getTunnel() != null) {
-                    // channel's renderable types are activated
-                    for (RenderingType rt : getRenderableTunnel(e.getTunnel()).getRenderingTypes()) {
-                        ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(e.getTunnel()), rt);
-                    }
-                } else {
-                    if (e.getTunnelResult() != null) {
-                        // channelset's first channel's renredable types are activated
-                        for (Tunnel t : e.getTunnelResult().getTunnels()) {
-                            for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
-                                ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(t), renderingType);
-                            }
-                        }
-                    } else {
-                        // first found active channel's renderable types are activated
-                        for (Tunnel t : tunnelController.getActiveDataItems()) {
-                            for (RenderingType renderingType : getRenderableTunnel(t).getRenderingTypes()) {
-                                ITunnelRenderingListener.fireTunnelRenderingTypeActivatedEvent(this, Arrays.asList(t), renderingType);
-                            }
-                        }
-                    }
-                }
-            } else {
-                ITunnelRenderingListener.fireTunnelRenderingFinishedEvent(this);
-            }
-            // selected channels highlight
-            if (settingsController.isChannelSelectionHighlightEnabled()) {
-                for (Tunnel tunnel : renderableTunnels.keySet()) {
-                    if (tunnelController.isActive(tunnel)) {
-                        getRenderableTunnel(tunnel).addRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS, getTunnelRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS));
-                    } else {
-                        getRenderableTunnel(tunnel).removeRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS);
-                    }
-                }
-            }
-            RenderingRefresher.requestRefresh();
-        } catch (Exception ex) {
-            log.error(ex);
-        }
-    }
-
     // TODO move from RenderManager
     @Override
     public void siteAdded(Site site) {
@@ -1787,7 +1788,7 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Helper method. Adds renderable channel state listener to a renderable structure
+     * Helper method. Adds renderable tunnel state listener to a renderable structure
      *
      * @param tunnel
      * @param listener
@@ -1848,14 +1849,14 @@ public class RenderManager extends AbstractController implements StructureListen
         }
 
         if (settingsController.isChannelSelectionHighlightEnabled()) {
-            for (Tunnel channel : renderableTunnels.keySet()) {
-                if (tunnelController.isActive(channel)) {
-                    getRenderableTunnel(channel).addRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS, getTunnelRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS));
+            for (Tunnel tunnel : renderableTunnels.keySet()) {
+                if (tunnelController.isActive(tunnel)) {
+                    getRenderableTunnel(tunnel).addRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS, getTunnelRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS));
                 }
             }
         } else {
-            for (RenderableTunnel channel : renderableTunnels.values()) {
-                channel.removeRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS);
+            for (RenderableTunnel tunnel : renderableTunnels.values()) {
+                tunnel.removeRenderingStrategy(TunnelRenderingType.TUNNEL_DOTS);
             }
         }
 
@@ -1971,7 +1972,7 @@ public class RenderManager extends AbstractController implements StructureListen
         renderings.tunnelRenderings = new HashMap<>();
         for (RenderableTunnel rt : renderableTunnels.values()) {
             StorableTunnelRendering tunnelRendering = new StorableTunnelRendering();
-            tunnelRendering.channelRenderingTypes = new HashSet<>(rt.getRenderingTypes());
+            tunnelRendering.tunnelRenderingTypes = new HashSet<>(rt.getRenderingTypes());
             tunnelRendering.visible = rt.isVisible();
             tunnelRendering.surfaceOpacity = rt.getSurfaceOpacity();
             // get storable tunnel from the save context previously saved by TunnelController
@@ -2053,7 +2054,7 @@ public class RenderManager extends AbstractController implements StructureListen
                 StorableTunnelRendering str = rendering.getValue();
 
                 renderable.setSurfaceOpacity(str.surfaceOpacity);
-                for (RenderingType type : str.channelRenderingTypes) {
+                for (RenderingType type : str.tunnelRenderingTypes) {
                     activateTunnelRenderingType(tunnel, type);
                 }
 

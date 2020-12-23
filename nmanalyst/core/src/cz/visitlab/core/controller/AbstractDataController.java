@@ -20,7 +20,7 @@ public class AbstractDataController<T> extends AbstractController {
     protected final HashSet<T> activeDataItems = new HashSet<>();
 
 //==============================================================================
-// Constructors
+// Methods
 //==============================================================================
     /**
      * Returns a set of currently active data items.
