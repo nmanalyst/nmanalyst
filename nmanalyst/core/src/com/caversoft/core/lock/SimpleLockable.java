@@ -2,7 +2,7 @@ package com.caversoft.core.lock;
 
 /**
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public abstract class SimpleLockable implements Lockable {

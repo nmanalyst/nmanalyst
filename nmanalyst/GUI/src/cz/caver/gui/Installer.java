@@ -24,7 +24,7 @@ import org.openide.windows.WindowManager;
 /**
  * GUI module installer.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Ondřej Strnad <author07@nmanalyst.invalid>
  */
 public class Installer extends ModuleInstall {

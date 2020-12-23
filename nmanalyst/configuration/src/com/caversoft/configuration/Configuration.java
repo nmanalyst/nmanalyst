@@ -35,7 +35,7 @@ import org.openide.util.lookup.ServiceProvider;
  * directory and stores it at program exit. It is possible to register multiple
  * listeners which are updated when some settings changes.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Jiří Novotný <author20@nmanalyst.invalid>
  */
 @ServiceProvider(service = Configuration.class)

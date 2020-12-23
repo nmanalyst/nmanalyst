@@ -18,7 +18,7 @@ import org.openide.util.NbPreferences;
  *   <li>Copies user guide to {@code {$CAVER_HOME}/user_guide} directory.</li>
  * </ul>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Katarína Furmanová <author03@nmanalyst.invalid>
  */
 public class Installer extends ModuleInstall {

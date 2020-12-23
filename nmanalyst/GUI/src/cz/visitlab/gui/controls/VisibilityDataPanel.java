@@ -6,14 +6,14 @@ import javax.swing.ImageIcon;
 import lombok.NonNull;
 
 /**
- * An extension of {@link ActivatableControlPanel} panel providing the common functionality allowing to change the
+ * An extension of {@link ActivatableDataPanel} panel providing the common functionality allowing to change the
  * visibility of the controlled data.
  *
  * @param <T> the type of the data item that can be controlled by this panel
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<T> {
+public abstract class VisibilityDataPanel<T> extends ActivatableDataPanel<T> {
 
 //==============================================================================
 // Variables (UI)
@@ -27,7 +27,7 @@ public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link VisibilityControlPanel} with specified settings.
+     * Constructs a new {@link VisibilityDataPanel} with specified settings.
      *
      * @param item                the data item controlled by this panel
      * @param controller          the controller that will be used to control the data activity
@@ -36,7 +36,7 @@ public abstract class VisibilityControlPanel<T> extends ActivatableControlPanel<
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public VisibilityControlPanel(@NonNull T item,@NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public VisibilityDataPanel(@NonNull T item,@NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
 
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));

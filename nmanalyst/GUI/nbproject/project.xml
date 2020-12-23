@@ -329,6 +329,7 @@
                 <package>cz.caver.gui.structure</package>
                 <package>cz.caver.gui.tunnel</package>
                 <package>cz.visitlab.gui</package>
+                <package>cz.visitlab.gui.controls</package>
                 <package>cz.visitlab.gui.molecule.structure</package>
                 <package>cz.visitlab.gui.molecule.tunnel</package>
             </public-packages>

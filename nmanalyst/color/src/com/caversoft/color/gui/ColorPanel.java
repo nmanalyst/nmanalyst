@@ -7,8 +7,8 @@ import com.caversoft.color.ColorController;
 /**
  * Panel representing a color of an indexed element.
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Henrich Lauko
  */
 public final class ColorPanel extends javax.swing.JPanel implements ColorableComponent {

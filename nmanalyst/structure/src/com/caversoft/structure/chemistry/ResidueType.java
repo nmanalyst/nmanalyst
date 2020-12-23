@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * Representation of a single known type of a residue. This class is immutable.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class ResidueType extends ChemistryDataType implements Comparable<ResidueType> {

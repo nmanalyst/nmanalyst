@@ -5,7 +5,7 @@ import java.util.Comparator;
 /**
  * Compares coloring strategies by name for sorting.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class ColoringStrategyComparator implements Comparator<ColoringStrategy> {
 

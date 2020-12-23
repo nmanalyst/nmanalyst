@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 /**
  * Strategy for coloring of tunnel surface by colors of sourrounding atoms.
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class TunnelStructureColoringStrategy extends BasicSurfaceColoringStrategy<Tunnel>
         implements TunnelSurfaceColoringStrategy {

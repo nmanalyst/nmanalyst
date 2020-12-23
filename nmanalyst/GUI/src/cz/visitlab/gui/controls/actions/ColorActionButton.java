@@ -7,7 +7,7 @@ import com.caversoft.color.Colorable;
 import com.caversoft.color.ColoringGlobalType;
 import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
-import cz.visitlab.gui.controls.AbstractControlPanel;
+import cz.visitlab.gui.controls.AbstractDataPanel;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.NonNull;
@@ -45,7 +45,7 @@ public class ColorActionButton extends ActionButton implements ColorListener, Co
      * @param supplier   the color supplier that can be used to customize how the color is computed
      * @param consumer   the color consumer that can be used to customize how the selected color is applied
      */
-    public ColorActionButton(String text, String tooltip, @NonNull AbstractControlPanel<?> panel, @NonNull ColorController controller, @NonNull Supplier<Color> supplier, @NonNull Consumer<Color> consumer) {
+    public ColorActionButton(String text, String tooltip, @NonNull AbstractDataPanel<?> panel, @NonNull ColorController controller, @NonNull Supplier<Color> supplier, @NonNull Consumer<Color> consumer) {
         super("", tooltip, null, panel);
 
         controller.addColorListener(this);

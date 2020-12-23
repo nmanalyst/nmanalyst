@@ -1,4 +1,4 @@
-package com.caversoft.structure.algorithm;
+package cz.visitlab.structure.algorihtm;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.Chemistry;
@@ -9,31 +9,40 @@ import com.caversoft.structure.primary.Residue;
 import java.util.ArrayList;
 import java.util.List;
 import javax.vecmath.Vector3f;
+import lombok.NonNull;
 
 /**
- * Algorithm for geometrical computation of bonds bonds among structure's atoms
- * using covalent radii.
+ * The utility class providing means for geometrical computation of bonds between atoms using covalent radii.
  * <p>
- * TODO employ amino acid topology information first
+ * TODO: employ amino acid topology information first
  *
- * @author Barbora Kozlíková <author25@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class BondComputation {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
-     * Constants for the test of bond lenght (not precise number).
+     * The lower bound for the test of bond length (not a precise number).
      */
     private static final float TOLERANCE_MIN = 0.4f;
+    /**
+     * The upper bound for the test of bond length (not a precise number).
+     */
     private static final float TOLERANCE_MAX = 0.56f;
 
-    //TODO parametr Structure
+//==============================================================================
+// Static Methods
+//==============================================================================
     /**
-     * Computes bonds inside given structure.
+     * Computes bonds inside a specified structure using the distance between atoms.
      *
-     * @param structure structure for bond computation
+     * @param structure the structure for which the bonds will be computed
      */
-    public static void computeBonds(Structure structure) {
+    public static void computeBonds(@NonNull Structure structure) {
         for (Chain chain : structure.getChains()) {
             chain.clearBonds();
             // first bonds inside residues are computed, than between the residues
@@ -47,12 +56,11 @@ public class BondComputation {
     }
 
     /**
-     * Computes bonds between atoms in given residue and stores them in given
-     * chain (molecule). The main criterion is the distance between atoms.
+     * Computes bonds inside a specified residue using the distance between atoms.
      *
-     * @param residue residue on which the bonds are going to be computed
+     * @param residue the residue for which the bonds will be computed
      */
-    private static void computeBondsInsideResidue(Residue residue) {
+    public static void computeBondsInsideResidue(Residue residue) {
         Chain chain = residue.getChain();
         Atom firstAtom, secondAtom;
         Vector3f posFirst, posSecond;
@@ -85,10 +93,12 @@ public class BondComputation {
     }
 
     /**
-     * Computes bonds between residues in protein chain (molecule). We suppose
-     * that two non-consecutive residues cannot be connected.
+     * Computes bonds between residues in protein chain. We suppose that two non-consecutive residues cannot be
+     * connected.
+     *
+     * @param chain the chain for which the bonds will be computed
      */
-    private static void computeBondsBetweenProteinResidues(Chain chain) {
+    public static void computeBondsBetweenProteinResidues(Chain chain) {
         // residues for computation are prepared (ligands and waters are excluded)
         List<Residue> residues = new ArrayList<>();
         for (Residue residue : chain.getResidues()) {
@@ -127,8 +137,10 @@ public class BondComputation {
     }
 
     /**
-     * Computes bonds between residues in nucleic acid. We suppose that two
-     * non-consecutive residues cannot be connected.
+     * Computes bonds between residues in nucleic acid. We suppose that two non-consecutive residues cannot be
+     * connected.
+     *
+     * @param chain the chain (nucleic acid) for which the bonds will be computed
      */
     private static void computeBondsBetweenNucleicAcidResidues(Chain chain) {
         List<Residue> residues = new ArrayList<>();
@@ -170,9 +182,9 @@ public class BondComputation {
     }
 
     /**
-     * Determines arity of bonds in given chain.
+     * Determines arity of bonds in a specified chain.
      *
-     * @param chain chain for bond arity determination
+     * @param chain the chain for which the bond arity will be determined
      */
     private static void determineBondsArity(Chain chain) {
         int residueId;
@@ -200,5 +212,5 @@ public class BondComputation {
             }
         }
     }
-    
+
 }

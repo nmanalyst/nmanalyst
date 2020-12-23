@@ -15,7 +15,7 @@ import javax.vecmath.Vector3f;
  * designing an algorithm which processes atom positions.
  * 
  * @author Andrej Kuročenko <author13@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Ondřej Strnad <author07@nmanalyst.invalid>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */

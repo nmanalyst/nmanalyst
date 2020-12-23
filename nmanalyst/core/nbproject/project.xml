@@ -162,6 +162,7 @@
                 <package>cz.visitlab.core.function</package>
                 <package>cz.visitlab.core.math</package>
                 <package>cz.visitlab.core.math.geometry</package>
+                <package>cz.visitlab.core.util</package>
                 <package>javax.help</package>
                 <package>javax.vecmath</package>
                 <package>javax.xml.bind</package>

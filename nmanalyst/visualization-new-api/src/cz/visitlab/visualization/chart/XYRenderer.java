@@ -152,7 +152,6 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
                 AbstractVisualMark mark = ShapeProvider.getShape(shape, item);
                 mark.translate(x, y);
                 mark.mapColorTo(colorBy.get());
-                mark.mapSizeTo(domainProperty);
                 mark.mapLabelTo(labelBy.get());
                 mark.paint(g2d, view, area, state, cursor);
 

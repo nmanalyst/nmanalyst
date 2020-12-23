@@ -1,6 +1,6 @@
 package cz.caver.renderer.display.algorithm;
 
-import com.caversoft.core.math.Interpolation;
+import cz.visitlab.core.math.Interpolation;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.tunnel.model.TunnelSnapshot;

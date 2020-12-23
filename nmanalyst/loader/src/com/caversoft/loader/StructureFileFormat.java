@@ -3,7 +3,7 @@ package com.caversoft.loader;
 /**
  * Known structure file formats.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 public enum StructureFileFormat {

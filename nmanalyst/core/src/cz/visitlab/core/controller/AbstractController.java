@@ -37,12 +37,12 @@ import org.openide.windows.WindowManager;
 public abstract class AbstractController extends NotificationBroadcasterAdapter {
 
 //==============================================================================
-// Template
+// Factory Template
 //==============================================================================
 //    /**
 //     * Returns a default instance of this controller using the lookup API.
 //     *
-//     * @return the instance of this controller
+//     * @return the default instance of this controller
 //     */
 //    public final static AbstractController getDefault() {
 //        return Lookup.getDefault().lookup(AbstractController.class);
@@ -50,6 +50,10 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
 //==============================================================================
 // Variables
 //==============================================================================
+    /**
+     * Logging.
+     */
+    protected final Logger Log = Logger.getLogger(getClass().getName());
     /**
      * The request processor which is capable to perform asynchronous requests in a dedicated thread pool.
      */
@@ -265,7 +269,7 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
             ex = ((CompletionException) ex).getCause();
         }
         // this will show error dialog, no need for EventQueueUtils.throwLater(...)
-        LOG.log(Level.SEVERE, "The asynchronous task failed", ex);
+        Log.log(Level.SEVERE, "The asynchronous task failed", ex);
     }
 
     /**

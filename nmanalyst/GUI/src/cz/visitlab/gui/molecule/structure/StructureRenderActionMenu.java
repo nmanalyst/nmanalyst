@@ -3,7 +3,7 @@ package cz.visitlab.gui.molecule.structure;
 import com.caversoft.structure.Structure;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.events.IDisposableListenerTarget;
-import cz.visitlab.gui.controls.ActivatableControlPanel;
+import cz.visitlab.gui.controls.ActivatableDataPanel;
 import cz.visitlab.gui.molecule.AbstractRenderActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
 import lombok.NonNull;
@@ -24,7 +24,7 @@ public class StructureRenderActionMenu extends AbstractRenderActionMenu {
      *
      * @param panel the parent control panel
      */
-    public StructureRenderActionMenu(ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
+    public StructureRenderActionMenu(ActivatableDataPanel<? extends IDisposableListenerTarget> panel) {
         super(GUIUtils.getIcon("/resources/visualization.png"), panel);
     }
 

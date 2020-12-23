@@ -26,7 +26,7 @@ import org.openide.util.Lookup;
  * Selection across multiple structures (contains multiple structure
  * selections).
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class GlobalSelection extends SimpleLockable implements Selection, Colorable {
     

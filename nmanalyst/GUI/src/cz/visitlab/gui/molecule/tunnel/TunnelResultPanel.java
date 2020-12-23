@@ -22,16 +22,16 @@ import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.TunnelRenderingType;
-import cz.visitlab.gui.controls.AbstractControlPanel;
-import cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules;
-import static cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules.ACTIVATE_ALL_FROM_LAST_TO_THIS;
-import static cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules.ACTIVATE_THIS_AND_DEACTIVATE_REST;
-import static cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules.ACTIVATE_THIS_AND_KEEP_REST;
-import static cz.visitlab.gui.controls.ActivatableControlPanel.ActivationRules.UI_UPDATE_ONLY;
-import cz.visitlab.gui.controls.ActivatableControlPanel.DeactivationRules;
-import static cz.visitlab.gui.controls.ActivatableControlPanel.DeactivationRules.DEACTIVATE_THIS_AND_KEEP_REST;
-import static cz.visitlab.gui.controls.ActivatableControlPanel.DeactivationRules.KEEP_THIS_DEACTIVATE_REST;
-import cz.visitlab.gui.controls.FoldableControlPanel;
+import cz.visitlab.gui.controls.AbstractDataPanel;
+import cz.visitlab.gui.controls.ActivatableDataPanel.ActivationRules;
+import static cz.visitlab.gui.controls.ActivatableDataPanel.ActivationRules.ACTIVATE_ALL_FROM_LAST_TO_THIS;
+import static cz.visitlab.gui.controls.ActivatableDataPanel.ActivationRules.ACTIVATE_THIS_AND_DEACTIVATE_REST;
+import static cz.visitlab.gui.controls.ActivatableDataPanel.ActivationRules.ACTIVATE_THIS_AND_KEEP_REST;
+import static cz.visitlab.gui.controls.ActivatableDataPanel.ActivationRules.UI_UPDATE_ONLY;
+import cz.visitlab.gui.controls.ActivatableDataPanel.DeactivationRules;
+import static cz.visitlab.gui.controls.ActivatableDataPanel.DeactivationRules.DEACTIVATE_THIS_AND_KEEP_REST;
+import static cz.visitlab.gui.controls.ActivatableDataPanel.DeactivationRules.KEEP_THIS_DEACTIVATE_REST;
+import cz.visitlab.gui.controls.FoldableDataPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.SUB_MENU;
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
@@ -54,7 +54,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implements ColorableComponent, TunnelListener {
+public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implements ColorableComponent, TunnelListener {
 
 //==============================================================================
 // Variables
@@ -98,6 +98,7 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
         setDefaultBorderColor(Color.MEDIUM_GRAY);
 
         // Sets the parent structure panel and refreshes the title and tool tip.
+        refreshTitleAndToolTip();
         updateDescriptionLabel();
         this.parentStructurePanel = parent;
 
@@ -143,7 +144,7 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
     }
 
 //==============================================================================
-// AbstractControlPanel
+// AbstractDataPanel
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -180,7 +181,7 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
     }
 
 //==============================================================================
-// ActivatableControlPanel
+// ActivatableDataPanel
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -476,7 +477,7 @@ public class TunnelResultPanel extends FoldableControlPanel<TunnelResult> implem
      */
     private void updateChildGraphs() {
         boolean status = graphSwitch.getState(); // graphSwitch.getState() will be changed during the execution
-        for (AbstractControlPanel<?> panel : panels) {
+        for (AbstractDataPanel<?> panel : panels) {
             if (panel instanceof TunnelPanel) {
                 TunnelPanel tunnelPanel = (TunnelPanel) panel;
                 if (!tunnelPanel.showGraph(status)) {

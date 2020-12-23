@@ -20,8 +20,8 @@ import org.openide.util.Lookup;
 /**
  * Representation of a single atom in the structure.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Barbora Kozlíková <author25@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
  */
 public class Atom extends AbstractStructureElement implements Comparable<Atom> {
 

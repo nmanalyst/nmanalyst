@@ -20,7 +20,7 @@ import java.io.OutputStreamWriter;
 /**
  * Downloads structure files from the PDB database.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class PDBStructureDownloader extends AbstractStructureDownloader {
 

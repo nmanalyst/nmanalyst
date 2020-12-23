@@ -5,7 +5,7 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.symmetry.SymmetryController;
-import com.caversoft.structure.algorithm.BondComputation;
+import cz.visitlab.structure.algorihtm.BondComputation;
 import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
 import cz.caver.workspace.WorkspaceController;
@@ -34,6 +34,21 @@ import org.openide.util.lookup.ServiceProvider;
 @ServiceProvider(service = StructureController.class)
 public class StructureController extends AbstractDataController<Structure> {
 
+//==============================================================================
+// Factory
+//==============================================================================
+    /**
+     * Returns a default instance of this controller using the lookup API.
+     *
+     * @return the default instance of this controller
+     */
+    public final static StructureController getDefault() {
+        return Lookup.getDefault().lookup(StructureController.class);
+    }
+    
+//==============================================================================
+// NOT CLEANED
+//==============================================================================
     /**
      * Log.
      */
@@ -77,15 +92,6 @@ public class StructureController extends AbstractDataController<Structure> {
      * Request processor for post-processing structures.
      */
     private final RequestProcessor rp = new RequestProcessor("CA-Structure-Post-Processor", 1, true);
-
-    /**
-     * Returns the default instance of the controller using the lookup API.
-     *
-     * @return the singleton instance
-     */
-    public final static StructureController getDefault() {
-        return Lookup.getDefault().lookup(StructureController.class);
-    }
 
     public StructureController() {
         structureIdCounter = 0;
@@ -176,7 +182,6 @@ public class StructureController extends AbstractDataController<Structure> {
         return structures.contains(structure);
     }
 
-   
     /**
      * Adds structure to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
      * is not blocked.
@@ -379,8 +384,6 @@ public class StructureController extends AbstractDataController<Structure> {
         structure.refreshPresentElementTypes();
     }
 
-  
-
     /**
      * Sets given structure as the only activeDataItems structure.
      *
@@ -397,7 +400,7 @@ public class StructureController extends AbstractDataController<Structure> {
         }
         addActiveStructure(strucutre);
     }
-    
+
     /**
      * Adds given structure to activeDataItems structures.
      *
@@ -461,7 +464,8 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Removes a specified collection of structures from active structures.
      * <p>
- The method notifies all listeners if the collection of activeDataItems structures changed as a result of the call.
+     * The method notifies all listeners if the collection of activeDataItems structures changed as a result of the
+     * call.
      *
      * @param structures the collection of structure to remove
      */
@@ -474,7 +478,8 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Removes a specified structure from active structures.
      * <p>
- The method notifies all listeners if the collection of activeDataItems structures changed as a result of the call.
+     * The method notifies all listeners if the collection of activeDataItems structures changed as a result of the
+     * call.
      *
      * @param structure the structure to remove
      */

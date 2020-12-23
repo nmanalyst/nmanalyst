@@ -54,11 +54,11 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      * The map of folders with precomputed volumes for each tunnel.
      */
     private final Map<Tunnel, File> folders = new HashMap<>();
+
     /**
      * The map of computed tunnel slices.
      */
-    private final Map<Tunnel, Set<TunnelSliceDataItem>> slices = new HashMap<>(); // TODO clear on tunnel remove
-
+//    private final Map<Tunnel, Set<TunnelSliceDataItem>> slices = new HashMap<>(); // TODO clear on tunnel remove
 //==============================================================================
 // Factory
 //==============================================================================
@@ -80,7 +80,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
     public MoleCollarController_v2() {
         super(Runtime.getRuntime().availableProcessors());
 
-        // Initializes the MarchingCubes on AWT thread as the async could result in unpredictable behavirour.
+        // Initializes the MarchingCubes on AWT thread as the async could result in unpredictable behaviour.
         CubeConfiguration.initialize();
     }
 
@@ -97,8 +97,9 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
         if (!folders.containsKey(args.getTunnel())) {
             computeVolumes(args.getTunnel());
         }
-        Set<TunnelSliceDataItem> items = computeCrossSections(args.getTunnel(), args.getPositions(), args.getNormals(), args.getResidues());
-        slices.put(args.getTunnel(), items);
+        if (!args.getTunnelSlices().isEmpty()) {
+            computeCrossSections(args.getTunnel(), args.getTunnelSlices());
+        }
     }
 
 //==============================================================================
@@ -157,80 +158,34 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
     }
 
     /**
-     * Computes cross sections for a specified tunnel using sphere indices.
-     * <p>
-     * The method computes the normals and positions for each cutting plane using the tunnel sphere and specified sphere
-     * indices and calls {@link #computeCrossSections( Tunnel, Map, Map, Map)} method.
+     * Computes cross sections for specified slices and a given tunnel.
      *
-     * @param tunnel   the tunnel for which the cross sections should be computed
-     * @param indices  the map of sphere indices for each snapshot
-     * @param residues the map of all residues that should be used for each snapshot (first key) and position (second
-     *                 key)
+     * @param tunnel the tunnel for which the cross sections should be computed
+     * @param slices the tunnel slices for which the contours should be computed
      *
-     * @return the list of computed MoleCollar data items
+     * @return the set of computed tunnel slice data items
      */
-    private /*Promise<List<MoleCollarDataItem>>*/ Set<TunnelSliceDataItem> computeCrossSections(
-                    @NonNull Tunnel tunnel,
-                    @NonNull Map<Integer, Integer> indices,
-                    @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues) {
-
-        // Gets tunnel direction spheres from Application Settings.
-        int spheres = TunnelVisualizationOptionsPanelController.getTunnelDirectionSpheres();
-
-        // Computes the cutting plane normal and position for each snapshot.
-        Map<Integer, List<Point3f>> positions = new HashMap<>();
-        Map<Integer, List<Vector3f>> normals = new HashMap<>();
-        indices.keySet().forEach((snapshot) -> {
-            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(snapshot);
-
-            Point3f position = VecmathUtils.asPoint3f(ts.getSphere(indices.get(snapshot)));
-            Vector3f normal = TunnelUtils.tunnelDirection(ts, indices.get(snapshot), spheres);
-
-            positions.put(snapshot, Collections.singletonList(position));
-            normals.put(snapshot, Collections.singletonList(normal));
-        });
-
-        return computeCrossSections(tunnel, positions, normals, residues);
-    }
-
-    /**
-     * Computes cross sections for a given tunnel using custom cutting planes.
-     *
-     * @param tunnel    the tunnel for which the cross sections should be computed
-     *
-     * @param positions the map of cutting plane positions for each snapshot
-     * @param indices   the map of cutting plane normals for each snapshot
-     * @param residues  the map of all residues that should be used for each snapshot (first key) and position (second
-     *                  key)
-     *
-     * @return the list of computed MoleCollar data items
-     */
-    private /*Promise<List<MoleCollarDataItem>>*/ Set<TunnelSliceDataItem> computeCrossSections(
-                    @NonNull Tunnel tunnel,
-                    @NonNull Map<Integer, List<Point3f>> positions,
-                    @NonNull Map<Integer, List<Vector3f>> normals,
-                    @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues
-            ) {
-
+    private void computeCrossSections(@NonNull Tunnel tunnel, @NonNull Collection<? extends TunnelSliceDataItem> slices) {
         Map<Integer, File> volumes = getVolumeFiles(tunnel);
 
-        // Computes a common up dir vector.
-        Set<Vector3f> allNormals = normals.values().stream().collect(HashSet::new, Set::addAll, Set::addAll);
-        Vector3f dirUp = computeCommonDir(allNormals);
+        // Collect the normals and computes a common up vector.
+        Set<Vector3f> normals = slices.stream().map(slice -> slice.getNormal()).collect(Collectors.toSet());
+        Vector3f dirUp = computeCommonDir(normals);
 
-        // Dividies snapshots between processors.
+        // Divides slices between the available processors.
         int processors = Runtime.getRuntime().availableProcessors();
-        Map<Integer, ArrayList<Integer>> snapshotsPerProcessor = new HashMap<>(processors);
-        positions.keySet().stream()
-                .forEach((snapshot) -> {
-                    int processor = snapshot % processors;
-                    CollectionUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, snapshot);
-                });
+        Map<Integer, HashSet<TunnelSliceDataItem>> slicesPerProcessor = new HashMap<>(processors);
+
+        int index = 0;
+        for (TunnelSliceDataItem slice : slices) {
+            CollectionUtils.addToMapOfHashSets(slicesPerProcessor, index % processors, slice);
+            index++;
+        }
 
         // Creates the individual tasks for each processor.
-        Set<ContourComputationTask> computations = snapshotsPerProcessor.values().stream()
-                .map(snapshots -> {
-                    ContourComputationTask cc = new ContourComputationTask(tunnel, snapshots, positions, normals, dirUp, residues, volumes);
+        Set<ContourComputationTask> computations = slicesPerProcessor.values().stream()
+                .map(slicesToCompute -> {
+                    ContourComputationTask cc = new ContourComputationTask(tunnel, slicesToCompute, volumes);
                     // add chunk listeners
                     cc.registerListener(this);
                     return cc;
@@ -238,25 +193,18 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
                 .collect(Collectors.toSet());
 
         // Runs the contour computation on multiple processors.
-        Set<TunnelSliceDataItem> result = null;
         try {
             // Computes cross-sections.
-            result = computeAsyncTask(
-                    "Computing cross-section for " + positions.keySet().size() + " snapshots.", computations)
+            computeAsyncTask(
+                    "Computing cross-section for " + slices.size() + " slices.", computations)
                     .thenApply(all -> {
                         return all.stream()
                                 .flatMap(Collection::stream)
                                 .collect(Collectors.toSet());
-                    }).get();
+                    }).get(); // get to halt the computation till all subtasks are done
         } catch (InterruptedException | ExecutionException ex) {
             Exceptions.printStackTrace(ex);
         }
-
-        // Makes sure that we do not return null.
-        if (result == null) {
-            return new HashSet<>();
-        }
-        return result;
     }
 
     /**
@@ -281,9 +229,9 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
     }
 
     /**
-     * Loads and returns the pre-computed volumes files for a given tunnel.
+     * Loads and returns the precomputed volumes files for a specified tunnel.
      *
-     * @param tunnel the tunnel
+     * @param tunnel the tunnel for which the volume files are requested
      *
      * @return the map of volume files for each snapshot
      */
@@ -315,18 +263,116 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
 //==============================================================================
 // Getters & Setters
 //==============================================================================
-    /**
-     * Returns computed tunnel slices for a specified tunnel.
-     *
-     * @param tunnel the tunnel for which the slices are requested
-     */
-    public Set<TunnelSliceDataItem> getSlices(@NonNull Tunnel tunnel) {
-        if (!slices.containsKey(tunnel)) {
-            return Collections.EMPTY_SET;
-        }
-        return slices.get(tunnel);
-    }
-
+//    /**
+//     * Returns computed tunnel slices for a specified tunnel.
+//     *
+//     * @param tunnel the tunnel for which the slices are requested
+//     */
+//    public Set<TunnelSliceDataItem> getSlices(@NonNull Tunnel tunnel) {
+//        if (!slices.containsKey(tunnel)) {
+//            return Collections.EMPTY_SET;
+//        }
+//        return slices.get(tunnel);
+//    }
+//==============================================================================
+// Deprecated Code
+//==============================================================================
+//    /**
+//     * Computes cross sections for a specified tunnel using sphere indices.
+//     * <p>
+//     * The method computes the normals and positions for each cutting plane using the tunnel sphere and specified sphere
+//     * indices and calls {@link #computeCrossSections( Tunnel, Map, Map, Map)} method.
+//     *
+//     * @param tunnel   the tunnel for which the cross sections should be computed
+//     * @param indices  the map of sphere indices for each snapshot
+//     * @param residues the map of all residues that should be used for each snapshot (first key) and position (second
+//     *                 key)
+//     *
+//     * @return the set of computed tunnel slice data items
+//     */
+//    private /*Promise<List<MoleCollarDataItem>>*/ Set<TunnelSliceDataItem> computeCrossSections(
+//                    @NonNull Tunnel tunnel,
+//                    @NonNull Map<Integer, Integer> indices,
+//                    @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues) {
+//
+//        // Gets tunnel direction spheres from Application Settings.
+//        int spheres = TunnelVisualizationOptionsPanelController.getTunnelDirectionSpheres();
+//
+//        // Computes the cutting plane normal and position for each snapshot.
+//        Map<Integer, List<Point3f>> positions = new HashMap<>();
+//        Map<Integer, List<Vector3f>> normals = new HashMap<>();
+//        indices.keySet().forEach((snapshot) -> {
+//            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(snapshot);
+//
+//            Point3f position = VecmathUtils.asPoint3f(ts.getSphere(indices.get(snapshot)));
+//            Vector3f normal = TunnelUtils.tunnelDirection(ts, indices.get(snapshot), spheres);
+//
+//            positions.put(snapshot, Collections.singletonList(position));
+//            normals.put(snapshot, Collections.singletonList(normal));
+//        });
+//
+//        return computeCrossSections(tunnel, positions, normals, residues);
+//    }
+//
+//    /**
+//     * Computes cross sections for a given tunnel using custom cutting planes.
+//     *
+//     * @param tunnel    the tunnel for which the cross sections should be computed
+//     * @param positions the map of cutting plane positions for each snapshot
+//     * @param indices   the map of cutting plane normals for each snapshot
+//     * @param residues  the map of all residues that should be used for each snapshot (first key) and position (second
+//     *                  key)
+//     *
+//     * @return the set of computed tunnel slice data items
+//     */
+//    private /*Promise<List<MoleCollarDataItem>>*/ Set<TunnelSliceDataItem> computeCrossSections(
+//                    @NonNull Tunnel tunnel,
+//                    @NonNull Map<Integer, List<Point3f>> positions,
+//                    @NonNull Map<Integer, List<Vector3f>> normals,
+//                    @NonNull NestedHashMap<Integer, Integer, Set<ResidueDataItem>> residues
+//            ) {
+//
+//        Map<Integer, File> volumes = getVolumeFiles(tunnel);
+//
+//        // Computes a common up dir vector.
+//        Set<Vector3f> allNormals = normals.values().stream().collect(HashSet::new, Set::addAll, Set::addAll);
+//        Vector3f dirUp = computeCommonDir(allNormals);
+//
+//        // Divides snapshots between processors.
+//        int processors = Runtime.getRuntime().availableProcessors();
+//        Map<Integer, ArrayList<Integer>> snapshotsPerProcessor = new HashMap<>(processors);
+//        positions.keySet().stream()
+//                .forEach((snapshot) -> {
+//                    int processor = snapshot % processors;
+//                    CollectionUtils.addToMapOfArrayLists(snapshotsPerProcessor, processor, snapshot);
+//                });
+//
+//        // Creates the individual tasks for each processor.
+//        Set<ContourComputationTask> computations = snapshotsPerProcessor.values().stream()
+//                .map(snapshots -> {
+//                    ContourComputationTask cc = new ContourComputationTask(tunnel, snapshots, positions, normals, dirUp, residues, volumes);
+//                    // add chunk listeners
+//                    cc.registerListener(this);
+//                    return cc;
+//                })
+//                .collect(Collectors.toSet());
+//
+//        // Runs the contour computation on multiple processors.
+//        Set<TunnelSliceDataItem> result = Collections.EMPTY_SET; // makes sure we do not return null
+//        try {
+//            // Computes cross-sections.
+//            result = computeAsyncTask(
+//                    "Computing cross-section for " + positions.keySet().size() + " snapshots.", computations)
+//                    .thenApply(all -> {
+//                        return all.stream()
+//                                .flatMap(Collection::stream)
+//                                .collect(Collectors.toSet());
+//                    }).get();
+//        } catch (InterruptedException | ExecutionException ex) {
+//            Exceptions.printStackTrace(ex);
+//        }
+//        return result;
+//    }
 //==============================================================================
 // OLD
 //==============================================================================

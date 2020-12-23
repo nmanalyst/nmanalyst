@@ -9,7 +9,7 @@ import com.caversoft.structure.primary.Bond;
  * Algorithm for partial charge computation.
  *
  * @author Matej Ruzon <author26@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class PartialChargeComputation {
 

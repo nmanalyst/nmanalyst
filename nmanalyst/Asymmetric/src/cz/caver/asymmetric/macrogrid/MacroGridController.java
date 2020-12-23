@@ -39,7 +39,7 @@ import org.openide.util.lookup.ServiceProvider;
  * Singleton class for controlling multi-level grids and related events.
  * <<singleton>>
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = MacroGridController.class)
 public final class MacroGridController {

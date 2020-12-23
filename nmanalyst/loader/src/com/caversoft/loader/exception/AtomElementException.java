@@ -4,7 +4,7 @@ package com.caversoft.loader.exception;
  * Thrown, when an atom with unknown element type is encountered while loading a
  * structure file.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class AtomElementException extends Exception {

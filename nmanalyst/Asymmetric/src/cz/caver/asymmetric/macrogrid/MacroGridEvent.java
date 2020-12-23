@@ -6,7 +6,7 @@ import com.caversoft.tunnel.model.Tunnel;
 
 /**
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class MacroGridEvent {
 

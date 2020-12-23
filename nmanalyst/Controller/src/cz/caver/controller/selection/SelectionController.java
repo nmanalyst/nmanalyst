@@ -51,6 +51,18 @@ public final class SelectionController implements StructureListener, StructureMo
     }
 
 //==============================================================================
+// Factory
+//==============================================================================
+    /**
+     * Returns a default instance of this controller using the lookup API.
+     *
+     * @return the default instance of this controller
+     */
+    public final static SelectionController getDefault() {
+        return Lookup.getDefault().lookup(SelectionController.class);
+    }
+
+//==============================================================================
 // Methods
 //==============================================================================
     /**
@@ -347,15 +359,6 @@ public final class SelectionController implements StructureListener, StructureMo
 // NOT CLEANED
 //==============================================================================
     private final Log log = new Log(SelectionController.class);
-
-    /**
-     * Returns the instance of this controller using the default lookup API.
-     *
-     * @return instance of this controller
-     */
-    public final static SelectionController getDefault() {
-        return Lookup.getDefault().lookup(SelectionController.class);
-    }
 
     private StructureController structureController;
     /**

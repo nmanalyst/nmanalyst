@@ -30,7 +30,7 @@ import javax.vecmath.Vector4f;
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @author Matúš Kotry <author16@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Colorable, IDisposableListenerTarget {
 

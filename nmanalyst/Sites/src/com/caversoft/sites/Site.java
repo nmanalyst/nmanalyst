@@ -16,7 +16,7 @@ import org.openide.util.Lookup;
 /**
  * Representation of a site of interest inside structure.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
  */

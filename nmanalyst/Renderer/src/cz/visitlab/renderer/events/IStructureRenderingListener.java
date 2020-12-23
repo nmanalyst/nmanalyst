@@ -1,12 +1,13 @@
 package cz.visitlab.renderer.events;
 
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureListener;
+import com.caversoft.structure.controller.StructureActivityListener;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.core.events.INotificationBroadcaster;
 import java.awt.EventQueue;
+import lombok.NonNull;
 
 /**
  * The interface representing a component which is able to listen and react to structure rendering changes.
@@ -72,10 +73,11 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * activated. The event is fired in the dispatch thread of the system EventQueue.
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
-     * @param structure     the structure relevant to the event
+     * @param structure     the structure relevant to the event (can be {@code null} indicating the exact structure is
+     *                      unknown)
      * @param renderingType the activated rendering type
      */
-    public static void fireStructureRenderingTypeActivatedEvent(INotificationBroadcaster broadcaster, Structure structure, RenderingType renderingType) {
+    public static void fireStructureRenderingTypeActivatedEvent(@NonNull INotificationBroadcaster broadcaster, Structure structure, @NonNull RenderingType renderingType) {
         EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
@@ -92,10 +94,11 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * deactivated.
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
-     * @param structure     the structure relevant to the event
+     * @param structure     the structure relevant to the event (can be {@code null} indicating the exact structure is
+     *                      unknown)
      * @param renderingType the deactivated rendering type
      */
-    public static void fireStructureRenderingTypeDeactivatedEvent(INotificationBroadcaster broadcaster, Structure structure, RenderingType renderingType) {
+    public static void fireStructureRenderingTypeDeactivatedEvent(@NonNull INotificationBroadcaster broadcaster, Structure structure, @NonNull RenderingType renderingType) {
         final StructureRenderingEvent event = new StructureRenderingEvent(broadcaster, structure, renderingType);
         broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
             listener.structureRenderingTypeDeactivated(event);
@@ -107,7 +110,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
-    public static void fireStructureRenderingStartedEvent(INotificationBroadcaster broadcaster) {
+    public static void fireStructureRenderingStartedEvent(@NonNull INotificationBroadcaster broadcaster) {
         broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
             listener.structureRenderingStarted();
         });
@@ -118,7 +121,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
-    public static void fireStructureRenderingFinishedEvent(INotificationBroadcaster broadcaster) {
+    public static void fireStructureRenderingFinishedEvent(@NonNull INotificationBroadcaster broadcaster) {
         broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
             listener.structureRenderingFinished();
         });
@@ -129,7 +132,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
-    public static void fireActiveStructuresRemovedEvent(INotificationBroadcaster broadcaster) {
+    public static void fireActiveStructuresRemovedEvent(@NonNull INotificationBroadcaster broadcaster) {
         broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
             listener.activeStructuresRemoved();
         });
@@ -141,7 +144,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      * @param structure   the corresponding structure
      */
-    public static /*synchronized*/ void fireStructureVisibilityChangedEvent(INotificationBroadcaster broadcaster, Structure structure) {
+    public static /*synchronized*/ void fireStructureVisibilityChangedEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Structure structure) {
         StructureRenderingEvent event = new StructureRenderingEvent(broadcaster, structure, null);
         broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
             listener.structureVisibilityChanged(event);
@@ -154,7 +157,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      * @param structure   the corresponding structure
      */
-    public static void fireStructureLockStateChangedEvent(INotificationBroadcaster broadcaster, Structure structure) {
+    public static void fireStructureLockStateChangedEvent(@NonNull INotificationBroadcaster broadcaster, Structure structure) {
         StructureRenderingEvent event = new StructureRenderingEvent(broadcaster, structure, null);
         broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
             listener.structureLockStateChanged(event);

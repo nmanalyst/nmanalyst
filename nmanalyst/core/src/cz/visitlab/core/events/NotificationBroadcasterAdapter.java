@@ -20,7 +20,7 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
 // Variables
 //==============================================================================    
     /**
-     * Logging.
+     * Logging. TODO remove
      */
     protected final Logger LOG = Logger.getLogger(getClass().getName());
     /**

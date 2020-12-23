@@ -36,12 +36,12 @@ public class PropertyController extends AbstractController {
     protected final HashMap<IPropertyID, Property> registeredProperties = new HashMap<>();
 
 //==============================================================================
-// Static Methods
+// Factory
 //==============================================================================
     /**
-     * Returns the default instance of this controller using the lookup API.
+     * Returns a default instance of this controller using the lookup API.
      *
-     * @return the instance of this controller
+     * @return the default instance of this controller
      */
     public static PropertyController getDefault() {
         if (instance == null) {

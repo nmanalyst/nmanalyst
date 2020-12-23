@@ -5,7 +5,7 @@ package com.caversoft.structure.secondary;
  * exactly rendered is determined by the pair of Part end FamilyType. *
  * <<enumeration>>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id: SecondaryStructureElementPart.java 927 2013-09-22 17:55:50Z xsustr $
  */
 public enum SecondaryStructureElementPart {

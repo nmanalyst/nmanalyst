@@ -6,7 +6,7 @@ import java.util.List;
  * Interface of console command.
  *
  * @author Andrej Kuročenko <author13@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public interface Command {
 

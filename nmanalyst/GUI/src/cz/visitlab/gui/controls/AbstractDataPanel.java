@@ -38,7 +38,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class AbstractControlPanel<T> extends JPanel {
+public abstract class AbstractDataPanel<T> extends JPanel {
 
 //==============================================================================
 // Enum
@@ -65,7 +65,7 @@ public abstract class AbstractControlPanel<T> extends JPanel {
      * <p>
      * TODO: This will have to be moved to the TopComponent if there are multiple windows that used control panels.
      */
-    private static AbstractControlPanel<?> lastHighlightedPanel = null;
+    private static AbstractDataPanel<?> lastHighlightedPanel = null;
 
 //==============================================================================
 // Variables
@@ -129,7 +129,7 @@ public abstract class AbstractControlPanel<T> extends JPanel {
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public AbstractControlPanel(@NonNull T item, String icon, int height, boolean showHierarchyBullet) {
+    public AbstractDataPanel(@NonNull T item, String icon, int height, boolean showHierarchyBullet) {
         this.controlledDataItem = item;
 
         // initialize the controlls gridx locations
@@ -148,7 +148,6 @@ public abstract class AbstractControlPanel<T> extends JPanel {
         GroupLayout wrapperPanelLayout = new GroupLayout(wrapperPanel);
         wrapperPanel.setLayout(wrapperPanelLayout);
         wrapperPanel.setBorder(BorderFactory.createLineBorder(defaultBorderColor));
-        wrapperPanel.setBackground(defaultBackgroundColor);
         wrapperPanel.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent evt) {
@@ -166,7 +165,7 @@ public abstract class AbstractControlPanel<T> extends JPanel {
         add(wrapperPanel);
 
         // innerPanel
-        innerPanel.setBackground(Color.LIGHT_BLUE_BACKGROUND);
+        innerPanel.setBackground(defaultBackgroundColor);
         innerPanel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         innerPanel.setLayout(new GridBagLayout());
         wrapperPanel.add(innerPanel);
@@ -401,6 +400,7 @@ public abstract class AbstractControlPanel<T> extends JPanel {
     public void setDefaultBackgroundColor(java.awt.Color color) {
         defaultBackgroundColor = color;
         wrapperPanel.setBackground(color);
+        repaint();
     }
 
     /**
@@ -411,12 +411,11 @@ public abstract class AbstractControlPanel<T> extends JPanel {
     public void setDefaultBorderColor(java.awt.Color color) {
         defaultBorderColor = color;
         wrapperPanel.setBorder(BorderFactory.createLineBorder(color));
+        repaint();
     }
 
     /**
      * Returns an unmodifiable list of action buttons registered with this panel.
-     *
-     * @param the list of action buttons registered with this panel
      */
     public List<ActionButton> getActionButtons() {
         return Collections.unmodifiableList(buttons);

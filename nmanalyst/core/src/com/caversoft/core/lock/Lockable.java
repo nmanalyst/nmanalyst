@@ -3,7 +3,7 @@ package com.caversoft.core.lock;
 /**
  * Gives an entity a lock ability, to prevent concurrent modification.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public interface Lockable {

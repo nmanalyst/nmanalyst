@@ -39,7 +39,7 @@ import org.openide.util.Lookup;
 /**
  *
  * @author Adam Jurčík <author06@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class LiningResidues {
 

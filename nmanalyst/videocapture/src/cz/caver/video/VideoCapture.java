@@ -49,7 +49,7 @@ import org.openide.windows.WindowManager;
  * Video capture component which employs {@link RenderingPostProcessor} API.
  * 
  * @author Juraj Páleník <author28@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 @ServiceProvider(service = VideoCapture.class)

@@ -4,7 +4,7 @@ import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.events.IDisposableListenerTarget;
-import cz.visitlab.gui.controls.ActivatableControlPanel;
+import cz.visitlab.gui.controls.ActivatableDataPanel;
 import cz.visitlab.gui.molecule.AbstractRenderActionMenu;
 import cz.visitlab.gui.molecule.structure.StructureRenderActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
@@ -26,7 +26,7 @@ public class TunnelRenderActionMenu extends AbstractRenderActionMenu {
      *
      * @param panel the parent control panel
      */
-    public TunnelRenderActionMenu(ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
+    public TunnelRenderActionMenu(ActivatableDataPanel<? extends IDisposableListenerTarget> panel) {
         super(GUIUtils.getIcon("/resources/channel_subdivision.png"), panel);
     }
 

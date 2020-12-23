@@ -19,7 +19,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T> {
+public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
 
 //==============================================================================
 // Enums
@@ -78,7 +78,7 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public ActivatableControlPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public ActivatableDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, icon, height, showHierarchyBullet);
         this.controller = controller;
     }
@@ -217,8 +217,10 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
     public void setActiveBackgroundColor(java.awt.Color color) {
         activeBackgroundColor = color;
         if (isActive()) {
-            wrapperPanel.setBackground(color);
+            innerPanel.setBackground(color);
         }
+        revalidate();
+        repaint();
     }
 
     /**
@@ -242,7 +244,7 @@ public abstract class ActivatableControlPanel<T> extends AbstractControlPanel<T>
     public void setDefaultBackgroundColor(java.awt.Color color) {
         defaultBackgroundColor = color;
         if (!isActive()) {
-            wrapperPanel.setBackground(color);
+            innerPanel.setBackground(color);
         }
     }
 

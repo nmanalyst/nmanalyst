@@ -30,7 +30,7 @@ import cz.caver.renderer.renderable.RenderableChannelStateListener;
 import cz.caver.tunnelgraph.tunnels.GraphTunnelEvent;
 import cz.caver.tunnelgraph.tunnels.GraphTunnelListener;
 import cz.caver.tunnelgraph.tunnels.TunnelGraphController;
-import cz.visitlab.gui.controls.VisibilityControlPanel;
+import cz.visitlab.gui.controls.VisibilityDataPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import cz.visitlab.gui.utilities.GUIUtils;
@@ -57,7 +57,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public class TunnelPanel extends VisibilityControlPanel<Tunnel> implements /*GraphListener,*/ GraphTunnelListener, TunnelListener {
+public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphListener,*/ GraphTunnelListener, TunnelListener {
 
 //==============================================================================
 // Variables
@@ -161,7 +161,7 @@ public class TunnelPanel extends VisibilityControlPanel<Tunnel> implements /*Gra
     }
 
 //==============================================================================
-// AbstractControlPanel
+// AbstractDataPanel
 //==============================================================================   
     /**
      * {@inheritDoc}
@@ -231,7 +231,7 @@ public class TunnelPanel extends VisibilityControlPanel<Tunnel> implements /*Gra
     }
 
 //==============================================================================
-// ActivatableControlPanel
+// ActivatableDataPanel
 //==============================================================================
     /**
      * {@inheritDoc}

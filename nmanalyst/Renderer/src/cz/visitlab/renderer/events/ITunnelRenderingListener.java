@@ -6,6 +6,7 @@ import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.core.events.INotificationBroadcaster;
 import java.util.Collection;
+import lombok.NonNull;
 
 /**
  * The interface representing a component which is able to listen and react to tunnel rendering changes.
@@ -68,7 +69,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the activated rendering type
      */
-    public static void fireTunnelRenderingTypeActivatedEvent(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
+    public static void fireTunnelRenderingTypeActivatedEvent(@NonNull INotificationBroadcaster broadcaster,@NonNull  Collection<Tunnel> tunnels,@NonNull  RenderingType renderingType) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingTypeActivated(tunnels, renderingType);
         });
@@ -81,7 +82,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the deactivated rendering type
      */
-    public static void fireTunnelRenderingTypeDeactivatedEvent(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
+    public static void fireTunnelRenderingTypeDeactivatedEvent(@NonNull INotificationBroadcaster broadcaster,@NonNull  Collection<Tunnel> tunnels,@NonNull  RenderingType renderingType) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingTypeDeactivated(tunnels, renderingType);
         });
@@ -94,7 +95,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the rendering type that was set
      */
-    public static void fireTunnelRenderingTypeSetEvent(INotificationBroadcaster broadcaster, Collection<Tunnel> tunnels, RenderingType renderingType) {
+    public static void fireTunnelRenderingTypeSetEvent(@NonNull INotificationBroadcaster broadcaster,@NonNull  Collection<Tunnel> tunnels,@NonNull  RenderingType renderingType) {
         broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
             listener.tunnelRenderingTypeSet(tunnels, renderingType);
         });

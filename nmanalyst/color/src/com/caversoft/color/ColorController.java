@@ -28,8 +28,8 @@ import org.openide.windows.WindowManager;
  * <p>
  * TODO employ generic types
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public abstract class ColorController {

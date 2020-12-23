@@ -36,7 +36,7 @@ import cz.caver.renderer.filter.AtomFilter;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.visitlab.core.events.IDisposableListenerTarget;
-import cz.visitlab.gui.controls.VisibilityControlPanel;
+import cz.visitlab.gui.controls.VisibilityDataPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.SUB_MENU;
@@ -65,7 +65,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
  */
-public final class StructurePanel extends VisibilityControlPanel<Structure> implements StructureListener, IDisposableStructureRenderingListener {
+public final class StructurePanel extends VisibilityDataPanel<Structure> implements StructureListener, IDisposableStructureRenderingListener {
 
 //==============================================================================
 // Variables
@@ -292,7 +292,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
     }
 
 //==============================================================================
-// AbstractControlPanel
+// AbstractDataPanel
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -335,7 +335,7 @@ public final class StructurePanel extends VisibilityControlPanel<Structure> impl
     }
 
 //==============================================================================
-// ActivatableControlPanel
+// ActivatableDataPanel
 //==============================================================================
     /**
      * {@inheritDoc}

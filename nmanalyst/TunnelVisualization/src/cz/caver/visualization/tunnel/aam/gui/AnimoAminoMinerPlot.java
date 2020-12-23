@@ -1,7 +1,7 @@
 package cz.caver.visualization.tunnel.aam.gui;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.math.Interpolation;
+import cz.visitlab.core.math.Interpolation;
 import cz.visitlab.visualization.DefaultColors;
 import cz.caver.visualization.gui.AbstractVisPlot;
 import cz.caver.visualization.shapes.PolygonalChainShape;

@@ -10,7 +10,7 @@ import java.util.Map;
 
 /**
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author Adam Jurčík <author06@nmanalyst.invalid>
  */
 public class Labeling {

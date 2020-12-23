@@ -14,7 +14,7 @@ import org.openide.windows.WindowManager;
 /**
  * CAVER Analyst custom about dialog.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class AboutDialog extends javax.swing.JDialog {
 

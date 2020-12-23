@@ -6,7 +6,7 @@ import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingType;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.events.IDisposableListenerTarget;
-import cz.visitlab.gui.controls.ActivatableControlPanel;
+import cz.visitlab.gui.controls.ActivatableDataPanel;
 import cz.visitlab.gui.controls.actions.ActionMenu;
 import cz.visitlab.gui.controls.actions.Activator;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
@@ -45,7 +45,7 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
      *
      * @param panel the parent control panel
      */
-    public AbstractRenderActionMenu(Icon icon, ActivatableControlPanel<? extends IDisposableListenerTarget> panel) {
+    public AbstractRenderActionMenu(Icon icon, ActivatableDataPanel<? extends IDisposableListenerTarget> panel) {
         super("", "Visualization", icon, panel);
 
         // Prepares the popup menu listeners that will automatically activate and deactivate the menu items.
@@ -118,11 +118,11 @@ public abstract class AbstractRenderActionMenu extends ActionMenu {
         for (RenderingType type : types) {
             menuItem.addActionListener((ActionEvent evt) -> {
                 if (menuItem.isSelected()) {
-                    ((ActivatableControlPanel) panel).runOnThisOrAllActive(item -> {
+                    ((ActivatableDataPanel) panel).runOnThisOrAllActive(item -> {
                         activateRenderingType(item, type);
                     });
                 } else {
-                    ((ActivatableControlPanel) panel).runOnThisOrAllActive(item -> {
+                    ((ActivatableDataPanel) panel).runOnThisOrAllActive(item -> {
                         deactivateRenderingType(item, type);
                     });
                 }

@@ -55,7 +55,7 @@ import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
- * Manages currently used binding site and performs tunnel computation.
+ * Manages currently used binding sites and performs tunnel computation.
  *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
@@ -63,6 +63,21 @@ import org.openide.util.lookup.ServiceProvider;
 @WorkspaceMember(uuid = "bc12d7ef-3577-4f99-b307-d9647847162f", dependecies = {"com.caversoft.loader.LoaderController"})
 public class TunnelController extends AbstractDataController<Tunnel> implements StructureListener, StructureActivityListener, SiteListener, WorkspaceListener {
 
+//==============================================================================
+// Factory
+//==============================================================================
+    /**
+     * Returns a default instance of this controller using the lookup API.
+     *
+     * @return the default instance of this controller
+     */
+    public final static TunnelController getDefault() {
+        return Lookup.getDefault().lookup(TunnelController.class);
+    }
+
+//==============================================================================
+// NOT CLEANED
+//==============================================================================
     private final Log log = new Log(TunnelController.class);
 
     private static final int MIN_TUNNEL_ID = 1;
@@ -110,15 +125,6 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
 
     private Map<TunnelResult, Caver3Params> resultParams = new HashMap<>();
     private File lastComputationDirectory = null;
-
-    /**
-     * Returns the instance of this controller using the default lookup API.
-     *
-     * @return instance of this controller
-     */
-    public final static TunnelController getDefault() {
-        return Lookup.getDefault().lookup(TunnelController.class);
-    }
 
     public TunnelController() {
         tunnelEventListeners = new ArrayList<>();
@@ -271,8 +277,8 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
     }
 
     /**
-     * Eliminates atoms of currently activeDataItems structure given by currently selected activeDataItems binding site and according to
- items included into computation.
+     * Eliminates atoms of currently activeDataItems structure given by currently selected activeDataItems binding site
+     * and according to items included into computation.
      *
      * @return eliminated list of atoms
      */
@@ -284,7 +290,8 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
     }
 
     /**
-     * Eliminates atoms of structure given by activeDataItems binding site and according to items included into computation.
+     * Eliminates atoms of structure given by activeDataItems binding site and according to items included into
+     * computation.
      *
      * @param structure
      * @param residueTypes
@@ -707,7 +714,6 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
             removeTunnelResult(structure, result);
         }
     }
-
 
     /**
      * Checks whether there are some tunnels activeDataItems.

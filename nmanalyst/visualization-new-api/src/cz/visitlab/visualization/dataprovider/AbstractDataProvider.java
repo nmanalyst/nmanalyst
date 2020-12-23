@@ -1,6 +1,7 @@
 package cz.visitlab.visualization.dataprovider;
 
 import cz.visitlab.core.controller.AbstractController;
+import cz.visitlab.core.controller.AbstractDataController;
 import cz.visitlab.core.controller.progress.ListenableRunnable;
 import lombok.NonNull;
 
@@ -11,7 +12,7 @@ import lombok.NonNull;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of arguments that are accepted by this data provider
  */
-public abstract class AbstractDataProvider<T extends IDataProviderArgs> extends AbstractController implements IDataProvider<T> {
+public abstract class AbstractDataProvider<T extends IDataProviderArgs> extends AbstractDataController implements IDataProvider<T> {
 
 //==============================================================================
 // Variables

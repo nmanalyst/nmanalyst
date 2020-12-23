@@ -15,7 +15,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class FoldableControlPanel<T> extends VisibilityControlPanel<T> {
+public abstract class FoldableDataPanel<T> extends VisibilityDataPanel<T> {
 
 //==============================================================================
 // Variables
@@ -27,13 +27,13 @@ public abstract class FoldableControlPanel<T> extends VisibilityControlPanel<T> 
     /**
      * The set of panels that can be folded / unfolded by the {@link #unfoldSwitch} on this panel.
      */
-    protected final Set<AbstractControlPanel<?>> panels = new HashSet<>();
+    protected final Set<AbstractDataPanel<?>> panels = new HashSet<>();
 
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link VisibilityControlPanel} with specified settings.
+     * Constructs a new {@link VisibilityDataPanel} with specified settings.
      *
      * @param item                the data item controlled by this panel
      * @param controller          the controller that will be used to control the data activity
@@ -42,7 +42,7 @@ public abstract class FoldableControlPanel<T> extends VisibilityControlPanel<T> 
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public FoldableControlPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public FoldableDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
 
         unfoldSwitch = registerSwitchableActionButton(
@@ -60,7 +60,7 @@ public abstract class FoldableControlPanel<T> extends VisibilityControlPanel<T> 
      *
      * @param panel the panel to register
      */
-    public void registerPanel(AbstractControlPanel<?> panel) {
+    public void registerPanel(AbstractDataPanel<?> panel) {
         panels.add(panel);
 
         // Adds the tree bullet icon to the sub panel.
@@ -76,7 +76,7 @@ public abstract class FoldableControlPanel<T> extends VisibilityControlPanel<T> 
      * When invoked the registered panels will be folded/unfolded.
      */
     public void unfold() {
-        for (AbstractControlPanel<?> panel : panels) {
+        for (AbstractDataPanel<?> panel : panels) {
             panel.setVisible(unfoldSwitch.getState());
         }
         revalidate();

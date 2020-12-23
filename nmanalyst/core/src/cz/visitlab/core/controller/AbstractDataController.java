@@ -15,9 +15,29 @@ public class AbstractDataController<T> extends AbstractController {
 // Variables
 //==============================================================================
     /**
-     * The set of activeDataItems data items.
+     * The set of active data items.
      */
     protected final HashSet<T> activeDataItems = new HashSet<>();
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link AbstractDataController} with a single asynchronous request allowed to run at a time.
+     */
+    protected AbstractDataController() {
+        this(1);
+    }
+
+    /**
+     * Constructs a new {@link AbstractDataController} with defined amount of asynchronous requests allowed to run in
+     * parallel.
+     *
+     * @param throughtput the maximal number of asynchronous requests allowed to run in parallel
+     */
+    protected AbstractDataController(int throughtput) {
+        super(throughtput);
+    }
 
 //==============================================================================
 // Methods
@@ -28,27 +48,27 @@ public class AbstractDataController<T> extends AbstractController {
      * When calling outside EDT, the programmer should create a new copy before passing the result to a separate thread
      * as this is not "thread safe" and can cause {@code java.util.ConcurrentModificationException}.
      *
-     * @return the set of activeDataItems data items
+     * @return the set of active data items
      */
     public HashSet<T> getActiveDataItems() {
         return activeDataItems;
     }
 
     /**
-     * Determines whether a given data item is activeDataItems.
+     * Determines whether a given data item is active.
      *
      * @param item the data item to checks
      *
-     * @return {@code true} if data item is activeDataItems, {@code false} otherwise
+     * @return {@code true} if data item is active, {@code false} otherwise
      */
     public boolean isActive(T item) {
         return activeDataItems.contains(item);
     }
 
     /**
-     * Counts currently activeDataItems data items.
+     * Counts currently active data items.
      *
-     * @return the number of currently activeDataItems data items
+     * @return the number of currently active data items
      */
     public int getActiveDataItemsCount() {
         return activeDataItems.size();
@@ -58,7 +78,7 @@ public class AbstractDataController<T> extends AbstractController {
      * Returns one of the active data items. Since the data items are stored using a {@link HashSet}, the returned data
      * item will be chosen more or less randomly.
      *
-     * @return one of the activeDataItems data item or {@code null} if there is no activeDataItems data item
+     * @return one of the active data item or {@code null} if there is no active data item
      */
     public T getFirstActiveDataItem() {
         return activeDataItems.isEmpty() ? null : activeDataItems.iterator().next();

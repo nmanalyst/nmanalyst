@@ -3,7 +3,7 @@ package com.caversoft.structure;
 /**
  * The basic interface that represents a general element of a molecular structure.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public interface StructureElement {
 
