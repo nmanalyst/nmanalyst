@@ -6,7 +6,8 @@ import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderAreaEdge;
 
 /**
- * The layout that it suitable for all basic charts. It provides support three hooks enabling to render axes and data.
+ * The layout that it suitable for all basic charts. It provides support for three render hooks (DOMAIN_AXIS_AREA,
+ * RANGE_AXIS_AREA, DATA_AREA) enabling to render axes and data.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -16,11 +17,20 @@ public class ChartLayout extends DefaultLayout {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ChartLayout} that defines three render hooks (DOMAIN_AXIS_AREA, RANGE_AXIS_AREA,
-     * DATA_AREA).
+     * Constructs a new {@link ChartLayout}.
      */
     public ChartLayout() {
-        super("Chart Layout");
+        this("Chart Layout");
+    }
+
+    /**
+     * Constructs a new {@link ChartLayout} with a specific name.
+     *
+     * @param name the name of the layout
+     */
+    public ChartLayout(String name) {
+        super(name);
+
         // Defines the RANGE_AXIS_AREA hook.
         registerHook(RenderHook.RANGE_AXIS_AREA, (g2d, available, state) -> {
             RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);

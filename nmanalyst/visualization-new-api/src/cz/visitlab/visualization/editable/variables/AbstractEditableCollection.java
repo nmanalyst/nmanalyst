@@ -26,8 +26,8 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
      * to set a custom name for the variable. The constructor automatically generates additional variables for each
      * value in the collection by calling {@link #generateVariables()} method.
      *
-     * @param value the the collection of values represented by this variable
-     * @param name  the variable name
+     * @param values the the collection of values represented by this variable
+     * @param name   the variable name
      */
     public AbstractEditableCollection(@NonNull Collection<T> values, @NonNull String name) {
         super(values, name);

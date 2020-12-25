@@ -4,6 +4,7 @@ import cz.visitlab.visualization.gui.ICanvasPainter;
 import cz.visitlab.visualization.gui.IRendererManager;
 import cz.visitlab.visualization.renderer.IRenderer;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The common interface for all layout managers. A layout manager is responsible for assigning a correct place on a
@@ -11,39 +12,49 @@ import java.util.List;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public interface ILayoutManager extends ICanvasPainter, IRendererManager {
+public interface ILayoutManager extends IRendererManager, ICanvasPainter {
 
     /**
-     * Returns a set of all registered renderers.
+     * Returns all available hooks.
      *
-     * @return registered renderers
+     * @return the available hooks
+     */
+    public Set<IRenderHook> getHooks();
+
+    /**
+     * Returns all registered renderers.
+     *
+     * @return the registered renderers
      */
     public List<IRenderer> getRenderers();
 
     /**
-     * Returns a set of renderers registered at a specific hook.
+     * Returns renderers registered at a specific hook.
      *
-     * @hook the hook for which the renderers are requested
-     * @return registered renderers
+     * @param hook the hook for which the renderers are requested
+     *
+     * @return the registered renderers
      */
     public List<IRenderer> getRenderers(IRenderHook hook);
 
     /**
-     * Returns a set of renderers that are registered at a specific hook and extend a specific class.
+     * Returns renderers that are registered at a specific hook and extend a specific class.
      *
+     * @param <T>   the type of requested renderers
      * @param hook  the hook for which the renderers are requested
      * @param clazz the class that the renderer has to extend
      *
-     * @return registered renderers
+     * @return the registered renderers
      */
     public <T> List<T> getRenderers(IRenderHook hook, Class<? extends T> clazz);
 
     /**
-     * Returns a set of renderers that extend a specific class.
+     * Returns renderers that extend a specific class.
      *
+     * @param <T>   the type of requested renderers
      * @param clazz the class that the renderer has to extend
      *
-     * @return registered renderers
+     * @return the registered renderers
      */
     public <T> List<T> getRenderers(Class<? extends T> clazz);
 

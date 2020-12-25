@@ -1,10 +1,11 @@
 package cz.visitlab.visualization.renderer;
 
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
+import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
+import java.util.Collection;
 import lombok.NonNull;
 
 /**
@@ -26,11 +27,11 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
     /**
      * The property used for coloring the data items.
      */
-    protected final EditableProperty colorBy = new EditableProperty(SpecialPropertyID.ID, "Color By", this::getView);
+    protected final EditableProperty colorBy = new EditableProperty(SpecialPropertyID.ID, "Color By", this::getAvailableProperties);
     /**
      * The property used for labeling the data items.
      */
-    protected final EditableProperty labelBy = new EditableProperty(SpecialPropertyID.NONE, "Label By", this::getView, true);
+    protected final EditableProperty labelBy = new EditableProperty(SpecialPropertyID.NONE, "Label By", this::getAvailableProperties, true);
 
 //==============================================================================
 // Constructors
@@ -62,4 +63,30 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
         //((DefaultDataView) view).updateFromSource();
         return this.view;
     }
+
+//    /**
+//     * {@inheritDoc}
+//     */
+//    @Override
+//    public void setView(@NonNull T view) {
+//        this.view = view;
+//    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Returns a collection of available properties for this renderer. These properties can be used, for example, when
+     * creating a new {@link EditableProperty} instance. The default implementation extracts the properties from the
+     * data view associated with this renderer.
+     * <p>
+     * We need to use this proxy method as the view can be {@code null} during the initialization or change change
+     * later, thus we rather bind the editable property to this proxy method.
+     *
+     * @return the collection of available properties for this renderer
+     */
+    protected Collection<IPropertyID> getAvailableProperties() {
+        return this.getView().getDataItemsProperties();
+    }
+
 }

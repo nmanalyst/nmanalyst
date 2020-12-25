@@ -16,9 +16,9 @@ import lombok.NonNull;
 public class EditablePropertyCollection extends AbstractEditableCollection<IPropertyID> {
 
     /**
-     * The data view supplier.
+     * The available properties supplier used to generate acceptable values.
      */
-    protected Supplier<IDataContainer<? extends IDataItem>> view;
+    protected Supplier<Collection<? extends IPropertyID>> properties;
 
 //==============================================================================
 // Constructors
@@ -28,12 +28,12 @@ public class EditablePropertyCollection extends AbstractEditableCollection<IProp
      * properties. The list of acceptable values is extracted from a specified data view.
      *
      * @param values   the collection of properties represented by this variable
-     * @param supplier the data view supplier
      * @param name     the variable name
+     * @param supplier the available properties supplier
      */
-    public EditablePropertyCollection(@NonNull Collection<IPropertyID> values, @NonNull String name, @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier) {
+    public EditablePropertyCollection(@NonNull Collection<IPropertyID> values, @NonNull String name, @NonNull Supplier<Collection<? extends IPropertyID>> supplier) {
         super(values, name);
-        this.view = supplier;
+        this.properties = supplier;
     }
 
 //==============================================================================
@@ -46,7 +46,7 @@ public class EditablePropertyCollection extends AbstractEditableCollection<IProp
      */
     @Override
     protected IEditableVariable<IPropertyID> generateEditableVariable(@NonNull IPropertyID value, @NonNull String name, int index) {
-        return new EditableProperty(value, name + " #" + index, view);
+        return new EditableProperty(value, name + " #" + index, properties);
     }
 
 }

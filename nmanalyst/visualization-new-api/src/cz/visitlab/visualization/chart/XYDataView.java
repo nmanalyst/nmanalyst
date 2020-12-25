@@ -22,7 +22,7 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
     /**
      * The property defining the range axis.
      */
-    protected EditableProperty range = new EditableProperty(SpecialPropertyID.ID, "Range Property", this::getDataSource);
+    protected EditableProperty range = new EditableProperty(SpecialPropertyID.ID, "Range Property", this.getDataSource()::getDataItemsProperties);
 
 //==============================================================================
 // Constructors
@@ -30,6 +30,7 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
     /**
      * Constructs a new {@link XYDataView} for the two specified properties defining the domain and range axes.
      *
+     * @param source the data source from which this data view will be generated
      * @param domain the property defining the domain axis
      * @param range  the property defining the range axis
      */
@@ -175,7 +176,6 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
 //        }*/
 //        return unfolded;
 //    }
-
 //==============================================================================
 // Getters & Setters
 //==============================================================================

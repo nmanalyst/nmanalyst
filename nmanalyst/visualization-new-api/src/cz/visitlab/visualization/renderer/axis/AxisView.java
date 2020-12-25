@@ -9,10 +9,6 @@ import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import cz.visitlab.visualization.editable.variables.IEditableVariableEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
-import cz.visitlab.visualization.properties.values.ComposedValue;
-import cz.visitlab.visualization.properties.values.PropertyValue;
-import java.util.HashSet;
-import java.util.Set;
 import lombok.NonNull;
 
 /**
@@ -29,7 +25,7 @@ public class AxisView extends DefaultDataView<IDataItem> implements IEditableVar
     /**
      * The property associated with this axis view.
      */
-    protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getDataSource);
+    protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this.getDataSource()::getDataItemsProperties);
 
 //==============================================================================
 // Constructors

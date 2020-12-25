@@ -1,12 +1,10 @@
 package cz.visitlab.visualization.data;
 
 import cz.visitlab.visualization.axis.SortingOrder;
-import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.NonNull;
-import static one.util.streamex.MoreCollectors.first;
 
 /**
  * A convenience class that defines sorting rules for data items. The class is simply an alias for {@link LinkedHashMap}

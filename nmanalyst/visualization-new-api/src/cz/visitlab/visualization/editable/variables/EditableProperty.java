@@ -1,8 +1,5 @@
 package cz.visitlab.visualization.editable.variables;
 
-import cz.visitlab.visualization.data.IDataContainer;
-import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.Property;
 import cz.visitlab.visualization.properties.PropertyController;
@@ -24,9 +21,9 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 // Variables
 //==============================================================================
     /**
-     * The data container supplier. The container is used to generate the acceptable values.
+     * The available properties supplier used to generate acceptable values.
      */
-    protected Supplier<IDataContainer<? extends IDataItem>> container;
+    protected Supplier<Collection<? extends IPropertyID>> properties;
     /**
      * Required class of the property values.
      */
@@ -46,35 +43,35 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
-     * @param supplier the data container supplier
+     * @param supplier the available properties supplier
      */
-    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier) {
+    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<Collection<? extends IPropertyID>> supplier) {
         this(value, name, supplier, Property.class, false);
     }
 
     /**
      * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The list of
-     * acceptable values is extracted from a data container provided by a supplier. Additionally it is possible to specify
-     * whether the variable accepts {@link SpecialPropertyID.NONE} property.
+     * acceptable values is extracted from a data container provided by a supplier. Additionally it is possible to
+     * specify whether the variable accepts {@link SpecialPropertyID.NONE} property.
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
-     * @param supplier the data container supplier
+     * @param supplier the available properties supplier
      * @param nullable if {@code true} the variable can be also null
      */
-    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier, boolean nullable) {
+    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<Collection<? extends IPropertyID>> supplier, boolean nullable) {
         this(value, name, supplier, Property.class, nullable);
     }
 
     /**
      * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The list of
-     * acceptable values is extracted from a data container provided by a supplier. This constructor also allows to specify
-     * the type of the properties that are allowed among the acceptable values. Additionally it is possible to specify
-     * whether the variable accepts {@link SpecialPropertyID.NONE} property.
+     * acceptable values is extracted from a data container provided by a supplier. This constructor also allows to
+     * specify the type of the properties that are allowed among the acceptable values. Additionally it is possible to
+     * specify whether the variable accepts {@link SpecialPropertyID.NONE} property.
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
-     * @param supplier the data container supplier
+     * @param supplier the available properties supplier
      * @param clazz    the class of properties that are acceptable among the values
      * @param nullable if {@code true} the variable can be also SpecialPropertyID.NONE
      *
@@ -85,7 +82,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
     public EditableProperty(
             @NonNull IPropertyID value,
             @NonNull String name,
-            @NonNull Supplier<IDataContainer<? extends IDataItem>> supplier,
+            @NonNull Supplier<Collection<? extends IPropertyID>> supplier,
             @NonNull Class<? extends Property> clazz,
             boolean nullable) {
         super(PropertyController.getDefault().requireSpecificProperty(value, clazz), name);
@@ -93,7 +90,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
         if (!nullable && value == SpecialPropertyID.NONE) {
             throw new IllegalArgumentException("The NONE property is not allowed on non-nullable variables.");
         }
-        this.container = supplier;
+        this.properties = supplier;
         this.clazz = clazz;
         this.nullable = nullable;
     }
@@ -111,7 +108,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
         if (nullable) {
             values.add(SpecialPropertyID.NONE);
         }
-        for (IPropertyID property : container.get().getDataItemsProperties()) {
+        for (IPropertyID property : properties.get()) {
             if (clazz.isInstance(PropertyController.getDefault().getProperty(property))) {
                 values.add(property);
             }

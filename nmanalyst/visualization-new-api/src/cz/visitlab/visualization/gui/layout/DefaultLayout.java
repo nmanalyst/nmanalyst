@@ -16,10 +16,12 @@ import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.editable.EditableClassAdapter;
 import cz.visitlab.visualization.editable.IEditableEventListener;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
-import cz.visitlab.visualization.gui.Cursor;
 import java.util.Collection;
 import cz.visitlab.visualization.editable.IEditableClass;
+import cz.visitlab.visualization.gui.CanvasPanel;
+import cz.visitlab.visualization.gui.Cursor;
 import cz.visitlab.visualization.renderer.IDataRenderer;
+import java.util.Set;
 
 /**
  * The default implementation of {@link ILayoutManager} that can be used as a base class for all layout managers.
@@ -34,23 +36,22 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
     /**
      * The default logger.
      */
-    Log log = new Log(DefaultLayout.class);
+    protected final Log log = new Log(DefaultLayout.class);
     /**
      * The map of hooks and their corresponding area calculators. The order of the keys (i.e., hooks) will be preserved
      * during rendering.
      */
-    LinkedHashMap<IRenderHook, IAreaCalculator> hooks = new LinkedHashMap<>();
-
+    protected final LinkedHashMap<IRenderHook, IAreaCalculator> hooks = new LinkedHashMap<>();
     /**
      * The map of hooks and corresponding renderers that will be used to render parts of visualization on these places.
      */
-    Map<IRenderHook, ArrayList<IRenderer>> renderers = new HashMap<>();
+    protected final Map<IRenderHook, ArrayList<IRenderer>> renderers = new HashMap<>();
 
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link DefaultLayout} with a specific name.
+     * Constructs a new {@link AbstractLayout} with a specific name.
      *
      * @param name the name of the layout
      */
@@ -69,7 +70,6 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
      */
     protected void registerHook(@NonNull IRenderHook hook, @NonNull IAreaCalculator calculator) {
         this.hooks.put(hook, calculator);
-
     }
 
     /**
@@ -151,6 +151,14 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
 //==============================================================================
 // ILayoutManager
 //==============================================================================
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Set<IRenderHook> getHooks() {
+        return hooks.keySet();
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -250,24 +258,28 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
                 .forEach(hook -> {
                     renderers.get(hook).stream()
                             .filter(renderer -> {
-                                boolean render = renderer.isActive();
                                 if (renderer instanceof IDataRenderer) {
-                                    render &= !((IDataRenderer<?>) renderer).getView().isEmpty();
+                                    return renderer.isActive() && !((IDataRenderer) renderer).getView().isEmpty();
                                 }
-                                return render;
+                                return renderer.isActive();
                             })
                             .forEach(renderer -> {
                                 g2d.setClip(getHookClipArea(hook, g2d, area, state));
-                                renderer.paint(g2d, getHookArea(hook, g2d, area, state), state, cursor);
+                                RenderArea hookArea = getHookArea(hook, g2d, area, state);
+                                renderer.paint(g2d, hookArea, state, cursor);
                             });
-                });
+                }
+                );
     }
 
 //==============================================================================
 // IRendererManager
 //==============================================================================
     /**
-     * {@inheritDoc }
+     * {@inheritDoc}
+     * <p>
+     * Note that in most cases this method should not be called directly, but you should use
+     * {@link CanvasPanel#registerRenderer(IRenderer, IRenderHook)} instead.
      */
     @Override
     public void registerRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
@@ -279,7 +291,10 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
     }
 
     /**
-     * {@inheritDoc }
+     * {@inheritDoc}
+     * <p>
+     * Note that in most cases this method should not be called directly, but you should use
+     * {@link CanvasPanel#removeRenderer(IRenderer, IRenderHook)} instead.
      */
     @Override
     public void removeRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
@@ -291,7 +306,8 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
     }
 
     /**
-     * {@inheritDoc }
+     * {@inheritDoc} Note that in most cases this method should not be called directly, but you should use
+     * {@link CanvasPanel#removeRenderers()} instead.
      */
     @Override
     public void removeRenderers(IRenderHook hook) {

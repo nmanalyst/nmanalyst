@@ -214,7 +214,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 
         // Updates the data items and notifies the listenres.
         updateFromSource(); // TODO consider to require a manual call
-        fireOnFiltersModified(this);
+        fireOnFiltersModified();
     }
 
     /**
@@ -231,7 +231,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         if (update) {
             updateFromSource();
         }
-        fireOnFiltersModified(this);
+        fireOnFiltersModified();
     }
 
     /**
@@ -248,7 +248,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         if (removed) {
             updateFromSource();
         }
-        fireOnFiltersModified(this);
+        fireOnFiltersModified();
     }
 
     /**

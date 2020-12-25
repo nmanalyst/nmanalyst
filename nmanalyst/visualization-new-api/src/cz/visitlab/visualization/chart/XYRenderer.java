@@ -40,7 +40,7 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
     /**
      * The series property used to split the data into series.
      */
-    protected EditableProperty series = new EditableProperty(SpecialPropertyID.NONE, "Series Property", this::getView, true);
+    protected EditableProperty series = new EditableProperty(SpecialPropertyID.NONE, "Series Property", this::getAvailableProperties, true);
     /**
      * The shape that will be used to represent individual data items.
      */
@@ -67,6 +67,7 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
      * enables to set a property that will be used for coloring the data items.
      *
      * @param view  the data view that will be rendered
+     * @param name the renderer name
      * @param color the property that will be used to determine the color of data items
      */
     public XYRenderer(@NonNull XYDataView view, String name, @NonNull IPropertyID color) {
@@ -86,7 +87,7 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
      * {@inheritDoc}
      */
     @Override
-    public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+    public void paint(@NonNull Graphics2D g2d, @NonNull XYDataView view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         IPropertyID domain = view.getEditableDomainProperty().get();
         IPropertyID range = view.getEditableRangeProperty().get();
 

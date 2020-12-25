@@ -2,7 +2,6 @@ package cz.visitlab.visualization.gui;
 
 import com.caversoft.color.Color;
 import cz.visitlab.core.events.IGenericEventListener;
-import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
@@ -66,7 +65,7 @@ import java.util.HashSet;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class CanvasPanel extends JPanel implements IEditableClass, IRendererManager, MouseListener, MouseMotionListener, IEditableEventListener, IDataViewEventListener {
+public abstract class CanvasPanel extends JPanel implements IEditableClass, IRendererManager, MouseListener, MouseMotionListener, IEditableEventListener, IDataViewEventListener {
 
 //==============================================================================
 // Variables
@@ -79,7 +78,7 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
     /**
      * The linked data source.
      */
-    protected IDataSource<IDataItem> source;
+    protected IDataSource<IDataItem> source = new DefaultDataSource<>();
     /**
      * The layout manager responsible for placing the renderers.
      */
@@ -154,8 +153,6 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
         this.editableAdapter = new EditableClassAdapter(name);
 
         this.layout = layout;
-
-        this.source = new DefaultDataSource<>();
         this.source.registerListener(this);
 
         // For MacOSX we can't use the CTRL key for mouse drags, see:
@@ -179,11 +176,10 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
         // Registers this canvas to show and hide a tooltip.
         ToolTipManager.sharedInstance().registerComponent(this);
     }
-    
+
 //==============================================================================
 // Methods
 //==============================================================================
-
     /**
      * Generates a new render state that stores information about the rendering process.
      *
@@ -290,9 +286,9 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
     protected void onSaveAsMenuItemPressed() {
         final SaveAsDialog dialog;
         // creates a shallow copy using the current layout
-        CanvasPanel panel = new CanvasPanel(this.layout, "Preview");
-        dialog = new SaveAsDialog(panel, JOptionPane.getFrameForComponent(this), true);
-        dialog.setVisible(true);
+//        CanvasPanel panel = new CanvasPanel(this.layout, "Preview");
+//        dialog = new SaveAsDialog(panel, JOptionPane.getFrameForComponent(this), true);
+//        dialog.setVisible(true);
     }
 
     /**
@@ -544,10 +540,10 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
     public void registerRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
         layout.registerRenderer(renderer, hook);
 
-        // IEditableEventListener
+        // IEditableEventListener: to invoke repaint when an editable variable is modified
         renderer.registerListener(this);
 
-        // IDataViewEventListener
+        // IDataViewEventListener: to invoke repaint when a view is modified
         if (renderer instanceof IDataRenderer) {
             ((IDataRenderer<?>) renderer).getView().registerListener(this);
         }
@@ -598,7 +594,7 @@ public class CanvasPanel extends JPanel implements IEditableClass, IRendererMana
     }
 
 //==============================================================================
-// IDataViewEventListener
+// IDataViewEventListener (reacts to events from both the source and all views)
 //==============================================================================
     /**
      * {@inheritDoc}

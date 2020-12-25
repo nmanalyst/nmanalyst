@@ -26,8 +26,9 @@ import lombok.NonNull;
 /**
  * The default implementation of {@link IDataContainer} that can be used as a base class for all data containers.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data items stored in this data container
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class DefaultDataContainer<T extends IDataItem> extends NotificationBroadcasterAdapter implements IDataContainer<T>, IDataItemEventListener<T> {
 
@@ -43,7 +44,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     private final Map<IPropertyID, Map<PropertyValue, HashSet<T>>> lookuptable = new HashMap<>();
     /**
-     * The map caching the previouly computed axes.
+     * The map caching the previously computed axes.
      */
     private final Map<IPropertyID, Map<Boolean, Axis>> axes = new HashMap<>();
     /**
@@ -462,18 +463,21 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         if (!sortedUniqueValuesIndices.containsKey(property) || !sortedUniqueValuesIndices.get(property).containsKey(rules)) {
             computeOrdering(property, rules);
         }
-        
+
         // TODO 
-        if(!sortedUniqueValuesIndices.get(property).get(rules).containsKey(value)){
+        if (!sortedUniqueValuesIndices.get(property).get(rules).containsKey(value)) {
             return 0;
         }
-        
+
         return sortedUniqueValuesIndices.get(property).get(rules).get(value);
     }
 
     /**
      * Computes the ordering of unique property values based on a specified sorting rules and stores it for the later
-     * use. The data items that do not posses the specified properties are ignored.
+     * use. The data items that do not posses a specified property are ignored.
+     *
+     * @param property the additional property that the data items have to posses
+     * @param rules    the sorting rules used to determine the ordering
      */
     private void computeOrdering(IPropertyID property, SortingRules rules) {
         HashMap<PropertyValue, Integer> indices = new HashMap<>();

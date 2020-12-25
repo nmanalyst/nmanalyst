@@ -2,13 +2,16 @@ package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.chart.barchart.BarRenderer;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
+import cz.visitlab.visualization.gui.layout.ILayoutManager;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.renderer.BackgroundRenderer;
+import cz.visitlab.visualization.renderer.IDataRenderer;
 import cz.visitlab.visualization.renderer.axis.AxisRenderer;
-import cz.visitlab.visualization.renderer.axis.AxisView;
 import java.awt.Color;
 import lombok.NonNull;
 
@@ -23,7 +26,7 @@ public class ChartPanel extends CanvasPanel {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link CanvasPanel} with a default values. The main purpose of this constructor is to enable
+     * Constructs a new {@link ChartPanel} with a default values. The main purpose of this constructor is to enable
      * drag&drop of the panel using the NetBeans UI editor.
      */
     public ChartPanel() {
@@ -32,7 +35,7 @@ public class ChartPanel extends CanvasPanel {
 
     /**
      * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
-     * determine position and coloring for the rendered data items. The constructor is using a default chart layout
+     * determine position and coloring for the rendered data items. The constructor is using a {@link ChartLayout}
      * manager.
      *
      * @param domain  the property defining the domain axis
@@ -40,15 +43,31 @@ public class ChartPanel extends CanvasPanel {
      * @param colorBy the property that will be used to determine the color of data items
      */
     public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
-        super(new ChartLayout(), "Chart Panel");
+        this(domain, range, colorBy, new ChartLayout(), "Chart Panel");
+    }
+
+    /**
+     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
+     * determine position and coloring for the rendered data items. The constructor enables to also set a custom layout
+     * and name for the chart.
+     *
+     * @param domain  the property defining the domain axis
+     * @param range   the property defining the ranges axis
+     * @param colorBy the property that will be used to determine the color of data items
+     * @param layout  the layout manager responsible for organization of individual renderers
+     * @param name    the name of this canvas that will be depicted in UI
+     */
+    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull ILayoutManager layout, @NonNull String name) {
+        super(layout, name);
         initRenderers(domain, range, colorBy);
     }
 
 //==============================================================================
-// CanvasPanel
+// Initializers
 //==============================================================================
     /**
-     * Creates a data view and initializes the default renderers.
+     * Creates a data view and initializes the default renderers. This method was separated from constructor to allow
+     * changes of renderers in child classes.
      *
      * @param domain  the property defining the domain axis
      * @param range   the property defining the ranges axis

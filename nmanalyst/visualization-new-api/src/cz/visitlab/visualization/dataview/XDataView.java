@@ -24,7 +24,7 @@ public class XDataView<T extends IDataItem> extends DefaultDataView<T> implement
     /**
      * The property defining the domain axis.
      */
-    protected EditableProperty domain = new EditableProperty(SpecialPropertyID.ID, "Domain Property", this::getDataSource);
+    protected EditableProperty domain = new EditableProperty(SpecialPropertyID.ID, "Domain Property", this.getDataSource()::getDataItemsProperties);
 //
 //==============================================================================
 // Constructors
@@ -33,6 +33,7 @@ public class XDataView<T extends IDataItem> extends DefaultDataView<T> implement
     /**
      * Constructs a new {@link XDataView} for the a specified property defining the domain axes.
      *
+     * @param source the data source from which this data view will be generated
      * @param domain the property defining the domain axis
      * @param clazz  the required class of data items
      */

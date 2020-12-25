@@ -24,7 +24,7 @@ import lombok.NonNull;
  * @param <T> the type of data items stored in this data view
  */
 public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
-
+    
     /**
      * Returns a current data source.
      *
@@ -129,14 +129,12 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
      * Notifies all listeners that the filters used by in this data view were modified.
      * <p>
      * The notification happens only if the {@link #getNotify()} returns {@code true}).
-     *
-     * @param view the data view whose filters were modified
      */
-    public default void fireOnFiltersModified(@NonNull IDataView<T> view) {
+    public default void fireOnFiltersModified() {
         if (getNotify()) {
             getSpecificListeners(IDataViewEventListener.class)
                     .forEach((listener) -> {
-                        listener.onFiltersModified(view);
+                        listener.onFiltersModified(this);
                     });
         }
     }

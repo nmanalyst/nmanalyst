@@ -4,7 +4,6 @@ import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.editable.variables.EditableBoolean;
 import cz.visitlab.visualization.gui.RenderArea;
@@ -37,7 +36,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
     /**
      * The property that should be rendered by this renderer.
      */
-    protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getView);
+    protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getAvailableProperties);
     /**
      * The flag determining if the axis should be always be considered as {@link CategoricalAxis}.
      */
@@ -106,10 +105,10 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      * {@inheritDoc}
      */
     @Override
-    public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+    public void paint(@NonNull Graphics2D g2d, @NonNull IDataView<? extends IDataItem> view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         g2d.setColor(Color.white);
         g2d.fill(area);
-        
+
         if (!view.isEmpty()) {
             Axis axis = view.getAxis(property.get(), false);
             // Draws the axis line.

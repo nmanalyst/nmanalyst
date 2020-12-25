@@ -13,7 +13,7 @@ public class SimpleLayout extends DefaultLayout {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link SimpleDataLayout} with a single render hook (DATA_AREA).
+     * Constructs a new {@link SimpleDataLayout}.
      */
     public SimpleLayout() {
         super("Simple Layout");

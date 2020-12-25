@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.data;
 
+import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;

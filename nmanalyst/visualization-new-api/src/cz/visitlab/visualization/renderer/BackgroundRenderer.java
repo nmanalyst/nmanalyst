@@ -9,7 +9,7 @@ import java.awt.Graphics2D;
 import lombok.NonNull;
 
 /**
- * The class responsible for rendering the visualization background.
+ * The renderer responsible for painting the visualization background.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -32,9 +32,9 @@ public class BackgroundRenderer extends AbstractRenderer {
     public BackgroundRenderer() {
         super("Background Renderer");
         exposeVariable(color);
-        
+
         // the background renderer should be always active
-        removeVariable(active); 
+        removeVariable(active);
         activate();
     }
 
