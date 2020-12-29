@@ -20,7 +20,7 @@ public interface IEditableEventListener extends IGenericEventListener {
      * Invoked when variables of some {@link IEditableClass} has been modified.
      *
      * @param editable  the editable class responsible for the event invocation
-     * @param variables the collection of variables that were modified
+     * @param variables the variables that were modified
      */
     public void onEditableVariablesModified(IEditableClass editable, Collection<IEditableVariable<?>> variables);
 
@@ -35,7 +35,7 @@ public interface IEditableEventListener extends IGenericEventListener {
      * {@code variables} is not empty.
      *
      * @param editable  the editable class responsible for the event invocation
-     * @param variables the collection of variables that were modified
+     * @param variables the variables that were modified
      */
     public static void fireEditableVariablesModified(@NonNull IEditableClass editable, @NonNull Collection<IEditableVariable<?>> variables) {
         if (editable.getNotify() && !variables.isEmpty()) {

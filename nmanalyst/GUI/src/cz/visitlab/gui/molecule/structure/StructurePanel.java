@@ -971,7 +971,7 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Returns the collection of associated tunnel result panels.
+     * Returns the associated tunnel result panels.
      *
      * @return the tunnel result panels
      */
@@ -980,7 +980,7 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Returns the collection of tunnel results associated with this panel.
+     * Returns the tunnel results associated with this panel.
      *
      * @return the tunnel result panels
      */

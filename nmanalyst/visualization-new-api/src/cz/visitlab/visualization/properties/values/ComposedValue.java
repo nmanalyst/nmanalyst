@@ -46,7 +46,7 @@ public class ComposedValue extends PropertyValue {
      * Returns the individual values stored in this object. The values are unfolded recursively across the whole
      * hierarchy if some of the stored values are again composed values.
      *
-     * @return the collection of values
+     * @return the values stored in this object
      */
     public Collection<PropertyValue> values() {
         Collection<PropertyValue> collection = (Collection<PropertyValue>) value;

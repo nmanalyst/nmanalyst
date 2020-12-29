@@ -105,9 +105,9 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
 //==============================================================================
 
     /**
-     * Returns a collection of variables for the collection of values stored within this variables.
+     * Returns variables for the collection of values stored within this variables.
      *
-     * @return the collection of generated variables
+     * @return the generated variables
      */
     public Collection<IEditableVariable<T>> getVariables() {
         return variables;

@@ -13,9 +13,6 @@ import java.util.Set;
 
 /**
  * The common interface for data containers that can store data items.
- * <p>
- * Each data container can register listeners (typically {@link IDataContainerEventListener}) that will be notified when
- * the data container is modified.
  *
  * @param <T> the type of data items stored in this data container
  *
@@ -68,14 +65,14 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public void clear();
 
     /**
-     * Returns an unsorted set of all data items.
+     * Returns an unsorted data items.
      *
      * @return the unsorted collection of data items
      */
     public Set<T> getUnsorted();
 
     /**
-     * Returns an unsorted set of data items that have particular property.
+     * Returns an unsorted data items that have particular property.
      *
      * @param property the property used to specify data items
      *
@@ -84,7 +81,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public Set<T> getUnsorted(IPropertyID property);
 
     /**
-     * Returns an unsorted set of data items that have particular property value.
+     * Returns an unsorted data items that have particular property value.
      *
      * @param property the property used to specify data items
      * @param value    the required property value
@@ -94,7 +91,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public Set<T> getUnsorted(IPropertyID property, PropertyValue value);
 
     /**
-     * Returns a sorted collection of all data items according to a specified property.
+     * Returns data items sorted according to a specified property.
      *
      * @param property the property that will be used to sort the data items
      * @param order    the sorting order
@@ -104,9 +101,8 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public List<T> getSorted(IPropertyID property, SortingOrder order);
 
     /**
-     * Returns a sorted collection of all data items according to a specified properties and their sorting orders. The
-     * order of keys (i.e., properties) in this map determines the order in witch the properties will be used for
-     * comparison.
+     * Returns a sorted data items according to a specified properties and their sorting orders. The order of keys
+     * (i.e., properties) in this map determines the order in witch the properties will be used for comparison.
      *
      * @param properties the map of properties that will be used to sort the data together with the required order
      *
@@ -115,7 +111,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
 
     /**
-     * Returns a sorted collection of all data items according to a specified sorting rules.
+     * Returns a sorted data items according to a specified sorting rules.
      *
      * @param rules the sorting rules
      *
@@ -198,9 +194,9 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public int getSortedValueIndex(IPropertyID property, SortingRules rules, PropertyValue value);
 
     /**
-     * Returns a set of all properties that are used to represent data items stored in this container.
+     * Returns all properties that are used to represent data items stored in this container.
      *
-     * @return the set of all properties
+     * @return the properties representing the data items stored in this container
      */
     public Set<IPropertyID> getDataItemsProperties();
 

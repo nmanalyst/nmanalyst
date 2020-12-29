@@ -25,6 +25,9 @@ import lombok.NonNull;
 
 /**
  * The default implementation of {@link IDataContainer} that can be used as a base class for all data containers.
+ * <p>
+ * Each container extending this class can register listeners (typically {@link IDataContainerEventListener}) that will
+ * be notified when the data container is modified.
  *
  * @param <T> the type of data items stored in this data container
  *

@@ -17,7 +17,7 @@ import java.util.Set;
 public interface IDataItem extends INotificationBroadcaster {
 
     /**
-     * Returns a set of properties defining this data item.
+     * Returns properties defining this data item.
      *
      * @return the set of properties
      */

@@ -1,7 +1,6 @@
 package cz.visitlab.visualization.dataview;
 
 import cz.visitlab.visualization.data.IDataContainer;
-import cz.visitlab.visualization.data.processor.IDataProcessor;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
@@ -27,13 +26,6 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
 //==============================================================================
 // Interface Methods
 //==============================================================================
-    /**
-     * Registers a new data processor that will be used to extract the data from the source.
-     *
-     * @param processor the data processor to register
-     */
-    //public void registerProcessor(IDataProcessor<? extends IDataItem, ? extends IDataItem> processor);
-
     /**
      * Returns a current data source.
      *

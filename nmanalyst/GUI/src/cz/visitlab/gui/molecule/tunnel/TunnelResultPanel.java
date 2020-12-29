@@ -538,7 +538,7 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
     /**
      * Returns all tunnel panels.
      *
-     * @return the collection of tunnel panels
+     * @return the tunnel panels
      */
     public Collection<TunnelPanel> getTunnelPanels() {
         return tunnelPanels.values();

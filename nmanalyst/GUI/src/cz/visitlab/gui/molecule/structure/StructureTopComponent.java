@@ -332,9 +332,9 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
     }
 
     /**
-     * Returns a collection of all structure panels.
+     * Returns all structure panels.
      *
-     * @return the list of structure panels
+     * @return the structure panels
      */
     public Collection<StructurePanel> getStructurePanels() {
         return Collections.unmodifiableCollection(structurePanels.values());

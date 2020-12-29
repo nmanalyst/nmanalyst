@@ -361,10 +361,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 
     /**
      * Creates a new filter panel.
-     * <p>
-     * The default implementation uses the current dataset.
      *
-     * @return the new filter panel object or {@code null}
+     * @return the new filter panel object
      */
     protected PropertyFilterPanel generateFilterPanel() {
         Set<IDataView<? extends IDataItem>> views = new HashSet<>();

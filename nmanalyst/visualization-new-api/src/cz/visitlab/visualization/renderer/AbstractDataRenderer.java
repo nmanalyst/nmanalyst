@@ -76,14 +76,14 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
 // Methods
 //==============================================================================
     /**
-     * Returns a collection of available properties for this renderer. These properties can be used, for example, when
-     * creating a new {@link EditableProperty} instance. The default implementation extracts the properties from the
-     * data view associated with this renderer.
+     * Returns available properties for this renderer. These properties can be used, for example, when creating a new
+     * {@link EditableProperty} instance. The default implementation extracts the properties from the data view
+     * associated with this renderer.
      * <p>
      * We need to use this proxy method as the view can be {@code null} during the initialization or change change
      * later, thus we rather bind the editable property to this proxy method.
      *
-     * @return the collection of available properties for this renderer
+     * @return the available properties for this renderer
      */
     protected Collection<IPropertyID> getAvailableProperties() {
         return this.getView().getDataItemsProperties();

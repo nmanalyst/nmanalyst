@@ -107,7 +107,7 @@ public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
      * A helper method that returns the data item corresponding to this panel or all active data items if the data item
      * corresponding to this panel was also active.
      *
-     * @return the collection of data items
+     * @return the data items
      */
     protected Collection<T> getThisOrAllActive() {
         HashSet<T> activeItems = controller.getActiveDataItems();
