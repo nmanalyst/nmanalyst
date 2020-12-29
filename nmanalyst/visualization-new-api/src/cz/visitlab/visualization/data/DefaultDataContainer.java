@@ -135,7 +135,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             sorted.clear();
             sortedUniqueValues.clear();
             sortedUniqueValuesIndices.clear();
-            fireDataContainerModified(this, Arrays.asList(item), Collections.emptySet());
+            IDataContainerEventListener.fireDataContainerModified(this, Arrays.asList(item), Collections.emptySet());
         }
         return modified;
     }
@@ -165,7 +165,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             sorted.clear();
             sortedUniqueValues.clear();
             sortedUniqueValuesIndices.clear();
-            fireDataContainerModified(this, items, Collections.emptySet());
+            IDataContainerEventListener.fireDataContainerModified(this, items, Collections.emptySet());
         }
 
         return modified.get();
@@ -187,7 +187,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             sorted.clear();
             sortedUniqueValues.clear();
             sortedUniqueValuesIndices.clear();
-            fireDataContainerModified(this, Collections.emptySet(), Arrays.asList(item));
+            IDataContainerEventListener.fireDataContainerModified(this, Collections.emptySet(), Arrays.asList(item));
         }
         return modified;
     }
@@ -214,7 +214,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             sorted.clear();
             sortedUniqueValues.clear();
             sortedUniqueValuesIndices.clear();
-            fireDataContainerModified(this, Collections.emptySet(), items);
+            IDataContainerEventListener.fireDataContainerModified(this, Collections.emptySet(), items);
         }
         return modified.get();
     }
@@ -235,7 +235,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             sorted.clear();
             sortedUniqueValues.clear();
             sortedUniqueValuesIndices.clear();
-            fireDataContainerModified(this, Collections.emptySet(), copy);
+            IDataContainerEventListener.fireDataContainerModified(this, Collections.emptySet(), copy);
         }
     }
 
@@ -343,7 +343,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * {@inheritDoc}
      */
     @Override
-    public boolean contains(T item) {
+    public boolean contains(@NonNull T item) {
         return data.contains(item);
     }
 
@@ -433,7 +433,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * @throws IllegalStateException if the container does not contain items that would posses the specified property
      */
     @Override
-    public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingRules rules) {
+    public List<PropertyValue> getSortedUniqueValues(@NonNull IPropertyID property, @NonNull SortingRules rules) {
         if (!lookuptable.containsKey(property)) {
             throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that would posses the specified property (" + property + ").");
         }
@@ -451,7 +451,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * @throws IllegalStateException if the container does not contain any item that has the specified property value
      */
     @Override
-    public int getSortedValueIndex(IPropertyID property, SortingRules rules, PropertyValue value) {
+    public int getSortedValueIndex(@NonNull IPropertyID property, @NonNull SortingRules rules, @NonNull PropertyValue value) {
         if (!lookuptable.containsKey(property)) {
             throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that posses the specified property (" + property + ").");
         }
@@ -479,7 +479,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * @param property the additional property that the data items have to posses
      * @param rules    the sorting rules used to determine the ordering
      */
-    private void computeOrdering(IPropertyID property, SortingRules rules) {
+    private void computeOrdering(@NonNull IPropertyID property, @NonNull SortingRules rules) {
         HashMap<PropertyValue, Integer> indices = new HashMap<>();
         List<PropertyValue> values = new ArrayList<>();
 
@@ -518,9 +518,9 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     // public void setCustomAxis(Axis axis) {
     //     properties.put(axis.getProperty(), axis);
     // }
-    //============================================================================== 
-    // IDataItemEventListener
-    //==============================================================================
+//============================================================================== 
+// IDataItemEventListener
+//==============================================================================
     /**
      * {@inheritDoc}
      * <p>

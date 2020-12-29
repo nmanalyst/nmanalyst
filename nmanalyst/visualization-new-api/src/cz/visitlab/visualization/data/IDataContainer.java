@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.data;
 
-import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;
@@ -11,11 +10,12 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import lombok.NonNull;
 
 /**
- * The common interface for data containers that can store data items. Each data container can register listeners
- * (typically {@link IDataContainerEventListener}) that will be notified when the data container is modified.
+ * The common interface for data containers that can store data items.
+ * <p>
+ * Each data container can register listeners (typically {@link IDataContainerEventListener}) that will be notified when
+ * the data container is modified.
  *
  * @param <T> the type of data items stored in this data container
  *
@@ -48,6 +48,8 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      * Removes a data item from this container.
      *
      * @param item the data item to remove
+     *
+     * @return {@code true} if the item was removed; {@code false} otherwise
      */
     public boolean remove(T item);
 
@@ -121,16 +123,6 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      */
     public List<T> getSorted(SortingRules rules);
 
-    /**
-     * Returns a first identified data item of a particular class that have a specified property value.
-     *
-     * @param property the property used to specify data items
-     * @param value    the required property value
-     * @param clazz    the required super class of the requested data item
-     *
-     * @return the first identified data item
-     */
-    //public <T> T getFirst(IPropertyID property, PropertyValue value, Class<T> clazz);
     /**
      * Checks if the container is empty.
      *
@@ -212,25 +204,4 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      */
     public Set<IPropertyID> getDataItemsProperties();
 
-//==============================================================================
-// Events
-//==============================================================================
-    /**
-     * Notifies all listeners that the data container has changed (i.e., the number of data items has changed).
-     * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true} and the {@code added} or
-     * {@link removed} collections are not empty.
-     *
-     * @param container the data container that was modified
-     * @param added     the collection of data items that were added
-     * @param removed   the collection of data items that were removed
-     */
-    public default void fireDataContainerModified(@NonNull IDataContainer<T> container, @NonNull Collection<? extends IDataItem> added, @NonNull Collection<? extends IDataItem> removed) {
-        if (getNotify() && (!added.isEmpty() || !removed.isEmpty())) {
-            getSpecificListeners(IDataContainerEventListener.class)
-                    .forEach((listener) -> {
-                        listener.onDataContainerModified(container, added, removed);
-                    });
-        }
-    }
 }

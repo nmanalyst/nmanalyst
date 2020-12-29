@@ -30,25 +30,4 @@ public interface IEditableClass extends INotificationBroadcaster {
      * @return the collection of exposed variables
      */
     public Collection<IEditableVariable<?>> getExposedVariables();
-
-//==============================================================================
-// Events
-//==============================================================================
-    /**
-     * Notifies all listeners that the variables inside a {@link IEditableClass} were modified.
-     * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true} and {@code variables} is not
-     * empty.
-     *
-     * @param editable  the editable class whose settings has modified
-     * @param variables the list of variables that were modified
-     */
-    public default void fireEditableVariablesModified(@NonNull IEditableClass editable, @NonNull Collection<IEditableVariable<?>> variables) {
-        if (getNotify() && !variables.isEmpty()) {
-            getSpecificListeners(IEditableEventListener.class)
-                    .forEach((listener) -> {
-                        listener.onEditableVariablesModified(editable, variables);
-                    });
-        }
-    }
 }

@@ -105,6 +105,6 @@ public class EditableClassAdapter extends NotificationBroadcasterAdapter impleme
      */
     @Override
     public void onVariableValueChanged(@NonNull IEditableVariable<?> variable) {
-        fireEditableVariablesModified(this, Arrays.asList(variable));
+        IEditableEventListener.fireEditableVariablesModified(this, Arrays.asList(variable));
     }
 }

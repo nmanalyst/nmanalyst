@@ -64,29 +64,4 @@ public interface IDataItem extends INotificationBroadcaster {
      * @return the tool tip text
      */
     public String getToolTipText();
-
-//==============================================================================
-// Events
-//==============================================================================
-    /**
-     * Notifies all listeners that a property value of a data item has changed.
-     * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}.
-     *
-     *
-     * @param item     the data items that was modified
-     * @param property the property that was modified
-     *
-     * @throws NullPointerException if {@code items} is {@code null}
-     */
-    @SuppressWarnings("unchecked")
-    public default void fireDataItemPropertyChanged(IDataItem item, IPropertyID property) {
-        if (getNotify()) {
-            getSpecificListeners(IDataItemEventListener.class)
-                    .forEach((listener) -> {
-                        listener.onDataItemPropertyChanged(item, property);
-                    });
-        }
-    }
-
 }

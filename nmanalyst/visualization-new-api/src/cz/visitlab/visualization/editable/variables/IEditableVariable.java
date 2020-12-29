@@ -2,13 +2,13 @@ package cz.visitlab.visualization.editable.variables;
 
 import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
-import lombok.NonNull;
 
 /**
  * The common interface for variables that can be exposed to UI withing the visualization framework and edited.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of the values that can be stored in this editable variable
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public interface IEditableVariable<T> extends INotificationBroadcaster {
 
@@ -63,22 +63,4 @@ public interface IEditableVariable<T> extends INotificationBroadcaster {
      * @return the UI component
      */
     public AbstractVariableUI<?> generateVariableUI();
-
-//==============================================================================
-// Events
-//============================================================================== 
-    /**
-     * Notifies all listeners that the value of this variable has changed.
-     * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}.
-     *
-     * @param variable the variable that was modified
-     */
-    public default void fireVariableChanged(@NonNull IEditableVariable<?> variable) {
-        if (getNotify()) {
-            getSpecificListeners(IEditableVariableEventListener.class).forEach((listener) -> {
-                listener.onVariableValueChanged(variable);
-            });
-        }
-    }
 }

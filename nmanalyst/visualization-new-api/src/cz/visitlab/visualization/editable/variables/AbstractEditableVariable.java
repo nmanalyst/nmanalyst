@@ -70,7 +70,7 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
         if (!this.value.equals(value)) {
             this.value = value;
             synchronize();
-            fireVariableChanged(this);
+            IEditableVariableEventListener.fireVariableChanged(this);
         }
     }
 

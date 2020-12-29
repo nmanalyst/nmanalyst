@@ -8,8 +8,9 @@ import java.util.Collection;
 /**
  * A functional interface representing a function that enables to collect data from {@link IDataProvider}.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data items that can be collected by this collector
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @FunctionalInterface
 public interface IDataCollector<T extends IDataItem> {

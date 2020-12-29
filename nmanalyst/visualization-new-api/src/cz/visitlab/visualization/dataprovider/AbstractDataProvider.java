@@ -54,7 +54,7 @@ public abstract class AbstractDataProvider<T extends IDataProviderArgs> extends 
     @Override
     public void computeSync(@NonNull T args) {
         compute(args);
-        fireOnDataComputed(this); // TODO figure this out
+        IDataProviderEventListener.fireOnDataComputed(this); // TODO figure this out
     }
 
     /**
@@ -72,7 +72,7 @@ public abstract class AbstractDataProvider<T extends IDataProviderArgs> extends 
             @Override
             public void run() throws InterruptedException {
                 compute(args);
-                fireOnDataComputed(AbstractDataProvider.this);
+                IDataProviderEventListener.fireOnDataComputed(AbstractDataProvider.this);
             }
         };
 

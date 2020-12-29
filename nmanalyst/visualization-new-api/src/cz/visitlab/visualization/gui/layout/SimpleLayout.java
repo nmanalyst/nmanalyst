@@ -3,7 +3,8 @@ package cz.visitlab.visualization.gui.layout;
 import cz.visitlab.visualization.gui.RenderArea;
 
 /**
- * The layout that it suitable for all basic charts. The layout provides one hook (DATA_AREA) enabling to render the data.
+ * The layout that it suitable for all basic charts. The layout provides a single hook (DATA_AREA) enabling to render
+ * the data.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

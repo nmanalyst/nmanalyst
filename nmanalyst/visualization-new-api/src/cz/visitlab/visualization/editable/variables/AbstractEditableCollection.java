@@ -11,8 +11,9 @@ import lombok.NonNull;
  * The base implementation of the {@link IEditableVariable} interface allowing to store multiple different values at the
  * same time.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of the value that can be stored in this editable variable
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractEditableCollection<T> extends AbstractEditableVariable<Collection<T>> implements IEditableVariableEventListener {
 
@@ -76,7 +77,7 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
         this.setNotify(true);  // allow notifications
 
         generateVariables();
-        fireVariableChanged(this);
+        IEditableVariableEventListener.fireVariableChanged(this);
     }
 //==============================================================================
 // IEditableVariableEventListener
@@ -97,7 +98,7 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
         // we cannot use set method as we do not wan to regenerate the variables at this moment 
         value = collection;
         synchronize();
-        fireVariableChanged(this);
+        IEditableVariableEventListener.fireVariableChanged(this);
     }
 //==============================================================================
 // Getters & Setters
@@ -122,6 +123,8 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
      * @param value the value for which a variable should be generated
      * @param name  the name of this collection variable
      * @param index the index of the value within the collection
+     *
+     * @return the generated variable
      */
     protected abstract IEditableVariable<T> generateEditableVariable(T value, String name, int index);
 

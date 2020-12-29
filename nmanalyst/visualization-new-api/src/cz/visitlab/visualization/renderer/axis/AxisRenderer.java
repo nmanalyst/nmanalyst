@@ -105,7 +105,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      * {@inheritDoc}
      */
     @Override
-    public void paint(@NonNull Graphics2D g2d, @NonNull IDataView<? extends IDataItem> view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+    public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         g2d.setColor(Color.white);
         g2d.fill(area);
 

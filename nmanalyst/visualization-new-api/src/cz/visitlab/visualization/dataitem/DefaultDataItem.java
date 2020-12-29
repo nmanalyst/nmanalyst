@@ -151,7 +151,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     public void setPropertyValue(@NonNull IPropertyID property, @NonNull PropertyValue value) {
         propertyValues.put(property, value);
         //updateHashCode();
-        fireDataItemPropertyChanged(this, property);
+        IDataItemEventListener.fireDataItemPropertyChanged(this, property);
     }
 
     /**

@@ -60,77 +60,101 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     public void activeTunnelsChanged();
 
 //==============================================================================
-// Deault mehotds
+// Static Methods
 //==============================================================================
     /**
      * Notifies all listeners registered with a specified broadcaster that a tunnel rendering type has been activated.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the activated rendering type
      */
-    public static void fireTunnelRenderingTypeActivatedEvent(@NonNull INotificationBroadcaster broadcaster,@NonNull  Collection<Tunnel> tunnels,@NonNull  RenderingType renderingType) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.tunnelRenderingTypeActivated(tunnels, renderingType);
-        });
+    public static void fireTunnelRenderingTypeActivatedEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
+        if (broadcaster.getNotify()) {
+            broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+                listener.tunnelRenderingTypeActivated(tunnels, renderingType);
+            });
+        }
     }
 
     /**
      * Notifies all listeners registered with a specified broadcaster that a tunnel rendering type has been deactivated.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the deactivated rendering type
      */
-    public static void fireTunnelRenderingTypeDeactivatedEvent(@NonNull INotificationBroadcaster broadcaster,@NonNull  Collection<Tunnel> tunnels,@NonNull  RenderingType renderingType) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.tunnelRenderingTypeDeactivated(tunnels, renderingType);
-        });
+    public static void fireTunnelRenderingTypeDeactivatedEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
+        if (broadcaster.getNotify()) {
+            broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+                listener.tunnelRenderingTypeDeactivated(tunnels, renderingType);
+            });
+        }
     }
 
     /**
      * Notifies all listeners registered with a specified broadcaster that a single tunnel rendering type has been set.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param tunnels       the tunnels relevant to the event
      * @param renderingType the rendering type that was set
      */
-    public static void fireTunnelRenderingTypeSetEvent(@NonNull INotificationBroadcaster broadcaster,@NonNull  Collection<Tunnel> tunnels,@NonNull  RenderingType renderingType) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.tunnelRenderingTypeSet(tunnels, renderingType);
-        });
+    public static void fireTunnelRenderingTypeSetEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
+        if (broadcaster.getNotify()) {
+            broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+                listener.tunnelRenderingTypeSet(tunnels, renderingType);
+            });
+        }
     }
 
     /**
      * Notifies all listeners registered with a specified broadcaster that the rendering of a tunnel has started.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireTunnelRenderingStartedEvent(INotificationBroadcaster broadcaster) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.tunnelRenderingStarted();
-        });
+        if (broadcaster.getNotify()) {
+            broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+                listener.tunnelRenderingStarted();
+            });
+        }
     }
 
     /**
      * Notifies all listeners registered with a specified broadcaster that the rendering of all tunnels has finished.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireTunnelRenderingFinishedEvent(INotificationBroadcaster broadcaster) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.tunnelRenderingFinished();
-        });
+        if (broadcaster.getNotify()) {
+            broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+                listener.tunnelRenderingFinished();
+            });
+        }
     }
 
     /**
      * Notifies all listeners registered with a specified broadcaster that the currently active tunnels have changed.
+     * <p>
+     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireActiveTunnelsChangedEvent(INotificationBroadcaster broadcaster) {
-        broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
-            listener.activeTunnelsChanged();
-        });
+        if (broadcaster.getNotify()) {
+            broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
+                listener.activeTunnelsChanged();
+            });
+        }
     }
 }

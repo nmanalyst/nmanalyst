@@ -153,7 +153,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         }
         boolean selected = this.selected.add(item);
         if (selected) {
-            fireOnDataItemsSelectionModified(this, Arrays.asList(item));
+            IDataViewEventListener.fireOnDataItemsSelectionModified(this, Arrays.asList(item));
         }
         return selected;
     }
@@ -170,7 +170,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         }
         boolean deselected = selected.remove(item);
         if (deselected) {
-            fireOnDataItemsSelectionModified(this, Arrays.asList(item));
+            IDataViewEventListener.fireOnDataItemsSelectionModified(this, Arrays.asList(item));
         }
         return deselected;
     }
@@ -214,7 +214,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 
         // Updates the data items and notifies the listenres.
         updateFromSource(); // TODO consider to require a manual call
-        fireOnFiltersModified();
+        IDataViewEventListener.fireOnFiltersModified(this);
     }
 
     /**
@@ -231,7 +231,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         if (update) {
             updateFromSource();
         }
-        fireOnFiltersModified();
+        IDataViewEventListener.fireOnFiltersModified(this);
     }
 
     /**
@@ -248,7 +248,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         if (removed) {
             updateFromSource();
         }
-        fireOnFiltersModified();
+        IDataViewEventListener.fireOnFiltersModified(this);
     }
 
     /**
@@ -332,7 +332,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         remove(toRemove);
 
         setNotify(true);
-        fireDataContainerModified(this, toAdd, toRemove);
+        IDataContainerEventListener.fireDataContainerModified(this, toAdd, toRemove);
     }
 
     /**
@@ -358,8 +358,8 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         Map<ValueCombination, ComposedDataItem> items = new HashMap<>();
 
         for (IDataItem item : data) {
-             // We process only the data items that pass the filters in the first place.
-             // The item also has to posses all the required properties.
+            // We process only the data items that pass the filters in the first place.
+            // The item also has to posses all the required properties.
             if (testFilters(item) && item.hasProperties(properties)) {
                 // Extracts the property values from the data item.
                 values.clear();
@@ -483,4 +483,12 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         }
         return true;
     }
+
+    /**
+     * TODO
+     */
+    public IDataSource<IDataItem> getSource() {
+        return source;
+    }
+
 }

@@ -64,13 +64,13 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
         return this.view;
     }
 
-//    /**
-//     * {@inheritDoc}
-//     */
-//    @Override
-//    public void setView(@NonNull T view) {
-//        this.view = view;
-//    }
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void setView(@NonNull T view) {
+        this.view = view;
+    }
 
 //==============================================================================
 // Methods

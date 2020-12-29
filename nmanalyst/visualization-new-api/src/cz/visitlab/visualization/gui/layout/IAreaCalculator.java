@@ -5,7 +5,7 @@ import cz.visitlab.visualization.gui.RenderState;
 import java.awt.Graphics2D;
 
 /**
- * Represents a function that can calculate a render area. The primary use case for this function is definition of
+ * Represents a function that can calculate a render area. The primary use case for this function is the definition of
  * render hooks.
  * <p>
  * This is a functional interface whose functional method is {@link #calculate}.

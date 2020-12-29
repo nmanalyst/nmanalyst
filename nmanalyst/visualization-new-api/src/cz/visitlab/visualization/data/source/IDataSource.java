@@ -10,8 +10,9 @@ import lombok.NonNull;
  * A data source is a type {@link IDataContainer} that can collect data items from multiple data providers. The data
  * source is a primary container for generating the individual data views.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data items stored in this data container
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public interface IDataSource<T extends IDataItem> extends IDataContainer<T> {
 

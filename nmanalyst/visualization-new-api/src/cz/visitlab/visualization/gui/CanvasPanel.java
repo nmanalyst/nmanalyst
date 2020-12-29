@@ -558,10 +558,10 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     public void removeRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
         layout.removeRenderer(renderer, hook);
 
-        // IEditableEventListener
+        // IEditableEventListener: to no longer invoke repaint when an editable variable is modified
         renderer.registerListener(this);
 
-        // IDataViewEventListener
+        // IDataViewEventListener: to no longer invoke repaint when a view is modified
         if (renderer instanceof IDataRenderer) {
             ((IDataRenderer<?>) renderer).getView().removeListener(this);
         }
