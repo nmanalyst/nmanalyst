@@ -426,7 +426,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * It also fires the onDataItemChanged event by calling {@link #fireDataItemChangedEvent()}
      */
     protected void fireDataItemVisibilityChangedEvent() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             for (DataItemEventListener listener : getSpecificListeners(DataItemEventListener.class)) {
                 listener.onDataItemVisibilityChanged(this);
 
@@ -440,7 +440,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * It also fires the onDataItemChanged event by calling {@link #fireDataItemChangedEvent()}
      */
     protected void fireDataItemSelectionChangedEvent() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             getSpecificListeners(DataItemEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataItemSelectionChanged(this);
@@ -454,7 +454,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * It also fires the onDataItemChanged event by calling {@link #fireDataItemChangedEvent()}
      */
     public void fireDataItemPropertyChanged() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             getSpecificListeners(DataItemEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataItemPropertyChanged(this);

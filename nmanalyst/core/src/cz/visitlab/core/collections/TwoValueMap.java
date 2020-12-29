@@ -27,11 +27,11 @@ public class TwoValueMap<K, V1, V2> {
     /**
      * The first map.
      */
-    private HashMap<K, V1> first = new HashMap<>();
+    private final HashMap<K, V1> first = new HashMap<>();
     /**
      * The second map.
      */
-    private HashMap<K, V2> second = new HashMap<>();
+    private final HashMap<K, V2> second = new HashMap<>();
 
 //==============================================================================
 // Methods

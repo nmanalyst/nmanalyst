@@ -10,6 +10,8 @@ import java.util.Set;
  * The custom implementation of {@code Set} that uses identity to determine equality. Its behavior is similar to the way
  * {@code IdentityHashMap} handles key lookups as this class is based on this map.
  *
+ * @param <T> the type of elements maintained by this set
+ *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class IdentityHashSet<T> implements Set<T> {

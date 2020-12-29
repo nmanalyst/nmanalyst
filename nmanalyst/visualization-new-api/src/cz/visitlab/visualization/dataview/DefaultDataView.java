@@ -5,7 +5,6 @@ import cz.visitlab.visualization.axis.ContinuousAxis;
 import cz.visitlab.visualization.data.DefaultDataContainer;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.IDataContainerEventListener;
-import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
@@ -31,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.NonNull;
+import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * The default implementation of {@link IDataView} that can be used as a base class for all data views.
@@ -81,7 +81,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * @param clazz  the required class of data items
      */
     public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Filter filter, @NonNull Class<T> clazz) {
-        this(source, Arrays.asList(filter), clazz, true);
+        this(source, Arrays.asList(filter), clazz, false);
     }
 
     /**
@@ -92,7 +92,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * @param clazz   the required class of data items
      */
     public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz) {
-        this(source, filters, clazz, true);
+        this(source, filters, clazz, false);
     }
 
     /**
@@ -109,14 +109,14 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         this.source.registerListener(this);
         this.filters.addAll(filters);
         this.clazz = clazz;
-        if (!update) {
+        if (update) {
             updateFromSource();
         }
     }
+
 //==============================================================================
 // IDataView
 //==============================================================================
-
     /**
      * {@inheritDoc}
      */
@@ -294,7 +294,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * Updates the data view using all data items from the data source that pass the filter rules. TODO make protected
      */
     public void updateFromSource() {
-        setNotify(false);
+        disableBroadcast();
         Set<T> current = new HashSet<>(getUnsorted());
         Set<T> toAdd = new HashSet<>();
         Set<T> toRemove = new HashSet<>();
@@ -331,7 +331,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         add(toAdd);
         remove(toRemove);
 
-        setNotify(true);
+        restoreBroadcast();
         IDataContainerEventListener.fireDataContainerModified(this, toAdd, toRemove);
     }
 
@@ -483,12 +483,4 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         }
         return true;
     }
-
-    /**
-     * TODO
-     */
-    public IDataSource<IDataItem> getSource() {
-        return source;
-    }
-
 }

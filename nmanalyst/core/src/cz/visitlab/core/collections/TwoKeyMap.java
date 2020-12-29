@@ -25,11 +25,11 @@ public class TwoKeyMap<K1, K2, V> {
     /**
      * The first map.
      */
-    private HashMap<K1, V> first = new HashMap<>();
+    private final HashMap<K1, V> first = new HashMap<>();
     /**
      * The second map.
      */
-    private HashMap<K2, V> second = new HashMap<>();
+    private final HashMap<K2, V> second = new HashMap<>();
 
 //==============================================================================
 // Methods

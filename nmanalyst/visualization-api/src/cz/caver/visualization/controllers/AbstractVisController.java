@@ -151,7 +151,7 @@ public abstract class AbstractVisController extends AbstractController implement
      * @param dataType the data type identifying the changed dataset
      */
     protected void fireOnDatasetReplacedEvent(IDataType dataType) {
-        if (getNotify()) {
+        if (canBroadcast()) {
             getSpecificListeners(VisualizationEventListener.class).stream()
                     .filter((listener) -> (listener.getDataType() == dataType))
                     .forEachOrdered((listener) -> {

@@ -38,7 +38,7 @@ public interface IDataItemEventListener<T extends IDataItem> extends IGenericEve
      */
     @SuppressWarnings("unchecked")
     public static void fireDataItemPropertyChanged(@NonNull IDataItem item, @NonNull IPropertyID property) {
-        if (item.getNotify()) {
+        if (item.canBroadcast()) {
             item.getSpecificListeners(IDataItemEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataItemPropertyChanged(item, property);

@@ -80,7 +80,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param renderingType the activated rendering type
      */
     public static void fireStructureRenderingTypeActivatedEvent(@NonNull INotificationBroadcaster broadcaster, Structure structure, @NonNull RenderingType renderingType) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             EventQueue.invokeLater(new Runnable() {
                 @Override
                 public void run() {
@@ -105,7 +105,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param renderingType the deactivated rendering type
      */
     public static void fireStructureRenderingTypeDeactivatedEvent(@NonNull INotificationBroadcaster broadcaster, Structure structure, @NonNull RenderingType renderingType) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             final StructureRenderingEvent event = new StructureRenderingEvent(broadcaster, structure, renderingType);
             broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
                 listener.structureRenderingTypeDeactivated(event);
@@ -121,7 +121,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireStructureRenderingStartedEvent(@NonNull INotificationBroadcaster broadcaster) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
                 listener.structureRenderingStarted();
             });
@@ -136,7 +136,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireStructureRenderingFinishedEvent(@NonNull INotificationBroadcaster broadcaster) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
                 listener.structureRenderingFinished();
             });
@@ -151,7 +151,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireActiveStructuresRemovedEvent(@NonNull INotificationBroadcaster broadcaster) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
                 listener.activeStructuresRemoved();
             });
@@ -167,7 +167,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param structure   the corresponding structure
      */
     public static /*synchronized*/ void fireStructureVisibilityChangedEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Structure structure) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             StructureRenderingEvent event = new StructureRenderingEvent(broadcaster, structure, null);
             broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
                 listener.structureVisibilityChanged(event);
@@ -184,7 +184,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * @param structure   the corresponding structure
      */
     public static void fireStructureLockStateChangedEvent(@NonNull INotificationBroadcaster broadcaster, Structure structure) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             StructureRenderingEvent event = new StructureRenderingEvent(broadcaster, structure, null);
             broadcaster.getSpecificListeners(IStructureRenderingListener.class).forEach((listener) -> {
                 listener.structureLockStateChanged(event);

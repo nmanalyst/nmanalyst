@@ -2,8 +2,6 @@ package cz.visitlab.visualization.filter.gui;
 
 import com.caversoft.color.Color;
 import cz.visitlab.visualization.data.IDataContainer;
-import cz.visitlab.visualization.data.IDataContainerEventListener;
-import cz.visitlab.visualization.data.source.IDataSource;
 import java.awt.Dimension;
 import java.util.Collection;
 import java.util.HashMap;
@@ -23,6 +21,7 @@ import cz.visitlab.visualization.properties.SpecialPropertyID;
 import java.util.Arrays;
 import java.util.Set;
 import lombok.NonNull;
+import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * The default GUI interface for setting filter values for given properties.

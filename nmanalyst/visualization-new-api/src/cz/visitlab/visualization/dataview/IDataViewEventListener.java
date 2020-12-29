@@ -53,7 +53,7 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
      * @param items the collection of data items that were modified
      */
     public static void fireOnDataItemsVisibilityModified(@NonNull IDataView<? extends IDataItem> view, @NonNull Collection<? extends IDataItem> items) {
-        if (view.getNotify() && !items.isEmpty()) {
+        if (view.canBroadcast() && !items.isEmpty()) {
             view.getSpecificListeners(IDataViewEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataItemsVisibilityModified(view, items);
@@ -72,7 +72,7 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
      * @param items the collection of data items that were modified
      */
     public static void fireOnDataItemsSelectionModified(@NonNull IDataView<? extends IDataItem> view, @NonNull Collection<? extends IDataItem> items) {
-        if (view.getNotify() && !items.isEmpty()) {
+        if (view.canBroadcast() && !items.isEmpty()) {
             view.getSpecificListeners(IDataViewEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataItemsSelectionModified(view, items);
@@ -89,7 +89,7 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
      * @param view the data view whose filters were modified
      */
     public static void fireOnFiltersModified(@NonNull IDataView<? extends IDataItem> view) {
-        if (view.getNotify()) {
+        if (view.canBroadcast()) {
             view.getSpecificListeners(IDataViewEventListener.class)
                     .forEach((listener) -> {
                         listener.onFiltersModified(view);

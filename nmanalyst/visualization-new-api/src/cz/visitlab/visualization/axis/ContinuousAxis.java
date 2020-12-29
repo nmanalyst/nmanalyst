@@ -193,8 +193,8 @@ public class ContinuousAxis extends Axis {
     }
 
     /**
-     * A helper method that returns either {@link AngularAxisTick} or {@link ScalarAxisTick} depending on the value of
-     * {@code isPropertyAngular} parameter.
+     * A helper method that generates and returns either {@link AngularAxisTick} or {@link ScalarAxisTick} depending on
+     * the value of {@code isPropertyAngular} parameter.
      *
      * @param value           the tick value
      * @param area            the area in which the plot should be drawn
@@ -202,6 +202,8 @@ public class ContinuousAxis extends Axis {
      * @param sortBy          the property used to sort the values along the axis
      * @param generateAngular the flag that will determine whether an {@link AngularAxisTick} (if {@code true}) or
      *                        {@link ScalarAxisTick} (if {@code false}) will be returned
+     *
+     * @return the generated axis tick
      */
     private AxisTick generateAxisTick(ScalarValue value, @NonNull RenderArea area, @NonNull AxisType type, @NonNull IPropertyID sortBy, boolean generateAngular) {
         if (generateAngular) {

@@ -441,7 +441,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     private boolean modifyFlags(boolean visibility, boolean value, boolean sync, GenericProperty property, PropertyValue_OLD propertyValue) {
         // Suppresses the notifications on the dataset.
-        setNotify(false);
+        disableBroadcast();
 
         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
         for (IDataItem_OLD item : data) {
@@ -459,7 +459,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Allows notifications on the dataset and fires dataset items modified event if needed.
-        setNotify(true);
+        restoreBroadcast();
         if (!modified.isEmpty()) {
             fireDatasetItemsVisibilityModifiedEvent(modified);
         }
@@ -828,7 +828,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     protected void updateVisibilityBasedOnFilters() {
         // Suppresses the notifications to avoid redrawing the chart multiple times.
-        setNotify(false);
+        disableBroadcast();
         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
         for (T item : data) {
             boolean visible = true;
@@ -864,7 +864,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Allow notifications and manually fires the dataset items modified event.
-        setNotify(true);
+        restoreBroadcast();
 
         fireDatasetItemsVisibilityModifiedEvent(modified);
     }
@@ -875,7 +875,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}) and the {@code items} was not empty. The method also fires the
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
      * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
@@ -884,7 +884,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void fireDatasetModifiedEvent(Collection<? extends IDataItem_OLD> items, boolean removed) throws IllegalArgumentException {
          Assert.nonNull(items, "items");
 
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
             ).forEach((listener) -> {
                 listener.onDatasetModified(this, items, removed);
@@ -896,7 +896,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}) and the {@code items} was not empty. The method also fires the
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
      * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
@@ -905,7 +905,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void fireDatasetItemsVisibilityModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
          Assert.nonNull(items, "items");
 
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
             ).forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
@@ -917,7 +917,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}) and the {@code items} was not empty. The method also fires the
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
      * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
@@ -926,7 +926,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void fireDatasetItemsSelectionModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
          Assert.nonNull(items, "items");
 
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
             ).forEach((listener) -> {
                 listener.onDatasetItemsSelectionModified(this, items);
@@ -938,11 +938,11 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}).
      */
     @Override
     public void repaintJFreeChart() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             jFreeChartListeners.forEach((listener) -> {
                 listener.datasetChanged(new DatasetChangeEvent(this, this));
             });
@@ -1085,7 +1085,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Suppresses the notifications on the dataset.
-        setNotify(false);
+        disableBroadcast();
 
         // Runs the synchronization
         ArrayList<IDataItem_OLD> itemsVisibilityModified = new ArrayList<>();
@@ -1114,7 +1114,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Allows notifications on the dataset and fires dataset items modified event if needed.
-        setNotify(true);
+        restoreBroadcast();
         if (!itemsVisibilityModified.isEmpty()) {
             fireDatasetItemsVisibilityModifiedEvent(itemsVisibilityModified);
         }

@@ -33,7 +33,7 @@ public interface IDataProviderEventListener extends IGenericEventListener {
      * @param provider the provider that has the data
      */
     public static void fireOnDataComputed(@NonNull IDataProvider<? extends IDataProviderArgs> provider) {
-        if (provider.getNotify()) {
+        if (provider.canBroadcast()) {
             provider.getSpecificListeners(IDataProviderEventListener.class).forEach((listener) -> {
                 listener.onDataComputed(provider);
             });

@@ -65,28 +65,28 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public void clear();
 
     /**
-     * Returns an unsorted data items.
+     * Returns unsorted data items.
      *
-     * @return the unsorted collection of data items
+     * @return the data items
      */
     public Set<T> getUnsorted();
 
     /**
-     * Returns an unsorted data items that have particular property.
+     * Returns unsorted data items that have a specified property.
      *
-     * @param property the property used to specify data items
+     * @param property the property that the requested items has to posses
      *
-     * @return the set of identified data items
+     * @return the data items that have the specified property
      */
     public Set<T> getUnsorted(IPropertyID property);
 
     /**
-     * Returns an unsorted data items that have particular property value.
+     * Returns unsorted data items that have a specified property value.
      *
-     * @param property the property used to specify data items
+     * @param property the property
      * @param value    the required property value
      *
-     * @return the set of identified data items
+     * @return the data items that have the specified property value
      */
     public Set<T> getUnsorted(IPropertyID property, PropertyValue value);
 
@@ -102,20 +102,21 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
 
     /**
      * Returns a sorted data items according to a specified properties and their sorting orders. The order of keys
-     * (i.e., properties) in this map determines the order in witch the properties will be used for comparison.
+     * (i.e., properties) in the provided map determines the order in witch the properties will be used for comparison.
      *
-     * @param properties the map of properties that will be used to sort the data together with the required order
+     * @param properties the map of properties that will be used to sort the data items together with the required
+     *                   sorting order
      *
-     * @return the sorted collection of data items
+     * @return the sorted data items
      */
     public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
 
     /**
      * Returns a sorted data items according to a specified sorting rules.
      *
-     * @param rules the sorting rules
+     * @param rules the sorting rules that will be used to sort the data items
      *
-     * @return the sorted collection of data items
+     * @return the sorted data items
      */
     public List<T> getSorted(SortingRules rules);
 
@@ -129,7 +130,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     /**
      * Checks if the container contains a specified data item.
      *
-     * @param item the item that should be tested
+     * @param item the data item to check
      *
      * @return {@code true} if this container contains the specified data item; {@code false} otherwise
      */
@@ -155,29 +156,29 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      * Returns an axis containing information about property values aggregated over data items stored in this container.
      *
      * @param property the property for which the axis is requested
-     * @param discrete if {@code true} a categorical axis will be returned instead of a scalar axis
+     * @param discrete if {@code true} a categorical axis will be enforced instead of a scalar axis
      *
      * @return the axis with the aggregated information
      */
     public Axis getAxis(IPropertyID property, boolean discrete);
 
     /**
-     * Returns an unsorted collection of unique property values that the data items in this container take.
+     * Returns an unsorted unique property values that the data items in this container take.
      *
      * @param property the property for which the unique values are requested
      *
-     * @return the unsorted set of unique property values
+     * @return the unsorted unique property values
      */
     public Set<PropertyValue> getUniqueValues(IPropertyID property);
 
     /**
-     * Returns a sorted collection of unique property values that the data items in this container take. The values are
-     * be sorted according to a specified sorting rules.
+     * Returns a sorted unique property values that the data items in this container take. The values are sorted
+     * according to a specified sorting rules.
      *
      * @param property the property for which the unique values are requested
      * @param rules    the sorting rules
      *
-     * @return the sorted set of unique property values
+     * @return the sorted unique property values
      */
     public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingRules rules);
 

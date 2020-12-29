@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.renderer.axis;
 
-import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.DefaultDataView;
@@ -10,6 +9,7 @@ import cz.visitlab.visualization.editable.variables.IEditableVariableEventListen
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import lombok.NonNull;
+import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * The data view that can be used for any {@link AxisRenderer}. This view ensures that all data items in it contains the
@@ -54,7 +54,7 @@ public class AxisView extends DefaultDataView<IDataItem> implements IEditableVar
     /*@Override
     protected void updateFromSource() {
         super.updateFromSource();
-        this.setNotify(false);
+        this.disableBroadcast();
         this.clear();
 
         if (property != null && source.contains(property.get())) {
@@ -72,7 +72,7 @@ public class AxisView extends DefaultDataView<IDataItem> implements IEditableVar
                 }
             }
         }
-        this.setNotify(true);
+        this.restoreBroadcast();
         fireDataContainerModified(this, data, data); // TODO the items
     }*/
     /**

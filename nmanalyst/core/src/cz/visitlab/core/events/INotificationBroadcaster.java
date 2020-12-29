@@ -6,7 +6,6 @@ import java.util.Set;
  * A common interface for all classes that support registering event listeners.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
- *
  */
 public interface INotificationBroadcaster {
 
@@ -54,30 +53,22 @@ public interface INotificationBroadcaster {
     public <T extends IGenericEventListener> Set<T> getSpecificListeners(Class<T> clazz);
 
     /**
-     * Returns the value of the notify flag, which controls whether or not the notification broadcaster notifies
-     * listeners.
+     * Checks if the broadcaster can notify listeners about events.
      * <p>
      * Note that whether individual child classes uses this flags depends fully on the programmer.
      *
-     * @return the current flag value
+     * @return {@code true} if the broadcaster is allowed to broadcast events
      */
-    public boolean getNotify();
+    public boolean canBroadcast();
 
     /**
-     * Sets a new value for the notify flag, which controls whether or not the notification broadcaster notifies
-     * listeners.
-     * <p>
-     * Note that whether individual child classes uses this flags depends fully on the programmer.
-     *
-     * @param notify the new flag value
+     * Prevents the broadcaster from notifying listeners about the events.
      */
-    public void setNotify(boolean notify);
+    public void disableBroadcast();
 
     /**
-     * GenericEventListeneroggles the value for the notify flag, which controls whether or not the notification
-     * broadcaster notifies listeners.
-     * <p>
-     * Note that whether individual child classes uses this flags depends fully on the programmer.
+     * Restores the previous state of the broadcaster. By the previous state we understand the state before calling
+     * {@link #enableBroadcast()}.
      */
-    public void toggleNotify();
+    public void restoreBroadcast();
 }

@@ -482,7 +482,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
                     AbstractVisPlot<IDataset<IDataItem_OLD>> plot = (AbstractVisPlot<IDataset<IDataItem_OLD>>) getChart().getPlot();
                     if (plot.getDataset() != null && !plot.getDataset().isEmpty()) {
                         // Suppresses notifications on the dataset.
-                        plot.getDataset().setNotify(false);
+                        plot.getDataset().disableBroadcast();
                         selectionShape = generateSelectionShape(this.selectionStartPoint, this.selectionEndPoint);
 
                         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
@@ -495,7 +495,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
                         }
 
                         // Allows notifications on the dataset and fires manually the dataset items modified event.
-                        plot.getDataset().setNotify(true);
+                        plot.getDataset().restoreBroadcast();
                         plot.getDataset().fireDatasetItemsSelectionModifiedEvent(modified);
 
                     }

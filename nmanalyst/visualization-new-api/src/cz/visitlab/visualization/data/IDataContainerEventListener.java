@@ -40,7 +40,7 @@ public interface IDataContainerEventListener extends IGenericEventListener {
      * @param removed   the collection of data items that were removed
      */
     public static void fireDataContainerModified(@NonNull IDataContainer<? extends IDataItem> container, @NonNull Collection<? extends IDataItem> added, @NonNull Collection<? extends IDataItem> removed) {
-        if (container.getNotify() && (!added.isEmpty() || !removed.isEmpty())) {
+        if (container.canBroadcast() && (!added.isEmpty() || !removed.isEmpty())) {
             container.getSpecificListeners(IDataContainerEventListener.class)
                     .forEach((listener) -> {
                         listener.onDataContainerModified(container, added, removed);

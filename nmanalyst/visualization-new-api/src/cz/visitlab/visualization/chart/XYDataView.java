@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.chart;
 
-import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.XDataView;
@@ -10,6 +9,7 @@ import cz.visitlab.visualization.editable.variables.IEditableVariableEventListen
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import lombok.NonNull;
+import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * The data view that can be used for any {@link XYRenderer}. This view ensures that all data items in it contains both

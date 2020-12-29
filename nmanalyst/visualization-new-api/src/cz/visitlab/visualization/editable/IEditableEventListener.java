@@ -38,7 +38,7 @@ public interface IEditableEventListener extends IGenericEventListener {
      * @param variables the variables that were modified
      */
     public static void fireEditableVariablesModified(@NonNull IEditableClass editable, @NonNull Collection<IEditableVariable<?>> variables) {
-        if (editable.getNotify() && !variables.isEmpty()) {
+        if (editable.canBroadcast() && !variables.isEmpty()) {
             editable.getSpecificListeners(IEditableEventListener.class)
                     .forEach((listener) -> {
                         listener.onEditableVariablesModified(editable, variables);

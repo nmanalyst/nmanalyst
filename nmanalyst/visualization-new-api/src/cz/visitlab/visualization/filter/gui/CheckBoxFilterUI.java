@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.filter.gui;
 
+import cz.visitlab.core.collections.SymetricalHashMap;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
@@ -16,7 +17,6 @@ import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.filter.FilterOperation;
 import cz.visitlab.visualization.filter.PropertyValuesFilter;
 import cz.visitlab.visualization.properties.values.PropertyValue;
-import java.util.LinkedHashMap;
 import lombok.NonNull;
 
 /**
@@ -32,7 +32,7 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
     /**
      * The list of all property check boxes and their respective values.
      */
-    private final LinkedHashMap<JCheckBox, PropertyValue> checkBoxes = new LinkedHashMap<>();
+    private final SymetricalHashMap<JCheckBox, PropertyValue> checkBoxes = new SymetricalHashMap<>();
     /**
      * The 'All' checkbox.
      */
@@ -66,16 +66,13 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
     /**
      * Invoked when a user clicks at a check box.
      * <p>
-     * When invoked the dataset filters will be updated accordingly.
-     *
-     * @param value    the property value
-     * @param selected the flag indicating whether the check box is selected or unselected
+     * When invoked the data view filters will be updated accordingly.
      */
     private void checkBoxClicked() {
         HashSet<PropertyValue> values = new HashSet<>();
-        for (JCheckBox checkBox : checkBoxes.keySet()) {
+        for (JCheckBox checkBox : checkBoxes.getAllFirst()) {
             if (!checkBox.isSelected()) {
-                values.add(checkBoxes.get(checkBox));
+                values.add(checkBoxes.getSecond(checkBox));
             }
         }
         views.forEach(view -> {
@@ -90,7 +87,7 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
      * boxes are selected then the main check box will be also selected.
      */
     private void updateMainCheckBox() {
-        for (JCheckBox checkBox : checkBoxes.keySet()) {
+        for (JCheckBox checkBox : checkBoxes.getAllFirst()) {
             if (!checkBox.isSelected()) {
                 allCheckBox.setSelected(false);
                 return;
@@ -107,54 +104,59 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
      */
     @Override
     public final void update() {
-        // Removes the preivous checkboxes - TODO remove only the not needed boxes.
-        for (JCheckBox checkBox : checkBoxes.keySet()) {
-            checkBoxPanel.remove(checkBox);
-        }
-        if (allCheckBox != null) {
-            checkBoxPanel.remove(allCheckBox);
-        }
-        checkBoxes.clear();
-
+        // Extracts the properties and their values from the controlled views.
         final TreeSet<PropertyValue> values = new TreeSet<>();
         final Set<PropertyValue> filteredValues = new HashSet<>();
-
         views.forEach(view -> {
-            PropertyValuesFilter filter = (PropertyValuesFilter) view.getPropertyFilter(property);
             values.addAll(view.getDataSource().getUniqueValues(property));
+            PropertyValuesFilter filter = (PropertyValuesFilter) view.getPropertyFilter(property);
             filteredValues.addAll(filter.getValues());
         });
 
         // Creates the 'All' checkbox.
-        allCheckBox = new JCheckBox();
-        allCheckBox.setText("(All)");
-        allCheckBox.setBackground(Color.white);
-        allCheckBox.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                for (JCheckBox checkBox : checkBoxes.keySet()) {
-                    checkBox.setSelected(allCheckBox.isSelected());
+        if (allCheckBox == null) {
+            allCheckBox = new JCheckBox();
+            allCheckBox.setText("(All)");
+            allCheckBox.setBackground(Color.white);
+            allCheckBox.addActionListener(new ActionListener() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    for (JCheckBox checkBox : checkBoxes.getAllFirst()) {
+                        checkBox.setSelected(allCheckBox.isSelected());
+                    }
+                    checkBoxClicked();
                 }
-                checkBoxClicked();
-            }
-        });
-        checkBoxPanel.add(allCheckBox);
-
-        // Creates the individual checkboxes for all values.
-        for (PropertyValue value : values) {
-            final JCheckBox checkBox = new JCheckBox();
-            checkBox.setText(value.stringValue());
-            checkBox.setBackground(Color.white);
-            checkBox.setSelected(!filteredValues.contains(value));
-            checkBoxes.put(checkBox, value);
-            checkBox.addActionListener(evt -> {
-                checkBoxClicked();
-                updateMainCheckBox();
             });
-            checkBoxPanel.add(checkBox);
+            checkBoxPanel.add(allCheckBox);
         }
 
-        // Sets correct value fro the main checkbox.
+        // Removes the preivous checkboxes if no longer necessary.
+        for (JCheckBox checkBox : checkBoxes.getAllFirst()) {
+            if (!values.contains(checkBoxes.getSecond(checkBox))) {
+                checkBoxPanel.remove(checkBox);
+                checkBoxes.removeFirst(checkBox);
+            }
+        }
+
+        // Creates the individual checkboxes for all values (if needed).
+        for (PropertyValue value : values) {
+            if (!checkBoxes.containsSecond(value)) {
+                final JCheckBox checkBox = new JCheckBox();
+                checkBox.setText(value.stringValue());
+                checkBox.setBackground(Color.white);
+                checkBox.setSelected(!filteredValues.contains(value));
+                checkBoxes.put(checkBox, value);
+                checkBox.addActionListener(evt -> {
+                    checkBoxClicked();
+                    updateMainCheckBox();
+                });
+                checkBoxPanel.add(checkBox);
+            }else{
+                checkBoxes.getFirst(value).setSelected(!filteredValues.contains(value));
+            }
+        }
+
+        // Sets correct value for the main checkbox.
         updateMainCheckBox();
     }
 
@@ -166,7 +168,7 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
     @Override
     public void reset() {
         allCheckBox.setSelected(true);
-        for (JCheckBox checkBox : checkBoxes.keySet()) {
+        for (JCheckBox checkBox : checkBoxes.getAllFirst()) {
             if (!checkBox.isSelected()) {
                 checkBox.setSelected(true);
             }
@@ -181,7 +183,7 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
     protected Dimension getPanelSize() {
         int height = labelPanel.getPreferredSize().height + getInsets().top + getInsets().bottom; // this should be about 30
         height += allCheckBox.getPreferredSize().height;
-        for (JCheckBox checkbox : checkBoxes.keySet()) {
+        for (JCheckBox checkbox : checkBoxes.getAllFirst()) {
             height += checkbox.getPreferredSize().height;
         }
 

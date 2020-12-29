@@ -72,9 +72,9 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
      */
     @Override
     public void set(@NonNull Collection<T> value) {
-        this.setNotify(false); // suspend notifications - the notification will be fired later
+        this.disableBroadcast(); // suspend notifications - the notification will be fired later
         super.set(value);
-        this.setNotify(true);  // allow notifications
+        this.restoreBroadcast();  // allow notifications
 
         generateVariables();
         IEditableVariableEventListener.fireVariableChanged(this);

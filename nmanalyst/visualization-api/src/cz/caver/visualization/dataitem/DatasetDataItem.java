@@ -77,7 +77,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     public boolean deselectAllDataItemsRecursively() {
         // Suppresses the notifications on the dataset.
-        setNotify(false);
+        disableBroadcast();
 
         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
         for (T item : datasetAdapter.getDataItems()) {
@@ -90,7 +90,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
         }
 
         // Allows notifications on the dataset and fires dataset items modified event if needed.
-        setNotify(true);
+        restoreBroadcast();
         if (!modified.isEmpty()) {
             datasetAdapter.fireDatasetItemsVisibilityModifiedEvent(modified);
         }
@@ -168,7 +168,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      * <p>
      * When invoked the event will be forwarded up in the hierarchy.
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns
+     * The notification happens only if the {@link #canBroadcast()} returns
      * {@code true}) and the {@code items} was not empty. The method also fires
      * the {@code JFreeChart} "dataset changed event" to ensure that registered
      * plots will be repainted.
@@ -176,7 +176,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
     @Override
     public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items, boolean removed) {
          Assert.nonNull(items, "items");
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetModified(this, items, removed);
             });
@@ -189,7 +189,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      * <p>
      * When invoked the event will be forwarded up in the hierarchy.
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns
+     * The notification happens only if the {@link #canBroadcast()} returns
      * {@code true}) and the {@code items} was not empty. The method also fires
      * the {@code JFreeChart} "dataset changed event" to ensure that registered
      * plots will be repainted.
@@ -197,7 +197,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
          Assert.nonNull(items, "items");
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
             });
@@ -210,7 +210,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      * <p>
      * When invoked the event will be forwarded up in the hierarchy.
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns
+     * The notification happens only if the {@link #canBroadcast()} returns
      * {@code true}) and the {@code items} was not empty. The method also fires
      * the {@code JFreeChart} "dataset changed event" to ensure that registered
      * plots will be repainted.
@@ -218,7 +218,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
          Assert.nonNull(items, "items");
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsSelectionModified(this, items);
             });

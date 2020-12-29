@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.Stack;
 import java.util.logging.Logger;
 import lombok.NonNull;
 
@@ -37,7 +38,12 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
     /**
      * The flag that can be used to temporarily suppress event notifications.
      */
-    private boolean notify = true;
+    private boolean canBroadcast = true;
+    /**
+     * The states cached before calling {@link #enableBroadcast()} or {@link #disableBroadcast()}, the value is used
+     * when restoring the state via {@link #restoreBroadcast()}.
+     */
+    private Stack<Boolean> previousState = new Stack<>();
 
 //==============================================================================
 // Methods
@@ -135,24 +141,29 @@ public class NotificationBroadcasterAdapter implements INotificationBroadcaster 
      * {@inheritDoc}
      */
     @Override
-    public boolean getNotify() {
-        return this.notify;
+    public boolean canBroadcast() {
+        return this.canBroadcast;
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public void setNotify(boolean notify) {
-        this.notify = notify;
+    public void disableBroadcast() {
+        previousState.push(canBroadcast);
+        canBroadcast = false;
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public void toggleNotify() {
-        notify = !notify;
+    public void restoreBroadcast() {
+        if (!previousState.isEmpty()) {
+            canBroadcast = previousState.pop();
+        } else {
+            canBroadcast = true;
+        }
     }
 
 }

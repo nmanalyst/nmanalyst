@@ -1,13 +1,13 @@
 package cz.visitlab.visualization.dataview;
 
 import cz.visitlab.visualization.data.IDataContainer;
-import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.filter.Filter;
 import cz.visitlab.visualization.filter.PropertyFilter;
 import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.Set;
+import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * The common interface for all data views. A data view is a type of {@link IDataContainer} that provides a dynamic view

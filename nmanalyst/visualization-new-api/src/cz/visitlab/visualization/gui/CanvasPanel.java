@@ -4,7 +4,6 @@ import com.caversoft.color.Color;
 import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
-import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.dataview.IDataViewEventListener;
@@ -57,6 +56,7 @@ import org.jfree.text.TextUtilities;
 import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.HashSet;
+import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * A Swing GUI component for displaying a visualization. The final visualization consist of multiple layers each
@@ -203,7 +203,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 // Painting
 //==============================================================================
     /**
-     * Draws a message to state that there is no source to plot.
+     * Draws a message that informs the user that there is no data to plot.
      *
      * @param g2   the graphics device.
      * @param area the area within which the plot should be drawn.
@@ -323,7 +323,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     }
 
     /**
-     * Adds a new filter panel based on the current dataset.
+     * Generates and shows a new filter panel.
      */
     private void showFilterPanel() {
         // Removes the previous filter panel.
@@ -506,24 +506,24 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
      * {@inheritDoc}
      */
     @Override
-    public boolean getNotify() {
-        return editableAdapter.getNotify();
+    public boolean canBroadcast() {
+        return editableAdapter.canBroadcast();
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public void setNotify(boolean notify) {
-        editableAdapter.setNotify(notify);
+    public void disableBroadcast() {
+        editableAdapter.disableBroadcast();
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public void toggleNotify() {
-        editableAdapter.toggleNotify();
+    public void restoreBroadcast() {
+        editableAdapter.restoreBroadcast();
     }
 
 //==============================================================================
@@ -741,7 +741,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             if ((modifiers & this.selectionMask) == this.selectionMask) {
                 if (this.mouseInteractionStartPoint != null && this.mouseInteractionEndPoint != null) {
                     AbstractSelectorShape selector = ShapeProvider.getShape(SelectorShapeID.RECTANGLE, mouseInteractionStartPoint, mouseInteractionEndPoint);
-                    source.setNotify(false); // disable notifications to avoid repaiting for every single source item
+                    source.disableBroadcast(); // disable notifications to avoid repaiting for every single source item
                     HashSet<IDataItem> modifiedItems = new HashSet<>();
                     for (AbstractVisualMark shape : state.marks) {
                         if (shape.intersects(selector)) {
@@ -754,7 +754,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 //                            }
                         }
                     }
-                    source.setNotify(true); // reenable notifications
+                    source.restoreBroadcast(); // reenable notifications
                     if (!modifiedItems.isEmpty()) {
                         repaint = false; // repaint will be invoked from the fired event
                         //source.fireOnDataItemsSelectionModified(source, modifiedItems);

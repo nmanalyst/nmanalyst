@@ -45,7 +45,7 @@ public interface IEditableVariableEventListener extends IGenericEventListener {
      * @param variable the variable that was modified
      */
     public static void fireVariableChanged(@NonNull IEditableVariable<?> variable) {
-        if (variable.getNotify()) {
+        if (variable.canBroadcast()) {
             variable.getSpecificListeners(IEditableVariableEventListener.class).forEach((listener) -> {
                 listener.onVariableValueChanged(variable);
             });

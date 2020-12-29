@@ -5,6 +5,8 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataprovider.IDataProvider;
 import cz.visitlab.visualization.dataprovider.IDataProviderArgs;
 import cz.visitlab.visualization.dataprovider.IDataProviderEventListener;
+import cz.visitlab.visualization.dataview.IDataView;
+import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
@@ -44,6 +46,7 @@ public class DefaultDataSource<T extends IDataItem> extends DefaultDataContainer
      */
     @Override
     public void onDataComputed(@NonNull IDataProvider<? extends IDataProviderArgs> provider) {
-        add(collectors.get(provider).collect(provider)); 
+        add(collectors.get(provider).collect(provider));
     }
+
 }

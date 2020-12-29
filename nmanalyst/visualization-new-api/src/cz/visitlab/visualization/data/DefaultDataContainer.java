@@ -245,7 +245,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
      */
     @Override
     public Set<T> getUnsorted() {
@@ -255,7 +256,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
      */
     @Override
     public Set<T> getUnsorted(@NonNull IPropertyID property) {
@@ -274,7 +276,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
      */
     @Override
     public Set<T> getUnsorted(@NonNull IPropertyID property, @NonNull PropertyValue value) {
@@ -311,12 +314,12 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * <p>
      * The data items that cannot be sorted using the specified sorting rules will be ignored.
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) list.
+     * Note that the method returns an unmodifiable (i.e., immutable) list to prevent unwanted changes that would make
+     * the container inconsistent.
      */
     @Override
     public List<T> getSorted(@NonNull SortingRules rules) {
         if (!sorted.containsKey(rules)) {
-
             List<T> sortable = new ArrayList<>();
             List<T> unsortable = new ArrayList<>();
             for (T item : getUnsorted()) {
@@ -416,7 +419,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
      *
      * @throws IllegalStateException if the container does not contain items that would posses the specified property
      */
@@ -431,7 +435,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
      *
      * @throws IllegalStateException if the container does not contain items that would posses the specified property
      */
@@ -504,7 +509,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * Note that the method returns an unmodifiable (i.e., immutable) set.
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
      */
     @Override
     public Set<IPropertyID> getDataItemsProperties() {

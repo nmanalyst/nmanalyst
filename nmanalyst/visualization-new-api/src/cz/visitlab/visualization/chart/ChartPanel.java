@@ -2,15 +2,12 @@ package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.chart.barchart.BarRenderer;
-import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.layout.ILayoutManager;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.renderer.BackgroundRenderer;
-import cz.visitlab.visualization.renderer.IDataRenderer;
 import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
@@ -67,7 +64,7 @@ public class ChartPanel extends CanvasPanel {
 //==============================================================================
     /**
      * Creates a data view and initializes the default renderers. This method was separated from constructor to allow
-     * changes of renderers in child classes.
+     * easy changes of renderers in child classes.
      *
      * @param domain  the property defining the domain axis
      * @param range   the property defining the ranges axis
@@ -76,16 +73,14 @@ public class ChartPanel extends CanvasPanel {
     protected void initRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
         XYDataView view = new XYDataView(source, domain, range);
 
-        registerRenderer(new AxisRenderer(view, view.getEditableDomainProperty(), AxisType.HORIZONTAL), RenderHook.DOMAIN_AXIS_AREA);
-        registerRenderer(new AxisRenderer(view, view.getEditableRangeProperty(), AxisType.VERTICAL), RenderHook.RANGE_AXIS_AREA);
-
-        registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA);
-        registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);  // WARNING: The guide lines rendere has to be registered after the axis renderers.
-
+        registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
+        registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
         registerRenderer(new XYRenderer(view, colorBy), RenderHook.DATA_AREA);
         registerRenderer(new BarRenderer(view, colorBy), RenderHook.DATA_AREA);
+        registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA); // cursor renderer should be the last one
 
-        registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA);
+        registerRenderer(new AxisRenderer(view, view.getEditableDomainProperty(), AxisType.HORIZONTAL), RenderHook.DOMAIN_AXIS_AREA);
+        registerRenderer(new AxisRenderer(view, view.getEditableRangeProperty(), AxisType.VERTICAL), RenderHook.RANGE_AXIS_AREA);
 
         //linkRenderers();
         setBackground(Color.white);

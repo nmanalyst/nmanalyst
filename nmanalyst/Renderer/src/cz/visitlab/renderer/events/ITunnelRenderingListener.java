@@ -72,7 +72,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param renderingType the activated rendering type
      */
     public static void fireTunnelRenderingTypeActivatedEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
                 listener.tunnelRenderingTypeActivated(tunnels, renderingType);
             });
@@ -89,7 +89,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param renderingType the deactivated rendering type
      */
     public static void fireTunnelRenderingTypeDeactivatedEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
                 listener.tunnelRenderingTypeDeactivated(tunnels, renderingType);
             });
@@ -106,7 +106,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param renderingType the rendering type that was set
      */
     public static void fireTunnelRenderingTypeSetEvent(@NonNull INotificationBroadcaster broadcaster, @NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
                 listener.tunnelRenderingTypeSet(tunnels, renderingType);
             });
@@ -121,7 +121,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireTunnelRenderingStartedEvent(INotificationBroadcaster broadcaster) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
                 listener.tunnelRenderingStarted();
             });
@@ -136,7 +136,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireTunnelRenderingFinishedEvent(INotificationBroadcaster broadcaster) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
                 listener.tunnelRenderingFinished();
             });
@@ -151,7 +151,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
     public static void fireActiveTunnelsChangedEvent(INotificationBroadcaster broadcaster) {
-        if (broadcaster.getNotify()) {
+        if (broadcaster.canBroadcast()) {
             broadcaster.getSpecificListeners(ITunnelRenderingListener.class).forEach((listener) -> {
                 listener.activeTunnelsChanged();
             });
