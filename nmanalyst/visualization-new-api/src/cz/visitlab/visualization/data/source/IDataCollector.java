@@ -1,9 +1,9 @@
 package cz.visitlab.visualization.data.source;
 
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataprovider.IDataProvider;
-import cz.visitlab.visualization.dataprovider.IDataProviderArgs;
+import cz.visitlab.visualization.data.provider.IDataProviderArgs;
 import java.util.Collection;
+import cz.visitlab.visualization.data.provider.IDataProvider;
 
 /**
  * A functional interface representing a function that enables to collect data from {@link IDataProvider}.
@@ -16,9 +16,9 @@ import java.util.Collection;
 public interface IDataCollector<T extends IDataItem> {
 
     /**
-     * Collects data items from the specified data provider.
+     * Collects data items from a specified data provider.
      *
-     * @param provider the source data provider
+     * @param provider the data provider
      *
      * @return the collection of data items
      */

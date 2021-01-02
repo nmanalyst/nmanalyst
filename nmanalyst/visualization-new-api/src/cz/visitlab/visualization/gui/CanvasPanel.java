@@ -4,12 +4,12 @@ import com.caversoft.color.Color;
 import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
+import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.dataview.IDataViewEventListener;
 import cz.visitlab.visualization.editable.EditableClassAdapter;
 import cz.visitlab.visualization.editable.ui.SettingsDialog;
-import cz.visitlab.visualization.gui.layout.DefaultLayout;
 import java.awt.Graphics;
 import javax.swing.JPanel;
 import java.awt.event.MouseEvent;
@@ -56,7 +56,6 @@ import org.jfree.text.TextUtilities;
 import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.HashSet;
-import cz.visitlab.visualization.data.source.IDataSource;
 
 /**
  * A Swing GUI component for displaying a visualization. The final visualization consist of multiple layers each
@@ -136,24 +135,15 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link CanvasPanel} with a default values. The main purpose of this constructor is to enable
-     * drag&drop of the panel using the NetBeans UI editor.
-     */
-    public CanvasPanel() {
-        this(new DefaultLayout("Default"), "Canvas Panel");
-    }
-
-    /**
      * Constructs a new {@link CanvasPanel} with a custom layout manager and name.
      *
-     * @param layout the layout manager responsible for organization of individual renderers
-     * @param name   the name of this canvas that will be depicted in UI
+     * @param layout  the layout manager responsible for organization of individual renderers
+     * @param name    the name of this canvas that will be depicted in UI
      */
     public CanvasPanel(@NonNull ILayoutManager layout, @NonNull String name) {
         this.editableAdapter = new EditableClassAdapter(name);
 
         this.layout = layout;
-        this.source.registerListener(this);
 
         // For MacOSX we can't use the CTRL key for mouse drags, see:
         // http://developer.apple.com/qa/qa2004/qa1362.html 
@@ -741,24 +731,24 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             if ((modifiers & this.selectionMask) == this.selectionMask) {
                 if (this.mouseInteractionStartPoint != null && this.mouseInteractionEndPoint != null) {
                     AbstractSelectorShape selector = ShapeProvider.getShape(SelectorShapeID.RECTANGLE, mouseInteractionStartPoint, mouseInteractionEndPoint);
-                    source.disableBroadcast(); // disable notifications to avoid repaiting for every single source item
-                    HashSet<IDataItem> modifiedItems = new HashSet<>();
-                    for (AbstractVisualMark shape : state.marks) {
-                        if (shape.intersects(selector)) {
+                    //source.disableBroadcast(); // disable notifications to avoid repaiting for every single source item
+                    //HashSet<IDataItem> modifiedItems = new HashSet<>();
+                    //for (AbstractVisualMark shape : state.marks) {
+                    //    if (shape.intersects(selector)) {
 //                            if (source.select(shape.getDataItem())) {
 //                                modifiedItems.add(shape.getDataItem());
-//                            }
-                        } else {
+//                  //          }
+                     //   } else {
 //                            if (source.deselect(shape.getDataItem())) {
 //                                modifiedItems.add(shape.getDataItem());
 //                            }
-                        }
-                    }
-                    source.restoreBroadcast(); // reenable notifications
-                    if (!modifiedItems.isEmpty()) {
-                        repaint = false; // repaint will be invoked from the fired event
+                    //    }
+                    //}
+                    //source.restoreBroadcast(); // reenable notifications
+                    //if (!modifiedItems.isEmpty()) {
+                    //    repaint = false; // repaint will be invoked from the fired event
                         //source.fireOnDataItemsSelectionModified(source, modifiedItems);
-                    }
+                    //}
                 }
             }
         }
@@ -808,6 +798,44 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     public IDataSource<IDataItem> getSource() {
         return source;
     }
+//
+//    /**
+//     * Sets a new data source.
+//     *
+//     * @param source the data source to be set
+//     */
+//    public void setSource(IDataSource<IDataItem> source) {
+//        if (this.source != null) {
+//            this.source.removeListener(this);
+//        }
+//        this.source = source;
+//        this.source.registerListener(this);
+//
+//        initRenderers();
+//    }
+//    /**
+//     * Returns the data handler associated with this canvas.
+//     *
+//     * @return the data handler
+//     */
+//    public IDataHandler getDataHandler() {
+//        return handler;
+//    }
+//
+//    /**
+//     * Sets a new data handler for this canvas.
+//     *
+//     * @param handler the data handler to be set
+//     */
+//    public void setDataHandler(IDataHandler handler) {
+//        if (this.handler != null) {
+//            // this.handler.removeListener(this);
+//        }
+//        this.handler = handler;
+//        //this.handler.registerListener(this);
+//
+//        initRenderers();
+//    }
 
     /**
      * Returns the instance of the layout.
@@ -817,4 +845,9 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     public ILayoutManager getRenderLayout() {
         return layout;
     }
+
+//==============================================================================
+// Abstract Methods
+//==============================================================================
+   // protected abstract void initRenderers();
 }

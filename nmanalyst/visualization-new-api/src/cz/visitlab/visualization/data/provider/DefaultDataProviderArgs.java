@@ -1,4 +1,4 @@
-package cz.visitlab.visualization.dataprovider;
+package cz.visitlab.visualization.data.provider;
 
 /**
  * The default implementation of the {@link IDataProviderArgs} interface. The default implementation provides the
@@ -8,11 +8,4 @@ package cz.visitlab.visualization.dataprovider;
  */
 public class DefaultDataProviderArgs implements IDataProviderArgs {
 
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public String getDataContainerID() {
-        return "DEFAULT";
-    }
 }

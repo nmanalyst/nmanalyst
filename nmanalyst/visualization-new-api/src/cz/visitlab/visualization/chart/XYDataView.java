@@ -10,6 +10,7 @@ import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import lombok.NonNull;
 import cz.visitlab.visualization.data.source.IDataSource;
+import java.util.Arrays;
 
 /**
  * The data view that can be used for any {@link XYRenderer}. This view ensures that all data items in it contains both
@@ -19,6 +20,9 @@ import cz.visitlab.visualization.data.source.IDataSource;
  */
 public class XYDataView extends XDataView<IDataItem> implements IEditableVariableEventListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
      * The property defining the range axis.
      */
@@ -38,6 +42,7 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
         super(source, domain, IDataItem.class);
 
         this.range.set(range);
+        this.requiredPropertyFilter.addProperty(range);
 
         // Registers listenres to update this view when the variable is modified.
         // TODO consider using expose API
@@ -54,8 +59,8 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
      */
     @Override
     public void onVariableValueChanged(IEditableVariable<?> variable) {
-        super.onVariableValueChanged(variable);
-        if (variable == range) {
+        if (variable == range || variable == domain) {
+            requiredPropertyFilter.setProperties(Arrays.asList(range.get(), domain.get()));
             updateFromSource();
         }
     }

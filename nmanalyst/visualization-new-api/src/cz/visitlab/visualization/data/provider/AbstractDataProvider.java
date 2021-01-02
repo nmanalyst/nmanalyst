@@ -1,4 +1,4 @@
-package cz.visitlab.visualization.dataprovider;
+package cz.visitlab.visualization.data.provider;
 
 import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.core.controller.AbstractDataController;
@@ -9,8 +9,9 @@ import lombok.NonNull;
  * The default implementation of the {@link IDataProvider} interface that can be used as a base class all data
  * providers. The data provider extends {@link AbstractController} to run the asynchronous tasks.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of arguments that are accepted by this data provider
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractDataProvider<T extends IDataProviderArgs> extends AbstractDataController implements IDataProvider<T> {
 
@@ -44,6 +45,11 @@ public abstract class AbstractDataProvider<T extends IDataProviderArgs> extends 
 //==============================================================================
 // IDataProvider
 //==============================================================================
+
+//    @Override
+//    public void process() {
+//        throw new UnsupportedOperationException("Not supported yet.");
+//    }
 
     /**
      * {@inheritDoc}

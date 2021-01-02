@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
 import com.caversoft.tunnel.model.Tunnel;
-import cz.visitlab.visualization.dataprovider.DefaultDataProviderArgs;
+import cz.visitlab.visualization.data.provider.DefaultDataProviderArgs;
 import java.util.Collection;
 import lombok.NonNull;
 

@@ -55,7 +55,7 @@ public class ChartPanel extends CanvasPanel {
      * @param name    the name of this canvas that will be depicted in UI
      */
     public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull ILayoutManager layout, @NonNull String name) {
-        super(layout, name);
+        super(/*new XYDataHandler(domain, range),*/ layout, name);
         initRenderers(domain, range, colorBy);
     }
 

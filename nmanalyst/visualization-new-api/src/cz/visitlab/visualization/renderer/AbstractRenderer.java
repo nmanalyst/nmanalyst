@@ -4,6 +4,7 @@ import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.editable.EditableClassAdapter;
 import cz.visitlab.visualization.editable.variables.EditableBoolean;
+import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import cz.visitlab.visualization.editable.variables.IEditableVariableEventListener;
@@ -67,6 +68,30 @@ public abstract class AbstractRenderer extends EditableClassAdapter implements I
     @Override
     public boolean isActive() {
         return active.get();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The generic renderer is considered to be ready when it is activated by a user.
+     */
+    @Override
+    public boolean isReady() {
+        return isActive();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked it unlinks all variables exposed withing the renderer.
+     * <P>
+     * TODO: Calling this method could be problematic if a single renderer would be registered with multiple layouts.
+     */
+    @Override
+    public void dispose() {
+        for (IEditableVariable<?> variable : getExposedVariables()) {
+            variable.unlinkAll();
+        }
     }
 
     /**

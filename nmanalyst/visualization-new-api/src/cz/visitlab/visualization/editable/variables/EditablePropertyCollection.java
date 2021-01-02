@@ -1,8 +1,5 @@
 package cz.visitlab.visualization.editable.variables;
 
-import cz.visitlab.visualization.data.IDataContainer;
-import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.Collection;
 import java.util.function.Supplier;

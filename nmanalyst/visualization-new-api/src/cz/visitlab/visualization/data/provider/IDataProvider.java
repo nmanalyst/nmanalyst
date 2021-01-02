@@ -1,4 +1,4 @@
-package cz.visitlab.visualization.dataprovider;
+package cz.visitlab.visualization.data.provider;
 
 import cz.visitlab.core.events.INotificationBroadcaster;
 
@@ -10,7 +10,7 @@ import cz.visitlab.core.events.INotificationBroadcaster;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public interface IDataProvider<T extends IDataProviderArgs> extends INotificationBroadcaster {
+public interface IDataProvider<T extends IDataProviderArgs> extends INotificationBroadcaster/*, IProcessor*/ {
 
 //==============================================================================
 // Interface Methods

@@ -2,20 +2,19 @@ package cz.visitlab.visualization.data.source;
 
 import cz.visitlab.visualization.data.DefaultDataContainer;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataprovider.IDataProvider;
-import cz.visitlab.visualization.dataprovider.IDataProviderArgs;
-import cz.visitlab.visualization.dataprovider.IDataProviderEventListener;
-import cz.visitlab.visualization.dataview.IDataView;
-import cz.visitlab.visualization.renderer.IDataRenderer;
+import cz.visitlab.visualization.data.provider.IDataProviderArgs;
+import cz.visitlab.visualization.data.provider.IDataProviderEventListener;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.NonNull;
+import cz.visitlab.visualization.data.provider.IDataProvider;
 
 /**
  * The default implementation of {@link IDataSource} that can be used as a base class for all data views.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data items stored in this data container
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class DefaultDataSource<T extends IDataItem> extends DefaultDataContainer<T> implements IDataSource<T>, IDataProviderEventListener {
 

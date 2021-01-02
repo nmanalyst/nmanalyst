@@ -77,9 +77,9 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
     /**
      * Returns a filter associated with a specific property.
      *
-     * @param property the property for which a filter is requested
+     * @param property the property for which the filter is requested
      *
-     * @return the property filter associated with this property
+     * @return the property filter associated with the specified property
      */
     public PropertyFilter getPropertyFilter(IPropertyID property);
 

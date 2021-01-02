@@ -1,25 +1,19 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
 import com.caversoft.configuration.Configuration;
-import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import com.caversoft.tunnel.util.TunnelUtils;
 import cz.visitlab.core.math.geometry.BoundingCone;
 import cz.caver.asymmetric.tools.Tools;
 import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
-import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
-import cz.visitlab.visualization.dataprovider.AbstractDataProvider;
-import cz.caver.visualization.tunnel.options.TunnelVisualizationOptionsPanelController;
 import cz.visitlab.core.collections.CollectionUtils;
-import cz.visitlab.core.collections.NestedHashMap;
 import cz.visitlab.core.controller.progress.ChunkListener;
+import cz.visitlab.visualization.data.provider.AbstractDataProvider;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -27,7 +21,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
-import javax.vecmath.Point3f;
 import javax.vecmath.Vector3f;
 import lombok.NonNull;
 import org.apache.commons.io.FilenameUtils;
@@ -171,6 +164,7 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
         // Collect the normals and computes a common up vector.
         Set<Vector3f> normals = slices.stream().map(slice -> slice.getNormal()).collect(Collectors.toSet());
         Vector3f dirUp = computeCommonDir(normals);
+        slices.stream().forEach(slice -> slice.setDirUp(dirUp));
 
         // Divides slices between the available processors.
         int processors = Runtime.getRuntime().availableProcessors();

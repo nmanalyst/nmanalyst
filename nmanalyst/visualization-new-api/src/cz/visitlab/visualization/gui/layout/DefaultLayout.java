@@ -20,7 +20,6 @@ import java.util.Collection;
 import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.Cursor;
-import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.Set;
 
 /**
@@ -55,7 +54,7 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
      *
      * @param name the name of the layout
      */
-    public DefaultLayout(String name) {
+    public DefaultLayout(@NonNull String name) {
         super(name);
     }
 //==============================================================================
@@ -257,19 +256,13 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
                 })
                 .forEach(hook -> {
                     renderers.get(hook).stream()
-                            .filter(renderer -> {
-                                if (renderer instanceof IDataRenderer) {
-                                    return renderer.isActive() && !((IDataRenderer) renderer).getView().isEmpty();
-                                }
-                                return renderer.isActive();
-                            })
+                            .filter(renderer -> renderer.isReady())
                             .forEach(renderer -> {
                                 g2d.setClip(getHookClipArea(hook, g2d, area, state));
                                 RenderArea hookArea = getHookArea(hook, g2d, area, state);
                                 renderer.paint(g2d, hookArea, state, cursor);
                             });
-                }
-                );
+                });
     }
 
 //==============================================================================
@@ -301,7 +294,7 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
         if (renderers.containsKey(hook)) {
             renderers.get(hook).remove(renderer);
             renderer.removeListener(this);
-            unlinkExposedVariables(renderer); // clears the possible links to avoid memory leakes
+            renderer.dispose(); // clears the possible links to avoid memory leakes
         }
     }
 
@@ -314,20 +307,9 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
         if (renderers.containsKey(hook)) {
             for (IRenderer renderer : renderers.get(hook)) {
                 renderer.removeListener(this);
-                unlinkExposedVariables(renderer); // clears the possible links to avoid memory leakes
+                renderer.dispose(); // clears the possible links to avoid memory leakes
             }
             renderers.get(hook).clear();
-        }
-    }
-
-    /**
-     * A helper method that unlinks all variables exposed withing a renderer.
-     *
-     * @param renderer the renderer whole exposed variables will be unlinked
-     */
-    private void unlinkExposedVariables(IRenderer renderer) {
-        for (IEditableVariable<?> variable : renderer.getExposedVariables()) {
-            variable.unlinkAll();
         }
     }
 }

@@ -29,8 +29,7 @@ public class SortingRules extends LinkedHashMap<IPropertyID, SortingOrder> {
     }
 
     /**
-     * Constructs a new {@link SortingRules} from a map of properties and their sorting orders. The order of keys in
-     * this map determines the order in witch the properties will be used for comparison.
+     * Constructs a new {@link SortingRules} from a map of properties and their sorting orders.
      *
      * @param properties the map of properties that will be used to sort the data together with the required order
      */

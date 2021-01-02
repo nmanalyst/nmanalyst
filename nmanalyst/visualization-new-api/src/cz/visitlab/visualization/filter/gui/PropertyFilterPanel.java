@@ -157,9 +157,6 @@ public class PropertyFilterPanel extends JPanel implements IDataViewEventListene
             view.removePropertyFilters();
         }
         update();
-        /*for (AbstractFilterUI filter : filterUIPanels.values()) {
-            filter.reset();
-        }*/
     }
 
 //==============================================================================

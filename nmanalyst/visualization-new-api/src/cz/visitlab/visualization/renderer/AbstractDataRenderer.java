@@ -12,8 +12,9 @@ import lombok.NonNull;
  * The default implementation of {@link IDataRenderer} interface that can be used as a base class for all renderers that
  * works with data views.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data view that can be rendered with this renderer
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataItem>> extends AbstractRenderer implements IDataRenderer<T> {
 
@@ -70,6 +71,19 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
     @Override
     public void setView(@NonNull T view) {
         this.view = view;
+    }
+
+//==============================================================================
+// AbstractRenderer
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The data renderer is considered to be ready when it is active and the data view is not empty.
+     */
+    @Override
+    public boolean isReady() {
+        return super.isReady() && !getView().isEmpty();
     }
 
 //==============================================================================

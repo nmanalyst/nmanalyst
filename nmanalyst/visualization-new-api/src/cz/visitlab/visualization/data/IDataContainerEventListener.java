@@ -32,7 +32,7 @@ public interface IDataContainerEventListener extends IGenericEventListener {
      * Notifies all listeners that data stored in a data container changed (i.e., the number of data items changed). The
      * specified {@code container} is considered to be the broadcaster of the event.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the {@code container} returns {@code true}
+     * The notification happens only if the {@link #canBroadcast()} called on the {@code container} returns {@code true}
      * and the {@code added} or {@link removed} collections are not empty.
      *
      * @param container the data container that was modified

@@ -31,7 +31,7 @@ public interface IEditableEventListener extends IGenericEventListener {
      * Notifies all listeners that variables of some {@link IEditableClass} has been modified. The specified
      * {@code editable} is considered to be the broadcaster of the event.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the {@code editable} returns {@code true} and
+     * The notification happens only if the {@link #canBroadcast()} called on the {@code editable} returns {@code true} and
      * {@code variables} is not empty.
      *
      * @param editable  the editable class responsible for the event invocation

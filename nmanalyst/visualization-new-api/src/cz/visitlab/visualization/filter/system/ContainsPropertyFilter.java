@@ -53,7 +53,8 @@ public class ContainsPropertyFilter extends Filter {
      * Constructs a new {@link ContainsPropertyFilter} for a specified collection of properties and corresponding filter
      * operation.
      *
-     * @param operation the filter operation type
+     * @param properties the collection of properties imposed by this filter
+     * @param operation  the filter operation type
      */
     public ContainsPropertyFilter(@NonNull Collection<IPropertyID> properties, @NonNull FilterOperation operation) {
         super(FilterType.SYSTEM, operation);
@@ -63,6 +64,24 @@ public class ContainsPropertyFilter extends Filter {
 //==============================================================================
 // Getters & Setters
 //==============================================================================
+    /**
+     * Adds a new property that will be used by this filter.
+     *
+     * @param property the property to add
+     */
+    public void addProperty(@NonNull IPropertyID property) {
+        properties.add(property);
+    }
+
+    /**
+     * Adds a new collection of properties that will be used by this filter.
+     *
+     * @param properties the collection of properties to add
+     */
+    public void addProperty(@NonNull Collection<IPropertyID> properties) {
+        properties.addAll(properties);
+    }
+
     /**
      * Sets a new property that will be used by this filter. Note that the old properties will be replaced and no longer
      * used.
@@ -80,9 +99,9 @@ public class ContainsPropertyFilter extends Filter {
      *
      * @param properties the collection of properties to be set
      */
-    public void setProperty(@NonNull Collection<IPropertyID> properties) {
-        properties.clear();
-        properties.addAll(properties);
+    public void setProperties(@NonNull Collection<IPropertyID> properties) {
+        this.properties.clear();
+        this.properties.addAll(properties);
     }
 
 //==============================================================================

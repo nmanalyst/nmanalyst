@@ -35,8 +35,9 @@ import cz.visitlab.visualization.data.source.IDataSource;
 /**
  * The default implementation of {@link IDataView} that can be used as a base class for all data views.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data items stored in this data view
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T> implements IDataView<T>, IDataContainerEventListener {
 
@@ -110,7 +111,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         this.filters.addAll(filters);
         this.clazz = clazz;
         if (update) {
-            updateFromSource();
+             updateFromSource();
         }
     }
 
@@ -217,22 +218,22 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         IDataViewEventListener.fireOnFiltersModified(this);
     }
 
-    /**
-     * Removes all system filters.
-     *
-     * @param update the flag determining if the data items in this view should be updated
-     */
-    public void removeSystemFilters(boolean update) {
-        for (Filter filter : new HashSet<>(filters)) {
-            if (filter.getType() == FilterType.SYSTEM) {
-                filters.remove(filter);
-            }
-        }
-        if (update) {
-            updateFromSource();
-        }
-        IDataViewEventListener.fireOnFiltersModified(this);
-    }
+//    /**
+//     * Removes all system filters.
+//     *
+//     * @param update the flag determining if the data items in this view should be updated
+//     */
+//    public void removeSystemFilters(boolean update) {
+//        for (Filter filter : new HashSet<>(filters)) {
+//            if (filter.getType() == FilterType.SYSTEM) {
+//                filters.remove(filter);
+//            }
+//        }
+//        if (update) {
+//            updateFromSource();
+//        }
+//        IDataViewEventListener.fireOnFiltersModified(this);
+//    }
 
     /**
      * {@inheritDoc}

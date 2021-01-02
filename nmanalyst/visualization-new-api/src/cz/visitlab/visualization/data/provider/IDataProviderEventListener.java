@@ -1,4 +1,4 @@
-package cz.visitlab.visualization.dataprovider;
+package cz.visitlab.visualization.data.provider;
 
 import cz.visitlab.core.events.IGenericEventListener;
 import lombok.NonNull;
@@ -28,7 +28,7 @@ public interface IDataProviderEventListener extends IGenericEventListener {
      * Notifies all listeners that data computation inside a provider has finished. The specified {@code provider} is
      * considered to be the broadcaster of the event.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the {@code provider} returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the {@code provider} returns {@code true}).
      *
      * @param provider the provider that has the data
      */

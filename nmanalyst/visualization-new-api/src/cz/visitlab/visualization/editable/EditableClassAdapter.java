@@ -104,7 +104,7 @@ public class EditableClassAdapter extends NotificationBroadcasterAdapter impleme
      * Notifies all listeners that a variable registered with this adapter was modified.
      */
     @Override
-    public void onVariableValueChanged(@NonNull IEditableVariable<?> variable) {
+    public void onVariableValueChanged(IEditableVariable<?> variable) {
         IEditableEventListener.fireEditableVariablesModified(this, Arrays.asList(variable));
     }
 }

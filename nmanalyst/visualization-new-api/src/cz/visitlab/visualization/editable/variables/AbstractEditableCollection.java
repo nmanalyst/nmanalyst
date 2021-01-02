@@ -74,8 +74,7 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
     public void set(@NonNull Collection<T> value) {
         this.disableBroadcast(); // suspend notifications - the notification will be fired later
         super.set(value);
-        this.restoreBroadcast();  // allow notifications
-
+        this.restoreBroadcast(); // restore notifications
         generateVariables();
         IEditableVariableEventListener.fireVariableChanged(this);
     }
@@ -90,13 +89,13 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
      * variable are updated.
      */
     @Override
-    public void onVariableValueChanged(@NonNull IEditableVariable<?> variable) {
+    public void onVariableValueChanged(IEditableVariable<?> variable) {
         Collection<T> collection = new ArrayList<>(); // TODO make the whole thing array list?
         for (IEditableVariable<T> var : variables) {
             collection.add(var.get());
         }
         // we cannot use set method as we do not wan to regenerate the variables at this moment 
-        value = collection;
+        this.value = collection;
         synchronize();
         IEditableVariableEventListener.fireVariableChanged(this);
     }

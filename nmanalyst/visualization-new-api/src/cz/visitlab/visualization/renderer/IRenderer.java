@@ -35,6 +35,19 @@ public interface IRenderer extends ICanvasPainter {
     public boolean isActive();
 
     /**
+     * Checks if the renderer is ready to render the data.
+     *
+     * @return {@code true} if the renderer is ready; {@code false} otherwise
+     */
+    public boolean isReady();
+
+    /**
+     * This method is invoked when the renderer is being disposed. The main purpose of this method is to clear all possible
+     * memory links. 
+     */
+    public void dispose();
+    
+    /**
      * Calculates required insets for the renderer.
      *
      * @return the required insets
@@ -50,5 +63,4 @@ public interface IRenderer extends ICanvasPainter {
      * @return the minimum required area
      */
     public RenderArea getMinimumRequiredArea(Graphics2D g2d, RenderState state);
-
 }

@@ -56,7 +56,7 @@ package cz.visitlab.visualization.deprecated;
 //    /**
 //     * Notifies all listeners that the dataset was modified.
 //     * <p>
-//     * The notification happens only if the {@link #getNotify()} returns {@code true}).
+//     * The notification happens only if the {@link #canBroadcast()} returns {@code true}).
 //     */
 //    public void fireDatasetModifiedEvent() {
 //        if (getNotify()) {

@@ -8,8 +8,9 @@ import lombok.NonNull;
  * The default implementation of the {@link IEditableVariable} interface that provides functionality for setting and
  * storing the variable name and value. The generation of UI component is left to the child classes.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of the value that can be stored in this editable variable
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractEditableVariable<T> extends NotificationBroadcasterAdapter implements IEditableVariable<T> {
 
@@ -110,7 +111,7 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
      */
     @Override
     public void unlinkAll() {
-        while(!linked.isEmpty()){
+        while (!linked.isEmpty()) {
             unlink(linked.iterator().next());
         }
     }

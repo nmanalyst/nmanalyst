@@ -4,6 +4,7 @@ import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.gui.layout.DefaultLayout;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderAreaEdge;
+import lombok.NonNull;
 
 /**
  * The layout that it suitable for all basic charts. It provides support for three render hooks (DOMAIN_AXIS_AREA,
@@ -28,7 +29,7 @@ public class ChartLayout extends DefaultLayout {
      *
      * @param name the name of the layout
      */
-    public ChartLayout(String name) {
+    public ChartLayout(@NonNull String name) {
         super(name);
 
         // Defines the RANGE_AXIS_AREA hook.

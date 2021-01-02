@@ -46,7 +46,7 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
      * Notifies all listeners that the visibility of one or more data items in the data view were modified. The
      * specified {@code view} is considered to be the broadcaster of the event.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the {@code view} returns {@code true} and the
+     * The notification happens only if the {@link #canBroadcast()} called on the {@code view} returns {@code true} and the
      * {@code items} is not empty.
      *
      * @param view  the data view that was modified
@@ -65,7 +65,7 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
      * Notifies all listeners that the selection of one or more data items in the data view were modified.The specified
      * {@code view} is considered to be the broadcaster of the event.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the {@code view} returns {@code true} and the
+     * The notification happens only if the {@link #canBroadcast()} called on the {@code view} returns {@code true} and the
      * {@code items} is not empty.
      *
      * @param view  the data view that was modified
@@ -84,7 +84,7 @@ public interface IDataViewEventListener extends IDataContainerEventListener {
      * Notifies all listeners that the filters used by the data view were modified.The specified {@code view} is
      * considered to be the broadcaster of the event.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the {@code view} returns {@code true}.
+     * The notification happens only if the {@link #canBroadcast()} called on the {@code view} returns {@code true}.
      *
      * @param view the data view whose filters were modified
      */

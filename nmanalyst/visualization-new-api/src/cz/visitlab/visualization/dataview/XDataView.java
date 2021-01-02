@@ -21,15 +21,21 @@ import cz.visitlab.visualization.data.source.IDataSource;
  */
 public class XDataView<T extends IDataItem> extends DefaultDataView<T> implements IEditableVariableEventListener {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
      * The property defining the domain axis.
      */
     protected EditableProperty domain = new EditableProperty(SpecialPropertyID.ID, "Domain Property", this.getDataSource()::getDataItemsProperties);
-//
+    /**
+     * The filter ensuring that ensures that all data items in the view contains a required properties.
+     */
+    protected ContainsPropertyFilter requiredPropertyFilter;
+
 //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
      * Constructs a new {@link XDataView} for the a specified property defining the domain axes.
      *
@@ -37,12 +43,16 @@ public class XDataView<T extends IDataItem> extends DefaultDataView<T> implement
      * @param domain the property defining the domain axis
      * @param clazz  the required class of data items
      */
-    public XDataView(@NonNull IDataSource<IDataItem> source, @NonNull IPropertyID domain, Class<T> clazz) {
-        super(source, new ContainsPropertyFilter(domain), clazz);
+    public XDataView(@NonNull IDataSource<IDataItem> source, @NonNull IPropertyID domain, @NonNull Class<T> clazz) {
+        super(source, clazz);
 
+        // Sets the domain property and registers listeners to update this view when the property is modified.
         this.domain.set(domain);
-        // Registers listenres to update this view when the property is modified.
         this.domain.registerListener(this);
+
+        // Creates and registers the required property filter.
+        requiredPropertyFilter = new ContainsPropertyFilter(domain);
+        addFilter(requiredPropertyFilter);
     }
 
 //==============================================================================
@@ -51,14 +61,13 @@ public class XDataView<T extends IDataItem> extends DefaultDataView<T> implement
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the data view will be updated including setting a new property filter.
+     * When invoked the {@link #requiredPropertyFilter} will be updated.
      */
     @Override
     public void onVariableValueChanged(IEditableVariable<?> variable) {
         if (variable == domain) {
-            removeSystemFilters(false);
-            addFilter(new ContainsPropertyFilter(domain.get()));
-            //updateFromSource(); // updateFromSource is alrady called from addFilter method
+            requiredPropertyFilter.setProperty(domain.get());
+            updateFromSource();
         }
     }
 

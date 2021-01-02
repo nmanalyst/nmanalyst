@@ -17,7 +17,7 @@ public class SimpleLayout extends DefaultLayout {
      * Constructs a new {@link SimpleDataLayout}.
      */
     public SimpleLayout() {
-        super("Simple Layout");
+        super( "Simple Layout");
 
         // Defines a DATA_AREA hook spanning the whole avaiable area.
         registerHook(RenderHook.DATA_AREA, (g2d, available, state) -> {

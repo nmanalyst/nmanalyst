@@ -102,10 +102,13 @@
                 <package>cz.visitlab.visualization.chart.barchart</package>
                 <package>cz.visitlab.visualization.color</package>
                 <package>cz.visitlab.visualization.data</package>
+                <package>cz.visitlab.visualization.data.handlers</package>
+                <package>cz.visitlab.visualization.data.port</package>
+                <package>cz.visitlab.visualization.data.processor</package>
+                <package>cz.visitlab.visualization.data.provider</package>
                 <package>cz.visitlab.visualization.data.source</package>
                 <package>cz.visitlab.visualization.dataitem</package>
                 <package>cz.visitlab.visualization.dataitem.molecule</package>
-                <package>cz.visitlab.visualization.dataprovider</package>
                 <package>cz.visitlab.visualization.dataview</package>
                 <package>cz.visitlab.visualization.deprecated</package>
                 <package>cz.visitlab.visualization.editable</package>

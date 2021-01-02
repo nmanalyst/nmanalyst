@@ -1,4 +1,4 @@
-package cz.visitlab.visualization.dataprovider;
+package cz.visitlab.visualization.data.provider;
 
 /**
  * The common interface for all classes specifying parameters used during the data computation inside
@@ -8,8 +8,4 @@ package cz.visitlab.visualization.dataprovider;
  */
 public interface IDataProviderArgs {
 
-    /**
-     * Returns the container ID where the computed data will be stored.
-     */
-    String getDataContainerID();
 }

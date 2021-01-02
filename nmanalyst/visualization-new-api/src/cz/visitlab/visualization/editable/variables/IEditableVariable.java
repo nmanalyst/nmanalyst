@@ -12,6 +12,9 @@ import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
  */
 public interface IEditableVariable<T> extends INotificationBroadcaster {
 
+//==============================================================================
+// Interface Methods
+//==============================================================================
     /**
      * Returns the actual value stored in this variable.
      *

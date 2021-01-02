@@ -2,9 +2,9 @@ package cz.visitlab.visualization.data.source;
 
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataprovider.IDataProvider;
-import cz.visitlab.visualization.dataprovider.IDataProviderArgs;
+import cz.visitlab.visualization.data.provider.IDataProviderArgs;
 import lombok.NonNull;
+import cz.visitlab.visualization.data.provider.IDataProvider;
 
 /**
  * A data source is a type {@link IDataContainer} that can collect data items from multiple data providers. The data
