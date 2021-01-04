@@ -95,7 +95,7 @@ public class XDataView<T extends IDataItem> extends DefaultDataView<T> implement
     /**
      * Sets a new property defining the domain axis.
      *
-     * @param property the property to be set
+     * @param property the property to set
      */
     public void setDomainProperty(@NonNull IPropertyID property) {
         domain.set(property); // the view will be updated automatically

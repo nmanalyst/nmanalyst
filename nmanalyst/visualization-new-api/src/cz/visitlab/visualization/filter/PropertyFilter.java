@@ -1,6 +1,9 @@
 package cz.visitlab.visualization.filter;
 
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.properties.IPropertyID;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The base class for all property filters that can filter data items based on a specific property.
@@ -25,11 +28,10 @@ public abstract class PropertyFilter extends Filter {
      * Constructs a new {@link PropertyFilter} associated to a specific property.
      *
      * @param property  the associated property
-     * @param type      the filter type
      * @param operation the filter operation type
      */
-    public PropertyFilter(IPropertyID property, FilterType type, FilterOperation operation) {
-        super(type, operation);
+    public PropertyFilter(IPropertyID property, FilterOperation operation) {
+        super(FilterType.PROPERTY, operation);
         this.property = property;
     }
 
@@ -43,5 +45,38 @@ public abstract class PropertyFilter extends Filter {
      */
     public IPropertyID getProperty() {
         return property;
+    }
+
+//==============================================================================
+// Object
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The two property filters are considered to be the same if {@link Filter#equals(Object)} returns {@code true} and
+     * they represent the same {@link #property}.
+     */
+    @Override
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            PropertyFilter rhs = (PropertyFilter) obj;
+            return new EqualsBuilder()
+                    .appendSuper(super.equals(obj))
+                    .append(this.property, rhs.property);
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The hashcode is computed using the {@link Filter#hashCode()} and {@link #property}.
+     */
+    @Override
+    public int hashCode() {
+        return new HashCodeBuilder()
+                .appendSuper(super.hashCode())
+                .append(this.property)
+                .toHashCode();
+
     }
 }

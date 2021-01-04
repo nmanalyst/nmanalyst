@@ -50,31 +50,22 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link XYRenderer} for a specified data view. This constructor allows to set the domain and
-     * range axes that will be used to define the location of the rendered data items. Additionally it enables to set a
-     * property that will be used for coloring the data items.
+     * Constructs a new {@link XYRenderer} for a specified data view.
      *
-     * @param view  the data view that will be rendered
-     * @param color the property that will be used to determine the color of data items
+     * @param view the data view that will be rendered
      */
-    public XYRenderer(@NonNull XYDataView view, @NonNull IPropertyID color) {
-        this(view, "XYRenderer", color);
+    public XYRenderer(@NonNull XYDataView view) {
+        this(view, "XYRenderer");
     }
 
     /**
-     * Constructs a new {@link XYRenderer} with a custom name for a specified data view. This constructor allows to set
-     * the domain and range axes that will be used to define the location of the rendered data items. Additionally it
-     * enables to set a property that will be used for coloring the data items.
+     * Constructs a new {@link XYRenderer} with a custom name for a specified data view.
      *
-     * @param view  the data view that will be rendered
-     * @param name  the renderer name
-     * @param color the property that will be used to determine the color of data items
+     * @param view the data view that will be rendered
+     * @param name the renderer name
      */
-    public XYRenderer(@NonNull XYDataView view, String name, @NonNull IPropertyID color) {
+    public XYRenderer(@NonNull XYDataView view, String name) {
         super(view, name);
-
-        this.colorBy.set(color);
-
         exposeVariable(view.getEditableDomainProperty());
         exposeVariable(view.getEditableRangeProperty());
         exposeVariable(this.series);
@@ -132,6 +123,7 @@ public class XYRenderer extends AbstractDataRenderer<XYDataView> {
      * @param range the rangeAxisSettings axis renderer
      * @param items the collection of items to be painted
      * @param state the render state where the rendered items will be stored
+     * @param cursor the information relevant to the mouse cursor
      */
     private void paintItems(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull IPropertyID range, @NonNull Collection<IDataItem> items, RenderState state, @NonNull Cursor cursor) {
         IPropertyID domainProperty = view.getEditableDomainProperty().get();

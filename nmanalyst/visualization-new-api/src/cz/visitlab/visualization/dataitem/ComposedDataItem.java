@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.dataitem;
 
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.data.DefaultDataContainer;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.properties.IPropertyID;
@@ -11,6 +12,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The data item that can be composed of other data items.
@@ -94,13 +97,20 @@ public class ComposedDataItem extends DefaultDataItem {
 
     /**
      * Returns the source data items.
+     *
+     * @return the source data items
      */
     public Set<IDataItem> getSources() {
         return sources.getUnsorted();
     }
 
     /**
-     * Returns the source data items.
+     * Returns the source data items for a specified property value.
+     *
+     * @param property the property
+     * @param value    the property value
+     *
+     * @return the source data items
      */
     public Set<IDataItem> getSources(IPropertyID property, PropertyValue value) {
         if (!isPropertyExposed(property)) {
@@ -232,34 +242,30 @@ public class ComposedDataItem extends DefaultDataItem {
     /**
      * {@inheritDoc}
      * <p>
-     * The two data items are considered to be the same if they have the same property values (including the exposed
-     * properties).
+     * The two composed data items are considered to be the same if they have the same {@link #propertyValues} and
+     * {@link #sources}.
      */
     @Override
-    public boolean equals(Object o) {
-        // self check (for performance)
-        if (this == o) {
-            return true;
-        }
-        // null check
-        if (o == null) {
-            return false;
-        }
-        // type check
-        if (getClass() != o.getClass()) {
-            return false;
-        }
-        ComposedDataItem item = (ComposedDataItem) o;
-        return propertyValues.equals(item.propertyValues) && sources.equals(item.sources);
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            ComposedDataItem rhs = (ComposedDataItem) obj;
+            return new EqualsBuilder()
+                    .append(this.propertyValues, rhs.propertyValues)
+                    .append(this.sources, rhs.sources);
+        });
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The hash code is computed from the set of properties and their values.
+     * The hashcode is computed using the {@link #propertyValues} and {@link #sources}.
      */
     @Override
     public int hashCode() {
-        return propertyValues.hashCode();
+        return new HashCodeBuilder()
+                .append(this.propertyValues)
+                //.append(this.sources) TODO causing a cycle
+                .toHashCode();
+
     }
 }

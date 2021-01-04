@@ -32,6 +32,15 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
 // Constructors
 //==============================================================================
     /**
+     * Constructs a new {@link XYDataView} using SpecialPropertyID.ID as property defining both domain and range axes.
+     *
+     * @param source the data source from which this data view will be generated
+     */
+    public XYDataView(@NonNull IDataSource<IDataItem> source) {
+        this(source, SpecialPropertyID.ID, SpecialPropertyID.ID);
+    }
+
+    /**
      * Constructs a new {@link XYDataView} for the two specified properties defining the domain and range axes.
      *
      * @param source the data source from which this data view will be generated

@@ -1,11 +1,14 @@
 package cz.visitlab.visualization.properties.values;
 
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  *
@@ -70,35 +73,28 @@ public class BindablePropertyValue extends PropertyValue {
     /**
      * {@inheritDoc}
      * <p>
-     * The two bindable properties are consider to be the same if they return the same string value.
+     * The two bindable property values are considered to be the same if they return the same {@link #stringValue}.
      */
     @Override
-    public boolean equals(Object o) {
-        // self check (for performance)
-        if (this == o) {
-            return true;
-        }
-        // null check
-        if (o == null) {
-            return false;
-        }
-        // type check
-        if (getClass() != o.getClass()) {
-            return false;
-        }
-
-        BindablePropertyValue bindablePropertyValue = (BindablePropertyValue) o;
-        return Objects.equals(stringValue(), bindablePropertyValue.stringValue());
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            PropertyValue rhs = (PropertyValue) obj;
+            return new EqualsBuilder()
+                    .append(this.stringValue(), rhs.stringValue());
+        });
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The hash code of a bindable property is based on the value returned by {@link #stringValue} method.
+     * The hashcode is computed using the value returned from {@link #stringValue}.
      */
     @Override
     public int hashCode() {
-        return stringValue().hashCode();
+        return new HashCodeBuilder()
+                .append(this.stringValue())
+                .toHashCode();
+
     }
 
 }

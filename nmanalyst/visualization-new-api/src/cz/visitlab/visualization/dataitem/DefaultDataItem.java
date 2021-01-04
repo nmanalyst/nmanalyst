@@ -2,6 +2,7 @@ package cz.visitlab.visualization.dataitem;
 
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.PropertyID;
@@ -16,6 +17,8 @@ import java.util.HashMap;
 import java.util.Set;
 import java.util.function.Supplier;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The default implementation of {@link IDataItem} that can be used as a base class for all data items.
@@ -205,33 +208,27 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     /**
      * {@inheritDoc}
      * <p>
-     * The two data items are considered to be the same if they have the same property values.
+     * The two data items are considered to be the same if they have the same {@link #propertyValues}.
      */
     @Override
-    public boolean equals(Object o) {
-        // self check (for performance)
-        if (this == o) {
-            return true;
-        }
-        // null check
-        if (o == null) {
-            return false;
-        }
-        // type check
-        if (getClass() != o.getClass()) {
-            return false;
-        }
-        DefaultDataItem item = (DefaultDataItem) o;
-        return propertyValues.equals(item.propertyValues);
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            DefaultDataItem rhs = (DefaultDataItem) obj;
+            return new EqualsBuilder()
+                    .append(this.propertyValues, rhs.propertyValues);
+        });
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The hash code is computed from the set of properties and their values.
+     * The hashcode is computed using the {@link #propertyValues}.
      */
     @Override
     public int hashCode() {
-        return propertyValues.hashCode();
+        return new HashCodeBuilder()
+                .append(this.propertyValues)
+                .toHashCode();
+
     }
 }

@@ -28,15 +28,12 @@ public class BarRenderer extends XYRenderer {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link BarRenderer} for a specified data view. This constructor allows to set the domain and
-     * range axes that will be used to define the location and size of the bars. Additionally it enables to set a
-     * property that will be used for coloring the bars.
+     * Constructs a new {@link BarRenderer} for a specified data view.
      *
-     * @param view    the data view that will be rendered
-     * @param colorBy the property that will be used to determine the color of data items
+     * @param view the data view that will be rendered
      */
-    public BarRenderer(@NonNull XYDataView view, @NonNull IPropertyID colorBy) {
-        super(view, "Bar Renderer", colorBy);
+    public BarRenderer(@NonNull XYDataView view) {
+        super(view, "Bar Renderer");
         deactivate();
     }
 

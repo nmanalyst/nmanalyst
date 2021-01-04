@@ -1,11 +1,14 @@
 package cz.visitlab.visualization.filter;
 
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.axis.AxisRange;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The property filter that can filter data items based on a range of property values.
@@ -34,12 +37,12 @@ public class PropertyRangeFilter extends PropertyFilter {
      * @param operation the filter operation type
      */
     public PropertyRangeFilter(@NonNull IPropertyID property, @NonNull AxisRange range, @NonNull FilterOperation operation) {
-        super(property, FilterType.RANGE, operation);
+        super(property, operation);
         this.range = range;
     }
 
 //==============================================================================
-// Filter
+// PropertyFilter / Filter
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -81,5 +84,38 @@ public class PropertyRangeFilter extends PropertyFilter {
      */
     public AxisRange getRange() {
         return this.range;
+    }
+
+//==============================================================================
+// Object
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The two property range filters are considered to be the same if {@link PropertyFilter#equals(Object)} returns
+     * {@code true} and they represent the same {@link #range}.
+     */
+    @Override
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            PropertyRangeFilter rhs = (PropertyRangeFilter) obj;
+            return new EqualsBuilder()
+                    .appendSuper(super.equals(obj))
+                    .append(this.range, rhs.range);
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The hashcode is computed using the {@link PropertyFilter#hashCode()} and {@link #range}.
+     */
+    @Override
+    public int hashCode() {
+        return new HashCodeBuilder()
+                .appendSuper(super.hashCode())
+                .append(this.range)
+                .toHashCode();
+
     }
 }

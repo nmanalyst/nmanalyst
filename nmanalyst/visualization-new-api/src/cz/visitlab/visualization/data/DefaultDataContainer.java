@@ -1,9 +1,13 @@
 package cz.visitlab.visualization.data;
 
 import cz.visitlab.core.collections.CollectionUtils;
+import cz.visitlab.core.collections.NestedHashMap;
+import cz.visitlab.core.collections.TwoKeyMap;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;
+import cz.visitlab.visualization.dataitem.DefaultDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataitem.IDataItemEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
@@ -22,6 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The default implementation of {@link IDataContainer} that can be used as a base class for all data containers.
@@ -45,11 +51,11 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * The lookup table allowing to quickly query items according to a property value.
      */
-    private final Map<IPropertyID, Map<PropertyValue, HashSet<T>>> lookuptable = new HashMap<>();
+    private final NestedHashMap<IPropertyID, PropertyValue, HashSet<T>> lookuptable = new NestedHashMap<>();
     /**
      * The map caching the previously computed axes.
      */
-    private final Map<IPropertyID, Map<Boolean, Axis>> axes = new HashMap<>();
+    private final NestedHashMap<IPropertyID, Boolean, Axis> axes = new NestedHashMap<>();
     /**
      * The map caching the previously computed ordering of the data items according to specific sorting rules.
      */
@@ -57,11 +63,11 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
-    private final Map<IPropertyID, Map<SortingRules, List<PropertyValue>>> sortedUniqueValues = new HashMap<>();
+    private final NestedHashMap<IPropertyID, SortingRules, List<PropertyValue>> sortedUniqueValues = new NestedHashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
-    private final Map<IPropertyID, Map<SortingRules, HashMap<PropertyValue, Integer>>> sortedUniqueValuesIndices = new HashMap<>();
+    private final NestedHashMap<IPropertyID, SortingRules, HashMap<PropertyValue, Integer>> sortedUniqueValuesIndices = new NestedHashMap<>();
 
 //==============================================================================
 // Methods
@@ -381,7 +387,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         }
         if (!axes.containsKey(property) || !axes.get(property).containsKey(discrete)) {
             Axis axis = PropertyController.getDefault().getProperty(property).getAxis(this, discrete);
-            CollectionUtils.putToMapOfHashMaps(axes, property, discrete, axis);
+            axes.put(property, discrete, axis);
         }
         return axes.get(property).get(discrete);
     }
@@ -502,8 +508,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                 }
             }
         }
-        CollectionUtils.putToMapOfHashMaps(sortedUniqueValues, property, rules, values);
-        CollectionUtils.putToMapOfHashMaps(sortedUniqueValuesIndices, property, rules, indices);
+        sortedUniqueValues.put(property, rules, values);
+        sortedUniqueValuesIndices.put(property, rules, indices);
     }
 
     /**
@@ -515,6 +521,27 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     @Override
     public Set<IPropertyID> getDataItemsProperties() {
         return Collections.unmodifiableSet(lookuptable.keySet());
+    }
+
+    public DefaultDataContainer<T> copy() {
+        DefaultDataContainer<T> container = new DefaultDataContainer<>();
+
+        container.data.addAll(data);
+        container.lookuptable.putAll(lookuptable);
+        container.axes.putAll(axes);
+        container.sorted.putAll(sorted);
+        container.sortedUniqueValues.putAll(sortedUniqueValues);
+        container.sortedUniqueValuesIndices.putAll(sortedUniqueValuesIndices);
+        return container;
+    }
+
+    public void set(DefaultDataContainer<T> other) {
+        data.addAll(other.data);
+        lookuptable.putAll(other.lookuptable);
+        axes.putAll(other.axes);
+        sorted.putAll(other.sorted);
+        sortedUniqueValues.putAll(other.sortedUniqueValues);
+        sortedUniqueValuesIndices.putAll(other.sortedUniqueValuesIndices);
     }
 
     /**
@@ -559,33 +586,27 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      * <p>
-     * The two containers are considered to be the same if they contain the same items.
+     * The two data containers are considered to be the same if they have the same {@link #data}.
      */
     @Override
-    public boolean equals(Object o) {
-        // self check (for performance)
-        if (this == o) {
-            return true;
-        }
-        // null check
-        if (o == null) {
-            return false;
-        }
-        // type check
-        if (getClass() != o.getClass()) {
-            return false;
-        }
-        DefaultDataContainer<?> container = (DefaultDataContainer) o;
-        return data.equals(container.data);
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            DefaultDataContainer<?> rhs = (DefaultDataContainer<?>) obj;
+            return new EqualsBuilder()
+                    .append(this.data, rhs.data);
+        });
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The hash code is computed from the set of all data items.
+     * The hashcode is computed using the {@link #data}.
      */
     @Override
     public int hashCode() {
-        return data.hashCode();
+        return new HashCodeBuilder()
+                .append(this.data)
+                .toHashCode();
+
     }
 }

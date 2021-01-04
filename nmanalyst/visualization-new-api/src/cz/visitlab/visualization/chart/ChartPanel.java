@@ -8,7 +8,6 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
-import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.renderer.BackgroundRenderer;
 import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
@@ -30,7 +29,7 @@ public class ChartPanel extends CanvasPanel {
      * drag&drop of the panel using the NetBeans UI editor.
      */
     public ChartPanel() {
-        this(SpecialPropertyID.ID, SpecialPropertyID.ID, SpecialPropertyID.ID);
+        this(new ChartLayout(), "Chart Panel");
     }
 
     /**
@@ -38,27 +37,11 @@ public class ChartPanel extends CanvasPanel {
      * determine position and coloring for the rendered data items. The constructor is using a {@link ChartLayout}
      * manager.
      *
-     * @param domain  the property defining the domain axis
-     * @param range   the property defining the ranges axis
-     * @param colorBy the property that will be used to determine the color of data items
+     * @param layout the layout manager responsible for organization of individual renderers
+     * @param name   the name of this canvas that will be depicted in UI
      */
-    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
-        this(domain, range, colorBy, new ChartLayout(), "Chart Panel");
-    }
-
-    /**
-     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
-     * determine position and coloring for the rendered data items. The constructor is using a {@link ChartLayout}
-     * manager.
-     *
-     * @param domain  the property defining the domain axis
-     * @param range   the property defining the ranges axis
-     * @param colorBy the property that will be used to determine the color of data items
-     * @param layout  the layout manager responsible for organization of individual renderers
-     * @param name    the name of this canvas that will be depicted in UI
-     */
-    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull ICanvasLayout layout, @NonNull String name) {
-        this(domain, range, colorBy, new DefaultDataSource(), layout, name);
+    public ChartPanel(@NonNull ICanvasLayout layout, @NonNull String name) {
+        this(new DefaultDataSource(), layout, name);
     }
 
     /**
@@ -66,16 +49,13 @@ public class ChartPanel extends CanvasPanel {
      * determine position and coloring for the rendered data items. The constructor enables to also set a custom layout
      * and name for the chart.
      *
-     * @param domain  the property defining the domain axis
-     * @param range   the property defining the ranges axis
-     * @param colorBy the property that will be used to determine the color of data items
-     * @param source  the data source for this canvas
-     * @param layout  the layout manager responsible for organization of individual renderers
-     * @param name    the name of this canvas that will be depicted in UI
+     * @param source the data source for this canvas
+     * @param layout the layout manager responsible for organization of individual renderers
+     * @param name   the name of this canvas that will be depicted in UI
      */
-    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
+    public ChartPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
         super(source, layout, name);
-        initRenderers(domain, range, colorBy);
+        initRenderers();
     }
 
 //==============================================================================
@@ -84,18 +64,14 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Creates a data view and initializes the default renderers. This method was separated from constructor to allow
      * easy changes of renderers in child classes.
-     *
-     * @param domain  the property defining the domain axis
-     * @param range   the property defining the ranges axis
-     * @param colorBy the property that will be used to determine the color of data items
      */
-    protected void initRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy) {
-        XYDataView view = new XYDataView(source, domain, range);
+    protected void initRenderers() {
+        XYDataView view = new XYDataView(source);
 
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
         registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
-        registerRenderer(new XYRenderer(view, colorBy), RenderHook.DATA_AREA);
-        registerRenderer(new BarRenderer(view, colorBy), RenderHook.DATA_AREA);
+        registerRenderer(new XYRenderer(view), RenderHook.DATA_AREA);
+        registerRenderer(new BarRenderer(view), RenderHook.DATA_AREA);
         registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA); // cursor renderer should be the last one
 
         registerRenderer(new AxisRenderer(view, view.getEditableDomainProperty(), AxisType.HORIZONTAL), RenderHook.DOMAIN_AXIS_AREA);

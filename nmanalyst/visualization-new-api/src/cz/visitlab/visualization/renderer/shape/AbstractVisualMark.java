@@ -1,7 +1,9 @@
 package cz.visitlab.visualization.renderer.shape;
 
 import com.caversoft.color.Color;
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.DefaultColors;
+import cz.visitlab.visualization.dataitem.DefaultDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.Cursor;
@@ -22,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.vecmath.Vector2f;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.openide.util.Exceptions;
 
 /**
@@ -97,7 +101,7 @@ public abstract class AbstractVisualMark {
      * @param view   the data view containing all data items
      * @param area   the area available for the mark
      * @param state  the current render state
-     * @param cursor
+     * @param cursor the information relevant to the mouse cursor
      */
     public void paint(@NonNull Graphics2D g2d, @NonNull IDataView<? extends IDataItem> view, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         // Stores the current transformation.
@@ -414,35 +418,30 @@ public abstract class AbstractVisualMark {
     /**
      * {@inheritDoc}
      * <p>
-     * The two visual marks are considered to be the same if they are representing the same data item and have the same
-     * transformation. TODO: Consider adding the visual channels.
+     * The two visual marks are considered to be the same if they are representing the same data {@link #item} and have
+     * the same {@link #transformation}.
      */
     @Override
-    public boolean equals(Object o) {
-        // self check (for performance)
-        if (this == o) {
-            return true;
-        }
-        // null check
-        if (o == null) {
-            return false;
-        }
-        // type check
-        if (getClass() != o.getClass()) {
-            return false;
-        }
-        AbstractVisualMark mark = (AbstractVisualMark) o;
-        return item.equals(mark.item) && transformation.equals(mark.transformation);
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            AbstractVisualMark rhs = (AbstractVisualMark) obj;
+            return new EqualsBuilder()
+                    .append(this.item, rhs.item)
+                    .append(this.transformation, rhs.transformation);
+        });
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The hash code is computed from the data item and transformation.
+     * The hashcode is computed using the {@link #item} and {@link #transformation}.
      */
     @Override
     public int hashCode() {
-        return item.hashCode() + transformation.hashCode();
-    }
+        return new HashCodeBuilder()
+                .append(this.item)
+                .append(this.transformation)
+                .toHashCode();
 
+    }
 }

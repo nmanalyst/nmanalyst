@@ -1,6 +1,9 @@
 package cz.visitlab.visualization.filter;
 
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The base class for all filters. The filters are typically used to generate filter data items within a data view.
@@ -21,16 +24,16 @@ public abstract class Filter {
      * The filter operation type that defines the filter behavior.
      */
     protected FilterOperation operation;
+
     /**
      * The flag determining if the filter will override previously set filters. This can be used for instance in cases
      * the user wants to filter out previously fixed items.
      */
-    protected boolean override;
+    //protected boolean override;
     /**
      * The flag determining if the filter is active.
      */
-    protected boolean active;
-
+    //protected boolean active;
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -43,7 +46,7 @@ public abstract class Filter {
     public Filter(FilterType type, FilterOperation operation) {
         this.type = type;
         this.operation = operation;
-        this.active = true;
+        //this.active = true;
     }
 
 //==============================================================================
@@ -68,6 +71,38 @@ public abstract class Filter {
     }
 
 //==============================================================================
+// Object
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The two filters are considered to be the same if they have the same {@link #type} and {@link #operation}.
+     */
+    @Override
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            Filter rhs = (Filter) obj;
+            return new EqualsBuilder()
+                    .append(this.type, rhs.type)
+                    .append(this.operation, this.operation);
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The hashcode is computed using the {@link #type} and {@link #operation}.
+     */
+    @Override
+    public int hashCode() {
+        return new HashCodeBuilder()
+                .append(this.type)
+                .append(this.operation)
+                .toHashCode();
+
+    }
+
+//==============================================================================
 // Abstract Methods
 //==============================================================================
     /**
@@ -87,22 +122,4 @@ public abstract class Filter {
      * @return {@code true} if the filter should be ignored for the data item; {@code} false otherwise
      */
     public abstract boolean ignore(IDataItem item);
-
-//    public boolean isActive() {
-//        return active;
-//    }
-//
-//    public void setActive(boolean active) {
-//        this.active = active;
-//    }
-//
-//    public boolean isOverride() {
-//        return override;
-//    }
-//
-//
-//    public Set<T> getFilteredItems() {
-//        return filteredItems;
-//    }
-//
 }

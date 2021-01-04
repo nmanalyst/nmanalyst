@@ -1,11 +1,14 @@
 package cz.visitlab.visualization.filter;
 
+import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.util.Set;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The property filter that can filter data items based on a particular set of property values.
@@ -34,12 +37,12 @@ public class PropertyValuesFilter extends PropertyFilter {
      * @param operation the filter operation type
      */
     public PropertyValuesFilter(@NonNull IPropertyID property, @NonNull Set<PropertyValue> values, @NonNull FilterOperation operation) {
-        super(property, FilterType.RANGE, operation); // TODO change the filter type
+        super(property, operation);
         this.values = values;
     }
 
 //==============================================================================
-// Filter
+// PropertyFilter / Filter
 //==============================================================================
     /**
      * {@inheritDoc}
@@ -80,6 +83,39 @@ public class PropertyValuesFilter extends PropertyFilter {
      */
     public Set<PropertyValue> getValues() {
         return this.values;
+    }
+
+//==============================================================================
+// Object
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The two property values filters are considered to be the same if {@link PropertyFilter#equals(Object)} returns
+     * {@code true} and they represent the same {@link #values}.
+     */
+    @Override
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            PropertyValuesFilter rhs = (PropertyValuesFilter) obj;
+            return new EqualsBuilder()
+                    .appendSuper(super.equals(obj))
+                    .append(this.values, rhs.values);
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The hashcode is computed using the {@link PropertyFilter#hashCode()} and {@link #values}.
+     */
+    @Override
+    public int hashCode() {
+        return new HashCodeBuilder()
+                .appendSuper(super.hashCode())
+                .append(this.values)
+                .toHashCode();
+
     }
 
 }

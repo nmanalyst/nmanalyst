@@ -1,7 +1,11 @@
 package cz.visitlab.visualization.properties.values;
 
+import cz.visitlab.core.util.CodeUtils;
+import cz.visitlab.visualization.filter.Filter;
 import java.util.Objects;
 import lombok.NonNull;
+import org.apache.commons.lang3.builder.EqualsBuilder;
+import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * The base class for all types of property values. Using a common base allows an easy storage of different values for
@@ -118,36 +122,30 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
     }
 
     /**
-     * {@inheritdoc}
+     * {@inheritDoc}
      * <p>
-     * The property values are considered to be the same if their values are the same.
+     * The two property values are considered to be the same if they have the same {@link #value}.
      */
     @Override
-    public boolean equals(Object o) {
-        // self check (for performance)
-        if (this == o) {
-            return true;
-        }
-        // null check
-        if (o == null) {
-            return false;
-        }
-        // type check
-        if (getClass() != o.getClass()) {
-            return false;
-        }
-        PropertyValue propertyValue = (PropertyValue) o;
-        return Objects.equals(this.value, propertyValue.value);
+    public boolean equals(Object obj) {
+        return CodeUtils.equalsBuilder(this, obj, () -> {
+            PropertyValue rhs = (PropertyValue) obj;
+            return new EqualsBuilder()
+                    .append(this.value, rhs.value);
+        });
     }
 
     /**
-     * {@inheritdoc}
+     * {@inheritDoc}
      * <p>
-     * The hashcode is computed from the actual stored value.
+     * The hashcode is computed using the {@link #value}.
      */
     @Override
     public int hashCode() {
-        return this.value.hashCode();
+        return new HashCodeBuilder()
+                .append(this.value)
+                .toHashCode();
+
     }
 
 //==============================================================================

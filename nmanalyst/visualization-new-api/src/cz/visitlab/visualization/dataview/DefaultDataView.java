@@ -111,7 +111,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         this.filters.addAll(filters);
         this.clazz = clazz;
         if (update) {
-             updateFromSource();
+            updateFromSource();
         }
     }
 
@@ -187,6 +187,11 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
             for (Filter f : filters) {
                 if (f instanceof PropertyFilter) {
                     if (((PropertyFilter) f).getProperty().equals(((PropertyFilter) filter).getProperty())) {
+                        if (f.equals(filter)) {
+                            // if the same filter already exists do nothing
+                            // TODO: consider extending this check to all filters
+                            return;
+                        }
                         remove.add(f);
                     }
                 }
@@ -234,7 +239,6 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 //        }
 //        IDataViewEventListener.fireOnFiltersModified(this);
 //    }
-
     /**
      * {@inheritDoc}
      */

@@ -7,16 +7,32 @@ package cz.visitlab.visualization.filter;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public enum FilterType {
+
+//==============================================================================
+// Enum
+//==============================================================================
+    /**
+     * Indicates that a filter is of system type.
+     */
     SYSTEM("System Filter"),
+    /**
+     * Indicates that a filter is filtering a single item type.
+     */
     SINGLE("Single Item"),
+    /**
+     * Indicates that a filter is filtering a selection of items.
+     */
     SELECTION("Selection"),
-    RANGE("Range");
+    /**
+     * Indicates that a filter is filtering items based on a property.
+     */
+    PROPERTY("Property");
 
 //==============================================================================
 // Variables
 //==============================================================================    
     /**
-     * The human readable name of an operation.
+     * The human readable name of the filter type.
      */
     private final String name;
 
@@ -36,7 +52,7 @@ public enum FilterType {
 // Methods
 //==============================================================================
     /**
-     * Returns a human readable name of the filter type.
+     * Returns a human readable name of this filter type.
      *
      * @return the name
      */

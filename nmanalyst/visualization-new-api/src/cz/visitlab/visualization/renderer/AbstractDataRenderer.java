@@ -47,7 +47,6 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
     public AbstractDataRenderer(@NonNull T view, @NonNull String name) {
         super(name);
         this.view = view;
-        exposeVariable(active);
         exposeVariable(this.colorBy);
         exposeVariable(this.labelBy);
     }
@@ -101,6 +100,63 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      */
     protected Collection<IPropertyID> getAvailableProperties() {
         return this.getView().getDataItemsProperties();
+    }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Returns a property currently used for coloring the data items.
+     *
+     * @return the "color by" property
+     */
+    public IPropertyID getColorByProperty() {
+        return colorBy.get();
+    }
+
+    /**
+     * Returns an instance of the editable property that is currently used for coloring the data items.
+     *
+     * @return the editable "color by" property
+     */
+    public EditableProperty getEditableColorByProperty() {
+        return colorBy;
+    }
+
+    /**
+     * Sets a new property that will be used for coloring the data items.
+     *
+     * @param property the property to set
+     */
+    public void setColorBytProperty(@NonNull IPropertyID property) {
+        colorBy.set(property);
+    }
+
+    /**
+     * Returns a property currently used for labeling the data items.
+     *
+     * @return the "label by" property
+     */
+    public IPropertyID getLabelByProperty() {
+        return labelBy.get();
+    }
+
+    /**
+     * Returns an instance of the editable property that is currently used for labeling the data items.
+     *
+     * @return the editable "label by" property
+     */
+    public EditableProperty getEditableLabelByProperty() {
+        return labelBy;
+    }
+
+    /**
+     * Sets a new property that will be used for labeling the data items.
+     *
+     * @param property the property to set
+     */
+    public void setLabelByProperty(@NonNull IPropertyID property) {
+        labelBy.set(property);
     }
 
 }
