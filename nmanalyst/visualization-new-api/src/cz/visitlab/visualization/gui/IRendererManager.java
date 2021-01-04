@@ -10,6 +10,9 @@ import cz.visitlab.visualization.renderer.IRenderer;
  */
 public interface IRendererManager {
 
+//==============================================================================
+// Interface Methods
+//==============================================================================
     /**
      * Registers a new renderer that will be used to render a part of visualization on a canvas.
      *

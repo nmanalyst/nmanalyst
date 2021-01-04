@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.gui.layout;
 
+import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.RenderArea;
 
 /**
@@ -8,7 +9,7 @@ import cz.visitlab.visualization.gui.RenderArea;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class SimpleLayout extends DefaultLayout {
+public class SimpleLayout extends DefaultCanvasLayout {
 
 //==============================================================================
 // Constructors
@@ -17,7 +18,7 @@ public class SimpleLayout extends DefaultLayout {
      * Constructs a new {@link SimpleDataLayout}.
      */
     public SimpleLayout() {
-        super( "Simple Layout");
+        super("Simple Layout");
 
         // Defines a DATA_AREA hook spanning the whole avaiable area.
         registerHook(RenderHook.DATA_AREA, (g2d, available, state) -> {

@@ -23,11 +23,11 @@ import cz.visitlab.visualization.gui.Cursor;
 import java.util.Set;
 
 /**
- * The default implementation of {@link ILayoutManager} that can be used as a base class for all layout managers.
+ * The default implementation of {@link ICanvasLayout} that can be used as a base class for all layout managers.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class DefaultLayout extends EditableClassAdapter implements ILayoutManager, IEditableEventListener {
+public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvasLayout, IEditableEventListener {
 
 //==============================================================================
 // Variables
@@ -35,7 +35,7 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
     /**
      * The default logger.
      */
-    protected final Log log = new Log(DefaultLayout.class);
+    protected final Log log = new Log(DefaultCanvasLayout.class);
     /**
      * The map of hooks and their corresponding area calculators. The order of the keys (i.e., hooks) will be preserved
      * during rendering.
@@ -52,9 +52,9 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
     /**
      * Constructs a new {@link AbstractLayout} with a specific name.
      *
-     * @param name the name of the layout
+     * @param name  the name of the layout
      */
-    public DefaultLayout(@NonNull String name) {
+    public DefaultCanvasLayout(@NonNull String name) {
         super(name);
     }
 //==============================================================================
@@ -277,7 +277,7 @@ public class DefaultLayout extends EditableClassAdapter implements ILayoutManage
     @Override
     public void registerRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
         if (!hooks.containsKey(hook)) {
-            throw new IllegalStateException("The specified hook (" + hook + ") is not registered with this layout.");
+            throw new IllegalStateException("The specified hook (" + hook + ") is not supported by this layout.");
         }
         CollectionUtils.addToMapOfArrayLists(renderers, hook, renderer);
         renderer.registerListener(this);

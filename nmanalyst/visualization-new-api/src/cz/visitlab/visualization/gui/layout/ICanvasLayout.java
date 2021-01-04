@@ -7,13 +7,16 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The common interface for all layout managers. A layout manager is responsible for assigning a correct place on a
- * canvas to each renderer.
+ * The common interface for all canvas layouts. A canvas layout is responsible for assigning a correct place on a canvas
+ * to each renderer.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public interface ILayoutManager extends IRendererManager, ICanvasPainter {
+public interface ICanvasLayout extends IRendererManager, ICanvasPainter {
 
+//==============================================================================
+// Interface Methods
+//==============================================================================
     /**
      * Returns all available hooks.
      *

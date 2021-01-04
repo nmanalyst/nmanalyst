@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.gui.layout.RenderHook;
-import cz.visitlab.visualization.gui.layout.DefaultLayout;
+import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderAreaEdge;
 import lombok.NonNull;
@@ -12,7 +12,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class ChartLayout extends DefaultLayout {
+public class ChartLayout extends DefaultCanvasLayout {
 
 //==============================================================================
 // Constructors

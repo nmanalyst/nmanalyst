@@ -4,8 +4,8 @@ import java.awt.Graphics2D;
 import cz.visitlab.visualization.editable.IEditableClass;
 
 /**
- * The common interface for all classes that can render data on a canvas. The canvas painter can have editable variables
- * that can be modified by the user.
+ * The common interface for all classes that can render something on a canvas. The canvas painter can have editable
+ * variables that can be modified by the user.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

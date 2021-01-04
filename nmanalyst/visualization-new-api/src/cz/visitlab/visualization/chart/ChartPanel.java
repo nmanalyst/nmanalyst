@@ -2,8 +2,10 @@ package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.chart.barchart.BarRenderer;
+import cz.visitlab.visualization.data.source.DefaultDataSource;
+import cz.visitlab.visualization.data.source.IDataSource;
+import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.gui.CanvasPanel;
-import cz.visitlab.visualization.gui.layout.ILayoutManager;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
@@ -11,6 +13,7 @@ import cz.visitlab.visualization.renderer.BackgroundRenderer;
 import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
+import cz.visitlab.visualization.gui.layout.ICanvasLayout;
 
 /**
  * A version of {@link CanvasPanel} that that considers data items to be (X,Y) tuples.
@@ -45,8 +48,8 @@ public class ChartPanel extends CanvasPanel {
 
     /**
      * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
-     * determine position and coloring for the rendered data items. The constructor enables to also set a custom layout
-     * and name for the chart.
+     * determine position and coloring for the rendered data items. The constructor is using a {@link ChartLayout}
+     * manager.
      *
      * @param domain  the property defining the domain axis
      * @param range   the property defining the ranges axis
@@ -54,8 +57,24 @@ public class ChartPanel extends CanvasPanel {
      * @param layout  the layout manager responsible for organization of individual renderers
      * @param name    the name of this canvas that will be depicted in UI
      */
-    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull ILayoutManager layout, @NonNull String name) {
-        super(/*new XYDataHandler(domain, range),*/ layout, name);
+    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull ICanvasLayout layout, @NonNull String name) {
+        this(domain, range, colorBy, new DefaultDataSource(), layout, name);
+    }
+
+    /**
+     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
+     * determine position and coloring for the rendered data items. The constructor enables to also set a custom layout
+     * and name for the chart.
+     *
+     * @param domain  the property defining the domain axis
+     * @param range   the property defining the ranges axis
+     * @param colorBy the property that will be used to determine the color of data items
+     * @param source  the data source for this canvas
+     * @param layout  the layout manager responsible for organization of individual renderers
+     * @param name    the name of this canvas that will be depicted in UI
+     */
+    public ChartPanel(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
+        super(source, layout, name);
         initRenderers(domain, range, colorBy);
     }
 

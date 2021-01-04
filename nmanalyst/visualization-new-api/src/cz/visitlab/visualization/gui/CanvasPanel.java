@@ -16,7 +16,6 @@ import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
 import cz.visitlab.visualization.renderer.AbstractRenderer;
-import cz.visitlab.visualization.gui.layout.ILayoutManager;
 import cz.visitlab.visualization.gui.layout.IRenderHook;
 import cz.visitlab.visualization.filter.gui.PropertyFilterPanel;
 import cz.visitlab.visualization.renderer.IRenderer;
@@ -56,6 +55,7 @@ import org.jfree.text.TextUtilities;
 import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.HashSet;
+import cz.visitlab.visualization.gui.layout.ICanvasLayout;
 
 /**
  * A Swing GUI component for displaying a visualization. The final visualization consist of multiple layers each
@@ -77,11 +77,11 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * The linked data source.
      */
-    protected IDataSource<IDataItem> source = new DefaultDataSource<>();
+    protected final IDataSource<IDataItem> source;
     /**
      * The layout manager responsible for placing the renderers.
      */
-    protected ILayoutManager layout;
+    protected ICanvasLayout layout;
     /**
      * The popup menu with various controls.
      */
@@ -137,13 +137,26 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * Constructs a new {@link CanvasPanel} with a custom layout manager and name.
      *
-     * @param layout  the layout manager responsible for organization of individual renderers
-     * @param name    the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of individual renderers
+     * @param name   the name of this canvas that will be depicted in UI
      */
-    public CanvasPanel(@NonNull ILayoutManager layout, @NonNull String name) {
+    public CanvasPanel(@NonNull ICanvasLayout layout, @NonNull String name) {
+        this(new DefaultDataSource<IDataItem>(), layout, name);
+    }
+
+    /**
+     * Constructs a new {@link CanvasPanel} with a custom layout manager and name for specified data source.
+     *
+     * @param source the data source for this canvas
+     * @param layout the layout manager responsible for organization of individual renderers
+     * @param name   the name of this canvas that will be depicted in UI
+     */
+    public CanvasPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
         this.editableAdapter = new EditableClassAdapter(name);
 
         this.layout = layout;
+        this.source = source;
+        source.registerListener(this);
 
         // For MacOSX we can't use the CTRL key for mouse drags, see:
         // http://developer.apple.com/qa/qa2004/qa1362.html 
@@ -738,7 +751,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 //                            if (source.select(shape.getDataItem())) {
 //                                modifiedItems.add(shape.getDataItem());
 //                  //          }
-                     //   } else {
+                    //   } else {
 //                            if (source.deselect(shape.getDataItem())) {
 //                                modifiedItems.add(shape.getDataItem());
 //                            }
@@ -747,7 +760,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
                     //source.restoreBroadcast(); // reenable notifications
                     //if (!modifiedItems.isEmpty()) {
                     //    repaint = false; // repaint will be invoked from the fired event
-                        //source.fireOnDataItemsSelectionModified(source, modifiedItems);
+                    //source.fireOnDataItemsSelectionModified(source, modifiedItems);
                     //}
                 }
             }
@@ -842,12 +855,12 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
      *
      * @return layout
      */
-    public ILayoutManager getRenderLayout() {
+    public ICanvasLayout getRenderLayout() {
         return layout;
     }
 
 //==============================================================================
 // Abstract Methods
 //==============================================================================
-   // protected abstract void initRenderers();
+    // protected abstract void initRenderers();
 }
