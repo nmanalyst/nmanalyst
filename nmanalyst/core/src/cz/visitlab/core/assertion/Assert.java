@@ -2,6 +2,7 @@ package cz.visitlab.core.assertion;
 
 import java.util.Collection;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * A set of assertion methods useful for writing run time tests.
@@ -17,7 +18,6 @@ public class Assert {
      * Checks a specified {@code object} reference and throws a {@link NullPointerException} if it is {@code null}.
      *
      * @param object the object reference to check for nullity
-     * @param name   the name of the argument to use in the error message
      * @param <T>    the type of the reference
      *
      * @return the tested {@code object}
@@ -283,5 +283,4 @@ public class Assert {
         }
         return array;
     }
-
 }
