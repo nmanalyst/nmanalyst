@@ -536,11 +536,17 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     }
 
     public void set(DefaultDataContainer<T> other) {
+        data.clear();
         data.addAll(other.data);
+        lookuptable.clear();
         lookuptable.putAll(other.lookuptable);
+        axes.clear();
         axes.putAll(other.axes);
+        sorted.clear();
         sorted.putAll(other.sorted);
+        sortedUniqueValues.clear();
         sortedUniqueValues.putAll(other.sortedUniqueValues);
+        sortedUniqueValuesIndices.clear();
         sortedUniqueValuesIndices.putAll(other.sortedUniqueValuesIndices);
     }
 

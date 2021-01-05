@@ -70,9 +70,16 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
     /**
      * Adds a new filter.
      *
-     * @param filter the filter to be added.
+     * @param filter the filter to add
      */
     public void addFilter(Filter filter);
+
+    /**
+     * Removes a specified filter.
+     *
+     * @param filter the filter to remove
+     */
+    public void removeFilter(Filter filter);
 
     /**
      * Returns a filter associated with a specific property.

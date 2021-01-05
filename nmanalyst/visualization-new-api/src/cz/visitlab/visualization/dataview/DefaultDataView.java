@@ -223,6 +223,18 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         IDataViewEventListener.fireOnFiltersModified(this);
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void removeFilter(@NonNull Filter filter) {
+        boolean removed = filters.remove(filter);
+        if (removed) {
+            updateFromSource();
+            IDataViewEventListener.fireOnFiltersModified(this);
+        }
+    }
+
 //    /**
 //     * Removes all system filters.
 //     *
