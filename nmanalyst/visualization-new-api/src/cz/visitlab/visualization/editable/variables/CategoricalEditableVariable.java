@@ -1,7 +1,5 @@
 package cz.visitlab.visualization.editable.variables;
 
-import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
-import cz.visitlab.visualization.editable.ui.LabeledVariableUI;
 import cz.visitlab.visualization.editable.ui.ComboBoxVariableUI;
 import java.util.Collection;
 import lombok.NonNull;

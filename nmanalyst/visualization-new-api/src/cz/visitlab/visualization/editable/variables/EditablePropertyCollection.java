@@ -22,7 +22,7 @@ public class EditablePropertyCollection extends AbstractEditableCollection<IProp
 //==============================================================================
     /**
      * Constructs a new {@link EditablePropertyCollection} with a custom name that represents a specific collection of
-     * properties. The list of acceptable values is extracted from a specified data view.
+     * properties. The acceptable values are extracted from a specified data view.
      *
      * @param values   the collection of properties represented by this variable
      * @param name     the variable name

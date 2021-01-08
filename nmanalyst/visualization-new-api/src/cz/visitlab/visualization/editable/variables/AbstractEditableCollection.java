@@ -2,9 +2,11 @@ package cz.visitlab.visualization.editable.variables;
 
 import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
 import cz.visitlab.visualization.editable.ui.CollectionVariableUI;
+import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.Supplier;
 import lombok.NonNull;
 
 /**
@@ -21,6 +23,10 @@ public abstract class AbstractEditableCollection<T> extends AbstractEditableVari
      * The list of variables for each of the values within the collection.
      */
     List<IEditableVariable<T>> variables = new ArrayList<>();
+    /**
+     * The supplier used to generate the acceptable values.
+     */
+    protected Supplier<Collection<? extends IPropertyID>> properties;
 
     /**
      * Constructs a new {@link AbstractEditableCollection} for a specific collection of values. This constructor allows

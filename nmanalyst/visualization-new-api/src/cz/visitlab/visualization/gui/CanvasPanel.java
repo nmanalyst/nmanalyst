@@ -851,11 +851,11 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 //    }
 
     /**
-     * Returns the instance of the layout.
+     * Returns the instance of the canvas layout.
      *
-     * @return layout
+     * @return the canvas layout
      */
-    public ICanvasLayout getRenderLayout() {
+    public ICanvasLayout getCanvasLayout() {
         return layout;
     }
 

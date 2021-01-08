@@ -1,10 +1,11 @@
 package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.axis.AxisType;
-import cz.visitlab.visualization.chart.barchart.BarRenderer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.dataview.DefaultDataView;
+import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
@@ -13,6 +14,8 @@ import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
+import java.util.HashMap;
+import java.util.HashSet;
 
 /**
  * A version of {@link CanvasPanel} that that considers data items to be (X,Y) tuples.
@@ -20,6 +23,18 @@ import cz.visitlab.visualization.gui.layout.ICanvasLayout;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class ChartPanel extends CanvasPanel {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The registered property render blocks.
+     */
+    HashMap<IPropertyID, HashSet<XYRenderer>> data = new HashMap<>();
+    /**
+     * The default data view used for the data renderers.
+     */
+    IDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
 
 //==============================================================================
 // Constructors
@@ -66,16 +81,13 @@ public class ChartPanel extends CanvasPanel {
      * easy changes of renderers in child classes.
      */
     protected void initRenderers() {
-        XYDataView view = new XYDataView(source);
-
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
         registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
-        registerRenderer(new XYRenderer(view), RenderHook.DATA_AREA);
-        registerRenderer(new BarRenderer(view), RenderHook.DATA_AREA);
-        registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA); // cursor renderer should be the last one
 
-        registerRenderer(new AxisRenderer(view, view.getEditableDomainProperty(), AxisType.HORIZONTAL), RenderHook.DOMAIN_AXIS_AREA);
-        registerRenderer(new AxisRenderer(view, view.getEditableRangeProperty(), AxisType.VERTICAL), RenderHook.RANGE_AXIS_AREA);
+        //addChartRenderers(SpecialPropertyID.NONE, SpecialPropertyID.NONE);
+
+        //registerRenderer(new BarRenderer(view), RenderHook.DATA_AREA);
+        registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA); // cursor renderer should be the last one
 
         //linkRenderers();
         setBackground(Color.white);
@@ -84,190 +96,248 @@ public class ChartPanel extends CanvasPanel {
 //==============================================================================
 // Methods
 //==============================================================================
-//    /**
-//     * Updates the links between the axis renderers and the data renderers.
-//     */
-//    protected void linkRenderers() {
-//        // link properties
-//        for (XYRenderer dataRenderer : layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class)) {
-//            for (AxisRenderer domainAxisRenderer : layout.getRenderers(RenderHook.DOMAIN_AXIS_AREA, AxisRenderer.class)) {
-//                domainAxisRenderer.getView().getEditableProperty().link(dataRenderer.getView().getEditableDomainProperty());
-//            }
-//            for (AxisRenderer rangeAxisRenderer : layout.getRenderers(RenderHook.RANGE_AXIS_AREA, AxisRenderer.class)) {
-//                rangeAxisRenderer.getView().getEditableProperty().link(dataRenderer.getView().getEditableRangeProperty());
-//            }
-//        }
-//    }
-    /**
-     * Updates the links between the domainAxisSettings axis renderer and the data renderer.
-     *
-     * @param link if {@code true} the links will be created; if {@code false} the links will be broken
-     */
-//    private void updateDomainLinks(boolean link) {
-//        if (domainAxisRenderer != null && dataRenderer != null) {
-//            if (link) {
-//                domainAxisRenderer.getSettings().link(dataRenderer.getDomainAxisSettings());
-//                //domainAxisRenderer.getPropertyVariable().link(dataRenderer.getEditableDomainProperty());
-//                //domainAxisRenderer.getDiscreteVariable().link(dataRenderer.getEnforceDiscreteDomain());
-//            } else {
-//                domainAxisRenderer.getSettings().unlink(dataRenderer.getDomainAxisSettings());
-//                // domainAxisRenderer.getPropertyVariable().unlink(dataRenderer.getEditableDomainProperty());
-//                //domainAxisRenderer.getDiscreteVariable().unlink(dataRenderer.getEnforceDiscreteDomain());
-//            }
-//        }
-//    }
-    /**
-     * Updates the links between the rangeAxisSettings axis renderer and the data renderer.
-     *
-     * @param link if {@code true} the links will be created; if {@code false} the links will be broken
-     */
-//    private void updateRangeLinks(boolean link) {
-//        if (rangeAxisRenderer != null && dataRenderer != null) {
-//            if (link) {
-//                rangeAxisRenderer.getSettings().link(dataRenderer.getRangeAxisSettings());
-//                //rangeAxisRenderer.getPropertyVariable().link(dataRenderer.getEditableRangeProperty());
-//                //rangeAxisRenderer.getDiscreteVariable().link(dataRenderer.getEnforceDiscreteRange());
-//            } else {
-//                rangeAxisRenderer.getSettings().unlink(dataRenderer.getRangeAxisSettings());
-//                //rangeAxisRenderer.getPropertyVariable().unlink(dataRenderer.getEditableRangeProperty());
-//                //rangeAxisRenderer.getDiscreteVariable().unlink(dataRenderer.getEnforceDiscreteRange());
-//            }
-//        }
-//    }
-    /**
-     * Sets a new axis renderer that will be used to render a domainAxisSettings axis.
-     *
-     * @param renderer the new renderer to be set
-     */
-//    protected void setDomainAxisRenderer(AxisRenderer renderer) {
-//        // Removes the previous renderer.
-//        if (domainAxisRenderer != null) {
-//            removeRenderer(domainAxisRenderer, RenderHook.DOMAIN_AXIS_AREA);
-//            updateDomainLinks(false);
-//        }
-//
-//        // Adds a new renderer.
-//        domainAxisRenderer = renderer;
-//        registerRenderer(renderer, RenderHook.DOMAIN_AXIS_AREA);
-//        updateDomainLinks(true);
-//    }
-    /**
-     * Sets a new axis renderer that will be used to render a rangeAxisSettings axis.
-     *
-     * @param renderer the new renderer to be set
-     */
-//    protected void setRangeAxisRenderer(AxisRenderer renderer) {
-//        // Removes the previous renderer.
-//        if (rangeAxisRenderer != null) {
-//            removeRenderer(rangeAxisRenderer, RenderHook.RANGE_AXIS_AREA);
-//            updateRangeLinks(false);
-//        }
-//
-//        rangeAxisRenderer = renderer;
-//        registerRenderer(renderer, RenderHook.RANGE_AXIS_AREA);
-//        updateRangeLinks(true);
-//    }
-    /**
-     * Sets a new renderer that will be used to render the actual data.
-     *
-     * @param renderer the new renderer to be set
-     */
-//    protected void registerDataRenderer(XYRenderer renderer) {
-//        // Removes the previosu renderer.
-//        if (dataRenderer != null) {
-//            removeRenderer(dataRenderer, RenderHook.DATA_AREA);
-//            updateDomainLinks(false);
-//            updateRangeLinks(false);
-//        }
-//
-//        dataRenderer = renderer;
-//        registerRenderer(renderer, RenderHook.DATA_AREA);
-//        updateDomainLinks(true);
-//        updateRangeLinks(true);
-//    }
-//==============================================================================
-// Getters & Setters
-//==============================================================================
-    /**
-     * Returns a current domainAxisSettings axis renderer.
-     *
-     * @return the current domainAxisSettings axis renderer
-     */
-//    public AxisRenderer getDomainAxisRenderer() {
-//        return domainAxisRenderer;
-//    }
-    /**
-     * Returns a current rangeAxisSettings axis renderer.
-     *
-     * @return the current rangeAxisSettings axis renderer
-     */
-//    public AxisRenderer getRangeAxisRenderer() {
-//        return rangeAxisRenderer;
-//    }
-//    /**
-//     * Returns a current source renderer.
-//     *
-//     * @return the current source renderer
-//     */
-//    public XYRenderer getDataRenderer() {
-//        return dataRenderer;
-//    }
-    /**
-     * Sets a new domain axis property.
-     *
-     * @param property the property to be set
-     */
-    public void setDomainProperty(@NonNull IPropertyID property) {
-        for (AxisRenderer axisRenderer : layout.getRenderers(RenderHook.DOMAIN_AXIS_AREA, AxisRenderer.class)) {
-            axisRenderer.setProperty(property);
-        }
+    public void addChartRenderers(IPropertyID domain, IPropertyID range, IPropertyID colorBy) {
+
+        // Data Renderer
+        XYRenderer xyRenderer = new XYRenderer(view, "Property " + range);
+        xyRenderer.setDomainProperty(domain);
+        xyRenderer.setRangeProperty(range);
+        registerRenderer(xyRenderer, RenderHook.DATA_AREA);
+        xyRenderer.setColorBytProperty(colorBy);
+
+        // Domain Axis
+        AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
+        registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
+
+        // Range Axis
+        AxisRenderer rangeAxisRender = new AxisRenderer(view, range, AxisType.VERTICAL);
+        registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
+
+        // Links Renderers
+        domainAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
+        rangeAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
     }
 
-    /**
-     * Sets a new range axis property.
-     *
-     * @param property the property to be set
-     */
-    public void setRangeProperty(@NonNull IPropertyID property) {
-        for (AxisRenderer axisRenderer : layout.getRenderers(RenderHook.RANGE_AXIS_AREA, AxisRenderer.class)) {
-            axisRenderer.setProperty(property);
-        }
-    }
+//==============================================================================
+// OLD CODE
+//==============================================================================
+////    /**
+////     * Sets a new property defining the domain axis.
+////     *
+////     * @param property the property to be set
+////     */
+////    public void setDomainProperty(@NonNull IPropertyID property) {
+////        getView().setDomainProperty(property);
+////    }
+////
+////    /**
+////     * Sets a new properties defining the range axes.
+////     *
+////     * @param properties the properties to be set
+////     *
+////     * @throws IllegalArgumentException if {@code properties} is empty
+////     */
+////    public void setRangeProperties(@NonNull IPropertyID... properties) {
+////        Assert.nonEmpty(properties, "There has to be at least one range property.");
+////        //getView().setRangeProperty(properties);
+////        ranges.set(properties);
+////    }
+////    /**
+////     * Updates the links between the axis renderers and the data renderers.
+////     */
+////    protected void linkRenderers() {
+////        // link properties
+////        for (XYRenderer dataRenderer : layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class)) {
+////            for (AxisRenderer domainAxisRenderer : layout.getRenderers(RenderHook.DOMAIN_AXIS_AREA, AxisRenderer.class)) {
+////                domainAxisRenderer.getEditableAxisProperty().link(dataRenderer.getView().getEditableDomainProperty());
+////            }
+////            for (AxisRenderer rangeAxisRenderer : layout.getRenderers(RenderHook.RANGE_AXIS_AREA, AxisRenderer.class)) {
+////                rangeAxisRenderer.getEditableAxisProperty().link(dataRenderer.getView().getEditableRangeProperty());
+////            }
+////        }
+////    }
+////    /**
+////     * Updates the links between the domainAxisSettings axis renderer and the data renderer.
+////     *
+////     * @param link if {@code true} the links will be created; if {@code false} the links will be broken
+////     */
+////    private void updateDomainLinks(boolean link) {
+////        if (domainAxisRenderer != null && dataRenderer != null) {
+////            if (link) {
+////                domainAxisRenderer.getSettings().link(dataRenderer.getDomainAxisSettings());
+////                //domainAxisRenderer.getPropertyVariable().link(dataRenderer.getEditableDomainProperty());
+////                //domainAxisRenderer.getDiscreteVariable().link(dataRenderer.getEnforceDiscreteDomain());
+////            } else {
+////                domainAxisRenderer.getSettings().unlink(dataRenderer.getDomainAxisSettings());
+////                // domainAxisRenderer.getPropertyVariable().unlink(dataRenderer.getEditableDomainProperty());
+////                //domainAxisRenderer.getDiscreteVariable().unlink(dataRenderer.getEnforceDiscreteDomain());
+////            }
+////        }
+////    }
 //    /**
-//     * Sets a new collection of ranges properties.
+//     * Updates the links between the rangeAxisSettings axis renderer and the data renderer.
 //     *
-//     * @param properties the properties to set
-//     *
-//     * @throws IllegalArgumentException if the collection of {@code properties} is empty
+//     * @param link if {@code true} the links will be created; if {@code false} the links will be broken
 //     */
-//    public void setRangeProperties(@NonNull IPropertyID... properties) {
-//        if (properties.length == 0) {
-//            throw new IllegalArgumentException("There has to be at least one rangeAxisSettings property specified.");
+////    private void updateRangeLinks(boolean link) {
+////        if (rangeAxisRenderer != null && dataRenderer != null) {
+////            if (link) {
+////                rangeAxisRenderer.getSettings().link(dataRenderer.getRangeAxisSettings());
+////                //rangeAxisRenderer.getPropertyVariable().link(dataRenderer.getEditableRangeProperty());
+////                //rangeAxisRenderer.getDiscreteVariable().link(dataRenderer.getEnforceDiscreteRange());
+////            } else {
+////                rangeAxisRenderer.getSettings().unlink(dataRenderer.getRangeAxisSettings());
+////                //rangeAxisRenderer.getPropertyVariable().unlink(dataRenderer.getEditableRangeProperty());
+////                //rangeAxisRenderer.getDiscreteVariable().unlink(dataRenderer.getEnforceDiscreteRange());
+////            }
+////        }
+////    }
+//    /**
+//     * Sets a new axis renderer that will be used to render a domainAxisSettings axis.
+//     *
+//     * @param renderer the new renderer to be set
+//     */
+////    protected void setDomainAxisRenderer(AxisRenderer renderer) {
+////        // Removes the previous renderer.
+////        if (domainAxisRenderer != null) {
+////            removeRenderer(domainAxisRenderer, RenderHook.DOMAIN_AXIS_AREA);
+////            updateDomainLinks(false);
+////        }
+////
+////        // Adds a new renderer.
+////        domainAxisRenderer = renderer;
+////        registerRenderer(renderer, RenderHook.DOMAIN_AXIS_AREA);
+////        updateDomainLinks(true);
+////    }
+//    /**
+//     * Sets a new axis renderer that will be used to render a rangeAxisSettings axis.
+//     *
+//     * @param renderer the new renderer to be set
+//     */
+////    protected void setRangeAxisRenderer(AxisRenderer renderer) {
+////        // Removes the previous renderer.
+////        if (rangeAxisRenderer != null) {
+////            removeRenderer(rangeAxisRenderer, RenderHook.RANGE_AXIS_AREA);
+////            updateRangeLinks(false);
+////        }
+////
+////        rangeAxisRenderer = renderer;
+////        registerRenderer(renderer, RenderHook.RANGE_AXIS_AREA);
+////        updateRangeLinks(true);
+////    }
+//    /**
+//     * Sets a new renderer that will be used to render the actual data.
+//     *
+//     * @param renderer the new renderer to be set
+//     */
+////    protected void registerDataRenderer(XYRenderer renderer) {
+////        // Removes the previosu renderer.
+////        if (dataRenderer != null) {
+////            removeRenderer(dataRenderer, RenderHook.DATA_AREA);
+////            updateDomainLinks(false);
+////            updateRangeLinks(false);
+////        }
+////
+////        dataRenderer = renderer;
+////        registerRenderer(renderer, RenderHook.DATA_AREA);
+////        updateDomainLinks(true);
+////        updateRangeLinks(true);
+////    }
+////==============================================================================
+//// Getters & Setters
+////==============================================================================
+//    /**
+//     * Sets a new domain axis property.
+//     *
+//     * @param property the property to be set
+//     */
+//    public void setDomainProperty(@NonNull IPropertyID property) {
+//        for (AxisRenderer axisRenderer : layout.getRenderers(RenderHook.DOMAIN_AXIS_AREA, AxisRenderer.class)) {
+//            axisRenderer.setProperty(property);
 //        }
-//        rangeAxisSettings.set(Arrays.asList(properties));
 //    }
-    /**
-     * Sets a new property defining the series axis.
-     *
-     * @param property the property to be set
-     */
-    /*public void setSeriesProperty(@NonNull IPropertyID property) {
-        layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class
-        ).forEach(r -> {
-            r.setSeriesProperty(property);
-        }
-        );
-    }*/
-    /**
-     * Sets a new property that will be used to determine the color of individual data items.
-     *
-     * @param property the property to be set to be set
-     */
-    /*public void setColorProperty(@NonNull IPropertyID property) {
-        layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class
-        ).forEach(r -> {
-            r.setColorProperty(property);
-        }
-        );
-    }*/
+//
+//    /**
+//     * Sets a new range axis property.
+//     *
+//     * @param property the property to be set
+//     */
+//    public void setRangeProperty(@NonNull IPropertyID property) {
+//        for (AxisRenderer axisRenderer : layout.getRenderers(RenderHook.RANGE_AXIS_AREA, AxisRenderer.class)) {
+//            axisRenderer.setProperty(property);
+//        }
+//    }
+//
+//    /**
+//     * Sets a new "color by" property for all data renderers.
+//     *
+//     * @param property the property to be set
+//     */
+//    public void setColorByProperty(@NonNull IPropertyID property) {
+//        for (AbstractDataRenderer<?> renderer : layout.getRenderers(RenderHook.DATA_AREA, AbstractDataRenderer.class)) {
+//            renderer.setColorBytProperty(property);
+//        }
+//    }
+//
+//    /**
+//     * Returns a current domainAxisSettings axis renderer.
+//     *
+//     * @return the current domainAxisSettings axis renderer
+//     */
+////    public AxisRenderer getDomainAxisRenderer() {
+////        return domainAxisRenderer;
+////    }
+//    /**
+//     * Returns a current rangeAxisSettings axis renderer.
+//     *
+//     * @return the current rangeAxisSettings axis renderer
+//     */
+////    public AxisRenderer getRangeAxisRenderer() {
+////        return rangeAxisRenderer;
+////    }
+////    /**
+////     * Returns a current source renderer.
+////     *
+////     * @return the current source renderer
+////     */
+////    public XYRenderer getDataRenderer() {
+////        return dataRenderer;
+////    }
+////    /**
+////     * Sets a new collection of ranges properties.
+////     *
+////     * @param properties the properties to set
+////     *
+////     * @throws IllegalArgumentException if the collection of {@code properties} is empty
+////     */
+////    public void setRangeProperties(@NonNull IPropertyID... properties) {
+////        if (properties.length == 0) {
+////            throw new IllegalArgumentException("There has to be at least one rangeAxisSettings property specified.");
+////        }
+////        rangeAxisSettings.set(Arrays.asList(properties));
+////    }
+//    /**
+//     * Sets a new property defining the series axis.
+//     *
+//     * @param property the property to be set
+//     */
+//    /*public void setSeriesProperty(@NonNull IPropertyID property) {
+//        layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class
+//        ).forEach(r -> {
+//            r.setSeriesProperty(property);
+//        }
+//        );
+//    }*/
+//    /**
+//     * Sets a new property that will be used to determine the color of individual data items.
+//     *
+//     * @param property the property to be set to be set
+//     */
+//    /*public void setColorProperty(@NonNull IPropertyID property) {
+//        layout.getRenderers(RenderHook.DATA_AREA, XYRenderer.class
+//        ).forEach(r -> {
+//            r.setColorProperty(property);
+//        }
+//        );
+//    }*/
 }

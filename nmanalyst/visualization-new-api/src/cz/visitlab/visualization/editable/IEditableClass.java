@@ -5,9 +5,7 @@ import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.util.Collection;
 
 /**
- * The common interface for all classes that can expose variables which can be modified by a user. The classes
- * implementing this interface can also register listeners (typically instances of {@link IEditableEventListener}) that
- * will be notified when any of the exposed variables is modified.
+ * The common interface for all classes that can expose variables which can be modified by a user.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -24,9 +22,16 @@ public interface IEditableClass extends INotificationBroadcaster {
     public String getName();
 
     /**
-     * Returns a collection of exposed variables that can be modified by a user.
+     * Sets a new human readable name of this editable.
      *
-     * @return the collection of exposed variables
+     * @param name the new name to set
+     */
+    public void setName(String name);
+
+    /**
+     * Returns exposed variables that can be modified by a user.
+     *
+     * @return the exposed variables
      */
     public Collection<IEditableVariable<?>> getExposedVariables();
 }

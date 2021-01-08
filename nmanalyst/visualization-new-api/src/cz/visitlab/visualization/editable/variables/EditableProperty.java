@@ -21,7 +21,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 // Variables
 //==============================================================================
     /**
-     * The available properties supplier used to generate acceptable values.
+     * The supplier of available properties used to generate acceptable values.
      */
     protected Supplier<Collection<? extends IPropertyID>> properties;
     /**
@@ -29,8 +29,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
      */
     protected Class<? extends Property> clazz;
     /**
-     * *
-     * if {@code true} the variable can be also null
+     * if {@code true} the variable can be also {@link SpecialPropertyID#NONE}.
      */
     protected boolean nullable = false;
 
@@ -38,25 +37,25 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The list of
-     * acceptable values is extracted from a data container provided by a supplier.
+     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The acceptable
+     * property values are extracted from a provided supplier.
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
-     * @param supplier the available properties supplier
+     * @param supplier the supplier of available properties
      */
     public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<Collection<? extends IPropertyID>> supplier) {
         this(value, name, supplier, Property.class, false);
     }
 
     /**
-     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The list of
-     * acceptable values is extracted from a data container provided by a supplier. Additionally it is possible to
-     * specify whether the variable accepts {@link SpecialPropertyID.NONE} property.
+     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The acceptable
+     * property values are extracted from a provided supplier. Additionally, it is possible to specify whether the
+     * variable accepts {@link SpecialPropertyID#NONE} property.
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
-     * @param supplier the available properties supplier
+     * @param supplier the supplier of available properties
      * @param nullable if {@code true} the variable can be also null
      */
     public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Supplier<Collection<? extends IPropertyID>> supplier, boolean nullable) {
@@ -64,10 +63,10 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
     }
 
     /**
-     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The list of
-     * acceptable values is extracted from a data container provided by a supplier. This constructor also allows to
-     * specify the type of the properties that are allowed among the acceptable values. Additionally it is possible to
-     * specify whether the variable accepts {@link SpecialPropertyID.NONE} property.
+     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The acceptable
+     * property values are extracted from a provided supplier. This constructor also allows to specify the type of the
+     * properties that are allowed among the acceptable values. Additionally, it is possible to specify whether the
+     * variable accepts {@link SpecialPropertyID#NONE} property.
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
@@ -76,7 +75,7 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
      * @param nullable if {@code true} the variable can be also SpecialPropertyID.NONE
      *
      * @throws IllegalArgumentException if the property assigned to {@code value} is not an instance of {@code clazz}
-     * @throws IllegalArgumentException if the {@code value} is {@link SpecialPropertyID.NONE} but the {@code nullable}
+     * @throws IllegalArgumentException if the {@code value} is {@link SpecialPropertyID#NONE} but the {@code nullable}
      *                                  is {@code false}
      */
     public EditableProperty(

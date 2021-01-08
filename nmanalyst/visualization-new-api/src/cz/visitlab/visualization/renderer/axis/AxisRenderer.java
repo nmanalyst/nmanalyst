@@ -34,7 +34,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
 // Variables
 //==============================================================================
     /**
-     * The property that should be rendered by this renderer.
+     * The property defining an axis rendered by this renderer.
      */
     protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getAvailableProperties);
     /**
@@ -62,18 +62,17 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link AxisRenderer} for a specified data view. This constructor allows to set the property that
-     * will be depicted on the axis as well as the type of the axis (i.e., its orientation).
+     * Constructs a new {@link AxisRenderer} for a specified data view. This constructor allows to set a property that
+     * will be depicted on the axis as well as a type of the axis (i.e., its orientation).
      *
      * @param view     the data view that will be rendered
-     * @param property the property that will be depicted on the axis (the property should be one of the properties used
-     *                 in the data view)
+     * @param property the property that will be depicted on the axis
      * @param type     the axis type (i.e., its orientation)
      */
-    public AxisRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull EditableProperty property, @NonNull AxisType type) {
+    public AxisRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull IPropertyID property, @NonNull AxisType type) {
         super(view, "Axis " + type.getName());
         axisType = type;
-        this.property = property;
+        this.property.set(property);
 
         switch (type) {
             case HORIZONTAL:
@@ -90,7 +89,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         }
 
         exposeVariable(baseline);
-        exposeVariable(property);
+        exposeVariable(this.property);
         exposeVariable(discrete);
         exposeVariable(tickLineLength);
 
@@ -319,7 +318,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
     }
 
     /**
-     * Estimates the label bounding box size.
+     * Estimates bounding box size for the label.
      *
      * @return the tick bounding box size
      */
@@ -331,21 +330,29 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
 // Getters & Setters
 //==============================================================================
     /**
-     * Sets a new property whose axis will be rendered using this renderer. The listeners will be notified that the
-     * repaint is necessary.
+     * Returns the property defining an axis rendered by this renderer.
+     *
+     * @return the axis property
+     */
+    public IPropertyID getAxisProperty() {
+        return property.get();
+    }
+
+    /**
+     * Returns the editable property defining the axis rendered by this renderer.
+     *
+     * @return the editable axis property
+     */
+    public EditableProperty getEditableAxisProperty() {
+        return property;
+    }
+
+    /**
+     * Sets a new property defining the axis rendered by this renderer.
      *
      * @param property the new property
      */
-    public void setProperty(@NonNull IPropertyID property) {
+    public void setAxisProperty(@NonNull IPropertyID property) {
         this.property.set(property);
     }
-
-//    /**
-//     * Returns an instance of the editable settings that is used by this axis renderer.
-//     *
-//     * @return the editable settings
-//     */
-//    public EditableAxisSettings getSettings() {
-//        return settings;
-//    }
 }

@@ -10,8 +10,11 @@ import lombok.NonNull;
 
 /**
  * The default implementation of {@link IEditableClass} interface that can be used as a base for all classes that can
- * expose editable variables. This class provides means to define a name that will be used for this editable class. It
- * also allows to register (or remove) individual variables.
+ * expose editable variables.
+ * <p>
+ * This implementation provides means to define and change the name that will be used for this editable class. It allows
+ * to expose (or remove already exposed) variables and register listeners (typically instances of
+ * {@link IEditableEventListener}) that will be notified when any of the exposed variables is modified.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -23,7 +26,7 @@ public class EditableClassAdapter extends NotificationBroadcasterAdapter impleme
     /**
      * The human readable name of this editable.
      */
-    private final String name;
+    private String name;
     /**
      * The set of exposed variables. The order of the variables defines their appearance in the settings panel (assuming
      * the default implementation).
@@ -40,17 +43,6 @@ public class EditableClassAdapter extends NotificationBroadcasterAdapter impleme
      */
     public EditableClassAdapter(@NonNull String name) {
         this.name = name;
-
-        /*for (Field field : getClass().getDeclaredFields()) {
-            if (IEditableVariable.class.isAssignableFrom(field.getType())) {
-                try {
-                    field.setAccessible(true);
-                    variables.add((IEditableVariable<?>) field.get(this));
-                } catch (IllegalArgumentException | IllegalAccessException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-            }
-        }*/
     }
 
 //==============================================================================
@@ -62,6 +54,14 @@ public class EditableClassAdapter extends NotificationBroadcasterAdapter impleme
     @Override
     public String getName() {
         return name;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void setName(@NonNull String name) {
+        this.name = name;
     }
 
     /**

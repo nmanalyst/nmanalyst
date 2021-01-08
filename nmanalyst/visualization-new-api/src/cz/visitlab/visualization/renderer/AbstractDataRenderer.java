@@ -89,6 +89,24 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
 // Methods
 //==============================================================================
     /**
+     * Validates if a data item contains all required properties.
+     *
+     * @param item       the item to validate
+     * @param properties the properties the item has to possess
+     *
+     * @return {@code true} if the item possesses all the properties; {@code false} otherwise
+     */
+    protected boolean validate(IDataItem item, IPropertyID... properties) {
+        for (IPropertyID property : properties) {
+            if (!item.hasProperty(property)) {
+                log.error(String.format("The dataitem (%s) does not possess required proeprty (%s).", item, property));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Returns available properties for this renderer. These properties can be used, for example, when creating a new
      * {@link EditableProperty} instance. The default implementation extracts the properties from the data view
      * associated with this renderer.

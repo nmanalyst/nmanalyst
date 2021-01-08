@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.renderer;
 
+import com.caversoft.log.Log;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.editable.EditableClassAdapter;
@@ -21,6 +22,10 @@ public abstract class AbstractRenderer extends EditableClassAdapter implements I
 //==============================================================================
 // Variables
 //==============================================================================
+    /**
+     * The default log.
+     */
+    protected Log log = new Log(getClass().getSimpleName());
     /**
      * The active flag, if {@code true} the renderer is active and will be used to render the data.
      */

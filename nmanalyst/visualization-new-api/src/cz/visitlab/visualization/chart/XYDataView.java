@@ -2,7 +2,6 @@ package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.XDataView;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import cz.visitlab.visualization.editable.variables.IEditableVariableEventListener;
@@ -32,7 +31,8 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link XYDataView} using SpecialPropertyID.ID as property defining both domain and range axes.
+     * Constructs a new {@link XYDataView} using {@link SpecialPropertyID#ID} as property defining both domain and range
+     * axes.
      *
      * @param source the data source from which this data view will be generated
      */

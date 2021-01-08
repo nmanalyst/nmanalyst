@@ -1,4 +1,4 @@
-package cz.visitlab.visualization.dataview;
+package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
@@ -10,6 +10,7 @@ import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import lombok.NonNull;
 import cz.visitlab.visualization.data.source.IDataSource;
+import cz.visitlab.visualization.dataview.DefaultDataView;
 
 /**
  * The data view that ensures that all data items in it contains a required (i.e., domain) property. The view also

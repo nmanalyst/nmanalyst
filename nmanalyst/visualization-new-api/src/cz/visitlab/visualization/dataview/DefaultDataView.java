@@ -13,7 +13,6 @@ import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.visitlab.visualization.filter.Filter;
 import cz.visitlab.visualization.filter.FilterOperation;
-import cz.visitlab.visualization.filter.FilterType;
 import cz.visitlab.visualization.filter.PropertyFilter;
 import cz.visitlab.visualization.filter.PropertyRangeFilter;
 import cz.visitlab.visualization.filter.PropertyValuesFilter;
