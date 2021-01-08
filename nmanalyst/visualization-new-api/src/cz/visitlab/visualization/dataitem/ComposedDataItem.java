@@ -48,13 +48,13 @@ public class ComposedDataItem extends DefaultDataItem {
      *
      * @param item the data item
      */
-    public void expose(@NonNull IDataItem item) {
+    public void compose(@NonNull IDataItem item) {
         sources.add(item);  // TODO add listener?
     }
 
     /**
      * Copies the properties from a specified data item. Note that the special properties are ignored and that all the
-     * properties have to be not yet defined (though the property can be already exposed since these will be replaced).
+     * properties have to be not yet defined (unless it is coming from a composite since these will be replaced).
      *
      * @param item the data item whose properties will be copied
      *
@@ -64,7 +64,7 @@ public class ComposedDataItem extends DefaultDataItem {
         for (IPropertyID property : item.getProperties()) {
             if (!(property instanceof SpecialPropertyID)) {
                 if (hasProperty(property) && !isPropertyExposed(property)) {
-                    throw new IllegalStateException("It was not possible to expose a \"" + property + "\" property because it was alrady defined in the data item.");
+                    throw new IllegalStateException("It was not possible to copy a \"" + property + "\" property because it was alrady defined in the data item.");
                 }
                 setPropertyValue(property, item.getPropertyValue(property));
             }

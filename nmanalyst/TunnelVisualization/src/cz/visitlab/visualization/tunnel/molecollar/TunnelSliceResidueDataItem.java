@@ -23,7 +23,7 @@ public class TunnelSliceResidueDataItem extends ComposedDataItem {
      */
     public TunnelSliceResidueDataItem(ResidueDataItem residue, TunnelSliceDataItem slice, float angle) {
         copy(residue); // 'copy' as we want the residue to take priority and replace the combined values defined in the tunnel slice
-        expose(slice);
+        compose(slice);
         setPropertyValue(AAMPropertyID.RESIDUE_ANGLE, angle);
     }
 }

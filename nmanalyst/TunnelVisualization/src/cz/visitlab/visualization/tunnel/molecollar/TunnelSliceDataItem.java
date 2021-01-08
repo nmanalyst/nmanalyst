@@ -111,7 +111,7 @@ public class TunnelSliceDataItem extends ComposedDataItem {
                     this,
                     computeResidueAngle(residue, 0, new Plane3f(normal, position), dirUp, position));
             this.residues.add(residue);
-            expose(sliceResidue);
+            compose(sliceResidue);
         }
     }
 

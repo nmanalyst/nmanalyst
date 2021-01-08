@@ -317,12 +317,13 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 
         // Gets data from source.
         Set<IDataItem> data = getDataSource().getUnsorted();
+        // Preprocess the data.
+        data = preprocess(data);
 
         // We extract only the required data items.
-        if (clazz != IDataItem.class) {
-            data = extract(data, new HashSet<>());
-        }
-
+        //if (clazz != IDataItem.class) {
+        //    data = extract(data, new HashSet<>());
+        //}
         // In case there is a {@link ClassFilter} defined we extract data items of this class.
 //        for (Filter filter : filters) {
 //            if (filter instanceof ClassFilter) {
@@ -349,6 +350,18 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 
         restoreBroadcast();
         IDataContainerEventListener.fireDataContainerModified(this, toAdd, toRemove);
+    }
+
+    /**
+     * The method allowing to preprocess the data items before they will be used in {@link #updateFromSource} method.
+     * The default implementation returns the data unchanged.
+     *
+     * @param data the data to preprocess
+     *
+     * @return the preprocessed data
+     */
+    protected Set<IDataItem> preprocess(Set<IDataItem> data) {
+        return data;
     }
 
     /**
@@ -414,7 +427,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                             unfolded.add(composed);
                             items.put(combination, composed);
                         }
-                        items.get(combination).expose(item);
+                        items.get(combination).compose(item);
                     }
 
                     // Updates variables for the next loop.
@@ -470,13 +483,6 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         return extracted;
     }
 
-    /**
-     * The method allowing to preprocess the data items before they will be used in {@link #updateFromSource} method.
-     * The default implementation returns the unsorted set of data items from source.
-     */
-//    protected Set<T> preprocess() {
-//        return getDataSource().getUnsorted();
-//    }
     /**
      * Test if a data item from the data source should be included in this data view during the update.
      *

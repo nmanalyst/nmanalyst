@@ -28,10 +28,6 @@ public class ChartPanel extends CanvasPanel {
 // Variables
 //==============================================================================
     /**
-     * The registered property render blocks.
-     */
-    HashMap<IPropertyID, HashSet<XYRenderer>> data = new HashMap<>();
-    /**
      * The default data view used for the data renderers.
      */
     IDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
@@ -98,10 +94,12 @@ public class ChartPanel extends CanvasPanel {
 //==============================================================================
     public void addChartRenderers(IPropertyID domain, IPropertyID range, IPropertyID colorBy) {
 
+        XYDataHandler handler = new XYDataHandler(source);
+        
         // Data Renderer
-        XYRenderer xyRenderer = new XYRenderer(view, "Property " + range);
+        XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(handler);
         xyRenderer.setDomainProperty(domain);
-        xyRenderer.setRangeProperty(range);
+        //xyRenderer.setRangeProperty(range);
         registerRenderer(xyRenderer, RenderHook.DATA_AREA);
         xyRenderer.setColorBytProperty(colorBy);
 
@@ -115,7 +113,7 @@ public class ChartPanel extends CanvasPanel {
 
         // Links Renderers
         domainAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
-        rangeAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
+        rangeAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
     }
 
 //==============================================================================

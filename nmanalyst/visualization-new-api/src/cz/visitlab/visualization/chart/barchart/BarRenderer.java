@@ -3,7 +3,7 @@ package cz.visitlab.visualization.chart.barchart;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.chart.XYDataView;
-import cz.visitlab.visualization.chart.SimpleXYRenderer;
+import cz.visitlab.visualization.chart.XYRenderer_ORIG;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.gui.Cursor;
 import cz.visitlab.visualization.gui.RenderArea;
@@ -17,11 +17,11 @@ import javax.vecmath.Vector2f;
 import lombok.NonNull;
 
 /**
- * An {@link SimpleXYRenderer} that draws individual data items as bars.
+ * An {@link XYRenderer_ORIG} that draws individual data items as bars.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class BarRenderer extends SimpleXYRenderer {
+public class BarRenderer extends XYRenderer_ORIG {
 
 //==============================================================================
 // Constructors

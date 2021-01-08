@@ -34,7 +34,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class SimpleXYRenderer extends AbstractDataRenderer<XYDataView> {
+public class XYRenderer_ORIG extends AbstractDataRenderer<XYDataView> {
 
 //==============================================================================
 // Variables
@@ -56,7 +56,7 @@ public class SimpleXYRenderer extends AbstractDataRenderer<XYDataView> {
      *
      * @param view the data view that will be rendered
      */
-    public SimpleXYRenderer(@NonNull XYDataView view) {
+    public XYRenderer_ORIG(@NonNull XYDataView view) {
         this(view, "XYRenderer");
     }
 
@@ -66,7 +66,7 @@ public class SimpleXYRenderer extends AbstractDataRenderer<XYDataView> {
      * @param view the data view that will be rendered
      * @param name the renderer name
      */
-    public SimpleXYRenderer(@NonNull XYDataView view, String name) {
+    public XYRenderer_ORIG(@NonNull XYDataView view, String name) {
         super(view, name);
         exposeVariable(view.getEditableDomainProperty());
         exposeVariable(view.getEditableRangeProperty());

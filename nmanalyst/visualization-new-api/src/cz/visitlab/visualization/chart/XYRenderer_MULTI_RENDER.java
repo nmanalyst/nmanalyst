@@ -29,7 +29,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
+public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
 
 //==============================================================================
 // Variables
@@ -55,7 +55,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      *
      * @param view the data view that will be rendered
      */
-    public XYRenderer(@NonNull IDataView<? extends IDataItem> view) {
+    public XYRenderer_MULTI_RENDER(@NonNull IDataView<? extends IDataItem> view) {
         this(view, "");
         exposeVariable(domain);
         exposeVariable(range);
@@ -67,7 +67,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      * @param view the data view that will be rendered
      * @param name the renderer name
      */
-    public XYRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
+    public XYRenderer_MULTI_RENDER(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
         super(view, name);
 
         exposeVariable(domain);
