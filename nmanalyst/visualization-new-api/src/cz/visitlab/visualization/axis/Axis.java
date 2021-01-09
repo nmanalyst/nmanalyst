@@ -6,6 +6,7 @@ import cz.visitlab.visualization.data.IDataContainerEventListener;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.axis.AxisTick;
 import java.awt.Graphics2D;
@@ -14,7 +15,8 @@ import java.util.List;
 import lombok.NonNull;
 
 /**
- * An axis stores information about property values of data items from a data container.
+ * The default representation of an axis. The axis aggregates information about property values of data items from a
+ * data container.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -52,15 +54,15 @@ public abstract class Axis implements IDataContainerEventListener {
 // Methods
 //==============================================================================
     /**
-     * Converts a data value to a coordinate in Java2D space. The method internally calls
-     * {@link #valueToJava2D(PropertyValue, RenderArea, AxisType, IPropertyID)} method while using the associated
-     * property for sorting the values.
+     * Converts a property value to a coordinate in Java2D space. The method internally calls
+     * {@link #valueToJava2D(PropertyValue, RenderArea, AxisType, IPropertyID)} method while using the property
+     * associated with this axis for sorting the values.
      *
      * @param value the property value
      * @param area  the available area for the visualization
      * @param type  the axis type
      *
-     * @return the Java2D coordinate along the given axis
+     * @return the Java2D coordinate along the associated axis
      */
     public double valueToJava2D(@NonNull PropertyValue value, @NonNull RenderArea area, @NonNull AxisType type) {
         return valueToJava2D(value, area, type, property);
@@ -68,8 +70,8 @@ public abstract class Axis implements IDataContainerEventListener {
 
     /**
      * Calculates the ticks and their positions along the axis in Java2D space. The method internally calls
-     * {@link #computeTicks(Graphics2D, RenderArea, AxisType, IPropertyID)} method while using the associated property
-     * for sorting the values.
+     * {@link #computeTicks(Graphics2D, RenderArea, AxisType, IPropertyID)} method while using the property associated
+     * with this axis for sorting the values.
      *
      * @param g2d  the graphics device
      * @param area the area in which the plot should be drawn
@@ -82,15 +84,24 @@ public abstract class Axis implements IDataContainerEventListener {
     }
 
     /**
-     * Returns a color for a data item using the property associated with this axis. The method internally calls
-     * {@link #getColor(PropertyValue)} method with a value extracted from the specified item.
+     * Returns the color for a data item using the property associated with this axis. The method internally calls
+     * {@link #getColor(PropertyValue)} method using a value extracted from a specified item.
      *
-     * @param item the data item
+     * @param item the data item for which the color is requested
      *
-     * @return the color
+     * @return the color associated with the item
      */
     public Color getColor(@NonNull IDataItem item) {
         return getColor(item.getPropertyValue(property));
+    }
+
+    /**
+     * Returns the default color for this axis. The method returns the default color of the associated property.
+     *
+     * @return the default color for this axis
+     */
+    public Color getDefaultColor() {
+        return PropertyController.getDefault().getProperty(property).getDefaultColor();
     }
 
 //==============================================================================
@@ -108,7 +119,7 @@ public abstract class Axis implements IDataContainerEventListener {
 // Getters & Setters
 //==============================================================================
     /**
-     * Returns a property associated with this axis.
+     * Returns the property associated with this axis.
      *
      * @return the associated property
      */
@@ -117,8 +128,8 @@ public abstract class Axis implements IDataContainerEventListener {
     }
 
     /**
-     * Returns an unsorted collection of property values along this axis. Note that the values are extracted from the
-     * associated data container.
+     * Returns all unsorted property values along this axis. The values are extracted directly from the associated data
+     * container.
      *
      * @return the property values
      */
@@ -132,11 +143,13 @@ public abstract class Axis implements IDataContainerEventListener {
     /**
      * Converts a data value to a coordinate in Java2D space.
      * <p>
-     * The values along the axis can be ordered based on a specified property.
+     * The values along the axis can be ordered based on a specified {@code sortBy} property.
      * <p>
      * For axes with ascending order, values increase from left to right for horizontal axis, bottom to top for vertical
      * axis, and clock-wise for circular axis. When the axis has descending order, the values increase in the opposite
      * direction.
+     * <p>
+     * The implementation is left to child classes to handle different types of axes.
      *
      * @param value  the property value
      * @param area   the available area for the visualization
@@ -146,9 +159,11 @@ public abstract class Axis implements IDataContainerEventListener {
      * @return the Java2D coordinate along the given axis for horizontal and vertical axes, or angle for circular axis
      */
     public abstract double valueToJava2D(PropertyValue value, RenderArea area, AxisType type, IPropertyID sortBy);
-    
+
     /**
      * Calculates axis ticks and their positions along the axis in Java2D space.
+     * <p>
+     * The implementation is left to child classes to handle different types of axes.
      *
      * @param g2d    the graphics device
      * @param area   the area in which the plot should be drawn
@@ -160,16 +175,20 @@ public abstract class Axis implements IDataContainerEventListener {
     public abstract List<AxisTick> computeTicks(Graphics2D g2d, RenderArea area, AxisType type, IPropertyID sortBy);
 
     /**
-     * Returns a color associated with a specified property value.
+     * Returns the color associated with a specified property value.
+     * <p>
+     * The implementation is left to child classes to handle different types of axes.
      *
      * @param value the property value for which the color is requested
      *
-     * @return the color
+     * @return the color associated with the specified property
      */
     public abstract Color getColor(PropertyValue value);
 
     /**
      * Updates the axis from the associated container.
+     * <p>
+     * The implementation is left to child classes to handle different types of axes.
      */
     protected abstract void update();
 }

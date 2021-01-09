@@ -523,11 +523,24 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         return Collections.unmodifiableSet(lookuptable.keySet());
     }
 
+    /**
+     * Creates a copy of this data container.
+     * <p>
+     * TODO: remove this once we solve the multichart layout problem.
+     *
+     * @return the copy of this data container
+     */
     public DefaultDataContainer<T> copy() {
         DefaultDataContainer<T> container = new DefaultDataContainer<>();
 
         container.data.addAll(data);
-        container.lookuptable.putAll(lookuptable);
+        for (IPropertyID property : lookuptable.keySet()) {
+            for (PropertyValue value : lookuptable.get(property).keySet()) {
+                HashSet set = new HashSet<>(lookuptable.get(property).get(value));
+                container.lookuptable.put(property, value, set);
+            }
+        }
+        // we should probably make deep copy for other variables as well but currenly we do not modify these variables after storing them
         container.axes.putAll(axes);
         container.sorted.putAll(sorted);
         container.sortedUniqueValues.putAll(sortedUniqueValues);
@@ -535,11 +548,25 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         return container;
     }
 
+    /**
+     * Sets a content of this container to match the provided container.
+     * <p>
+     * TODO: remove this once we solve the multichart layout problem.
+     *
+     * @param other the other container.
+     */
     public void set(DefaultDataContainer<T> other) {
         data.clear();
         data.addAll(other.data);
         lookuptable.clear();
         lookuptable.putAll(other.lookuptable);
+
+        for (IPropertyID property : other.lookuptable.keySet()) {
+            for (PropertyValue value : other.lookuptable.get(property).keySet()) {
+                HashSet set = new HashSet<>(other.lookuptable.get(property).get(value));
+                lookuptable.put(property, value, set);
+            }
+        }
         axes.clear();
         axes.putAll(other.axes);
         sorted.clear();

@@ -54,10 +54,14 @@ public class DiscreteColorScale implements IColorScale {
      */
     @Override
     public Color getColor(PropertyValue value) {
+        if(value.stringValue().contains("Bound")){
+            int a=0;
+        }
+        
         if (!colors.containsKey(value)) {
-            if (colors.size() == 0) {
+            if (colors.size() == 0) { // TODO remove later or use some kind of lookup table
                 colors.put(value, Color.ORANGE);
-            } else if (colors.size() == 1) {
+            } else if (colors.size() == 1) { // TODO remove later or use some kind of lookup table
                 colors.put(value, Color.BLACK);
             } else {
                 colors.put(value, Color.randomBright());

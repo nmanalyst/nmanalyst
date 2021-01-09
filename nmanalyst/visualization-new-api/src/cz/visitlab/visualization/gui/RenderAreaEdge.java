@@ -7,8 +7,29 @@ package cz.visitlab.visualization.gui;
  */
 public enum RenderAreaEdge {
 
-    LEFT, RIGHT, TOP, BOTTOM;
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * Indicates the left edge.
+     */
+    LEFT,
+    /**
+     * Indicates the right edge.
+     */
+    RIGHT,
+    /**
+     * Indicates the top edge.
+     */
+    TOP,
+    /**
+     * Indicates the bottom edge.
+     */
+    BOTTOM;
 
+//==============================================================================
+// Methods
+//==============================================================================
     /**
      * Checks if the edge is vertical.
      *

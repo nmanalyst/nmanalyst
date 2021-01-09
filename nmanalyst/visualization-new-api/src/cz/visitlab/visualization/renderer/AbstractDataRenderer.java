@@ -2,6 +2,7 @@ package cz.visitlab.visualization.renderer;
 
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
+import cz.visitlab.visualization.editable.variables.EditableBoolean;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
@@ -26,7 +27,13 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      */
     protected T view;
     /**
-     * The property used for coloring the data items.
+     * The flag determining the type of coloring for data items - if {@code true} the data items should be colored using
+     * the {@link #color} variable, when {@code false} the data items should be colored based on {@link #colorBy}
+     * property.
+     */
+    protected final EditableBoolean uniformColor = new EditableBoolean(true, "Uniform Color");
+    /**
+     * The property used for coloring the data items when {@link #uniformColor} is {@code false}.
      */
     protected final EditableProperty colorBy = new EditableProperty(SpecialPropertyID.ID, "Color By", this::getAvailableProperties);
     /**
@@ -47,6 +54,7 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
     public AbstractDataRenderer(@NonNull T view, @NonNull String name) {
         super(name);
         this.view = view;
+        exposeVariable(this.uniformColor);
         exposeVariable(this.colorBy);
         exposeVariable(this.labelBy);
     }
@@ -121,60 +129,46 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
     }
 
 //==============================================================================
-// Getters & Setters
+// Getters & Setters (Editable Variables)
 //==============================================================================
     /**
-     * Returns a property currently used for coloring the data items.
+     * Returns editable flag determining the type of coloring for data items.
+     * <p>
+     * If {@code true} the data items should be colored using the {@link #color} variable, when {@code false} the data
+     * items should be colored based on {@link #colorBy} property.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
-     * @return the "color by" property
+     * @return the editable flag determining the type of coloring for data items
      */
-    public IPropertyID getColorByProperty() {
-        return colorBy.get();
+    public EditableBoolean getUniformColorFlag() {
+        return uniformColor;
     }
 
     /**
-     * Returns an instance of the editable property that is currently used for coloring the data items.
+     * Returns the editable property that is used for coloring the data items.
+     * <p>
+     * Note that the value may not be used depending on the current value of {@link #uniformColor}) flag.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
-     * @return the editable "color by" property
+     * @return the editable property that is used for coloring the data items
      */
     public EditableProperty getEditableColorByProperty() {
         return colorBy;
     }
 
     /**
-     * Sets a new property that will be used for coloring the data items.
+     * Returns the editable property that is used for labeling the data items.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
-     * @param property the property to set
-     */
-    public void setColorBytProperty(@NonNull IPropertyID property) {
-        colorBy.set(property);
-    }
-
-    /**
-     * Returns a property currently used for labeling the data items.
-     *
-     * @return the "label by" property
-     */
-    public IPropertyID getLabelByProperty() {
-        return labelBy.get();
-    }
-
-    /**
-     * Returns an instance of the editable property that is currently used for labeling the data items.
-     *
-     * @return the editable "label by" property
+     * @return the editable property that is used for labeling the data items
      */
     public EditableProperty getEditableLabelByProperty() {
         return labelBy;
     }
-
-    /**
-     * Sets a new property that will be used for labeling the data items.
-     *
-     * @param property the property to set
-     */
-    public void setLabelByProperty(@NonNull IPropertyID property) {
-        labelBy.set(property);
-    }
-
 }

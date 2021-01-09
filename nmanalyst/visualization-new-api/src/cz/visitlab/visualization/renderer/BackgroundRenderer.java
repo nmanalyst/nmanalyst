@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.renderer;
 
-import cz.visitlab.visualization.editable.variables.EditableColor;
 import com.caversoft.color.Color;
 import cz.visitlab.visualization.gui.Cursor;
 import cz.visitlab.visualization.gui.RenderArea;
@@ -16,14 +15,6 @@ import lombok.NonNull;
 public class BackgroundRenderer extends AbstractRenderer {
 
 //==============================================================================
-// Variables
-//==============================================================================
-    /**
-     * The background color.
-     */
-    private final EditableColor color = new EditableColor(Color.WHITE, "Background Color");
-
-//==============================================================================
 // Constructors
 //==============================================================================
     /**
@@ -31,7 +22,9 @@ public class BackgroundRenderer extends AbstractRenderer {
      */
     public BackgroundRenderer() {
         super("Background Renderer");
-        exposeVariable(color);
+        
+        color.set(Color.WHITE);
+        color.setName("Background Color");
 
         // the background renderer should be always active
         removeVariable(active);

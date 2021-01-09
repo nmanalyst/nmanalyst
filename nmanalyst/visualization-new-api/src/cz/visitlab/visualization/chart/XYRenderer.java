@@ -1,24 +1,26 @@
 package cz.visitlab.visualization.chart;
 
-import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.axis.SortingOrder;
+import cz.visitlab.visualization.data.SortingRules;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
-import cz.visitlab.visualization.editable.variables.IEditableVariableEventListener;
 import java.awt.Graphics2D;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.Cursor;
-import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyValueComparator;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
+import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.AbstractDataRenderer;
 import cz.visitlab.visualization.renderer.shape.AbstractVisualMark;
 import cz.visitlab.visualization.renderer.shape.ShapeProvider;
 import cz.visitlab.visualization.renderer.shape.basic.DataItemShapeID;
+import java.util.ArrayList;
+import java.util.Collection;
 import lombok.NonNull;
 
 /**
@@ -29,7 +31,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
+public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
 
 //==============================================================================
 // Variables
@@ -43,6 +45,10 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
      */
     protected EditableProperty range = new EditableProperty(SpecialPropertyID.ID, "Range", this::getAvailableProperties);
     /**
+     * The series property used to split the data into series.
+     */
+    protected EditableProperty series = new EditableProperty(SpecialPropertyID.NONE, "Series Property", this::getAvailableProperties, true);
+    /**
      * The shape that will be used to represent individual data items.
      */
     protected DataItemShapeID shape = DataItemShapeID.POINT;
@@ -55,10 +61,8 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
      *
      * @param view the data view that will be rendered
      */
-    public XYRenderer_MULTI_RENDER(@NonNull IDataView<? extends IDataItem> view) {
-        this(view, "");
-        exposeVariable(domain);
-        exposeVariable(range);
+    public XYRenderer(@NonNull IDataView<? extends IDataItem> view) {
+        this(view, "XYRenderer");
     }
 
     /**
@@ -67,11 +71,12 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
      * @param view the data view that will be rendered
      * @param name the renderer name
      */
-    public XYRenderer_MULTI_RENDER(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
+    public XYRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
         super(view, name);
 
         exposeVariable(domain);
         exposeVariable(range);
+        exposeVariable(series);
     }
 
 //==============================================================================
@@ -82,7 +87,29 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
      */
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+        if (series.get() == SpecialPropertyID.NONE) {
+            paintItems(g2d, area, view.getSorted(domain.get(), SortingOrder.ASCENDING), state, cursor);
+        } else {
+            Collection<PropertyValue> seriesKeys = view.getUniqueValues(series.get());
+            for (PropertyValue seriesKey : seriesKeys) {
+                ArrayList<IDataItem> items = new ArrayList<>();
+                items.addAll(view.getUnsorted(series.get(), seriesKey));
+                items.sort(new PropertyValueComparator(new SortingRules(domain.get(), SortingOrder.ASCENDING)));
+                paintItems(g2d, area, items, state, cursor);
+            }
+        }
+    }
 
+    /**
+     * Paints a collection of items within the specified area on a canvas.
+     *
+     * @param g2d    the graphics device used to paint on the canvas
+     * @param area   the available area for the painting
+     * @param items  the collection of items to be painted
+     * @param state  the render state where the rendered items will be stored
+     * @param cursor the information relevant to the mouse cursor
+     */
+    private void paintItems(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull Collection<? extends IDataItem> items, RenderState state, @NonNull Cursor cursor) {
         boolean domainDiscrete = false;
         boolean rangeDiscrete = false;
 
@@ -90,35 +117,35 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
         Axis rangeAxis = view.getAxis(range.get(), rangeDiscrete);
 
         IDataItem previous = null;
-        for (IDataItem item : view.getSorted(domain.get(), SortingOrder.ASCENDING)) {
-            if (validate(item, domain.get(), range.get())) {
+        for (IDataItem item : items/*view.getSorted(domainAxisSettings, SortingOrder.NONE)*/) {
+            if (item.hasProperty(domain.get()) && item.hasProperty(rangeAxis.getProperty())) {
                 double x = domainAxis.valueToJava2D(item.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domain.get());
                 double y = rangeAxis.valueToJava2D(item.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, range.get());
 
                 AbstractVisualMark mark = ShapeProvider.getShape(shape, item);
                 mark.translate(x, y);
-                // if (uniformColoring.get()) {
-                mark.mapColorTo(colorBy.get());
-                // } else {
-                //     mark.mapColorTo(range);
-                // }
+                if (!uniformColor.get() && item.hasProperty(colorBy.get())) {
+                    mark.mapColorTo(colorBy.get());
+                } else {
+                    mark.mapColorTo(color.get());
+                }
                 mark.mapLabelTo(labelBy.get());
                 mark.paint(g2d, view, area, state, cursor);
 
-                //if (series.get() != SpecialPropertyID.NONE) {
-                if (previous != null) {
-                    double px = domainAxis.valueToJava2D(previous.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domain.get());
-                    double py = rangeAxis.valueToJava2D(previous.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, range.get());
+                if (series.get() != SpecialPropertyID.NONE) {
+                    if (previous != null) {
+                        double px = domainAxis.valueToJava2D(previous.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domain.get());
+                        double py = rangeAxis.valueToJava2D(previous.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, range.get());
 
-                    Color color = Color.DEFAULT_COLOR;
-                    if (item.hasProperty(colorBy.get())) {
-                        color = view.getAxis(colorBy.get(), false).getColor(item);
+                        if (!uniformColor.get() && item.hasProperty(colorBy.get())) {
+                            g2d.setColor(view.getAxis(colorBy.get(), false).getColor(item).toColor());
+                        } else {
+                            g2d.setColor(color.get().toColor());
+                        }
+                        g2d.drawLine((int) px, (int) py, (int) x, (int) y); // todo make shape
                     }
-                    g2d.setColor(color.toColor());
-                    g2d.drawLine((int) px, (int) py, (int) x, (int) y); // TODO: make shape
+                    previous = item;
                 }
-                previous = item;
-                //}
             }
         }
     }
@@ -138,16 +165,10 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
 // Getters & Setters
 //==============================================================================
     /**
-     * Returns a property defining the domain axis.
-     *
-     * @return the domain property
-     */
-    public IPropertyID getDomainProperty() {
-        return domain.get();
-    }
-
-    /**
-     * Returns an instance of the editable property defining the domain axis.
+     * Returns the editable property defining the domain axis.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
      * @return the editable domain property
      */
@@ -156,25 +177,10 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
     }
 
     /**
-     * Sets a new property defining the domain axis.
-     *
-     * @param property the property to be set
-     */
-    public void setDomainProperty(@NonNull IPropertyID property) {
-        domain.set(property);
-    }
-
-    /**
-     * Returns a property defining the range axis.
-     *
-     * @return the range property
-     */
-    public IPropertyID getRangeProperty() {
-        return domain.get();
-    }
-
-    /**
-     * Returns an instance of the editable property defining the range axis.
+     * Returns the editable property defining the range axis.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
      * @return the editable range property
      */
@@ -183,12 +189,15 @@ public class XYRenderer_MULTI_RENDER extends AbstractDataRenderer<IDataView<? ex
     }
 
     /**
-     * Sets a new property defining the range axis.
+     * Returns the editable property defining the series axis.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
-     * @param property the property to be set
+     * @return the editable series property
      */
-    public void setRangeProperty(@NonNull IPropertyID property) {
-        range.set(property);
+    public EditableProperty getEditableSeriesProperty() {
+        return series;
     }
 
 //==============================================================================

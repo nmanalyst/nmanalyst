@@ -1,10 +1,12 @@
 package cz.visitlab.visualization.renderer;
 
+import com.caversoft.color.Color;
 import com.caversoft.log.Log;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.editable.EditableClassAdapter;
 import cz.visitlab.visualization.editable.variables.EditableBoolean;
+import cz.visitlab.visualization.editable.variables.EditableColor;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.awt.Graphics2D;
 import java.awt.Insets;
@@ -31,6 +33,10 @@ public abstract class AbstractRenderer extends EditableClassAdapter implements I
      */
     protected EditableBoolean active = new EditableBoolean(true, "Active");
     /**
+     * The default color that should be used by this renderer when painting.
+     */
+    protected final EditableColor color = new EditableColor(Color.BLACK, "Color");
+    /**
      * The required insets.
      */
     private Insets insets = new Insets(0, 0, 0, 0);
@@ -46,6 +52,7 @@ public abstract class AbstractRenderer extends EditableClassAdapter implements I
     public AbstractRenderer(@NonNull String name) {
         super(name);
         exposeVariable(active);
+        exposeVariable(color);
     }
 
 //==============================================================================
@@ -111,7 +118,34 @@ public abstract class AbstractRenderer extends EditableClassAdapter implements I
 
 //==============================================================================
 // Getters & Setters
-//==============================================================================
+//============================================================================== 
+    /**
+     * Returns the editable active flag determining if the renderer should be used or not.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
+     *
+     * @return the editable active flag
+     *
+     * @see #activate()
+     * @see #deactivate()
+     */
+    public EditableBoolean getEditableActiveFlag() {
+        return active;
+    }
+
+    /**
+     * Returns the editable color variable used by this renderer.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
+     *
+     * @return the editable color variable used by this renderer when painting
+     */
+    public EditableColor getEditableColor() {
+        return color;
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -132,5 +166,4 @@ public abstract class AbstractRenderer extends EditableClassAdapter implements I
     public void setRequiredInsets(Insets insets) {
         this.insets = insets;
     }
-
 }

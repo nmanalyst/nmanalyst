@@ -32,7 +32,7 @@ public interface IEditableVariable<T> extends INotificationBroadcaster {
     public void set(T value);
 
     /**
-     * Creates a link between this and another variable. The linked variables are updated to the same value when one of
+     * Creates a link between this and another variable. The linked variables are updated to the same values when one of
      * them is changed.
      *
      * @param variable the other variable to be linked
@@ -41,7 +41,7 @@ public interface IEditableVariable<T> extends INotificationBroadcaster {
 
     /**
      * Breaks a link between this and another variable. When the link is broken the variables will no longer be updated
-     * to the same value.
+     * to the same values.
      *
      * @param variable the other variable
      */
@@ -54,11 +54,18 @@ public interface IEditableVariable<T> extends INotificationBroadcaster {
     public void unlinkAll();
 
     /**
-     * Returns a human readable name of this variable that can be depicted in the UI.
+     * Returns the human readable name of this variable that can be depicted in the UI.
      *
      * @return the variable name
      */
     public String getName();
+
+    /**
+     * Sets a new human readable name for this variable that can be depicted in the UI.
+     *
+     * @param name the variable name
+     */
+    public void setName(String name);
 
     /**
      * Generates the UI component that can be used to modify this variable.

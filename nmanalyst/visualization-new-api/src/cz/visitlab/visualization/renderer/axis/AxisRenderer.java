@@ -44,7 +44,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
     /**
      * The offset of the base line.
      */
-    protected final EditableInteger baseline = new EditableInteger(0, "Base Line Offset");
+    protected final EditableInteger baseline = new EditableInteger(3, "Base Line Offset");
     /**
      * The length of the tick line.
      */
@@ -73,6 +73,9 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         super(view, "Axis " + type.getName());
         axisType = type;
         this.property.set(property);
+        // We used default property color to be consistent across all visualizations
+        this.color.set(PropertyController.getDefault().getProperty(property).getDefaultColor());
+        this.uniformColor.set(true);
 
         switch (type) {
             case HORIZONTAL:
@@ -105,8 +108,8 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      */
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
-        g2d.setColor(Color.white);
-        g2d.fill(area);
+       // g2d.setColor(Color.white);
+       // g2d.fill(area);
 
         if (!view.isEmpty()) {
             Axis axis = view.getAxis(property.get(), false);
@@ -145,7 +148,8 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      * @param area the available area for the painting
      */
     protected void drawBaseLine(@NonNull Graphics2D g2d, @NonNull RenderArea area) {
-        g2d.setColor(Color.black);
+        g2d.setColor(color.get().toColor()); // TODO: gradient for colorBy property?
+
         switch (axisType) {
             case HORIZONTAL:
                 g2d.drawLine(
@@ -186,12 +190,16 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      * @param state the render state where the computed axis ticks will be stored
      */
     protected void drawTicks(@NonNull Graphics2D g2d, @NonNull Axis axis, @NonNull RenderArea area, @NonNull RenderState state) {
-        state.ticks.put(axisType, axis.computeTicks(g2d, area, axisType, /*settings.getSortByProperty()*/ property.get()));
-
         g2d.setFont(DEFAULT_TICK_LABEL_FONT);
-        g2d.setColor(Color.black);
+        g2d.setColor(color.get().toColor());
 
+        state.ticks.put(axisType, axis.computeTicks(g2d, area, axisType, /*settings.getSortByProperty()*/ property.get()));
         state.ticks.get(axisType).forEach(tick -> {
+
+            if (!uniformColor.get()) {
+                g2d.setColor(axis.getColor(tick.value).toColor());
+            }
+
             // Draws the tick lines.
             int baseX = 0, baseY = 0, endX = 0, endY = 0;
             switch (axisType) {
@@ -262,6 +270,9 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      * @param area the available area for the painting
      */
     protected void drawLabel(@NonNull Graphics2D g2d, @NonNull RenderArea area) {
+        g2d.setFont(DEFAULT_TICK_LABEL_FONT); // TODO: separate label font?
+        g2d.setColor(color.get().toColor());
+
         TextAnchor anchor = TextAnchor.CENTER;
         int offset = baseline.get() + tickLineLength.get() + estimateTickSize();
         int labelX = 0, labelY = 0;

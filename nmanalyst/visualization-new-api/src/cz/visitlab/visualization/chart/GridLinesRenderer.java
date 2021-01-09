@@ -7,6 +7,7 @@ import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.editable.variables.EditableColor;
 import cz.visitlab.visualization.editable.variables.EditableInteger;
 import cz.visitlab.visualization.gui.Cursor;
+import cz.visitlab.visualization.gui.RenderAreaEdge;
 import cz.visitlab.visualization.renderer.AbstractRenderer;
 import java.awt.BasicStroke;
 import java.awt.Graphics2D;
@@ -27,10 +28,6 @@ public class GridLinesRenderer extends AbstractRenderer {
      * The size of the grid lines.
      */
     protected EditableInteger size = new EditableInteger(1, "Line Size");
-    /**
-     * The color of the grid lines.
-     */
-    protected EditableColor color = new EditableColor(Color.GRAY);
 
 //==============================================================================
 // Constructors
@@ -43,7 +40,6 @@ public class GridLinesRenderer extends AbstractRenderer {
 
         // Exposes all editable variables.
         exposeVariable(size);
-        exposeVariable(color);
     }
 
 //==============================================================================
@@ -56,6 +52,7 @@ public class GridLinesRenderer extends AbstractRenderer {
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         g2d.setColor(color.get().toColor());
         g2d.setStroke(new BasicStroke(size.get()));
+        //g2d.draw(area.shrink(1, RenderAreaEdge.BOTTOM)); // renders the border
 
         state.ticks.get(AxisType.VERTICAL).forEach(tick -> {
             g2d.drawLine(

@@ -2,10 +2,10 @@ package cz.visitlab.visualization.gui;
 
 import java.awt.Insets;
 import java.awt.geom.Rectangle2D;
-import org.jfree.ui.RectangleEdge;
 
 /**
- * The shape defining the render area.
+ * The shape defining the render area. The {@link RenderArea} is based on the {@link Rectangle2D} but the coordinates
+ * rectangle coordinates are considered to be the indices of individual pixels.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -16,6 +16,9 @@ public class RenderArea extends Rectangle2D.Double {
 //==============================================================================
     /**
      * Constructs a new {@link RenderArea} at 0,0 with specified width and height.
+     *
+     * @param width  the area width
+     * @param height the area height
      */
     public RenderArea(double width, double height) {
         this(0, 0, width, height);
@@ -32,6 +35,11 @@ public class RenderArea extends Rectangle2D.Double {
 
     /**
      * Constructs a new {@link RenderArea} from specified coordinates.
+     *
+     * @param x      the X coordinate of the upper-left corner of the area
+     * @param y      the Y coordinate of the upper-left corner of the area
+     * @param width  the area width
+     * @param height the area height
      */
     public RenderArea(double x, double y, double width, double height) {
         super(x, y, width, height);
@@ -62,35 +70,66 @@ public class RenderArea extends Rectangle2D.Double {
         }
     }
 
-    //==============================================================================
-    // Methods
-    //==============================================================================
+//==============================================================================
+// Rectangle2D
+//==============================================================================
     /**
-     * Returns the X coordinate of the upper-left corner of the render area rounded to the nearest integer.
+     * Returns the largest X coordinate within the area. This is equivalent to {@code x + widtht - 1}.
+     *
+     * @return the largest X coordinate within the area
      */
-    public int getXInt() {
-        return (int) Math.round(x);
+    @Override
+    public double getMaxY() {
+        return super.getMaxY() - 1;
     }
 
-    /*
+    /**
+     * Returns the largest Y coordinate within the area. This is equivalent to {@code y + height - 1}.
+     *
+     * @return the largest Y coordinate within the area
+     */
+    @Override
+    public double getMaxX() {
+        return super.getMaxX() - 1;
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
+    /**
+     * Returns the X coordinate of the upper-left corner of the render area rounded to the nearest integer.
+     *
+     * @return the X coordinate rounded to the nearest integer
+     */
+    public int getXInt() {
+        return (int) Math.round(getX());
+    }
+
+    /**
      * Returns the Y coordinate of the upper-left corner of the render area rounded to the nearest integer.
+     *
+     * @return the Y coordinate rounded to the nearest integer
      */
     public int getYInt() {
-        return (int) Math.round(y);
+        return (int) Math.round(getY());
     }
 
     /**
      * Returns the height of the render area rounded to the nearest integer.
+     *
+     * @return the width rounded to the nearest integer
      */
     public int getWidthInt() {
-        return (int) Math.round(width);
+        return (int) Math.round(getWidth());
     }
 
     /**
      * Returns the width of the render area rounded to the nearest integer.
+     *
+     * @return the height rounded to the nearest integer
      */
     public int getHeightInt() {
-        return (int) Math.round(height);
+        return (int) Math.round(getHeight());
     }
 
     /**
@@ -158,7 +197,7 @@ public class RenderArea extends Rectangle2D.Double {
     public RenderArea shrink(double space, RenderAreaEdge edge) {
         switch (edge) {
             case TOP:
-                setFrame(getMinX() + space, getMinY(), getWidth(), getHeight() - space);
+                setFrame(getMinX(), getMinY() + space, getWidth(), getHeight() - space);
                 break;
             case BOTTOM:
                 setFrame(getMinX(), getMinY(), getWidth(), getHeight() - space);
@@ -203,6 +242,17 @@ public class RenderArea extends Rectangle2D.Double {
                 this.width + insets.left + insets.right,
                 this.height + insets.top + insets.bottom);
         return this;
+    }
+
+    /**
+     * Ensures that the area has a minimum width and height specified by another area.
+     *
+     * @param otherArea the other area
+     *
+     * @return this area allowing method chaining
+     */
+    public RenderArea ensureAtLeast(RenderArea otherArea) {
+        return ensureAtLeast(otherArea.width, otherArea.height);
     }
 
     /**

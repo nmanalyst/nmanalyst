@@ -4,6 +4,10 @@ import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderAreaEdge;
+import cz.visitlab.visualization.gui.RenderState;
+import cz.visitlab.visualization.gui.layout.IRenderHook;
+import cz.visitlab.visualization.renderer.IRenderer;
+import java.awt.Graphics2D;
 import lombok.NonNull;
 
 /**
@@ -40,7 +44,8 @@ public class ChartLayout extends DefaultCanvasLayout {
             RenderArea hookArea = new RenderArea(available, rangeRequired.width, RenderAreaEdge.LEFT);
             hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
             hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
-
+            hookArea.shrink(10, RenderAreaEdge.TOP);
+            
             return hookArea;
         });
 
@@ -52,6 +57,7 @@ public class ChartLayout extends DefaultCanvasLayout {
             RenderArea hookArea = new RenderArea(available, domainRequired.height, RenderAreaEdge.BOTTOM);
             hookArea.shrink(rangeRequired.width, RenderAreaEdge.LEFT);
             hookArea.ensureAtLeast(domainRequired.width, domainRequired.height);
+            hookArea.shrink(10, RenderAreaEdge.RIGHT);
 
             return hookArea;
         });
@@ -71,8 +77,60 @@ public class ChartLayout extends DefaultCanvasLayout {
                     domainArea.width,
                     rangeArea.height
             );
+            
             return hookArea;
         });
+    }
+
+//==============================================================================
+// DefaultCanvasLayout
+//==============================================================================
+    /**
+     * Returns a minimum area that is required by all renderers registered at a specific render hook.
+     *
+     * @param hook  the hook for which the minimum required area is requested
+     * @param g2d   the graphics device used to paint on the canvas
+     * @param state the information about the current state of the canvas
+     *
+     * @return the minimum required area
+     */
+    protected RenderArea getMinimumHookArea(@NonNull IRenderHook hook, @NonNull Graphics2D g2d, @NonNull RenderState state) {
+        // Custom implementation for RANGE_AXIS_AREA hook.
+        if (hook == RenderHook.RANGE_AXIS_AREA && renderers.containsKey(hook)) {
+            RenderArea area = new RenderArea(0, 0);
+            for (IRenderer renderer : getReadyRenderers(hook)) {
+                RenderArea required = renderer.getMinimumRequiredArea(g2d, state);
+                area.ensureAtLeast(required.width + area.width, required.height);
+            }
+            return area;
+        } else {
+            return super.getMinimumHookArea(hook, g2d, state);
+        }
+    }
+
+    @Override
+    protected RenderArea getRendererArea(IRenderer renderer, IRenderHook hook, Graphics2D g2d, RenderArea area, RenderState state) {
+        // Custom implementation for RANGE_AXIS_AREA hook.
+        if (hook == RenderHook.RANGE_AXIS_AREA && renderers.containsKey(hook)) {
+            RenderArea hookArea = getHookArea(hook, g2d, area, state);
+            RenderArea minimumArea = renderer.getMinimumRequiredArea(g2d, state);
+
+            // TODO: this is O(n2) algorithm
+            double shift = 0;
+            for (IRenderer other : getReadyRenderers(hook)) {
+                if (renderer != other) {
+                    shift += getRendererArea(other, hook, g2d, area, state).width + 1;
+                } else {
+                    break;
+                }
+            }
+
+            double width = hookArea.width / renderers.size(); // first assume equidistant splitting 
+            return new RenderArea(shift, hookArea.y, width, hookArea.height).ensureAtLeast(minimumArea);
+        } else {
+            return super.getRendererArea(renderer, hook, g2d, area, state);
+        }
+
     }
 
 }

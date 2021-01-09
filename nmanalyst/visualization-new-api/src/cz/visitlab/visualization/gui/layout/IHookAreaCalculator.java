@@ -11,13 +11,13 @@ import java.awt.Graphics2D;
  * This is a functional interface whose functional method is {@link #calculate}.
  */
 @FunctionalInterface
-public interface IAreaCalculator {
+public interface IHookAreaCalculator {
 
     /**
      * Calculates a render area from the given arguments.
      *
      * @param g2d   the graphics device used to paint on the canvas
-     * @param area  the available area for the painting
+     * @param area  the overall area available for the painting (i.e., area for all hooks)
      * @param state the information about the current state of the canvas
      *
      * @return the calculated area

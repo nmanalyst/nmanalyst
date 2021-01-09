@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.properties;
 
+import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.color.IColorScale;
 import cz.visitlab.visualization.data.IDataContainer;
@@ -17,6 +18,10 @@ public abstract class Property /*implements Comparable<Property>*/ {
 //==============================================================================
 // Variables
 //==============================================================================
+    /**
+     * The default property color.
+     */
+    protected Color defaultColor;
     /**
      * The color scale for this property.
      */
@@ -37,20 +42,21 @@ public abstract class Property /*implements Comparable<Property>*/ {
      * Constructs a new {@link Property} with a specified color scale, name, and axis scale.
      *
      * @param colorScale the color scale that will be used for this property
-     * @param name       the human-readable name of the property
+     * @param name       the human-readable name of the property (can be {@code null})
      * @param axisScale  the axis scale that will be used for property values
      */
     public Property(@NonNull IColorScale colorScale, String name, @NonNull AxisScale axisScale) {
         this.colorScale = colorScale;
         this.name = name;
         this.scale = axisScale;
+        this.defaultColor = Color.randomPastel();
     }
 
 //==============================================================================
-// Methods
+// Getters & Setters
 //==============================================================================
     /**
-     * Returns a name of this property.
+     * Returns the name of this property.
      *
      * @return the property name
      */
@@ -62,16 +68,16 @@ public abstract class Property /*implements Comparable<Property>*/ {
     }
 
     /**
-     * Returns an identifier which was used to register this property with {@link PropertyController}.
+     * Returns the identifier which was used to register this property with {@link PropertyController}.
      *
-     * @return the used identifier
+     * @return the property identifier
      */
     public IPropertyID getIdentifier() {
         return PropertyController.getDefault().getIdentifier(this);
     }
 
     /**
-     * Returns a color scale associated with this property.
+     * Returns the color scale associated with this property.
      *
      * @return the color scale
      */
@@ -80,9 +86,18 @@ public abstract class Property /*implements Comparable<Property>*/ {
     }
 
     /**
-     * Returns a current axis scale that should be used for property values.
+     * Returns the default color for this property.
      *
-     * @return the current axis scale
+     * @return the default color
+     */
+    public Color getDefaultColor() {
+        return defaultColor;
+    }
+
+    /**
+     * Returns the axis scale that should be used for property values.
+     *
+     * @return the axis scale
      */
     public AxisScale getAxisScale() {
         return scale;
@@ -92,14 +107,14 @@ public abstract class Property /*implements Comparable<Property>*/ {
 // Abstract Methods
 //==============================================================================
     /**
-     * Returns a default value for the property.
+     * Returns the default value for the property.
      *
      * @return the default value
      */
     public abstract PropertyValue getDefaultValue();
 
     /**
-     * Returns an axis containing information about property values aggregated over data items stored in a specified
+     * Returns the axis containing information about property values aggregated over data items stored in a specified
      * container.
      *
      * @param container the data container storing the data items

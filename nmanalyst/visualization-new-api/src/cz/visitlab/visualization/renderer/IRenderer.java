@@ -42,11 +42,11 @@ public interface IRenderer extends ICanvasPainter {
     public boolean isReady();
 
     /**
-     * This method is invoked when the renderer is being disposed. The main purpose of this method is to clear all possible
-     * memory links. 
+     * This method is invoked when the renderer is being disposed / unregistered. The main purpose of this method is to
+     * clear all possible memory links.
      */
     public void dispose();
-    
+
     /**
      * Calculates required insets for the renderer.
      *

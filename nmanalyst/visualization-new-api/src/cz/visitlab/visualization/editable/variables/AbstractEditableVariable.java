@@ -24,7 +24,7 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
     /**
      * The human readable name of this value.
      */
-    protected final String name;
+    protected String name;
     /**
      * The set of linked variables that will be updated (to the same value) when this variable is changed.
      */
@@ -85,13 +85,19 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
 
     /**
      * {@inheritDoc}
+     * <p>
+     * Note that when the link is established the variables will be immediately synchronized (using the value from this
+     * variable).
      */
     @Override
     public void link(IEditableVariable<T> variable) {
         if (!linked.contains(variable)) { // to break the infinite loop
             linked.add(variable);
+
+            // we manually synchronize the values and linek them
+            // we can avoid calling {@link synchronize} as only the other variable could be potentially out of sync
+            variable.set(value);
             variable.link(this);
-            synchronize();
         }
     }
 
@@ -120,13 +126,19 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
 // Getters & Setters
 //==============================================================================    
     /**
-     * Returns a human readable name of this variable.
-     *
-     * @return the variable name
+     * {@inheritDoc}
      */
     @Override
     public String getName() {
         return name;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void setName(String name) {
+        this.name = name;
     }
 
 }

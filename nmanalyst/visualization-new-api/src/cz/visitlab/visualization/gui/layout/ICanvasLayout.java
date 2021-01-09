@@ -32,6 +32,13 @@ public interface ICanvasLayout extends IRendererManager, ICanvasPainter {
     public List<IRenderer> getRenderers();
 
     /**
+     * Returns all registered renderers that are currently ready to render.
+     *
+     * @return the registered renderers that are currently ready to render
+     */
+    public List<IRenderer> getReadyRenderers();
+
+    /**
      * Returns renderers registered at a specific hook.
      *
      * @param hook the hook for which the renderers are requested
@@ -39,6 +46,25 @@ public interface ICanvasLayout extends IRendererManager, ICanvasPainter {
      * @return the registered renderers
      */
     public List<IRenderer> getRenderers(IRenderHook hook);
+
+    /**
+     * Returns renderers registered at a specific hook that are currently ready to render.
+     *
+     * @param hook the hook for which the renderers are requested
+     *
+     * @return the registered renderers that are currently ready to render
+     */
+    public List<IRenderer> getReadyRenderers(IRenderHook hook);
+
+    /**
+     * Returns renderers that extend a specific class.
+     *
+     * @param <T>   the type of requested renderers
+     * @param clazz the class that the renderer has to extend
+     *
+     * @return the registered renderers
+     */
+    public <T> List<T> getRenderers(Class<? extends T> clazz);
 
     /**
      * Returns renderers that are registered at a specific hook and extend a specific class.
@@ -50,16 +76,6 @@ public interface ICanvasLayout extends IRendererManager, ICanvasPainter {
      * @return the registered renderers
      */
     public <T> List<T> getRenderers(IRenderHook hook, Class<? extends T> clazz);
-
-    /**
-     * Returns renderers that extend a specific class.
-     *
-     * @param <T>   the type of requested renderers
-     * @param clazz the class that the renderer has to extend
-     *
-     * @return the registered renderers
-     */
-    public <T> List<T> getRenderers(Class<? extends T> clazz);
 
     /**
      * Determines the size of the area for rendering based on the size of the canvas and requested insets.

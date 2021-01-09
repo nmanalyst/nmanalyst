@@ -14,8 +14,6 @@ import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
-import java.util.HashMap;
-import java.util.HashSet;
 
 /**
  * A version of {@link CanvasPanel} that that considers data items to be (X,Y) tuples.
@@ -81,7 +79,6 @@ public class ChartPanel extends CanvasPanel {
         registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
 
         //addChartRenderers(SpecialPropertyID.NONE, SpecialPropertyID.NONE);
-
         //registerRenderer(new BarRenderer(view), RenderHook.DATA_AREA);
         registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA); // cursor renderer should be the last one
 
@@ -92,17 +89,25 @@ public class ChartPanel extends CanvasPanel {
 //==============================================================================
 // Methods
 //==============================================================================
-    public void addChartRenderers(IPropertyID domain, IPropertyID range, IPropertyID colorBy) {
-
-        XYDataHandler handler = new XYDataHandler(source);
-        
+    /**
+     * Adds a new set of renderers for specified properties.
+     *
+     * @param domain
+     * @param range
+     * @param colorBy
+     * @param series
+     */
+    public void addChartRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
         // Data Renderer
-        XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(handler);
-        xyRenderer.setDomainProperty(domain);
-        //xyRenderer.setRangeProperty(range);
+        //XYDataHandler handler = new XYDataHandler(source);
+        //XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(view);
+        XYRenderer xyRenderer = new XYRenderer(view);
+        xyRenderer.getEditableDomainProperty().set(domain);
+        xyRenderer.getEditableRangeProperty().set(range);
+        xyRenderer.getEditableColorByProperty().set(colorBy);
+        xyRenderer.getEditableSeriesProperty().set(series);
         registerRenderer(xyRenderer, RenderHook.DATA_AREA);
-        xyRenderer.setColorBytProperty(colorBy);
-
+        
         // Domain Axis
         AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
         registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
@@ -113,7 +118,13 @@ public class ChartPanel extends CanvasPanel {
 
         // Links Renderers
         domainAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
-        rangeAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
+       //domainAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
+        //domainAxisRender.getEditableColor().link(xyRenderer.getEditableColor()); // we should not link the domain axis
+        
+        rangeAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
+       // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
+        rangeAxisRender.getEditableColor().link(xyRenderer.getEditableColor());
+        rangeAxisRender.getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
     }
 
 //==============================================================================
