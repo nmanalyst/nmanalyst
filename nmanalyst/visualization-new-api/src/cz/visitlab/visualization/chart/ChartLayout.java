@@ -45,7 +45,7 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
             hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
             hookArea.shrink(10, RenderAreaEdge.TOP);
-            
+
             return hookArea;
         });
 
@@ -77,7 +77,7 @@ public class ChartLayout extends DefaultCanvasLayout {
                     domainArea.width,
                     rangeArea.height
             );
-            
+
             return hookArea;
         });
     }
@@ -86,21 +86,23 @@ public class ChartLayout extends DefaultCanvasLayout {
 // DefaultCanvasLayout
 //==============================================================================
     /**
-     * Returns a minimum area that is required by all renderers registered at a specific render hook.
-     *
-     * @param hook  the hook for which the minimum required area is requested
-     * @param g2d   the graphics device used to paint on the canvas
-     * @param state the information about the current state of the canvas
-     *
-     * @return the minimum required area
+     * {@inheritDoc}
+     * <p>
+     * For {@link ChartLayout} the method assumes all axis renderers to be placed next to each other.
      */
+    @Override
     protected RenderArea getMinimumHookArea(@NonNull IRenderHook hook, @NonNull Graphics2D g2d, @NonNull RenderState state) {
-        // Custom implementation for RANGE_AXIS_AREA hook.
-        if (hook == RenderHook.RANGE_AXIS_AREA && renderers.containsKey(hook)) {
+        // Custom implementation for DOMAIN_AXIS_AREA and RANGE_AXIS_AREA hooks.
+        if ((hook == RenderHook.DOMAIN_AXIS_AREA || hook == RenderHook.RANGE_AXIS_AREA) && renderers.containsKey(hook)) {
             RenderArea area = new RenderArea(0, 0);
             for (IRenderer renderer : getReadyRenderers(hook)) {
                 RenderArea required = renderer.getMinimumRequiredArea(g2d, state);
-                area.ensureAtLeast(required.width + area.width, required.height);
+                if (hook == RenderHook.DOMAIN_AXIS_AREA) {
+                    area.ensureAtLeast(required.width, required.height + area.height);
+                } else {
+                    area.ensureAtLeast(required.width + area.width, required.height);
+                }
+
             }
             return area;
         } else {
@@ -108,29 +110,40 @@ public class ChartLayout extends DefaultCanvasLayout {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * For {@link ChartLayout} the method assumes all axis renderers to be placed next to each other.
+     */
     @Override
     protected RenderArea getRendererArea(IRenderer renderer, IRenderHook hook, Graphics2D g2d, RenderArea area, RenderState state) {
-        // Custom implementation for RANGE_AXIS_AREA hook.
-        if (hook == RenderHook.RANGE_AXIS_AREA && renderers.containsKey(hook)) {
-            RenderArea hookArea = getHookArea(hook, g2d, area, state);
-            RenderArea minimumArea = renderer.getMinimumRequiredArea(g2d, state);
-
+        // Custom implementation for DOMAIN_AXIS_AREA and RANGE_AXIS_AREA hooks.
+        if ((hook == RenderHook.DOMAIN_AXIS_AREA || hook == RenderHook.RANGE_AXIS_AREA) && renderers.containsKey(hook)) {
             // TODO: this is O(n2) algorithm
             double shift = 0;
             for (IRenderer other : getReadyRenderers(hook)) {
                 if (renderer != other) {
-                    shift += getRendererArea(other, hook, g2d, area, state).width + 1;
+                    if (hook == RenderHook.DOMAIN_AXIS_AREA) {
+                        shift += getRendererArea(other, hook, g2d, area, state).height;
+                    } else {
+                        shift += getRendererArea(other, hook, g2d, area, state).width;
+                    }
                 } else {
                     break;
                 }
             }
 
-            double width = hookArea.width / renderers.size(); // first assume equidistant splitting 
-            return new RenderArea(shift, hookArea.y, width, hookArea.height).ensureAtLeast(minimumArea);
+            RenderArea hookArea = getHookArea(hook, g2d, area, state);
+            RenderArea minimumArea = renderer.getMinimumRequiredArea(g2d, state);
+            if (hook == RenderHook.DOMAIN_AXIS_AREA) {
+                double height = hookArea.height / renderers.size(); // first assume equidistant splitting 
+                return new RenderArea(hookArea.x, hookArea.y + shift, hookArea.width, height).ensureAtLeast(minimumArea);
+            } else {
+                double width = hookArea.width / renderers.size(); // first assume equidistant splitting 
+                return new RenderArea(hookArea.x + shift, hookArea.y, width, hookArea.height).ensureAtLeast(minimumArea);
+            }
         } else {
             return super.getRendererArea(renderer, hook, g2d, area, state);
         }
-
     }
-
 }
