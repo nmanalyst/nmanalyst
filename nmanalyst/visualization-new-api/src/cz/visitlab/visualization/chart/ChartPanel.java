@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.chart;
 
+import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
@@ -14,6 +15,9 @@ import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 
 /**
  * A version of {@link CanvasPanel} that that considers data items to be (X,Y) tuples.
@@ -28,7 +32,15 @@ public class ChartPanel extends CanvasPanel {
     /**
      * The default data view used for the data renderers.
      */
-    IDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
+    protected IDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
+    /**
+     * The range axes renderers by property.
+     */
+    protected Map<IPropertyID, AxisRenderer> rangeRenderers = new HashMap<>();
+    /**
+     * The domain axes renderers by property.
+     */
+    protected Map<IPropertyID, AxisRenderer> domainRenderers = new HashMap<>();
 
 //==============================================================================
 // Constructors
@@ -107,24 +119,31 @@ public class ChartPanel extends CanvasPanel {
         xyRenderer.getEditableColorByProperty().set(colorBy);
         xyRenderer.getEditableSeriesProperty().set(series);
         registerRenderer(xyRenderer, RenderHook.DATA_AREA);
-        
+                
+
         // Domain Axis
-        AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
-        registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
+        if (!domainRenderers.containsKey(domain)) {
+            AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
+            registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
+            domainRenderers.put(domain, domainAxisRender);
+        }
 
         // Range Axis
-        AxisRenderer rangeAxisRender = new AxisRenderer(view, range, AxisType.VERTICAL);
-        registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
+        if (!rangeRenderers.containsKey(range)) {
+            AxisRenderer rangeAxisRender = new AxisRenderer(view, range, AxisType.VERTICAL);
+            registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
+            rangeRenderers.put(range, rangeAxisRender);
+        }
 
         // Links Renderers
-        domainAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
-       //domainAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
+        domainRenderers.get(domain).getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
+        //domainAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
         //domainAxisRender.getEditableColor().link(xyRenderer.getEditableColor()); // we should not link the domain axis
-        
-        rangeAxisRender.getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
-       // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
-        rangeAxisRender.getEditableColor().link(xyRenderer.getEditableColor());
-        rangeAxisRender.getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
+
+        rangeRenderers.get(range).getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
+        // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
+        rangeRenderers.get(range).getEditableColor().link(xyRenderer.getEditableColor());
+        rangeRenderers.get(range).getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
     }
 
 //==============================================================================

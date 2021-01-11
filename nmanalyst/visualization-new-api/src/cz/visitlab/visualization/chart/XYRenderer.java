@@ -153,6 +153,11 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
 //==============================================================================
 // IEditableVariableEventListener
 //==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the name of the renderer will be to changed to reflect the domain and range property changes.
+     */
     @Override
     public void onVariableValueChanged(IEditableVariable<?> variable) {
         super.onVariableValueChanged(variable);

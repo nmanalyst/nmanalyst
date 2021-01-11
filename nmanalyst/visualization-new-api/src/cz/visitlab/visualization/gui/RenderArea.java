@@ -58,13 +58,13 @@ public class RenderArea extends Rectangle2D.Double {
                 setFrame(other.getMinX(), other.getMinY(), other.getWidth(), size);
                 break;
             case BOTTOM:
-                setFrame(other.getMinX(), other.getMaxY() - size, other.getWidth(), size);
+                setFrame(other.getMinX(), other.getHeight() - size, other.getWidth(), size);
                 break;
             case LEFT:
                 setFrame(other.getMinX(), other.getMinY(), size, other.getHeight());
                 break;
             case RIGHT:
-                setFrame(other.getMaxX() - size, other.getMinY(), size, other.getHeight());
+                setFrame(other.getWidth() - size, other.getMinY(), size, other.getHeight());
                 break;
 
         }

@@ -1,6 +1,7 @@
 package cz.visitlab.visualization.gui;
 
 import com.caversoft.color.Color;
+import com.caversoft.log.Log;
 import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
@@ -790,14 +791,16 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
                 break;
             }
         }
+        repaint();
 
         // Updates tooltip.
         if (cursor.mark != null) {
             setToolTipText(cursor.mark.getDataItem().getToolTipText());
+            Log.get(CanvasPanel.class).warn(cursor.mark.getDataItem().getToolTipText());
         } else {
             setToolTipText(null);
+            Log.get(CanvasPanel.class).warn("null");
         }
-        repaint();
     }
 
 //==============================================================================

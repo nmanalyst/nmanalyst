@@ -40,6 +40,6 @@ public class BackgroundRenderer extends AbstractRenderer {
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         g2d.setPaint(color.get().toColor());
-        g2d.fill(area);
+        //g2d.fill(area);
     }
 }

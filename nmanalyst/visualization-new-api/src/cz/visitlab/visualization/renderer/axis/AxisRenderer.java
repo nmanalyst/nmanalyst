@@ -108,9 +108,8 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      */
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
-       // g2d.setColor(Color.white);
-       // g2d.fill(area);
-
+        g2d.setColor(Color.white);
+        g2d.fill(area);
         if (!view.isEmpty()) {
             Axis axis = view.getAxis(property.get(), false);
             // Draws the axis line.

@@ -1,13 +1,10 @@
 package cz.visitlab.visualization.chart;
 
-import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
-import cz.visitlab.visualization.editable.variables.EditableColor;
 import cz.visitlab.visualization.editable.variables.EditableInteger;
 import cz.visitlab.visualization.gui.Cursor;
-import cz.visitlab.visualization.gui.RenderAreaEdge;
 import cz.visitlab.visualization.renderer.AbstractRenderer;
 import java.awt.BasicStroke;
 import java.awt.Graphics2D;

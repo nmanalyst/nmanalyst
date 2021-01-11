@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.chart;
 
+import com.caversoft.color.Color;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
 import cz.visitlab.visualization.gui.RenderArea;
@@ -36,19 +37,6 @@ public class ChartLayout extends DefaultCanvasLayout {
     public ChartLayout(@NonNull String name) {
         super(name);
 
-        // Defines the RANGE_AXIS_AREA hook.
-        registerHook(RenderHook.RANGE_AXIS_AREA, (g2d, available, state) -> {
-            RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);
-            RenderArea domainRequired = getMinimumHookArea(RenderHook.DOMAIN_AXIS_AREA, g2d, state);
-
-            RenderArea hookArea = new RenderArea(available, rangeRequired.width, RenderAreaEdge.LEFT);
-            hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
-            hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
-            hookArea.shrink(10, RenderAreaEdge.TOP);
-
-            return hookArea;
-        });
-
         // Defines the DOMAIN_AXIS_AREA hook.
         registerHook(RenderHook.DOMAIN_AXIS_AREA, (g2d, available, state) -> {
             RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);
@@ -58,7 +46,20 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.shrink(rangeRequired.width, RenderAreaEdge.LEFT);
             hookArea.ensureAtLeast(domainRequired.width, domainRequired.height);
             hookArea.shrink(10, RenderAreaEdge.RIGHT);
+            
+            return hookArea;
+        });
 
+        // Defines the RANGE_AXIS_AREA hook.
+        registerHook(RenderHook.RANGE_AXIS_AREA, (g2d, available, state) -> {
+            RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);
+            RenderArea domainRequired = getMinimumHookArea(RenderHook.DOMAIN_AXIS_AREA, g2d, state);
+
+            RenderArea hookArea = new RenderArea(available, rangeRequired.width, RenderAreaEdge.LEFT);
+            hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
+            hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
+            hookArea.shrink(10, RenderAreaEdge.TOP);
+            
             return hookArea;
         });
 
@@ -102,7 +103,6 @@ public class ChartLayout extends DefaultCanvasLayout {
                 } else {
                     area.ensureAtLeast(required.width + area.width, required.height);
                 }
-
             }
             return area;
         } else {
