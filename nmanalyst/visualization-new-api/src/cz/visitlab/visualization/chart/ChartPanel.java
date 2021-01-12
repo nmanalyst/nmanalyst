@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.chart;
 
-import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
@@ -16,7 +15,6 @@ import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 
 /**

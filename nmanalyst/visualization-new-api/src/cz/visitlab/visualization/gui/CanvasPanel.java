@@ -787,19 +787,19 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
         cursor.mark = null;
         for (AbstractVisualMark mark : state.marks) {
             if (mark.contains(event.getX(), event.getY())) {
-                cursor.mark = mark;
+                if (mark != cursor.mark) {
+                    cursor.mark = mark;
+                    repaint();
+                }
                 break;
             }
         }
-        repaint();
 
         // Updates tooltip.
         if (cursor.mark != null) {
             setToolTipText(cursor.mark.getDataItem().getToolTipText());
-            Log.get(CanvasPanel.class).warn(cursor.mark.getDataItem().getToolTipText());
         } else {
             setToolTipText(null);
-            Log.get(CanvasPanel.class).warn("null");
         }
     }
 

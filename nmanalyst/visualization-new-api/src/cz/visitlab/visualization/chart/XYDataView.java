@@ -46,10 +46,10 @@ public class XYDataView extends XDataView<IDataItem> implements IEditableVariabl
         this.range.set(range);
         this.requiredPropertyFilter.addProperty(range);
 
-        // Registers listenres to update this view when the variable is modified.
+        // Registers listeners to update this view when the variable is modified.
         // TODO consider using expose API
         this.range.registerListener(this);
-        
+
         updateFromSource();
     }
 
