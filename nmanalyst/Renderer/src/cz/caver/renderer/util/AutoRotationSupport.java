@@ -62,7 +62,7 @@ public class AutoRotationSupport {
      * @param starter auto-rotation starter
      */
     public AutoRotationSupport(BiConsumer<AutoRotationManager, AxisAngle4f> starter) {
-        Assert.nonNull(starter, "starter");
+        Assert.nonNullArgument(starter, "starter");
         this.starter = starter;
     }
 
@@ -73,7 +73,7 @@ public class AutoRotationSupport {
      * @param rotation rotation
      */
     public void pushRotation(Matrix4f rotation) {
-        Assert.nonNull(rotation, "rotation");
+        Assert.nonNullArgument(rotation, "rotation");
 
         prevRotation.set(this.rotation);
         this.rotation.set(rotation);

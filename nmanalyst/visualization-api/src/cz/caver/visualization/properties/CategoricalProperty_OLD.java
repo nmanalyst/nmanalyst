@@ -68,7 +68,7 @@ public abstract class CategoricalProperty_OLD<T extends IDataItem_OLD> extends G
      */
     public CategoricalProperty_OLD(Map<String, Color> values, boolean cacheable) {
         super(cacheable);
-        this.values =  Assert.nonNull(values, "values");
+        this.values =  Assert.nonNullArgument(values, "values");
     }
 
     /**

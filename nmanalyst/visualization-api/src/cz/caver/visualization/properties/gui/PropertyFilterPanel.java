@@ -55,7 +55,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public PropertyFilterPanel(IDataset<? extends IDataItem_OLD> dataset, IPropertyID... properties) throws IllegalArgumentException {
-         Assert.nonNull(properties, "properties");
+         Assert.nonNullArgument(properties, "properties");
 
         List<GenericProperty> instances = new ArrayList<>();
         for (IPropertyID propertyID : properties) {
@@ -81,7 +81,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public PropertyFilterPanel(IDataset<? extends IDataItem_OLD> dataset, Collection<GenericProperty> properties) throws IllegalArgumentException {
-        init( Assert.nonNull(dataset, "dataset"),  Assert.nonNull(properties, "properties"));
+        init( Assert.nonNullArgument(dataset, "dataset"),  Assert.nonNullArgument(properties, "properties"));
     }
 
     /**
@@ -122,8 +122,8 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public final void addProperties(IDataset<? extends IDataItem_OLD> dataset, Collection<GenericProperty> properties) throws IllegalArgumentException {
-         Assert.nonNull(dataset, "dataset");
-         Assert.nonNull(properties, "properties");
+         Assert.nonNullArgument(dataset, "dataset");
+         Assert.nonNullArgument(properties, "properties");
         dataset.registerListener(this);
 
         properties.forEach((property) -> {
@@ -145,8 +145,8 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public final void addProperties(IDataset dataset, IPropertyID... properties) throws IllegalArgumentException {
-         Assert.nonNull(dataset, "dataset");
-         Assert.nonNull(properties, "properties");
+         Assert.nonNullArgument(dataset, "dataset");
+         Assert.nonNullArgument(properties, "properties");
         dataset.registerListener(this);
 
         for (IPropertyID propertyID : properties) {

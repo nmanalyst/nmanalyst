@@ -195,8 +195,8 @@ public abstract class AbstractVisController extends AbstractController implement
      * @throws IllegalArgumentException if {@code type} is {@code null}
      */
     public void exportDataset(File file, IDataType type) throws IllegalArgumentException {
-         Assert.nonNull(file, "file");
-         Assert.nonNull(type, "type");
+         Assert.nonNullArgument(file, "file");
+         Assert.nonNullArgument(type, "type");
 
         runAsyncTask("Exporting dataset.", new Runnable() {
             @Override
@@ -221,9 +221,9 @@ public abstract class AbstractVisController extends AbstractController implement
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public <T extends IDataItem_OLD> IDataset<T> importDataset(File file, IDataType type, IDataset<T> dataset) throws IllegalArgumentException {
-         Assert.nonNull(file, "file");
-         Assert.nonNull(type, "type");
-         Assert.nonNull(dataset, "dataset");
+         Assert.nonNullArgument(file, "file");
+         Assert.nonNullArgument(type, "type");
+         Assert.nonNullArgument(dataset, "dataset");
 
         runAsyncTask("Importing dataset.", () -> {
             dataset.importCSV(file);

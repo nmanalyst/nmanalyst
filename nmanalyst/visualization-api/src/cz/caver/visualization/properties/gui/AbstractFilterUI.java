@@ -40,8 +40,8 @@ public abstract class AbstractFilterUI<T extends GenericProperty> extends JPanel
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public AbstractFilterUI(final T property, Set<IDataset<? extends IDataItem_OLD>> datasets) throws IllegalArgumentException {
-        this.property =  Assert.nonNull(property, "properties");
-        this.datasets =  Assert.nonNull(datasets, "datasets");
+        this.property =  Assert.nonNullArgument(property, "properties");
+        this.datasets =  Assert.nonNullArgument(datasets, "datasets");
     }
 
     /**

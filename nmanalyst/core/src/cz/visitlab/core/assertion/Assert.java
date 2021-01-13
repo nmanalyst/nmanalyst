@@ -15,7 +15,8 @@ public class Assert {
 // NULL 
 //==============================================================================
     /**
-     * Checks a specified {@code object} reference and throws a {@link NullPointerException} if it is {@code null}.
+     * Checks a specified {@code object} reference and throws a {@link NullPointerException} if it is {@code null}. This
+     * method is specifically designed for testing method arguments.
      *
      * @param object the object reference to check for nullity
      * @param <T>    the type of the reference
@@ -23,18 +24,18 @@ public class Assert {
      * @return the tested {@code object}
      *
      * @throws NullPointerException if the {@code object} is {@code null}
-     *
      * @deprecated please use lombok.NonNull instead
      */
-    public static <T> T nonNull(T object) {
-        return Assert.nonNull(object, "");
+    public static <T> T nonNullArg(T object) {
+        return Assert.nonNullArgument(object, "");
     }
 
     /**
-     * Checks a specified {@code object} reference and throws a {@link NullPointerException} if it is {@code null}.
+     * Checks a specified {@code object} reference and throws a {@link NullPointerException} if it is {@code null}. This
+     * method is specifically designed for testing method arguments.
      * <p>
      * The thrown exception contains a customize message specifying the name (passed by the second parameter) of the
-     * object that was {@code null}.
+     * argument that was {@code null}.
      *
      * @param object the object reference to check for nullity
      * @param name   the name of the argument to use in the error message
@@ -46,7 +47,7 @@ public class Assert {
      *
      * @deprecated please use lombok.NonNull instead
      */
-    public static <T> T nonNull(T object, String name) {
+    public static <T> T nonNullArgument(T object, String name) {
         return Objects.requireNonNull(object, String.format("The argument %s is not allowed to be null.", name));
     }
 
@@ -92,7 +93,7 @@ public class Assert {
      * @throws IllegalArgumentException if {@code object} is {@code null}
      */
     public static String nonEmpty(String string, String name) {
-        Assert.nonNull(string); // cannot be null
+        Assert.nonNullArg(string); // cannot be null
         if (string.isEmpty()) {
             String message = name == null || name.isEmpty()
                     ? "The string is empty."
@@ -131,7 +132,7 @@ public class Assert {
      * @throws IllegalArgumentException if the collection is empty
      */
     public static <T extends Collection<?>> T nonEmpty(T collection, String name) {
-        Assert.nonNull(collection, name); // cannot be null
+        Assert.nonNullArgument(collection, name); // cannot be null
         if (collection.isEmpty()) {
             String message = name == null || name.isEmpty()
                     ? "The collection is empty."
@@ -157,7 +158,7 @@ public class Assert {
      * @throws IllegalArgumentException if the array is empty
      */
     public static <T> T[] nonEmpty(T[] array, String name) {
-        Assert.nonNull(array, name); // cannot be null
+        Assert.nonNullArgument(array, name); // cannot be null
         if (array.length == 0) {
 
             String message = name == null || name.isEmpty()

@@ -68,7 +68,7 @@ public abstract class AbstractRenderingStrategy extends ColorableRenderingStrate
      * @return the generated GLSL program
      */
     protected GLSLProgram generateShaders(GL2GL3 gl) {
-         Assert.nonNull(gl, "gl");
+         Assert.nonNullArgument(gl, "gl");
         return null;
     }
 

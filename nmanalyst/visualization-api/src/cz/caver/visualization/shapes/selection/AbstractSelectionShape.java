@@ -31,8 +31,8 @@ public abstract class AbstractSelectionShape<T extends Shape> {
      * @throws IllegalArgumentException if {@code endPoint} is {@code null}
      */
     public AbstractSelectionShape(Point2D startPoint, Point2D endPoint) throws IllegalArgumentException {
-        this.startPoint =  Assert.nonNull(startPoint, "startPoint");
-        this.endPoint =  Assert.nonNull(endPoint, "endPoint");
+        this.startPoint =  Assert.nonNullArgument(startPoint, "startPoint");
+        this.endPoint =  Assert.nonNullArgument(endPoint, "endPoint");
     }
 
     /**

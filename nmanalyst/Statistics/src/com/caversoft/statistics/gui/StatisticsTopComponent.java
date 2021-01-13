@@ -106,8 +106,8 @@ public final class StatisticsTopComponent extends TopComponent implements Tunnel
      * @param result
      */
     public TunnelStatisticsPanel addTunnelStatisticsPanel(Structure structure, TunnelResult result) {
-         Assert.nonNull(structure, "structure");
-         Assert.nonNull(result, "result");
+         Assert.nonNullArgument(structure, "structure");
+         Assert.nonNullArgument(result, "result");
         
         if (result.getTunnelCount() == 0) {
             return null;
@@ -128,8 +128,8 @@ public final class StatisticsTopComponent extends TopComponent implements Tunnel
     }
     
     public ResiduesStatisticsPanel addResiduesStatisticsPanel(Structure structure, TunnelResult result) {
-         Assert.nonNull(structure, "structure");
-         Assert.nonNull(result, "result");
+         Assert.nonNullArgument(structure, "structure");
+         Assert.nonNullArgument(result, "result");
         
         if (result.getTunnelCount() == 0) {
             return null;
@@ -153,8 +153,8 @@ public final class StatisticsTopComponent extends TopComponent implements Tunnel
     }
     
     public BottlenecksStatisticsPanel addBottlenecksStatisticsPanel(Structure structure, TunnelResult result) {
-         Assert.nonNull(structure, "structure");
-         Assert.nonNull(result, "result");
+         Assert.nonNullArgument(structure, "structure");
+         Assert.nonNullArgument(result, "result");
         
         if (result.getTunnelCount() == 0) {
             return null;

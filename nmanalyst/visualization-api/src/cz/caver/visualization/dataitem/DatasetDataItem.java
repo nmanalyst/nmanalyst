@@ -175,7 +175,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     @Override
     public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items, boolean removed) {
-         Assert.nonNull(items, "items");
+         Assert.nonNullArgument(items, "items");
         if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetModified(this, items, removed);
@@ -196,7 +196,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-         Assert.nonNull(items, "items");
+         Assert.nonNullArgument(items, "items");
         if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
@@ -217,7 +217,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-         Assert.nonNull(items, "items");
+         Assert.nonNullArgument(items, "items");
         if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsSelectionModified(this, items);

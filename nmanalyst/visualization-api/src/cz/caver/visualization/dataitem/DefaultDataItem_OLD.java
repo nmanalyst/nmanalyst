@@ -173,7 +173,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * @throws UnsupportedOperationException if (@code property) is not instance of either {@link QuantitativeProperty_OLD} or {@link CategoricalProperty_OLD}
      */
     private void checkConsistency(GenericProperty property) throws IllegalArgumentException, UnsupportedOperationException {
-         Assert.nonNull(property, "property");
+         Assert.nonNullArgument(property, "property");
 
         String message = "The data item (" + getClass().getSimpleName() + ") does not posses the specified property (" + property.getName() + ").";
         if (property instanceof QuantitativeProperty_OLD) {
@@ -270,7 +270,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public PropertyValue_OLD getPropertyValue(IPropertyID propertyID) throws IllegalArgumentException {
-         Assert.nonNull(propertyID, "propertyID");
+         Assert.nonNullArgument(propertyID, "propertyID");
         return getPropertyValue(PropertyController_OLD.getDefault().getProperty(propertyID));
     }
 
@@ -347,8 +347,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public Color getColor(IPropertyID propertyID, IDataset<? extends IDataItem_OLD> dataset) throws IllegalArgumentException {
-         Assert.nonNull(propertyID, "propertyID");
-         Assert.nonNull(dataset, "dataset");
+         Assert.nonNullArgument(propertyID, "propertyID");
+         Assert.nonNullArgument(dataset, "dataset");
 
         // Throws exception if the property ID is not registerd.
         GenericProperty property = PropertyController_OLD.getDefault().getDefault().getProperty(propertyID);
@@ -371,8 +371,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     @Deprecated
     @Override
     public Color getColor(GenericProperty property, IDataset<? extends IDataItem_OLD> dataset) throws IllegalArgumentException {
-         Assert.nonNull(property, "property");
-         Assert.nonNull(dataset, "dataset");
+         Assert.nonNullArgument(property, "property");
+         Assert.nonNullArgument(dataset, "dataset");
 
         return getColor(PropertyController_OLD.getDefault().getDefault().getIdentifier(property), dataset);
     }
@@ -385,8 +385,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public Color getColor(IPropertyID propertyID, Range range) throws IllegalArgumentException, UnsupportedOperationException {
-         Assert.nonNull(propertyID, "propertyID");
-         Assert.nonNull(range, "range");
+         Assert.nonNullArgument(propertyID, "propertyID");
+         Assert.nonNullArgument(range, "range");
 
         // Throws exception if the property ID is not registerd.
         GenericProperty property = PropertyController_OLD.getDefault().getDefault().getProperty(propertyID);
@@ -413,8 +413,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     @Deprecated
     @Override
     public Color getColor(GenericProperty property, Range range) throws IllegalArgumentException, UnsupportedOperationException {
-         Assert.nonNull(property, "property");
-         Assert.nonNull(range, "range");
+         Assert.nonNullArgument(property, "property");
+         Assert.nonNullArgument(range, "range");
 
         return getColor(PropertyController_OLD.getDefault().getDefault().getIdentifier(property), range);
 

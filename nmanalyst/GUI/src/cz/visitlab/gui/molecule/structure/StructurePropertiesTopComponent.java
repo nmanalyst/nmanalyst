@@ -1,20 +1,10 @@
 package cz.visitlab.gui.molecule.structure;
 
 import com.caversoft.color.Color;
-import com.caversoft.structure.Structure;
-import com.caversoft.structure.StructureElement;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
-import com.caversoft.structure.controller.StructureEvent;
-import com.caversoft.structure.controller.StructureListener;
-import com.caversoft.structure.controller.StructureModificationListener;
-import cz.visitlab.gui.AbstractTopComponent;
-import java.util.List;
-import org.netbeans.api.settings.ConvertAsProperties;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.windows.TopComponent;
-import org.openide.windows.WindowManager;
 
 /**
  * A window that displays molecule structure's properties.
@@ -69,8 +59,6 @@ public final class StructurePropertiesTopComponent extends StructureSensitiveTop
 //==============================================================================
     /**
      * Sets a new structure whose properties will be displayed.
-     *
-     * @param structure the new structure to be set (can be {@code null})
      */
     @Override
     protected void onStructureChanged() {

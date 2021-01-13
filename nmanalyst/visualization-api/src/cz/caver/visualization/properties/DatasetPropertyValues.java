@@ -69,7 +69,7 @@ public class DatasetPropertyValues {
      * @throws IllegalArgumentException if {@code property} is {@code null}
      */
     public DatasetPropertyValues(GenericProperty property) throws IllegalArgumentException {
-        this.property =  Assert.nonNull(property, "property");
+        this.property =  Assert.nonNullArgument(property, "property");
     }
 
     /**

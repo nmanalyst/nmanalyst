@@ -56,7 +56,7 @@ public class DefaultXYDataset<T extends IDataItem_OLD> extends DefaultDataset<T>
      */
     public DefaultXYDataset(QuantitativeProperty_OLD<IDataItem_OLD> domainProperty, Collection<T> data) throws IllegalArgumentException {
         super(data);
-        this.domainProperty =  Assert.nonNull(domainProperty, "domainProperty");
+        this.domainProperty =  Assert.nonNullArgument(domainProperty, "domainProperty");
 
         // if data collection is not empty we will create the lookup table
         if (!data.isEmpty()) {

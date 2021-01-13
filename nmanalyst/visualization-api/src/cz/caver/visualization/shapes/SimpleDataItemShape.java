@@ -47,9 +47,9 @@ public abstract class SimpleDataItemShape<T extends Shape> extends AbstractDataI
      * @throws IllegalArgumentException if {@code paint} is {@code null}
      */
     public SimpleDataItemShape(IDataItem_OLD dataItem, T shape, Paint paint, boolean displayToolTip) throws IllegalArgumentException {
-        super( Assert.nonNull(dataItem, "dataItem"), shape.getBounds2D(), displayToolTip);
-        this.shape =  Assert.nonNull(shape, "shape");
-        this.paint =  Assert.nonNull(paint, "paint");
+        super( Assert.nonNullArgument(dataItem, "dataItem"), shape.getBounds2D(), displayToolTip);
+        this.shape =  Assert.nonNullArgument(shape, "shape");
+        this.paint =  Assert.nonNullArgument(paint, "paint");
     }
 
     /**
@@ -114,7 +114,7 @@ public abstract class SimpleDataItemShape<T extends Shape> extends AbstractDataI
      */
     @Override
     public boolean intersects(AbstractSelectionShape selectionShape) throws IllegalArgumentException {
-         Assert.nonNull(selectionShape, "selectionShape");
+         Assert.nonNullArgument(selectionShape, "selectionShape");
 
         if (selectionShape instanceof RectangularSelectionShape) {
             RectangularSelectionShape rectangularSelectionShape = (RectangularSelectionShape) selectionShape;

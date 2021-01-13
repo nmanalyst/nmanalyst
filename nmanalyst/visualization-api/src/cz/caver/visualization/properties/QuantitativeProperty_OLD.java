@@ -55,9 +55,9 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color upperBoundColor) {
         this(
-                 Assert.nonNull(lowerBoundColor, "lowerBoundColor"),
+                 Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"),
                 null,
-                 Assert.nonNull(upperBoundColor, "upperBoundColor"),
+                 Assert.nonNullArgument(upperBoundColor, "upperBoundColor"),
                 false
         );
     }
@@ -76,9 +76,9 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color upperBoundColor, boolean cacheable) {
         this(
-                 Assert.nonNull(lowerBoundColor, "lowerBoundColor"),
+                 Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"),
                 null,
-                 Assert.nonNull(upperBoundColor, "upperBoundColor"),
+                 Assert.nonNullArgument(upperBoundColor, "upperBoundColor"),
                 cacheable
         );
     }
@@ -96,9 +96,9 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color neutralColor, Color upperBoundColor) {
         this(
-                 Assert.nonNull(lowerBoundColor, "lowerBoundColor"),
-                 Assert.nonNull(neutralColor, "neutralColor"),
-                 Assert.nonNull(upperBoundColor, "upperBoundColor"),
+                 Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"),
+                 Assert.nonNullArgument(neutralColor, "neutralColor"),
+                 Assert.nonNullArgument(upperBoundColor, "upperBoundColor"),
                 false);
     }
 
@@ -117,7 +117,7 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color neutralColor, Color upperBoundColor, boolean cacheable) {
         super(cacheable);
-        this.baseColorScale = new ColorScale(0f, 1f,  Assert.nonNull(lowerBoundColor, "lowerBoundColor"), neutralColor,  Assert.nonNull(upperBoundColor, "upperBoundColor"));
+        this.baseColorScale = new ColorScale(0f, 1f,  Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"), neutralColor,  Assert.nonNullArgument(upperBoundColor, "upperBoundColor"));
     }
 
     /**
@@ -133,10 +133,10 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
     @Deprecated
     public void drawLegend(Graphics2D g2d, RectangleEdge direction, Rectangle2D area, IDataset<? extends IDataItem_OLD> dataset) {
 
-         Assert.nonNull(g2d, "g2d");
-         Assert.nonNull(direction, "direction");
-         Assert.nonNull(area, "area");
-         Assert.nonNull(dataset, "dataset");
+         Assert.nonNullArgument(g2d, "g2d");
+         Assert.nonNullArgument(direction, "direction");
+         Assert.nonNullArgument(area, "area");
+         Assert.nonNullArgument(dataset, "dataset");
 
         Range range = dataset.getPropertyValuesRange(this, true);
         drawLegend(g2d, direction, area, range);
@@ -158,10 +158,10 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     @Deprecated
     public void drawLegend(Graphics2D g2d, RectangleEdge direction, Rectangle2D area, Range range) {
-         Assert.nonNull(g2d, "g2d");
-         Assert.nonNull(direction, "direction");
-         Assert.nonNull(area, "area");
-         Assert.nonNull(range, "range");
+         Assert.nonNullArgument(g2d, "g2d");
+         Assert.nonNullArgument(direction, "direction");
+         Assert.nonNullArgument(area, "area");
+         Assert.nonNullArgument(range, "range");
 
         DecimalFormat formater = new DecimalFormat();
         formater.setMaximumFractionDigits(1);

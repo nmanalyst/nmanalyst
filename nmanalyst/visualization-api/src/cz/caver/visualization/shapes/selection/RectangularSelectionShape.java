@@ -21,7 +21,7 @@ public class RectangularSelectionShape extends AbstractSelectionShape<Rectangle2
      * @throws IllegalArgumentException if {@code endPoint} is {@code null}
      */
     public RectangularSelectionShape(Point2D startPoint, Point2D endPoint) throws IllegalArgumentException {
-        super( Assert.nonNull(startPoint, "startPoint"),  Assert.nonNull(endPoint, "endPoint"));
+        super( Assert.nonNullArgument(startPoint, "startPoint"),  Assert.nonNullArgument(endPoint, "endPoint"));
     }
 
     /**

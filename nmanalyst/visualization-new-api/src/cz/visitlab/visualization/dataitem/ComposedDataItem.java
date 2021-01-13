@@ -49,7 +49,8 @@ public class ComposedDataItem extends DefaultDataItem {
      * @param item the data item
      */
     public void compose(@NonNull IDataItem item) {
-        sources.add(item);  // TODO add listener?
+        sources.add(item);  // TODO add listener for the sources?
+        updateHashCode();
     }
 
     /**
@@ -80,6 +81,9 @@ public class ComposedDataItem extends DefaultDataItem {
      * @return {@code true} if the property was exposed to this data item from a different item
      */
     public boolean isPropertyExposed(@NonNull IPropertyID property) {
+        if (sources == null) {
+            return false;
+        }
         return sources.contains(property) && !propertyValues.containsKey(property);
     }
 
@@ -92,6 +96,9 @@ public class ComposedDataItem extends DefaultDataItem {
      * @return {@code true} if all source data items has the same property value; {@code false} otherwise
      */
     public boolean isPropertyExposedWithSameValue(@NonNull IPropertyID property) {
+        if (sources == null) {
+            return false;
+        }
         return sources.getUniqueValues(property).size() == 1;
     }
 
@@ -141,7 +148,7 @@ public class ComposedDataItem extends DefaultDataItem {
     }
 
     /**
-     * Checks if a specified value combination is valid.
+     * Checks if a specified value combination is valid given all the source data items.
      *
      * @param combination the combination to check
      *
@@ -205,8 +212,10 @@ public class ComposedDataItem extends DefaultDataItem {
     @Override
     public Set<IPropertyID> getProperties() {
         Set<IPropertyID> properties = new HashSet<>();
-        properties.addAll(propertyValues.keySet());           // standard properties
-        properties.addAll(sources.getDataItemsProperties());  // composed properties   
+        properties.addAll(propertyValues.keySet());              // standard properties
+        if (sources != null) {
+            properties.addAll(sources.getDataItemsProperties()); // composed properties     
+        }
         return properties;
     }
 
@@ -253,7 +262,7 @@ public class ComposedDataItem extends DefaultDataItem {
                     .append(this.propertyValues, rhs.propertyValues)
                     .append(this.sources, rhs.sources);
         });
-    }
+}
 
     /**
      * {@inheritDoc}

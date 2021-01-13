@@ -41,7 +41,7 @@ public class ClipPlaneImageManager {
      * @param cp clip plane
      */
     public void clearClipPlaneImage(ClipPlane cp) {
-        Assert.nonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
 
         images.remove(cp);
         scales.remove(cp);
@@ -56,7 +56,7 @@ public class ClipPlaneImageManager {
      * @return clip plane's image scale
      */
     public float getClipPlaneImageScale(ClipPlane cp) {
-        Assert.nonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
         checkClipPlaneImage(cp);
 
         return scales.get(cp);
@@ -70,7 +70,7 @@ public class ClipPlaneImageManager {
      * @return clip plane's image width
      */
     public float getClipPlaneImageWidth(ClipPlane cp) {
-        Assert.nonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
         BufferedImage image = checkClipPlaneImage(cp);
 
         return image.getWidth();
@@ -84,7 +84,7 @@ public class ClipPlaneImageManager {
      * @return clip plane's image height
      */
     public float getClipPlaneImageHeight(ClipPlane cp) {
-        Assert.nonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
         BufferedImage image = checkClipPlaneImage(cp);
 
         return image.getHeight();
@@ -98,8 +98,8 @@ public class ClipPlaneImageManager {
      * @param scale scale
      */
     public void setClipPlaneImage(ClipPlane cp, BufferedImage image, float scale) {
-        Assert.nonNull(cp, "cp");
-        Assert.nonNull(image, "image");
+        Assert.nonNullArgument(cp, "cp");
+        Assert.nonNullArgument(image, "image");
 
         images.put(cp, image);
         scales.put(cp, scale);
@@ -116,8 +116,8 @@ public class ClipPlaneImageManager {
      * @return texture representing clip plane's image
      */
     public GLObject getClipPlaneTexture(GL2GL3 gl, ClipPlane cp) {
-        Assert.nonNull(gl, "gl");
-        Assert.nonNull(cp, "cp");
+        Assert.nonNullArgument(gl, "gl");
+        Assert.nonNullArgument(cp, "cp");
         BufferedImage image = checkClipPlaneImage(cp);
 
         return textures.computeIfAbsent(cp, cp2 -> createTexture(gl, image));
@@ -131,7 +131,7 @@ public class ClipPlaneImageManager {
      * @return
      */
     public boolean hasClipPlaneTexture(ClipPlane cp) {
-        Assert.nonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
 
         return textures.containsKey(cp);
     }

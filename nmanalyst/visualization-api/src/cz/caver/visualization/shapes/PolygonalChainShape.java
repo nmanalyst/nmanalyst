@@ -36,8 +36,8 @@ public class PolygonalChainShape extends AbstractDataItemShape {
      * @throws IllegalArgumentException if {@code segments} is {@code null}
      */
     public PolygonalChainShape(IDataItem_OLD dataItem, LinkedHashMap<Line2D, Color> segments, boolean displayToolTip) throws IllegalArgumentException {
-        super( Assert.nonNull(dataItem, "dataItem"), new Rectangle2D.Double(), displayToolTip);
-        this.segments =  Assert.nonNull(segments, "segments");
+        super( Assert.nonNullArgument(dataItem, "dataItem"), new Rectangle2D.Double(), displayToolTip);
+        this.segments =  Assert.nonNullArgument(segments, "segments");
 
         Rectangle2D rect = new Rectangle2D.Double();
         for (Line2D segment : segments.keySet()) {
@@ -83,7 +83,7 @@ public class PolygonalChainShape extends AbstractDataItemShape {
      */
     @Override
     public void drawImpl(Graphics2D g2d) throws IllegalArgumentException {
-         Assert.nonNull(g2d, "g2d");
+         Assert.nonNullArgument(g2d, "g2d");
         this.drawImpl(null, g2d);
     }
 
@@ -103,7 +103,7 @@ public class PolygonalChainShape extends AbstractDataItemShape {
      */
     @Override
     public boolean intersects(AbstractSelectionShape selectionShape) {
-         Assert.nonNull(selectionShape, "selectionShape");
+         Assert.nonNullArgument(selectionShape, "selectionShape");
 
         if (selectionShape instanceof RectangularSelectionShape) {
             Rectangle2D selectionRectangle = (Rectangle2D) selectionShape.getTransformedShape(inverseTransformation);

@@ -166,7 +166,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnel} is {@code null}
      */
     public Promise<Void> computeAsync(Tunnel tunnel) throws IllegalArgumentException {
-         Assert.nonNull(tunnel, "tunnel");
+         Assert.nonNullArgument(tunnel, "tunnel");
 
         ListenableRunnable runnable = new ListenableRunnable(tunnel.getStructure().getKeyframeCount()) {
             @Override
@@ -199,7 +199,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnel} is {@code null}
      */
     public void computeSync(Tunnel tunnel) throws IllegalArgumentException {
-         Assert.nonNull(tunnel, "tunnel");
+         Assert.nonNullArgument(tunnel, "tunnel");
 
         List<AnimoAminoMinerDataItem> dataItems;
         try {

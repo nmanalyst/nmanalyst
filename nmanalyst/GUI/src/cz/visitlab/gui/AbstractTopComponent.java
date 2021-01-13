@@ -79,7 +79,7 @@ public abstract class AbstractTopComponent<T extends AbstractController> extends
         } else {
             setToolTipText(toolTipText);
         }
-        controller = (T) Lookup.getDefault().lookup(Assert.nonNull(controllerClass, "controllerClass"));
+        controller = (T) Lookup.getDefault().lookup(Assert.nonNullArgument(controllerClass, "controllerClass"));
         if (controller == null) {
             throw new IllegalStateException("The controller initialization failed. "
                     + "Check whether the controller supporsts Lookup API and there is no problem in the default "

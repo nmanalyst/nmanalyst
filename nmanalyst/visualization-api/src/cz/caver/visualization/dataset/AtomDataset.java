@@ -27,6 +27,6 @@ public class AtomDataset extends DefaultDataset<AtomDataItem> {
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public AtomDataset(Collection<AtomDataItem> data) throws IllegalArgumentException {
-        super( Assert.nonNull(data, "data"));
+        super( Assert.nonNullArgument(data, "data"));
     }
 }

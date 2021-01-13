@@ -60,10 +60,10 @@ public class MoleCollarDataItem extends AAMMCDataItem implements IAreaDataItem {
      */
     public MoleCollarDataItem(Tunnel tunnel, List<Point2d> points, float incircleRadius, float excircleRadius, int keyframe, Set<TunnelLiningResidueDataItem> residues) throws IllegalArgumentException {
         super(tunnel, keyframe, PropertyID.TIME, PropertyID.AREA);
-        this.points =  Assert.nonNull(points, "points");
+        this.points =  Assert.nonNullArgument(points, "points");
         this.excircleRadius = excircleRadius;
         this.incircleRadius = incircleRadius;
-        this.residues =  Assert.nonNull(residues, "residues");
+        this.residues =  Assert.nonNullArgument(residues, "residues");
 
         // Computes the contour area using constrained DT
         PolygonPoint[] polypoints = new PolygonPoint[points.size()];

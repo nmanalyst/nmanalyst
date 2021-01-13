@@ -45,6 +45,7 @@ public class DefaultDataSource<T extends IDataItem> extends DefaultDataContainer
      */
     @Override
     public void onDataComputed(@NonNull IDataProvider<? extends IDataProviderArgs> provider) {
+        clear();
         add(collectors.get(provider).collect(provider));
     }
 

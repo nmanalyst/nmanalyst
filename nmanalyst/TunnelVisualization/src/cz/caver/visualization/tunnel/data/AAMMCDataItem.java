@@ -37,7 +37,7 @@ public abstract class AAMMCDataItem extends DefaultDataItem_OLD implements IData
     public AAMMCDataItem(Tunnel tunnel, int keyframe, IPropertyID... propertyIDs) {
         super(propertyIDs);
         this.keyframe = keyframe;
-        this.tunnel =  Assert.nonNull(tunnel, "tunnel");
+        this.tunnel =  Assert.nonNullArgument(tunnel, "tunnel");
     }
 
     /**

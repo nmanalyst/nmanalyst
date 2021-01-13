@@ -20,7 +20,7 @@ public abstract class CodeUtils {
      * @deprecated use {@link Assert.nonNull(T, String))
      */
     public static <T> T checkNull(T object, String argumentName) {
-        return Assert.nonNull(object, argumentName);
+        return Assert.nonNullArgument(object, argumentName);
     }
 
     /**
@@ -76,7 +76,7 @@ public abstract class CodeUtils {
      * @deprecated use {@link Assert.nonEmpty(Assert.nonNull(T, String), String))
      */
     public static <T extends Collection<?>> T checkNullOrEmpty(T collection, String name) {
-        return Assert.nonEmpty(Assert.nonNull(collection));
+        return Assert.nonEmpty(Assert.nonNullArg(collection));
     }
 
     /**

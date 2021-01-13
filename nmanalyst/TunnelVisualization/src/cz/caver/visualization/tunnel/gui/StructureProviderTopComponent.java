@@ -53,7 +53,7 @@ public abstract class StructureProviderTopComponent<T extends StructureProviderC
      */
     public StructureProviderTopComponent(Class<? extends T> controllerClass, String name, String toolTipText) {
         super(
-                 Assert.nonNull(controllerClass, "controllerClass"),
+                 Assert.nonNullArgument(controllerClass, "controllerClass"),
                 Assert.nonEmpty(name, "name"),
                 toolTipText, true
         );

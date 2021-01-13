@@ -94,7 +94,7 @@ public class PropertyController_OLD extends AbstractController {
             // TODO: throw an exception? Log?
             //throw new IllegalStateException("The property with the given ID (" + property.getIdentifier() + ") is already registered");
         }
-        registeredProperties.put(propertyID,  Assert.nonNull(property, "property"));
+        registeredProperties.put(propertyID,  Assert.nonNullArgument(property, "property"));
     }
 
     /**

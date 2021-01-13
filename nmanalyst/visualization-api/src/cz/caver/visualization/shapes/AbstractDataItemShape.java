@@ -65,7 +65,7 @@ public abstract class AbstractDataItemShape extends ChartEntity {
     public AbstractDataItemShape(IDataItem_OLD dataItem, Shape area, boolean displayToolTip) {
         super(area);
         this.notTransformedArea = area;
-        this.dataItem =  Assert.nonNull(dataItem, "dataItem");
+        this.dataItem =  Assert.nonNullArgument(dataItem, "dataItem");
         transformation.setToIdentity();
         this.displayToolTip = displayToolTip;
 

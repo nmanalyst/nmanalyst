@@ -166,8 +166,8 @@ public class MoleCollarController extends StructureTunnelProviderController impl
      */
     public void setSourceFolder(Tunnel tunnel, File folder) throws IllegalArgumentException {
         folders.put(
-                 Assert.nonNull(tunnel, "tunnel"),
-                 Assert.nonNull(folder, "folder"));
+                 Assert.nonNullArgument(tunnel, "tunnel"),
+                 Assert.nonNullArgument(folder, "folder"));
     }
 
     /**

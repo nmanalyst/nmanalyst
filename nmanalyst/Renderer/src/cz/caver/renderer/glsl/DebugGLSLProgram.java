@@ -138,7 +138,7 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
      */
     public DebugGLSLProgram(GL2GL3 gl, String name) {
         super(new DebugGLSLProgramImpl(
-                Assert.nonNull(gl, "gl"),
+                Assert.nonNullArgument(gl, "gl"),
                 getUniqueName(getCreatorClassName() + "." + Assert.nonEmpty(name, "name"))));
     }
 

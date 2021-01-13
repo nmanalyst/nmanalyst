@@ -27,6 +27,6 @@ public class ResidueDataset extends DefaultDataset<ResidueDataItem> {
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public ResidueDataset(Collection<ResidueDataItem> data) throws IllegalArgumentException {
-        super( Assert.nonNull(data, "data"));
+        super( Assert.nonNullArgument(data, "data"));
     }
 }

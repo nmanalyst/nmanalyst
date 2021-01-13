@@ -54,7 +54,7 @@ public class ColorScale implements PaintScale {
      * {@code upperBoundColor} is {@code null}
      */
     public ColorScale(double lowerBound, double upperBound, Color lowerBoundColor, Color upperBoundColor) {
-        this(lowerBound, upperBound,  Assert.nonNull(lowerBoundColor, "lowerBoundColor"), null,  Assert.nonNull(upperBoundColor, "upperBoundColor"));
+        this(lowerBound, upperBound,  Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"), null,  Assert.nonNullArgument(upperBoundColor, "upperBoundColor"));
     }
 
     /**
@@ -80,9 +80,9 @@ public class ColorScale implements PaintScale {
         }
         this.lowerBoundValue = lowerBound;
         this.upperBoundValue = upperBound;
-        this.lowerBoundColor =  Assert.nonNull(lowerBoundColor, "lowerBoundColor");
+        this.lowerBoundColor =  Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor");
         this.neutralColor = neutralColor;
-        this.upperBoundColor =  Assert.nonNull(upperBoundColor, "upperBoundColor");
+        this.upperBoundColor =  Assert.nonNullArgument(upperBoundColor, "upperBoundColor");
     }
 
     /**
@@ -137,7 +137,7 @@ public class ColorScale implements PaintScale {
      * @param color the new active contour color.
      */
     public void setActiveContourColor(Color color) {
-        activeContourColor =  Assert.nonNull(color, "color");
+        activeContourColor =  Assert.nonNullArgument(color, "color");
     }
 
     /**

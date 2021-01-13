@@ -75,8 +75,8 @@ public class Utilities {
      * BOTTOM, LEFT, or RIGHT
      */
     public static Rectangle2D addSpace(Rectangle2D rect, double space, RectangleEdge edge) throws IllegalArgumentException {
-         Assert.nonNull(rect, "rect");
-         Assert.nonNull(edge, "edge");
+         Assert.nonNullArgument(rect, "rect");
+         Assert.nonNullArgument(edge, "edge");
 
         if (edge == RectangleEdge.TOP) {
             rect.setRect(rect.getX(), rect.getY() - space, rect.getWidth(), rect.getHeight() + space);

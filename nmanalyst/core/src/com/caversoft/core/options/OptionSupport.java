@@ -29,8 +29,8 @@ public class OptionSupport {
     }
     
     public OptionSupport(Class<?> type, Object defaultValue) {
-         Assert.nonNull(type, "type");
-         Assert.nonNull(defaultValue, "defaultValue");
+         Assert.nonNullArgument(type, "type");
+         Assert.nonNullArgument(defaultValue, "defaultValue");
         
         this.type = type;
         this.defaultValue = defaultValue;

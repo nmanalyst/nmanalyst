@@ -54,7 +54,7 @@ public class TunnelLiningResidueDataItem extends ResidueDataItem implements ITun
      */
     public TunnelLiningResidueDataItem(Residue residue, Tunnel tunnel) throws IllegalArgumentException {
         super(residue, AAMPropertyID.RESIDUE_INFLUENCE, AAMPropertyID.TUNNEL_ID, AAMPropertyID.RESIDUE_POSITION);
-        this.tunnel =  Assert.nonNull(tunnel, "tunnel");
+        this.tunnel =  Assert.nonNullArgument(tunnel, "tunnel");
     }
 
     /**

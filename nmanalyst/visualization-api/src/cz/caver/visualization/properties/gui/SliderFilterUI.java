@@ -50,7 +50,7 @@ public class SliderFilterUI extends AbstractFilterUI<QuantitativeProperty_OLD<ID
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public SliderFilterUI(final QuantitativeProperty_OLD<IDataItem_OLD> property, Set<IDataset<? extends IDataItem_OLD>> datasets) throws IllegalArgumentException {
-        super( Assert.nonNull(property, "properties"),  Assert.nonNull(datasets, "datasets"));
+        super( Assert.nonNullArgument(property, "properties"),  Assert.nonNullArgument(datasets, "datasets"));
 
         initComponents();
 

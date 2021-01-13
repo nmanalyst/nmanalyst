@@ -28,7 +28,7 @@ public class StructureElementDataItem extends DefaultDataItem_OLD {
      */
     public StructureElementDataItem(StructureElement element, IPropertyID... propertyIDs) {
         super(propertyIDs);
-        this.element =  Assert.nonNull(element, "element");
+        this.element =  Assert.nonNullArgument(element, "element");
     }
 
     /**

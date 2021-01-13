@@ -27,7 +27,7 @@ public class AAMFilterPanel extends PropertyFilterPanel {
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public AAMFilterPanel(AnimoAminoMinerDataset dataset, Set<GenericProperty> properties) throws IllegalArgumentException {
-        super( Assert.nonNull(dataset, "dataset"),  Assert.nonNull(properties, "properties"));
+        super( Assert.nonNullArgument(dataset, "dataset"),  Assert.nonNullArgument(properties, "properties"));
 
         TunnelLiningResidueDataset tunDataset = dataset.getTunnelLiningResidueDataset();
         addProperties(tunDataset, tunDataset.getDataItemsProperties());

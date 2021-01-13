@@ -46,7 +46,7 @@ public abstract class StructureTunnelProviderTopComponent<T extends StructureTun
      */
     public StructureTunnelProviderTopComponent(Class<? extends T> controllerClass, String name, String toolTipText) throws IllegalArgumentException, IllegalStateException {
         super(
-                 Assert.nonNull(controllerClass, "controllerClass"),
+                 Assert.nonNullArgument(controllerClass, "controllerClass"),
                 Assert.nonEmpty(name, "name"),
                 toolTipText
         );

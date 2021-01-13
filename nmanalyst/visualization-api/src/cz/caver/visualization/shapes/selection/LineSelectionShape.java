@@ -22,7 +22,7 @@ public class LineSelectionShape extends AbstractSelectionShape<Line2D> {
      * @throws IllegalArgumentException if {@code endPoint} is {@code null}
      */
     public LineSelectionShape(Point2D startPoint, Point2D endPoint) throws IllegalArgumentException {
-        super( Assert.nonNull(startPoint, "startPoint"),  Assert.nonNull(endPoint, "endPoint"));
+        super( Assert.nonNullArgument(startPoint, "startPoint"),  Assert.nonNullArgument(endPoint, "endPoint"));
     }
 
     /**

@@ -31,9 +31,9 @@ public class RectangularDataItemShape extends SimpleDataItemShape<Rectangle2D> {
      */
     public RectangularDataItemShape(IDataItem_OLD item, Rectangle2D shape, Paint paint, boolean displayToolTip) {
         super(
-                 Assert.nonNull(item, "item"),
-                 Assert.nonNull(shape, "shape"),
-                 Assert.nonNull(paint, "paint"),
+                 Assert.nonNullArgument(item, "item"),
+                 Assert.nonNullArgument(shape, "shape"),
+                 Assert.nonNullArgument(paint, "paint"),
                 displayToolTip
         );
     }

@@ -27,7 +27,7 @@ public class BatchComboBoxModel<E> extends DefaultComboBoxModel<E> {
      * @param elements 
      */
     public void addElements(Collection<E> elements) {
-         Assert.nonNull(elements, "elements");
+         Assert.nonNullArgument(elements, "elements");
         
         // disable item selection
         selectionEnabled = false;

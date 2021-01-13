@@ -21,7 +21,7 @@ public class AtomDataItem extends StructureElementDataItem {
      * @throws IllegalArgumentException if {@code atom} is {@code null}
      */
     public AtomDataItem(Atom atom) throws IllegalStateException {
-        super( Assert.nonNull(atom, "atom"), ArrayUtils.addAll(new IPropertyID[]{PropertyID.ATOM_ELEMENT, PropertyID.CHARGE, PropertyID.ATOM_RESIDUE_ID}));
+        super( Assert.nonNullArgument(atom, "atom"), ArrayUtils.addAll(new IPropertyID[]{PropertyID.ATOM_ELEMENT, PropertyID.CHARGE, PropertyID.ATOM_RESIDUE_ID}));
     }
 
     /**

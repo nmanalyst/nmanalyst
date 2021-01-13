@@ -37,11 +37,19 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      * The set of properties (keys) describing this data item together with their values.
      */
     protected final HashMap<IPropertyID, PropertyValue> propertyValues = new HashMap<>();
-
     /**
      * The precomputed hash code to speed up the rendering.
+     * <p>
+     * TODO: possibly remove this when we get rid of the data snapshoting in multi-chart layout.
      */
-    //protected int hashCode = propertyValues.hashCode();
+    protected int hashCode;
+
+    /**
+     * The flag that can be used to prevent hash code updates. The primary use case is to prevent multiple hash code
+     * updates when adding multiple property values at the same time. Note that when you use this flag you should also
+     * disable the notifications and fire the notification manually after.
+     */
+    //protected boolean canUpdateHashCode = true;
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -100,6 +108,19 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     public void bindPropertyValue(IPropertyID property, Supplier<?> value) {
         setPropertyValue(property, new BindablePropertyValue(value));
     }
+
+    /**
+     * Generates a new {@link HashCodeBuilder} builder using the property values.
+     * <p>
+     * TODO: Note that the hash code is updated only if {@link #canUpdateHashCode} is {@code true}.
+     */
+    protected void updateHashCode() {
+        HashCodeBuilder builder = new HashCodeBuilder();
+        for (IPropertyID property : getProperties()) {
+            builder.append(getPropertyValue(property));
+        }
+        this.hashCode = builder.toHashCode();
+    }
 //==============================================================================
 // IDataItem
 //==============================================================================
@@ -153,7 +174,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     @Override
     public void setPropertyValue(@NonNull IPropertyID property, @NonNull PropertyValue value) {
         propertyValues.put(property, value);
-        //updateHashCode();
+        updateHashCode();
         IDataItemEventListener.fireDataItemPropertyChanged(this, property);
     }
 
@@ -182,19 +203,10 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
         string.append("</HTML>");
         return string.toString();
     }
-
-    /**
-     * Updates the precomputed hash code. The hash code is computed using the property values.
-     *
-     * @return the new hash code
-     */
-    //protected int updateHashCode() {
-    //    hashCode = this.propertyValues.hashCode();
-    //    return hashCode;
-    //}
 //==============================================================================
 // Object
 //==============================================================================
+
     /**
      * {@inheritDoc}
      * <p>
@@ -205,6 +217,37 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
         return this.propertyValues.toString();
     }
 
+//    /**
+//     * {@inheritDoc}
+//     * <p>
+//     * The two data items are considered to be the same if they have the same {@link #propertyValues}.
+//     */
+//    @Override
+//    public boolean equals(Object obj) {
+//        return CodeUtils.equalsBuilder(this, obj, () -> {
+//            DefaultDataItem rhs = (DefaultDataItem) obj;
+//            if (rhs.getProperties().size() != getProperties().size()) {
+//                return new EqualsBuilder().append(true, false); // returns a builder that always return false
+//            }
+//            EqualsBuilder builder = new EqualsBuilder();
+//            for (IPropertyID property : getProperties()) {
+//                builder.append(getPropertyValue(property), rhs.getPropertyValue(property));
+//            }
+//            return builder;
+//        });
+//    }
+//
+//    /**
+//     * {@inheritDoc}
+//     * <p>
+//     * The hash code is computed using the {@link #propertyValues}.
+//     *
+//     * @see #updateHashCode()
+//     */
+//    @Override
+//    public int hashCode() {
+//        return hashCode;
+//    }
     /**
      * {@inheritDoc}
      * <p>

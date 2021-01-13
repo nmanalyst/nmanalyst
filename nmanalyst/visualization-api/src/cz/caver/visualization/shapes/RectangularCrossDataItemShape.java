@@ -31,9 +31,9 @@ public class RectangularCrossDataItemShape extends SimpleDataItemShape<Rectangle
      */
     public RectangularCrossDataItemShape(IDataItem_OLD dataItem, Rectangle2D shape, Paint paint, boolean displayToolTip) {
         super(
-                 Assert.nonNull(dataItem, "dataItem"),
-                 Assert.nonNull(shape, "shape"),
-                 Assert.nonNull(paint, "paint"),
+                 Assert.nonNullArgument(dataItem, "dataItem"),
+                 Assert.nonNullArgument(shape, "shape"),
+                 Assert.nonNullArgument(paint, "paint"),
                 displayToolTip
         );
     }

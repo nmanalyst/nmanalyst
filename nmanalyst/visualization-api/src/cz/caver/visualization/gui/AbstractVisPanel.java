@@ -131,7 +131,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
         this.panMask = InputEvent.SHIFT_MASK;
 
         // Initlializes the controller.
-        controller = (C) Lookup.getDefault().lookup( Assert.nonNull(controllerClass, "controllerClass"));
+        controller = (C) Lookup.getDefault().lookup( Assert.nonNullArgument(controllerClass, "controllerClass"));
         if (controller == null) {
             Logger.getLogger(getClass().getName()).log(Level.SEVERE, "The controller initialization failed. Check whether the controller supporsts Lookup API or whether there isn't a problem in the default constuctor of this controller!");
         } else {

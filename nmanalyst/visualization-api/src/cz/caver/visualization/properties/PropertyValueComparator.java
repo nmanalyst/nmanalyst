@@ -29,7 +29,7 @@ public class PropertyValueComparator<T extends IDataItem_OLD> implements Compara
      * @exception IllegalArgumentException if {@code property} is {@code null}
      */
     public PropertyValueComparator(SortedSet<GenericProperty> properties) throws IllegalArgumentException {
-        this.properties =  Assert.nonNull(properties, "properties");
+        this.properties =  Assert.nonNullArgument(properties, "properties");
     }
 
     /**
@@ -46,8 +46,8 @@ public class PropertyValueComparator<T extends IDataItem_OLD> implements Compara
      */
     @Override
     public int compare(IDataItem_OLD firstDataItem, IDataItem_OLD secondDataItem) throws IllegalArgumentException {
-         Assert.nonNull(firstDataItem, "firstDataItem");
-         Assert.nonNull(secondDataItem, "secondDataItem");
+         Assert.nonNullArgument(firstDataItem, "firstDataItem");
+         Assert.nonNullArgument(secondDataItem, "secondDataItem");
 
         for (GenericProperty property : properties) {
             if (property instanceof QuantitativeProperty_OLD) {

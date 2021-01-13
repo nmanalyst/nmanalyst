@@ -26,7 +26,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
     /**
      * The lookup table for the data items using the pair of keys (order of keys: row, colum).
      */
-    private Map<PropertyValue_OLD, Map<PropertyValue_OLD, T>> lookupTable;
+    private Map<PropertyValue_OLD, HashMap<PropertyValue_OLD, T>> lookupTable;
 
     /**
      * Constructs a new dataset from the specified collection of data items.
@@ -35,7 +35,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultMatrixDataset(Collection<T> data) throws IllegalArgumentException {
-        super( Assert.nonNull(data, "data"));
+        super( Assert.nonNullArgument(data, "data"));
     }
 
     /**

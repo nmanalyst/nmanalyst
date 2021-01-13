@@ -35,7 +35,7 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
      * @throws IllegalArgumentException if {@code residue} is {@code null}
      */
     public ResidueDataItem(Residue residue) throws IllegalArgumentException {
-        this( Assert.nonNull(residue, "residue"), new IPropertyID[0]);
+        this( Assert.nonNullArgument(residue, "residue"), new IPropertyID[0]);
     }
 
     /**

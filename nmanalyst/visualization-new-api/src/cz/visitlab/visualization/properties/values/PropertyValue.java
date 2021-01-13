@@ -1,8 +1,6 @@
 package cz.visitlab.visualization.properties.values;
 
 import cz.visitlab.core.util.CodeUtils;
-import cz.visitlab.visualization.filter.Filter;
-import java.util.Objects;
 import lombok.NonNull;
 import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
