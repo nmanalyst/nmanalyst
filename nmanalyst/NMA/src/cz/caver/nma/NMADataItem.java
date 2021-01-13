@@ -224,4 +224,13 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         }
     }
 
+    @Override
+    public double getModeNumber() {
+        if (nmaController.getActiveTunnel() != null) {
+            return (double) this.mode.getNumber();
+        } else {
+            return 0d;
+        }
+    }
+
 }

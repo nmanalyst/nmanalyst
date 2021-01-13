@@ -43,7 +43,8 @@ public class SimpleDataItemNMAShape extends RectangularDataItemShape {
 
         // Draws the otline of the shape.
         //Stroke storedStroke = g2d.getStroke();
-        if (nmaController.getHighlightedMode() != null && getDataItem().getProperties().contains(
+        
+        /*if (nmaController.getHighlightedMode() != null && getDataItem().getProperties().contains(
                 (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE))) {
             if (outline) {
                 if (nmaController.getHighlightedMode().getName().equals(
@@ -63,7 +64,7 @@ public class SimpleDataItemNMAShape extends RectangularDataItemShape {
                     g2d.drawLine((int) shape.getX(), (int) (shape.getY() + shape.getHeight()), (int) (shape.getX() + shape.getWidth()), (int) (shape.getY() + shape.getHeight()));
                 }
             }
-        }
+        }*/
     }
 
 }

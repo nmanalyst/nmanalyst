@@ -17,11 +17,14 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.RectangularDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
+import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
+import org.jfree.chart.axis.AxisSpace;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.NumberTickUnit;
 import org.jfree.data.Range;
@@ -36,9 +39,27 @@ public class SingleNMAPlot extends MatrixPlot {
 
     private final NMAController nmaController;
 
+    /**
+     * The domain axis.
+     */
+    private NumberAxis domainAxis = new NumberAxis();
+    //private final Rectangle2D area = new Rectangle2D.Double(0, 0, 800, 800);
+    //cursorsPlotArea = integerise(area);
+    private Rectangle2D cursorsPlotArea = new Rectangle2D.Double();
+    /**
+     * The range axis.
+     */
+    private final NumberAxis rangeAxis = new NumberAxis();
+    /**
+     * The orientation of range axis.
+     */
+    private final RectangleEdge rangeAxisOrientation = RectangleEdge.LEFT;
+    protected GraphCursor cursor = new GraphCursor();
+
     public SingleNMAPlot(IMatrixDataset dataset) {
         super(dataset);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
+        cursor.setActive(true);
     }
 
     @Override
@@ -107,24 +128,36 @@ public class SingleNMAPlot extends MatrixPlot {
 
             PropertyHelper.getQuantitativeProperty_OLD(NMAPropertyID.NMA_RANK).drawLegend(g2d, RectangleEdge.TOP, legend, new Range(min, max));
         }*/
-        NMADataset dataset = NMAController.getDefault().getDataset(NMADataType.NMA);
-        double x = area.getX() + dataset.getColumnKeys().size() * BLOCK_WIDTH + 5;
+        NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
+        double x = area.getX() + datasetNMA.getColumnKeys().size() * BLOCK_WIDTH + 5;
         Rectangle2D legend = new Rectangle2D.Double(x, 10, area.getWidth() - x, 100);
 
-        Range range = new Range(0, 1);
-
-        QuantitativeProperty_OLD<IDataItem_OLD> property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK);
-        NumberAxis axis = property.getAxis(range);
+        QuantitativeProperty_OLD<IDataItem_OLD> property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
+        double max = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) property, false).getUpperBound();
+        //domainAxis.setRange(0, datasetNMA.getPropertyValuesRange(PropertyController_OLD.getDefault().getIdentifier(property), true).getUpperBound());
+        domainAxis.setRange(0, x);
+        //domainAxis = property.getAxis(range);
 
         DecimalFormat formater = new DecimalFormat();
         formater.setMaximumFractionDigits(0);
         formater.setMinimumFractionDigits(0);
-        axis.setNumberFormatOverride(formater);
+        domainAxis.setNumberFormatOverride(formater);
 
-        axis.setTickUnit(new NumberTickUnit(1));
+        domainAxis.setTickUnit(new NumberTickUnit(1));
 
-        property.drawLegend(g2d, RectangleEdge.TOP, legend, dataset);
+        property.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
         //property.drawLegend(g2d, RectangleEdge.TOP, legend, axis);
+
+        // Reserves space for range axis.
+        AxisSpace axisSpace = new AxisSpace();
+        axisSpace = rangeAxis.reserveSpace(g2d, this, area, rangeAxisOrientation, axisSpace);
+        Rectangle2D dataArea = integerise(axisSpace.shrink(area, null));
+        cursorsPlotArea.setRect(dataArea);
+        
+        //double pixels = cursor.getPosition(axis, area);
+        //g2d.draw(new Line2D.Double(pixels, area.getY(), pixels, area.getY() + area.getHeight()));
+
+        cursor.draw(g2d, domainAxis, cursorsPlotArea);
 
         super.draw(g2d, area);
     }
@@ -158,5 +191,37 @@ public class SingleNMAPlot extends MatrixPlot {
 
     public double getBLOCK_HEIGHT() {
         return BLOCK_HEIGHT;
+    }
+    
+    /**
+     * Returns the area within which all cursors are being drawn.
+     */
+    public Rectangle2D getCursorsPlotArea() {
+        return cursorsPlotArea;
+    }
+
+    /**
+     * Returns the domain axis.
+     *
+     * @return the domain axis
+     */
+    public NumberAxis getDomainAxis() {
+        return domainAxis;
+    }
+
+    /**
+     * Trims a rectangle to integer coordinates.
+     *
+     * @param rect the incoming rectangle.
+     *
+     * @return A rectangle with integer coordinates.
+     */
+    @Override
+    protected Rectangle integerise(Rectangle2D rect) {
+        int x0 = (int) Math.ceil(rect.getMinX());
+        int y0 = (int) Math.ceil(rect.getMinY());
+        int x1 = (int) Math.floor(rect.getMaxX());
+        int y1 = (int) Math.floor(rect.getMaxY());
+        return new Rectangle(x0, y0, (x1 - x0), (y1 - y0));
     }
 }

@@ -6,6 +6,7 @@ import cz.caver.visualization.gui.AbstractVisPanel;
 import org.jfree.chart.plot.Plot;
 import cz.caver.visualization.controllers.AbstractVisController;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import java.awt.Graphics;
 
 /**
  * The panel on which the a matrix visualization is rendered using {@link MatrixPlot}. This class mainly handles GUI and interactions.
@@ -56,6 +57,11 @@ public class MatrixPanel<T extends IMatrixDataset<? extends IDataItem_OLD>, C ex
         return new MatrixPlot(dataset);
     }
 
+    @Override
+    public void paintComponent(Graphics g) {
+        super.paintComponent(g); //To change body of generated methods, choose Tools | Templates.
+    }
+  
     // Variables declaration - do not modify//GEN-BEGIN:variables
     // End of variables declaration//GEN-END:variables
 }

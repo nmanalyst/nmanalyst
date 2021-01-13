@@ -33,6 +33,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.plot.Plot;
+import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
@@ -153,6 +154,14 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         float mouseY = event.getY();
         SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
 
+        // Moves the active cursor.
+        double value = 0;
+        if (plot.getCursorsPlotArea().contains(mouseX, mouseY)) {
+            value = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
+        }
+        plot.cursor.setValue(Math.max(0, value));
+        fireChartChangeEvent();
+
         // ####################### Try 1, real time search #####################
 //        int modifiers = event.getModifiers();
 //        NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
@@ -205,7 +214,8 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 AbstractDataItemShape sh = nmaController.getShapeList().get(0);
 //                if (sh.getDataItem() instanceof SimpleDataItemNMAShape) {
                 if (!(sh.getDataItem() instanceof DefaultStringDataItem)
-                        && sh.getDataItem().getCategoricalProperties().contains(PropertyController_OLD.getDefault().getCategoricalProperty(NMAPropertyID.MODE))) {
+                        //&& sh.getDataItem().getCategoricalProperties().contains(PropertyController_OLD.getDefault().getCategoricalProperty(NMAPropertyID.MODE))) {
+                        && sh.getDataItem().getQuantitativeProperties().contains(PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.MODE))) {
                     nmaController.setHighlightedNMA(nmaController.getNMAbyNameByStruct(nmaController.getSelectedStructure(),
                             sh.getDataItem().getPropertyValue(NMAPropertyID.MODE).stringValue()));
                     nmaController.setHighlightedSphereId(sh.getDataItem().getPropertyValue(NMAPropertyID.SPHERE_ID).doubleValue());

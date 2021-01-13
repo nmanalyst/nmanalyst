@@ -1868,6 +1868,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public void setComputationEnabled(boolean enabled) {
         importButton.setEnabled(enabled);
+        modeWizardButton.setEnabled(enabled);
     }
 
     private void setSingleModeChartGUIEnabled(boolean enabled) {

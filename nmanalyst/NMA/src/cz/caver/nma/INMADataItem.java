@@ -8,7 +8,7 @@ import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
  * @author pierreb
  */
 public interface INMADataItem extends IDataItem_OLD{
-    
+    public double getModeNumber();
     
     public double getBR();
     public double getStructRMSD();
