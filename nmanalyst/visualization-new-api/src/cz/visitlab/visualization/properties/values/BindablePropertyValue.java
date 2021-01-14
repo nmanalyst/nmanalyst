@@ -1,16 +1,14 @@
 package cz.visitlab.visualization.properties.values;
 
 import cz.visitlab.core.util.CodeUtils;
-import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.properties.IPropertyID;
-import java.util.Objects;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
+ * The special type of a property value that allows to define a custom {@link Supplier} that provides the actual value
+ * in runtime. Note that the supplier is expected to return constant value otherwise the programmer has to take care of
+ * the synchronization.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
