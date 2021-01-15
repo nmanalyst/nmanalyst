@@ -47,13 +47,21 @@ public abstract class AbstractDataPanel<T> extends JPanel {
      * Defines available locations for registering a new controls.
      */
     public enum ControlsLocation {
-        // the location in front of all existing controlls before the label
+        /**
+         * The location in front of all existing controlls before the label.
+         */
         LEFT_CONTROLLS_START,
-        // the location after all existing controlls before the label
+        /**
+         * The location after all existing controlls before the label.
+         */
         LEFT_CONTROLLS_END,
-        // the location in front of all existing controlls on the right side
+        /**
+         * The location in front of all existing controlls on the right side.
+         */
         RIGHT_CONTROLLS_START,
-        // the location ater all existing controlls on the right side
+        /**
+         * The location ater all existing controlls on the right side.
+         */
         RIGHT_CONTROLLS_END
     }
 
@@ -83,7 +91,7 @@ public abstract class AbstractDataPanel<T> extends JPanel {
      * value is gradually decreased (or increased) to ensure that a new UI action element is always added from the
      * correct side to the already added components.
      */
-    HashMap<ControlsLocation, Integer> lastUsedGridX = new HashMap<>();
+    protected final HashMap<ControlsLocation, Integer> lastUsedGridX = new HashMap<>();
     /**
      * The outer wrapper panel spanning the whole panel which is used show a border.
      */
@@ -205,6 +213,9 @@ public abstract class AbstractDataPanel<T> extends JPanel {
         // closeButton
         closeButton = registerActionButton("", "Remove", GUIUtils.getIcon("/resources/close.png"), ControlsLocation.RIGHT_CONTROLLS_END, this::onPanelClosed);
         applyButtonVisuals(new Dimension(15, 15), closeButton);
+
+        // Updates the labels.
+        refreshTitleAndToolTip();
     }
 
 //==============================================================================
@@ -216,8 +227,6 @@ public abstract class AbstractDataPanel<T> extends JPanel {
      *
      * @param component the component to be added
      * @param location  the location where the component will be added
-     *
-     * @return the registered label
      *
      * @throws UnsupportedOperationException if the specified {@code location} is not yet supported
      */
@@ -353,11 +362,13 @@ public abstract class AbstractDataPanel<T> extends JPanel {
     }
 
     /**
-     * Toggles the border highlight.
+     * Activates (or deactivates) the border highlight.
+     *
+     * @param highlight if {@code true} the highlight will be activated; deactivated otherwise
      */
-    public void toggleBorderHighlight(boolean highlight) {
+    public void setBorderHighlight(boolean highlight) {
         if (lastHighlightedPanel != null && lastHighlightedPanel != this) {
-            lastHighlightedPanel.toggleBorderHighlight(false);
+            lastHighlightedPanel.setBorderHighlight(false);
         }
 
         if (highlight) {
@@ -372,10 +383,12 @@ public abstract class AbstractDataPanel<T> extends JPanel {
      * Invoked when a user clicks on the {@link #wrapperPanel}.
      * <p>
      * When invoked a popup menu is shown, assuming the right mouse button was pressed.
+     *
+     * @param evt the event responsible for invoking this method
      */
     protected void wrapperPanelMousePressedMy(@NonNull MouseEvent evt) {
         if (evt.getButton() == MouseEvent.BUTTON3) {
-            toggleBorderHighlight(true);
+            setBorderHighlight(true);
             popupMenu.show(this, evt.getX(), evt.getY());
         }
     }
@@ -416,6 +429,8 @@ public abstract class AbstractDataPanel<T> extends JPanel {
 
     /**
      * Returns an unmodifiable list of action buttons registered with this panel.
+     *
+     * @return the action buttons registered with this panel
      */
     public List<ActionButton> getActionButtons() {
         return Collections.unmodifiableList(buttons);

@@ -97,8 +97,7 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
         setDefaultBackgroundColor(Color.MEDIUM_GRAY);
         setDefaultBorderColor(Color.MEDIUM_GRAY);
 
-        // Sets the parent structure panel and refreshes the title and tool tip.
-        refreshTitleAndToolTip();
+        // Sets the parent structure panel.
         updateDescriptionLabel();
         this.parentStructurePanel = parent;
 
@@ -177,7 +176,8 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
      */
     @Override
     protected String getToolTip() {
-        return tunnelController.getToolTipText(controlledDataItem);
+        // the local variable tunnelController may not be initialized yet when this is called from the super constructor
+        return TunnelController.getDefault().getToolTipText(controlledDataItem);
     }
 
 //==============================================================================
@@ -523,7 +523,7 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
     /**
      * Returns a tunnel panel corresponding to a specified tunnel.
      *
-     * @param tunel the tunnel whose panel is requested
+     * @param tunnel the tunnel whose panel is requested
      *
      * @return the panel corresponding to the specified tunnel
      */
@@ -547,7 +547,7 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
     /**
      * Returns a corresponding structure.
      *
-     * @reutnr the structure
+     * @return the structure
      */
     public Structure getStructure() {
         return controlledDataItem.getStructure();

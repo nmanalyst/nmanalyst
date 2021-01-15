@@ -1,15 +1,10 @@
 package cz.visitlab.gui.molecule.structure;
 
-import com.caversoft.color.Color;
-import com.caversoft.color.ColorListener;
-import com.caversoft.color.Colorable;
-import com.caversoft.color.ColoringGlobalType;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
-import com.caversoft.tunnel.color.TunnelColorController;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
@@ -29,7 +24,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.NonNull;
-import org.netbeans.api.settings.ConvertAsProperties;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.util.Lookup;

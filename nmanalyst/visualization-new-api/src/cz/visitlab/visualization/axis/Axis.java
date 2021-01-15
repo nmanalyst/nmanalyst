@@ -56,6 +56,35 @@ public abstract class Axis implements IDataContainerEventListener {
     /**
      * Converts a property value to a coordinate in Java2D space. The method internally calls
      * {@link #valueToJava2D(PropertyValue, RenderArea, AxisType, IPropertyID)} method while using the property
+     * associated with this axis and extracts the value from the provided data item.
+     *
+     * @param item the data item whose property value will be used
+     * @param area the available area for the visualization
+     * @param type the axis type
+     *
+     * @return the Java2D coordinate along the associated axis
+     */
+    public double valueToJava2D(@NonNull IDataItem item, @NonNull RenderArea area, @NonNull AxisType type) {
+        return valueToJava2D(item.getPropertyValue(property), area, type, property);
+    }
+
+    /**
+     * Converts a property value to a coordinate in Java2D space. The method internally calls
+     * {@link #valueToJava2D(IDataItem, RenderArea, AxisType)} and rounds the value to the closest integer value.
+     *
+     * @param item the data item whose property value will be used
+     * @param area the available area for the visualization
+     * @param type the axis type
+     *
+     * @return the Java2D coordinate along the associated axis
+     */
+    public int valueToJava2DInt(@NonNull IDataItem item, @NonNull RenderArea area, @NonNull AxisType type) {
+        return (int) Math.round(valueToJava2D(item, area, type));
+    }
+
+    /**
+     * Converts a property value to a coordinate in Java2D space. The method internally calls
+     * {@link #valueToJava2D(PropertyValue, RenderArea, AxisType, IPropertyID)} method while using the property
      * associated with this axis for sorting the values.
      *
      * @param value the property value

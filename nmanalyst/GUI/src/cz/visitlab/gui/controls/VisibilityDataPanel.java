@@ -36,7 +36,7 @@ public abstract class VisibilityDataPanel<T> extends ActivatableDataPanel<T> {
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public VisibilityDataPanel(@NonNull T item,@NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public VisibilityDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
 
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));

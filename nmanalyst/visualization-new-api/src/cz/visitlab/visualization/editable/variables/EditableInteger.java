@@ -3,17 +3,17 @@ package cz.visitlab.visualization.editable.variables;
 import cz.visitlab.visualization.editable.ui.SpinnerVariableUI;
 
 /**
- * The editable variable that can represent an integer.
+ * The editable variable that can represent an integer value.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class EditableInteger extends AbstractEditableVariable<Integer> {
+public class EditableInteger extends EditableNumber<Integer> {
 
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ExposableIntegerVariable} with a custom name that represents a specific integer value.
+     * Constructs a new {@link EditableInteger} with a custom name that represents a specific integer value.
      *
      * @param value the integer value represented by this variable
      * @param name  the variable name
@@ -32,7 +32,7 @@ public class EditableInteger extends AbstractEditableVariable<Integer> {
      *
      */
     public Integer min() {
-        return 0;
+        return Integer.MIN_VALUE;
     }
 
     /**
@@ -65,7 +65,7 @@ public class EditableInteger extends AbstractEditableVariable<Integer> {
      */
     @Override
     public SpinnerVariableUI generateVariableUI() {
-        return new SpinnerVariableUI(this);
+        return new SpinnerVariableUI<Integer>(this);
     }
 
 }

@@ -81,8 +81,8 @@ public class ChartPanel extends CanvasPanel {
 // Initializers
 //==============================================================================
     /**
-     * Creates a data view and initializes the default renderers. This method was separated from constructor to allow
-     * easy changes of renderers in child classes.
+     * Initializes the default renderers. This method was separated from constructor to allow easy changes of renderers
+     * in child classes.
      */
     protected void initRenderers() {
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
@@ -117,7 +117,6 @@ public class ChartPanel extends CanvasPanel {
         xyRenderer.getEditableColorByProperty().set(colorBy);
         xyRenderer.getEditableSeriesProperty().set(series);
         registerRenderer(xyRenderer, RenderHook.DATA_AREA);
-                
 
         // Domain Axis
         if (!domainRenderers.containsKey(domain)) {

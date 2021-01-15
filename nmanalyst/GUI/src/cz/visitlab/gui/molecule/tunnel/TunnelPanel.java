@@ -51,8 +51,7 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * A controlledDataItem panel which represents and controls a set of tunnels computed for a single structure and binding
- * site (i.e., starting position).
+ * A tunnel panel which represents and controls a computed tunnel.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:caver@caver.cz">Caver Team</a>
@@ -71,7 +70,7 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      */
     protected RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     /**
-     * The instance of the graph controller. JB: we do not need the old graph listener anymore
+     * The instance of the graph controller. JB: I believe that we do not need the old graph listener anymore
      */
     //protected final GraphController graphController = Lookup.getDefault().lookup(GraphController.class);
     /**
@@ -103,10 +102,9 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
         setDefaultBackgroundColor(Color.LIGHT_GRAY);
         setDefaultBorderColor(Color.LIGHT_GRAY);
 
-        // Sets the controled tunnel and refreshes the title and tool tip.
+        // Sets the controled tunnel.
         this.parentTunnelResultPanel = parent;
         parent.registerPanel(this);
-        refreshTitleAndToolTip();
 
         // Registers the listeners.
         tunnelGraphController.addListener(this);
@@ -227,7 +225,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      */
     @Override
     protected String getToolTip() {
-        return tunnelController.getToolTipText(controlledDataItem);
+        // the local variable tunnelController may not be initialized yet when this is called from the super constructor
+        return TunnelController.getDefault().getToolTipText(controlledDataItem);
     }
 
 //==============================================================================

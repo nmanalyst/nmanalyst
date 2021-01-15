@@ -1,17 +1,20 @@
 package cz.visitlab.visualization.editable.ui;
 
 import cz.visitlab.visualization.editable.variables.EditableInteger;
+import cz.visitlab.visualization.editable.variables.EditableNumber;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.event.ChangeEvent;
 import lombok.NonNull;
 
 /**
- * The UI components that can be used to modify instances of {@link EditableInteger}.
+ * The UI components that can be used to modify instances of {@link EditableNumber}.
+ *
+ * @param <T> the type of the number that can edited by this spinner
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class SpinnerVariableUI extends LabeledVariableUI<EditableInteger> {
+public class SpinnerVariableUI<T extends Number> extends LabeledVariableUI<EditableNumber<T>> {
 
     /**
      * The spinner for editing the variable value.
@@ -26,10 +29,10 @@ public class SpinnerVariableUI extends LabeledVariableUI<EditableInteger> {
      *
      * @param variable the editable variable that will be modified via this UI component
      */
-    public SpinnerVariableUI(@NonNull EditableInteger variable) {
+    public SpinnerVariableUI(@NonNull EditableNumber<T> variable) {
         super(variable);
 
-        spinner.setModel(new SpinnerNumberModel(variable.get(), variable.min(), variable.max(), variable.step()));
+        spinner.setModel(new SpinnerNumberModel(variable.get().doubleValue(), variable.min().doubleValue(), variable.max().doubleValue(), variable.step().doubleValue()));
         spinner.addChangeListener(this::spinnerStateChanged);
         add(spinner);
     }
@@ -55,6 +58,6 @@ public class SpinnerVariableUI extends LabeledVariableUI<EditableInteger> {
      * @param evt the mouse event responsible for invocation
      */
     private void spinnerStateChanged(@NonNull ChangeEvent evt) {
-        variable.set((Integer) spinner.getModel().getValue());
+        variable.set((T) spinner.getModel().getValue());
     }
 }

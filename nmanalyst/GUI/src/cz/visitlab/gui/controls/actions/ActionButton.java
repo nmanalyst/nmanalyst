@@ -86,7 +86,7 @@ public class ActionButton extends JLabel {
             @Override
             public void mousePressed(MouseEvent evt) {
                 event = evt;
-                panel.toggleBorderHighlight(true);
+                panel.setBorderHighlight(true);
                 if (evt.getButton() == MouseEvent.BUTTON1) {
                     try {
                         action.run();

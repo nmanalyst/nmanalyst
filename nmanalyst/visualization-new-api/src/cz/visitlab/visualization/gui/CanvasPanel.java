@@ -221,15 +221,18 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
         Color noDataMessageColor = Color.DEFAULT_COLOR;
 
         if (message != null) {
-            g2.setFont(noDataMessageFont);
-            g2.setPaint(noDataMessageColor.toColor());
-            TextBlock block = TextUtilities.createTextBlock(
-                    this.noDataMessage,
-                    noDataMessageFont,
-                    noDataMessageColor.toColor(),
-                    0.9f * (float) area.getWidth(),
-                    new G2TextMeasurer(g2));
-            block.draw(g2, (float) area.getCenterX(), (float) area.getCenterY(), TextBlockAnchor.CENTER);
+            // TODO: for some reason TextUtilities.createTextBlock starts cycling for small regions
+            if (area.getWidth() > 50) { 
+                g2.setFont(noDataMessageFont);
+                g2.setPaint(noDataMessageColor.toColor());
+                TextBlock block = TextUtilities.createTextBlock(
+                        this.noDataMessage,
+                        noDataMessageFont,
+                        noDataMessageColor.toColor(),
+                        0.9f * (float) area.getWidth(),
+                        new G2TextMeasurer(g2));
+                block.draw(g2, (float) area.getCenterX(), (float) area.getCenterY(), TextBlockAnchor.CENTER);
+            }
         }
         g2.setClip(savedClip);
     }
