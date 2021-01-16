@@ -135,6 +135,14 @@
                     </run-dependency>
                 </dependency>
                 <dependency>
+                    <code-name-base>cz.caver.visualization.tunnel</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency>
+                        <specification-version>3.0.0</specification-version>
+                    </run-dependency>
+                </dependency>
+                <dependency>
                     <code-name-base>cz.caver.workspace.api</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>

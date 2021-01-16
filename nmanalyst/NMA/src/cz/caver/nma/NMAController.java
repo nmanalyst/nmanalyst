@@ -6402,12 +6402,19 @@ public class NMAController extends AbstractVisController implements StructureLis
                     if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1
                             && modeTraj.getStructure().getSnapshotCount() == getActiveTunnel().getTunnelSnapshotCount()) {
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 2));
-                    } else if (getActiveTunnel().getTunnelSnapshots().size() == 1) {
+                    } else if (getActiveTunnel().getTunnelSnapshotCount() == 1) {
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, getActiveTunnel().getTunnelSnapshots().get(0).getSnapshotId());
+                    } else if (getActiveTunnel().getTunnelSnapshotCount() >= 1 && getActiveTunnel().getTunnelSnapshotCount() < modeTraj.getStructure().getSnapshotCount()) {
+                        tunnel.getTunnelSnapshots().forEach(ts -> {
+                            String stts = ts.getName().split(".pdb")[1];
+                            if (stts.equals("0.0")) {
+                                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId() - 1);
+                            }
+                        });
                     } else {
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, 0);
                     }
-                } else if (modeTraj != null) {
+                } else {
                     if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 2));
                     }

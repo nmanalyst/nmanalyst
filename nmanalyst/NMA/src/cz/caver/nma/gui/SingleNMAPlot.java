@@ -27,7 +27,6 @@ import java.text.DecimalFormat;
 import org.jfree.chart.axis.AxisSpace;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.NumberTickUnit;
-import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 
@@ -157,9 +156,9 @@ public class SingleNMAPlot extends MatrixPlot {
         //double pixels = cursor.getPosition(axis, area);
         //g2d.draw(new Line2D.Double(pixels, area.getY(), pixels, area.getY() + area.getHeight()));
 
-        cursor.draw(g2d, domainAxis, cursorsPlotArea);
-
         super.draw(g2d, area);
+        
+        cursor.draw(g2d, domainAxis, cursorsPlotArea);
     }
 
     @Override

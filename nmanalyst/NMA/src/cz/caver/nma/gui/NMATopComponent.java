@@ -88,7 +88,7 @@ import org.openide.util.Exceptions;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @TopComponent.Description(preferredID = NMATopComponent.UNIQUE_NAME, iconBase = "resources/residue_graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "tools", openAtStartup = false, position = 10)
+@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_NMATopComponent" + "." + NMATopComponent.UNIQUE_NAME)
 @ActionReferences({
     @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6),
