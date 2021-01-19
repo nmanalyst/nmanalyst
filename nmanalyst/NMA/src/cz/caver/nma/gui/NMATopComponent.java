@@ -1318,7 +1318,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         for (Object o : ((DefaultListModel<NMA>) nmaListSel.getModel()).toArray()) {
             stockList.add((NMA) o);
         }
-        nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+        nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
                 stockList,
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
@@ -1354,11 +1354,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
         this.testModeExploration(false);
         nmaController.setBoolSR(true);
-        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList(),
+        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem(), isWholeSetRadioButton.isSelected(), isMassWeightedRadioButton.isSelected(),
                 isRawModesRadioButton.isSelected(), isOnlyCalphasRadioButton.isSelected(), isNmVecNormalizedRadioButton.isSelected())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
+                    if (nmaController.getDataset(NMADataType.NMA) != null) {
+                        nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                    }
                     WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
                 });
         refresh();
