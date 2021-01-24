@@ -55,6 +55,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private int trajRange = 8;
     private static final Log log = new Log(Functions.class);
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+    private static final NMACombination tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
+            .getActiveCombinationByStruct(nmaController.getSelectedStructure());
+    private static final NMA tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
+            .getActiveModeByStruct(nmaController.getSelectedStructure());
+    private static boolean tunnelsHaveBeenComputed = false;
     private Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
     private HashMap<Integer, Integer> structureAtomsPosMap = new HashMap<>();
     protected Tunnel tunnel;
@@ -341,18 +346,23 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             this.computeRMSD(posi, positions);
         });
         if (nmaController.getActiveTunnel() != null) {
-            int currentMidTrajId = (this.getTrajRange() / 2);
-            for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
-                Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                while (snapIt.hasNext()) {
-                    TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                    if (tun.getTunnelSnapshotCount() == 1) {
-                        ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                    } else if (ts.getSnapshotId() != currentMidTrajId && !tun.equals(nmaController.getActiveTunnel())) {
-                        snapIt.remove();
+            if (!tunnelsHaveBeenComputed && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure))
+                    || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))) {
+                int currentMidTrajId = (this.getTrajRange() / 2);
+                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                    while (snapIt.hasNext()) {
+                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                        if (tun.getTunnelSnapshotCount() == 1) {
+                            ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
+                        } else if (ts.getSnapshotId() != currentMidTrajId && !tun.equals(nmaController.getActiveTunnel())) {
+                            snapIt.remove();
+                        }
                     }
                 }
             }
+        } else {
+            tunnelsHaveBeenComputed = true;
         }
         // When 1st loop, remove the 0 initialStruct structure 
         if (ap.getSnapshotCount() == trajRange + 2) {
@@ -436,23 +446,44 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             this.computeRMSD(posi, positions);
         });
         if (nmaController.getActiveTunnel() != null) {
-            int currentMidTrajId = (this.getTrajRange() / 2);
-            for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+            if (!tunnelsHaveBeenComputed) {
+                int currentMidTrajId = (this.getTrajRange() / 2);
+                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
 //            if (!tunnel.equals(nmaController.getActiveTunnel())) {
 //                currentMidTrajId = (this.getTrajRange() / 2)/*+ 1*/;
 //            } else {
 //                currentMidTrajId = (this.getTrajRange() / 2);
 //            }
-                Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                while (snapIt.hasNext()) {
-                    TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                    if (tun.getTunnelSnapshotCount() == 1) {
-                        ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                    } else if (ts.getSnapshotId() != currentMidTrajId && !tun.equals(nmaController.getActiveTunnel())) {
-                        snapIt.remove();
+                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                    while (snapIt.hasNext()) {
+                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                        if (tun.getTunnelSnapshotCount() == 1) {
+                            ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
+                        } else if (ts.getSnapshotId() != currentMidTrajId && !tun.equals(nmaController.getActiveTunnel())) {
+                            snapIt.remove();
+                        }
+                    }
+                }
+            } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure))
+                    || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) {
+                int currentMidTrajId = (this.getTrajRange() / 2);
+                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+//            if (!tunnel.equals(nmaController.getActiveTunnel())) {
+//                currentMidTrajId = (this.getTrajRange() / 2)/*+ 1*/;
+//            } else {
+//                currentMidTrajId = (this.getTrajRange() / 2);
+//            }
+                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                    while (snapIt.hasNext()) {
+                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
+                            snapIt.remove();
+                        }
                     }
                 }
             }
+        } else {
+            tunnelsHaveBeenComputed = true;
         }
         // When 1st loop, remove the 0 initialStruct structure 
         if (ap.getSnapshotCount() == trajRange + 2) {
@@ -612,9 +643,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //            if (this.chains.contains(atom.getChain().getIdentifier())) {
 //                if (atom.isAlphaCarbon() && !atom.getResidue().isSolvent()) {
         List<Atom> result2 = atomList.stream().filter(atom -> this.chains.contains(atom.getChain().getIdentifier())
-                    && atom.isAlphaCarbon()
-                    && !atom.getResidue().isSolvent()
-                    && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+                && atom.isAlphaCarbon()
+                && !atom.getResidue().isSolvent()
+                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
         for (NMA nma : nmaList) {
             if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)) {
                 nma.rawModeToVibrational();
@@ -812,7 +843,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         tempVec.y -= translationA.y;
                         tempVec.z -= translationA.z;
                         resultVecMap.put(atRes, tempVec);
-                    } else if (atRes.getAlternateLocation() == res.getPreferredAlternateLocation()){
+                    } else if (atRes.getAlternateLocation() == res.getPreferredAlternateLocation()) {
                         resultVecMap.put(atRes, new Vector3f(caSnapPosMap.get(atRes).x,
                                 caSnapPosMap.get(atRes).y,
                                 caSnapPosMap.get(atRes).z));

@@ -523,7 +523,17 @@ public class NMAController extends AbstractVisController implements StructureLis
                     tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
                     structureController.updateStructure(structureController.getFirstActiveStructure());
                     if (activeTunnel != null) {
-                        recenterTunnelTrajectory(modeTraj);
+                        try {
+                            recenterTunnelTrajectory(modeTraj);
+                        } catch (IndexOutOfBoundsException ex) {
+                            Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
+                                    + "Please, try again.</body></html>",
+                                    "NMA trajectory Computation",
+                                    NotifyDescriptor.ERROR_MESSAGE);
+                            log.error("Tunnel chart computation error");
+                            removeFirstActiveModeTrajectoryByStruct(structureController.getFirstActiveStructure());
+                            return;
+                        }
                     }
                 }
 
@@ -569,7 +579,31 @@ public class NMAController extends AbstractVisController implements StructureLis
                     tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
                     structureController.updateStructure(structureController.getFirstActiveStructure());
                     if (activeTunnel != null) {
-                        recenterTunnelTrajectory(modeTraj);
+                        // detecting if the tunnels have been computed normally on a NMA trajectory
+                        List<TunnelSnapshot> tsList = new ArrayList<>();
+                        for (TunnelSnapshot ts : activeTunnel.getTunnelSnapshots()) {
+                            String[] stts = ts.getName().split(".pdb");
+                            if (stts.length > 1) {
+                                if (stts[1].equals("0.0")) {
+                                    tsList.add(ts);
+                                }
+                            } else if (stts.length == 1) {
+                                tsList.add(ts);
+                            }
+                        }
+                        if (!tsList.isEmpty()) {
+                            try {
+                                recenterTunnelTrajectory(modeTraj);
+                            } catch (IndexOutOfBoundsException ex) {
+                                Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
+                                        + "Please, try again.</body></html>",
+                                        "NMA trajectory Computation",
+                                        NotifyDescriptor.ERROR_MESSAGE);
+                                log.error("Tunnel chart computation error");
+                                removeFirstActiveModeTrajectoryByStruct(struct);
+                                return;
+                            }
+                        }
                     }
 
                 }
@@ -603,8 +637,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
 //                                    List<Vector4f> tunnelSpheres = compSphereVec(activeTunnel,
 //                                            tunnelInitialSelection(getCurrentInitialSnapshotId(), activeTunnel), snapTunnelMap);
-                List<Vector4f> tunnelSpheres = compSphereVecLocal(activeTunnel,
-                        tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), activeTunnel), snapTunnelMap, true);
+                List<Vector4f> tunnelSpheres = compSphereVecLocal(modeTraj.getTunnel(),
+                        tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), modeTraj.getTunnel()), snapTunnelMap, true);
 //                                    List<Vector4f> tunnelSpheres = null;
 //                                    try {
 //                                        tunnelSpheres = compSphereVecVoronoiSolution6Proj(activeTunnel,
@@ -6425,9 +6459,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, getActiveTunnel().getTunnelSnapshots().get(0).getSnapshotId());
                     } else if (getActiveTunnel().getTunnelSnapshotCount() >= 1 && getActiveTunnel().getTunnelSnapshotCount() < modeTraj.getStructure().getSnapshotCount()) {
                         tunnel.getTunnelSnapshots().forEach(ts -> {
-                            String stts = ts.getName().split(".pdb")[1];
-                            if (stts.equals("0.0")) {
-                                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId() - 1);
+                            String[] stts = ts.getName().split(".pdb");
+                            if (stts.length > 1) {
+                                if (stts[1].equals("0.0")) {
+                                    activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId() - 1);
+                                }
+                            } else {
+                                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId());
                             }
                         });
                     } else {
@@ -6799,7 +6837,13 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void removeFirstActiveModeExplorationByStruct(Structure struct) {
         if (getFirstActiveModeExplorationByStruct(struct) != null) {
-            activeModeTrajectoryStructSetMap.remove(struct);
+            activeModeTrajectoryStructSetMap.remove(struct, getFirstActiveModeExplorationByStruct(struct));
+        }
+    }
+
+    public void removeFirstActiveModeTrajectoryByStruct(Structure struct) {
+        if (getFirstActiveModeTrajectoryByStruct(struct) != null) {
+            activeModeTrajectoryStructSetMap.remove(struct, getFirstActiveModeTrajectoryByStruct(struct));
         }
     }
 
