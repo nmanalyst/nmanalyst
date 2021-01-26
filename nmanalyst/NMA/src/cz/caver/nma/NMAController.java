@@ -556,7 +556,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMAResult nr = getFirstActiveNMAResultByStruct(struct);
         int workunits = 1; //just  1 mode selected at first
         ListenableRunnable runnable;
-        ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
+        //ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
+        ModeTrajectory modeTraj = getTopCompModeTrajectory(struct);
         runnable = new ListenableRunnable(workunits) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
@@ -725,7 +726,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         structureController.lockStructureWrite(structureController.getFirstActiveStructure());
         try {
             modeTraj.compCombineTrajectory();
-        } catch (Exception ex) {
+        } catch (IndexOutOfBoundsException ex) {
             Exceptions.printStackTrace(ex);
         } finally {
             structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
@@ -1925,6 +1926,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                             NotifyDescriptor.ERROR_MESSAGE);
                     log.error("Tunnel chart computation error");
                     removeFirstActiveModeExplorationByStruct(struct);
+                    nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+                    activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
+                    nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
                     return;
                 }
                 for (Residue element : residues) {
@@ -2218,6 +2222,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                             NotifyDescriptor.ERROR_MESSAGE);
                     log.error("Tunnel chart computation error");
                     removeFirstActiveModeExplorationByStruct(struct);
+                    nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+                    activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
+                    nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
                     return;
                 }
                 for (Residue element : residues) {

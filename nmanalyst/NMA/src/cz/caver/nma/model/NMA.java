@@ -135,9 +135,15 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             String chainStr = aaletters.split("\\.")[0];
             String resSeqNb = aaletters.replaceAll("\\D+", "");
             String resLetters = aaletters.split("\\.")[1].replaceAll("\\d", "");
-            Structure struct = nmaController.getActiveModeFileStructMap().get(this.getNmas().getModesFile());
-            if (struct != null) {
-                res = struct.getChain(chainStr).getResidue(resSeqNb);
+            List<Structure> structList = nmaController.getActiveModeFileStructMap().entrySet().stream().filter(x -> x.getKey().getValue().equals(this.getNmas().getModesFile()))
+                    .map(x -> x.getValue())
+                    .collect(Collectors.toList());
+            if (!structList.isEmpty() && structList.get(0) != null) {
+                Residue tempRes = structList.get(0).getChain(chainStr).getResidue(resSeqNb);
+                if (tempRes.isAminoAcid()
+                        && tempRes.getAlphaCarbon().getAlternateLocation() == tempRes.getPreferredAlternateLocation()) {
+                    res = tempRes;
+                }
             } else {
                 res = this.getStructure().getChain(chainStr).getResidue(resSeqNb);
             }

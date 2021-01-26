@@ -572,18 +572,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      */
     public List<Vector3f> getAtomModeVecList(Atom atom, List<NMA> nmaList) {
         List<Vector3f> nmaVecList = new ArrayList<>();
-        float ux = 0;
-        float uy = 0;
-        float uz = 0;
-        for (NMA nma : nmaList) {
+        nmaList.forEach(nma -> {
             float x = nma.getVibrationalAtomX(atom);
             float y = nma.getVibrationalAtomY(atom);
             float z = nma.getVibrationalAtomZ(atom);
             nmaVecList.add(new Vector3f(x, y, z));
-            ux += nma.getVibrationalX(atom.getResidue().getId());
-            uy += nma.getVibrationalY(atom.getResidue().getId());
-            uz += nma.getVibrationalZ(atom.getResidue().getId());
-        }
+        });
         return nmaVecList;
     }
 
