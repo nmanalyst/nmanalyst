@@ -13,6 +13,7 @@ import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.caverapi.caver3.api.MultipleFrameProvider;
+import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.utilities.CodeUtils;
@@ -204,6 +205,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     public double combineBlockHeight = 0d;
     public double combineBlockWidth = 0d;
     public boolean isCombineMatrixPlotChanged = false;
+
+    public boolean isColorStrategyFluctWanted = false;
 
     /**
      * Active modes.
@@ -6367,7 +6370,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     && getActiveCombinationByStruct(struct).getNmalist().size() == 1) {
                 activeModeStructMap.put(struct, getActiveCombinationByStruct(struct).getNmalist().iterator().next());
                 // Color change for FLuctuations
-                StructureColorController.getDefault().fireColoringChanged();
+                colorChangedFluctuations(struct);
                 return activeModeStructMap.get(struct);
             }
         }
@@ -6377,7 +6380,26 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void removeModeInActiveModeStructMap(Structure struct) {
         activeModeStructMap.remove(struct);
         // Color change for FLuctuations
-        StructureColorController.getDefault().fireColoringChanged();
+        colorChangedFluctuations(struct);
+    }
+
+    public void colorChangedFluctuations(Structure struct) {
+        if (isColorStrategyFluctWanted) {
+            ColoringStrategy nmaColoringStrategy = structureColorController
+                    .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+            try {
+                structureColorController.applyColoringStrategy(nmaColoringStrategy);
+            } catch (NullPointerException ex) {
+                log.error(ex.getMessage());
+                //structureColorController.setColoringStrategy(nmaColoringStrategy, struct);
+            }
+        }
+        try {
+            structureColorController.fireColoringChanged();
+        } catch (NullPointerException ex) {
+            RenderingRefresher.requestRefresh();
+            log.error(ex.getMessage());
+        }
     }
 
     /**
@@ -6408,7 +6430,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         fireActiveNMAsChangedEvent(nma);
         // Color change for FLuctuations
-        StructureColorController.getDefault().fireColoringChanged();
+        try {
+            structureColorController.fireColoringChanged();
+        } catch (NullPointerException ex) {
+            RenderingRefresher.requestRefresh();
+            log.error(ex.getMessage());
+        }
     }
 
     public int getActiveInitialStructureSnapshotIdByStruct(Structure struct) {
@@ -7043,7 +7070,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             listener.activeNMAsChanged(event);
         });
         tunnelColorController.fireColoringChanged();
-        structureColorController.fireColoringChanged();
+        try {
+            structureColorController.fireColoringChanged();
+        } catch (NullPointerException ex) {
+            RenderingRefresher.requestRefresh();
+            log.error(ex.getMessage());
+        }
     }
 
     private void fireActiveNMACombinationsChangedEvent(Structure struct, NMACombination nmaComb) {
@@ -7052,7 +7084,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         ).stream().forEach((listener) -> {
             listener.activeNMACombinationsChanged(event);
         });
-        structureColorController.fireColoringChanged();
+        try {
+            structureColorController.fireColoringChanged();
+        } catch (NullPointerException ex) {
+            RenderingRefresher.requestRefresh();
+            log.error(ex.getMessage());
+        }
         changedRenderManager(struct);
     }
 
@@ -7820,4 +7857,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.selTunnelChartMapByStruct = selTunnelChartMapByStruct;
     }
 
+    public boolean isIsColorStrategyFluctWanted() {
+        return isColorStrategyFluctWanted;
+    }
+
+    public void setIsColorStrategyFluctWanted(boolean isColorStrategyFluctWanted) {
+        this.isColorStrategyFluctWanted = isColorStrategyFluctWanted;
+    }
 }
