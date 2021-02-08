@@ -33,7 +33,6 @@ import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.plot.Plot;
-import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
@@ -112,8 +111,9 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the shape under the cursor will be selected. The decision is
-     * based on the selection mask defined inside the data item shape.
+     * When invoked the shape under the cursorVertLeft will be selected. The
+     * decision is based on the selection mask defined inside the data item
+     * shape.
      */
     @Override
     public void mouseClicked(MouseEvent event) {
@@ -154,12 +154,19 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         float mouseY = event.getY();
         SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
 
-        // Moves the active cursor.
-        double value = 0;
+        // Moves the active cursorVertLeft.
+        double valueX = 0;
+        double valueY = 0;
         if (plot.getCursorsPlotArea().contains(mouseX, mouseY)) {
-            value = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
+            //value = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
+            NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
+            Double pitchX = mouseX / plot.getBLOCK_WIDTH();
+            valueX = (Math.floor(pitchX) * plot.getBLOCK_WIDTH()) + plot.getAreaOffsetX();
+            Double pitchY = mouseY / plot.getBLOCK_HEIGHT();
+            valueY = (Math.floor(pitchY) * plot.getBLOCK_HEIGHT()) - plot.getAreaOffsetY();
         }
-        plot.cursor.setValue(Math.max(0, value));
+        plot.cursorVertLeft.setValue(Math.max(0, valueX));
+        plot.cursorHorizontalDown.setValue(Math.max(0, valueY));
         fireChartChangeEvent();
 
         // ####################### Try 1, real time search #####################
