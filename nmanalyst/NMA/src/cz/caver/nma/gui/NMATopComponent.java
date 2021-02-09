@@ -1091,6 +1091,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                        TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
+                        if (!dtc.isOpened()) {
+                            dtc.open();
+                        }
+                        dtc.requestActive();
+                        DynamicsController.getDefault().play();
                     });
         } catch (Exception ex) {
             Exceptions.printStackTrace(ex);
@@ -1653,7 +1659,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @param refreshComboBoxes if {@code true} the GUI will we be
      * activated/deactivated
      */
-    protected void refreshComboBoxes(boolean refreshNma) {
+    public void refreshComboBoxes(boolean refreshNma) {
         Structure structure = getSelectedStructure();
         if (refreshNma) {
             // get selected genericproperty
@@ -1814,6 +1820,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 ind.toArray(indices);
                 chainList.setListData(simpleArray);
                 chainList.setSelectedIndices(Arrays.stream(indices).mapToInt(Integer::intValue).toArray());*/
+            }
+        } else {
+            if (refreshNma) {
+                chainListModel.removeAllElements();
+                nmaListModel.removeAllElements();
+                nmaListSelModel.removeAllElements();
             }
         }
         // enable/disable rest of GUI
@@ -2066,6 +2078,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (e.getStructure() == previousStructure) {
             previousStructure = null;
         }
+        refreshComboBoxes(true);
     }
 
     @Override
