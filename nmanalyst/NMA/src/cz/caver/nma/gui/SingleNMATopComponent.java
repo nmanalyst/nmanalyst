@@ -430,15 +430,15 @@ public final class SingleNMATopComponent extends AbstractTopComponent<NMAControl
 
             nmaController.setBoolSR(true);
             nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem(), ntc.getIsWholeSetRadioButton().isSelected(), ntc.getIsMassWeightedRadioButton().isSelected(),
-                ntc.getIsRawModesRadioButton().isSelected(), ntc.getIsOnlyCalphasRadioButton().isSelected(), ntc.getIsNmVecNormalizedRadioButton().isSelected())
-            .whenComplete((r, t) -> {
-                // either fnished or failed, re-enable all GUI components
-                if (nmaController.getDataset(NMADataType.NMA) != null) {
-                    nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
-                }
-                WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-            });
+                    (Tunnel) tunnelComboBoxModel.getSelectedItem(), ntc.getIsWholeSetRadioButton().isSelected(), ntc.getIsMassWeightedRadioButton().isSelected(),
+                    ntc.getIsRawModesRadioButton().isSelected(), ntc.getIsOnlyCalphasRadioButton().isSelected(), ntc.getIsNmVecNormalizedRadioButton().isSelected())
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        if (nmaController.getDataset(NMADataType.NMA) != null) {
+                            nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                        }
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    });
             ntc.refresh();
         }
     }//GEN-LAST:event_spheresButtonActionPerformed
@@ -516,11 +516,8 @@ public final class SingleNMATopComponent extends AbstractTopComponent<NMAControl
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
         tunnelComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
         chartComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
-        //combinedChartComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
+
         spheresButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        //compositionButton.setEnabled(nmaController.getActiveTunnel() != null
-        //        && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-        //        && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2);
 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
         nmaSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
