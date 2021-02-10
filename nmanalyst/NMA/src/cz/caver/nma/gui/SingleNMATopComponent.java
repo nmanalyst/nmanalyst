@@ -1,13 +1,30 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
+import com.caversoft.structure.controller.StructureModificationListener;
+import com.caversoft.tunnel.controller.TunnelController;
+import com.caversoft.tunnel.controller.TunnelEvent;
+import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMAEvent;
+import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.visualization.IDataType;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.properties.GenericProperty;
+import cz.caver.workspace.WorkspaceController;
+import cz.caver.workspace.WorkspaceStateListener;
+import java.awt.Color;
 import java.util.List;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
@@ -38,7 +55,9 @@ import org.openide.windows.WindowManager;
     "HINT_SingleNMATopComponent=Single Normal Mode Analysis",
     "PACKAGE_SingleNMATopComponent=cz.caver.nma.gui"
 })
-public final class SingleNMATopComponent extends AbstractTopComponent<NMAController> {
+//public final class SingleNMATopComponent extends AbstractTopComponent<NMAController> {
+public class SingleNMATopComponent extends TopComponent implements NMAListener, StructureListener, StructureActivityListener, StructureModificationListener,
+        WorkspaceStateListener, TunnelListener, SelectionListener {
 
     /**
      * The unique name under which this top component is registered in the
@@ -47,6 +66,9 @@ public final class SingleNMATopComponent extends AbstractTopComponent<NMAControl
     public final static String UNIQUE_NAME = "SingleNMATopComponent";
     private final NMAController nmaController;
     private final StructureController structureController;
+    private final TunnelController tunnelController;
+    private final WorkspaceController workspaceController;
+
     /**
      * The default model for tunnel combo box.
      */
@@ -58,11 +80,25 @@ public final class SingleNMATopComponent extends AbstractTopComponent<NMAControl
 
     public SingleNMATopComponent() {
         // The super constructors registers automatically this as a listener.
-        super(NMAController.class, Bundle.CTL_SingleNMATopComponent(), "", false);
+        // super(NMAController.class, Bundle.CTL_SingleNMATopComponent(), "", false);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
         structureController = Lookup.getDefault().lookup(StructureController.class);
+        tunnelController = Lookup.getDefault().lookup(TunnelController.class);
+        workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
         // Initialize all components.
         initComponents();
+
+        init();
+    }
+
+    private void init() {
+        structureController.addStructureListener(this);
+        structureController.addStructureActivityListener(this);
+        structureController.addStructureModificationListener(this);
+//        nmaController.addNMAEventListener(this);
+        nmaController.registerListener(this);
+        tunnelController.addTunnelEventListener(this);
+        workspaceController.addWorkspaceStateListener(this);
     }
 
     public int getModeSliderValue() {
@@ -497,10 +533,14 @@ public final class SingleNMATopComponent extends AbstractTopComponent<NMAControl
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() != 1) {
-            return null;
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() != 1) {
+                return null;
+            }
+            return structureController.getFirstActiveStructure();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
         }
-        return structureController.getFirstActiveStructure();
     }
 
     public void setGUIEnabled(boolean enabled, boolean excludeImport) {
@@ -562,6 +602,151 @@ public final class SingleNMATopComponent extends AbstractTopComponent<NMAControl
 
     public JButton getComputeSuggestEnhanceButton() {
         return computeSuggestEnhanceButton;
+    }
+
+    @Override
+    public void onExampleColorChangedEvent(Color color) {
+
+    }
+
+    @Override
+    public void nmaResultAdded(NMAEvent e) {
+
+    }
+
+    @Override
+    public void nmaResultRemoved(NMAEvent e) {
+
+    }
+
+    @Override
+    public void nmaRemoved(NMAEvent e) {
+
+    }
+
+    @Override
+    public void activeNMAsChanged(NMAEvent e) {
+
+    }
+
+    @Override
+    public void activeNMASetsChanged() {
+
+    }
+
+    @Override
+    public void refreshNMAResultEvent(NMAEvent e) {
+
+    }
+
+    @Override
+    public IDataType getDataType() {
+        return NMADataType.NMA;
+    }
+
+    @Override
+    public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
+
+    }
+
+    @Override
+    public void structureAdded(StructureEvent e) {
+
+    }
+
+    @Override
+    public void structureRemoved(StructureEvent e) {
+
+    }
+
+    @Override
+    public void structureChanged(StructureEvent e) {
+
+    }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+
+    }
+
+    @Override
+    public void structureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
+
+    }
+
+    @Override
+    public void structureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
+
+    }
+
+    @Override
+    public void onWorkspaceSaveStarted() {
+
+    }
+
+    @Override
+    public void onWorkspaceSaveFinished() {
+
+    }
+
+    @Override
+    public void onWorkspaceLoadStarted() {
+
+    }
+
+    @Override
+    public void onWorkspaceLoadFinished() {
+
+    }
+
+    @Override
+    public void tunnelResultAdded(TunnelEvent e) {
+
+    }
+
+    @Override
+    public void tunnelResultRemoved(TunnelEvent e) {
+
+    }
+
+    @Override
+    public void tunnelRemoved(TunnelEvent e) {
+
+    }
+
+    @Override
+    public void activeTunnelsChanged(TunnelEvent e) {
+
+    }
+
+    @Override
+    public void activeTunnelSetsChanged() {
+
+    }
+
+    @Override
+    public void refreshTunnelResultEvent(TunnelEvent e) {
+
+    }
+
+    @Override
+    public void selectionAdded(GlobalSelection selection) {
+
+    }
+
+    @Override
+    public void selectionRemoved(GlobalSelection selection) {
+
+    }
+
+    @Override
+    public void selectionPropertiesChanged(GlobalSelection selection) {
+
     }
 
 }

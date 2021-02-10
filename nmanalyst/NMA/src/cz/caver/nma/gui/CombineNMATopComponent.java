@@ -220,10 +220,14 @@ public final class CombineNMATopComponent extends AbstractTopComponent<NMAContro
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() != 1) {
-            return null;
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() != 1) {
+                return null;
+            }
+            return structureController.getFirstActiveStructure();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
         }
-        return structureController.getFirstActiveStructure();
     }
 
     public DefaultComboBoxModel<GenericProperty> getCombinedChartComboBoxModel() {

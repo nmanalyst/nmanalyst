@@ -1226,14 +1226,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     // End of variables declaration//GEN-END:variables
 
     private double getPreciseDoubleValue(JSpinner spinner) throws NumberFormatException {
-        JSpinner.DefaultEditor editor = (JSpinner.DefaultEditor) spinner.getEditor();
-        BigDecimal bd = new BigDecimal(editor.getTextField().getText());
+        if (spinner != null) {
+            JSpinner.DefaultEditor editor = (JSpinner.DefaultEditor) spinner.getEditor();
+            BigDecimal bd = new BigDecimal(editor.getTextField().getText());
 
-        if (Math.abs(bd.doubleValue() - (Double) spinner.getValue()) > 1e-3) {
-            throw new NumberFormatException("Values doesn't correspond!");
+            if (Math.abs(bd.doubleValue() - (Double) spinner.getValue()) > 1e-3) {
+                throw new NumberFormatException("Values doesn't correspond!");
+            }
+
+            return bd.doubleValue();
         }
-
-        return bd.doubleValue();
+        return 0d;
     }
 
     /**
@@ -1454,7 +1457,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setWindowTitle(structure.getName());
         setComputationEnabled(true);
 
-        nmaController.setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
+        Lookup.getDefault().lookup(NMAController.class).setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
     }
 
     /**
@@ -1463,10 +1466,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() != 1) {
-            return null;
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() != 1) {
+                return null;
+            }
+            return structureController.getFirstActiveStructure();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
         }
-        return structureController.getFirstActiveStructure();
     }
 
     private int getAmplitudeSliderValue() {
@@ -1502,7 +1509,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             snmvTp.setTunnelAnalysisGUIEnabled(enabled);
             snmvTp.setSingleModeChartGUIEnabled(enabled);
         }
-                CombineNMATopComponent cnmvTp = (CombineNMATopComponent) WindowManager.getDefault().findTopComponent("CombineNMATopComponent");
+        CombineNMATopComponent cnmvTp = (CombineNMATopComponent) WindowManager.getDefault().findTopComponent("CombineNMATopComponent");
         if (cnmvTp != null) {
             cnmvTp.setTunnelAnalysisGUIEnabled(enabled);
         }
@@ -1511,39 +1518,49 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setComputationEnabled(enabled);
         }
 
-        nmaComputationPanel.repaint();
+        if (nmaComputationPanel != null) {
+            nmaComputationPanel.repaint();
+        }
     }
 
     public void setComputationEnabled(boolean enabled) {
-        importButton.setEnabled(enabled);
-        modeWizardButton.setEnabled(enabled);
+        if (importButton != null && modeWizardButton != null) {
+            importButton.setEnabled(enabled);
+            modeWizardButton.setEnabled(enabled);
+        }
     }
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
-        fluctButton.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        corrButton.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        correlationStrategyButton.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-                && nmaController.getCorrMapByStruct(getSelectedStructure()) != null);
-        correlationsSpinner.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        vectorfieldRadioButton.setEnabled(nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
-                && !nmaListSelModel.isEmpty());
+        if (fluctButton != null && corrButton != null && correlationStrategyButton != null && correlationsSpinner != null && vectorfieldRadioButton != null) {
+            fluctButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            corrButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            correlationStrategyButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+            correlationsSpinner.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            vectorfieldRadioButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    && !nmaListSelModel.isEmpty());
+        }
     }
 
     private void setTrajectoryGUIEnabled(boolean enabled) {
-        computeTrajButton.setEnabled(nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
-                && !nmaListSelModel.isEmpty());
-        nmaSlider.setEnabled(nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
-                && !nmaListSelModel.isEmpty());
-        chainList.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        amplitude.setEnabled(nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
-                && !nmaListSelModel.isEmpty());
+        if (computeTrajButton != null && nmaSlider != null && chainList != null && amplitude != null) {
+            computeTrajButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    && !nmaListSelModel.isEmpty());
+            nmaSlider.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    && !nmaListSelModel.isEmpty());
+            chainList.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            amplitude.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    && !nmaListSelModel.isEmpty());
+        }
     }
 
     private void setModeSelectionGUIEnabled(boolean enabled) {
-        nmaList.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        nmaListSel.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        addModeButton.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        removeModeButton.setEnabled(nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+        if (nmaList != null && nmaListSel != null && addModeButton != null && removeModeButton != null) {
+            nmaList.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            nmaListSel.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            addModeButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+            removeModeButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+        }
     }
 
     /**

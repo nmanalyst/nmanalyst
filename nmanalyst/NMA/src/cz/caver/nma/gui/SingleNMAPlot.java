@@ -160,7 +160,7 @@ public class SingleNMAPlot extends MatrixPlot {
 
         // Reserves space for range axis.
         AxisSpace axisSpace = new AxisSpace();
-        //axisSpace = rangeAxis.reserveSpace(g2d, this, cursorArea, rangeAxisOrientation, axisSpace);
+        axisSpace = rangeAxis.reserveSpace(g2d, this, cursorArea, rangeAxisOrientation, axisSpace);
         Rectangle2D dataArea = integerise(axisSpace.shrink(cursorArea, null));
         cursorsPlotArea.setRect(dataArea);
 
