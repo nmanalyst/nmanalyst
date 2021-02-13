@@ -456,6 +456,9 @@
                           <Color id="Curseur par d&#xe9;faut"/>
                         </Property>
                       </Properties>
+                      <Events>
+                        <EventHandler event="mouseClicked" listener="java.awt.event.MouseListener" parameters="java.awt.event.MouseEvent" handler="chainListMouseClicked"/>
+                      </Events>
                       <AuxValues>
                         <AuxValue name="JavaCodeGenerator_TypeParameters" type="java.lang.String" value="&lt;String&gt;"/>
                       </AuxValues>
@@ -772,6 +775,9 @@
                           <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.isWholeSetRadioButton.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
                         </Property>
                       </Properties>
+                      <Events>
+                        <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="isWholeSetRadioButtonActionPerformed"/>
+                      </Events>
                     </Component>
                     <Component class="javax.swing.JRadioButton" name="isMassWeightedRadioButton">
                       <Properties>
@@ -786,6 +792,9 @@
                           <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.isRawModesRadioButton.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
                         </Property>
                       </Properties>
+                      <Events>
+                        <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="isRawModesRadioButtonActionPerformed"/>
+                      </Events>
                     </Component>
                     <Component class="javax.swing.JRadioButton" name="isOnlyCalphasRadioButton">
                       <Properties>
@@ -793,6 +802,9 @@
                           <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.isOnlyCalphasRadioButton.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
                         </Property>
                       </Properties>
+                      <Events>
+                        <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="isOnlyCalphasRadioButtonActionPerformed"/>
+                      </Events>
                     </Component>
                     <Component class="javax.swing.JRadioButton" name="isNmVecNormalizedRadioButton">
                       <Properties>
@@ -800,6 +812,9 @@
                           <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.isNmVecNormalizedRadioButton.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
                         </Property>
                       </Properties>
+                      <Events>
+                        <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="isNmVecNormalizedRadioButtonActionPerformed"/>
+                      </Events>
                     </Component>
                     <Component class="javax.swing.JComboBox" name="selectionComboBox">
                       <Properties>

@@ -313,6 +313,23 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
+    private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
+    private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
+    private float amplitude2SliderValue = 0f;
+    private int modeSliderValue = 0;
+    private ModeExploration modeExplorationTest = null;
+    private List<String> activeChainList = null;
+    private List<NMA> activeNmaListSel = null;
+    private boolean isWholeSet = false;
+    private boolean isMassWeighted = false;
+    private boolean isRawModes = false;
+    private boolean isOnlyCalphas = false;
+    private boolean isNmVecNormalized = false;
+    
+    /**
+     * Last active structure.
+     */
+    private Structure previousStructure;
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -6660,6 +6677,36 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    public ModeExploration testModeExploration(boolean isCombined) {
+//        if (this.modeTrajectoryTest == null) {
+        this.modeExplorationTest = new ModeExploration(isCombined);
+//        }
+
+        modeExplorationTest.setAmplitude(((float) getAmplitude2SliderValue()));
+        modeExplorationTest.setModeRange(getModeSliderValue());
+
+        modeExplorationTest.setTunnel(getActiveTunnel());
+
+        modeExplorationTest.setStructure(getSelectedStructure());
+        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        if (ntc != null) {
+            modeExplorationTest.setChains((List<String>) ntc.getChainList().getSelectedValuesList());
+        }
+
+        if (getActiveModeExplorationStructSetMap().get(getSelectedStructure()) != null) {
+            if (!getActiveModeExplorationStructSetMap().get(getSelectedStructure()).contains(modeExplorationTest)) {
+                addActiveModeExplorationSet(getSelectedStructure(), modeExplorationTest);
+                return modeExplorationTest;
+            } else {
+                return modeExplorationTest;
+            }
+        } else if (!modeExplorationTest.getChains().isEmpty()) {
+            addActiveModeExplorationSet(getSelectedStructure(), modeExplorationTest);
+            return modeExplorationTest;
+        }
+        return null;
+    }
+
     public Map<Structure, NMACombination> getActiveCombinationStructMap() {
         return activeCombinationStructMap;
     }
@@ -6763,7 +6810,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         ModeExploration modeExpl;
         if (ntc != null) {
             ntc.setGUIEnabled(true, true);
-            modeExpl = ntc.testModeExploration(isCombine);
+            modeExpl = testModeExploration(isCombine);
         } else if (isCombine) {
             modeExpl = getLatestActiveModeExplorationCombineByStruct(struct);
         } else {
@@ -7290,6 +7337,102 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    public HashMap<Structure, GenericProperty> getSelPropChartMapByStruct() {
+        return selPropChartMapByStruct;
+    }
+
+    public void setSelPropChartMapByStruct(HashMap<Structure, GenericProperty> selPropChartMapByStruct) {
+        this.selPropChartMapByStruct = selPropChartMapByStruct;
+    }
+
+    public HashMap<Structure, GenericProperty> getSelPropChartCombinedMapByStruct() {
+        return selPropChartCombinedMapByStruct;
+    }
+
+    public void setSelPropChartCombinedMapByStruct(HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct) {
+        this.selPropChartCombinedMapByStruct = selPropChartCombinedMapByStruct;
+    }
+
+    public Structure getPreviousStructure() {
+        return previousStructure;
+    }
+
+    public void setPreviousStructure(Structure previousStructure) {
+        this.previousStructure = previousStructure;
+    }
+
+    public float getAmplitude2SliderValue() {
+        return amplitude2SliderValue;
+    }
+
+    public void setAmplitude2SliderValue(float amplitude2SliderValue) {
+        this.amplitude2SliderValue = amplitude2SliderValue;
+    }
+
+    public int getModeSliderValue() {
+        return modeSliderValue;
+    }
+
+    public void setModeSliderValue(int modeSliderValue) {
+        this.modeSliderValue = modeSliderValue;
+    }
+
+    public List<String> getActiveChainList() {
+        return activeChainList;
+    }
+
+    public void setActiveChainList(List<String> activeChainList) {
+        this.activeChainList = activeChainList;
+    }
+
+    public List<NMA> getActiveNmaListSel() {
+        return activeNmaListSel;
+    }
+
+    public void setActiveNmaListSel(List<NMA> activeNmaListSel) {
+        this.activeNmaListSel = activeNmaListSel;
+    }
+
+    public boolean isIsWholeSet() {
+        return isWholeSet;
+    }
+
+    public void setIsWholeSet(boolean isWholeSet) {
+        this.isWholeSet = isWholeSet;
+    }
+
+    public boolean isIsMassWeighted() {
+        return isMassWeighted;
+    }
+
+    public void setIsMassWeighted(boolean isMassWeighted) {
+        this.isMassWeighted = isMassWeighted;
+    }
+
+    public boolean isIsRawModes() {
+        return isRawModes;
+    }
+
+    public void setIsRawModes(boolean isRawModes) {
+        this.isRawModes = isRawModes;
+    }
+
+    public boolean isIsOnlyCalphas() {
+        return isOnlyCalphas;
+    }
+
+    public void setIsOnlyCalphas(boolean isOnlyCalphas) {
+        this.isOnlyCalphas = isOnlyCalphas;
+    }
+
+    public boolean isIsNmVecNormalized() {
+        return isNmVecNormalized;
+    }
+
+    public void setIsNmVecNormalized(boolean isNmVecNormalized) {
+        this.isNmVecNormalized = isNmVecNormalized;
+    }
+    
     public void deselectRemovedActiveSphereResidues(double sphereId) {
         Double sphereIdDouble = sphereId;
         GlobalSelection toRemove = null;

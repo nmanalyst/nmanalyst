@@ -1,18 +1,32 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
+import com.caversoft.structure.controller.StructureModificationListener;
+import com.caversoft.tunnel.controller.TunnelEvent;
+import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
-import cz.caver.nma.model.NMA;
+import cz.caver.nma.NMAEvent;
+import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.properties.NMAPropertyID;
+import cz.caver.visualization.IDataType;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.properties.GenericProperty;
-import java.util.ArrayList;
+import cz.caver.visualization.properties.PropertyController_OLD;
+import cz.caver.workspace.WorkspaceStateListener;
+import java.awt.Color;
 import java.util.List;
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import org.openide.awt.ActionID;
@@ -40,7 +54,8 @@ import org.openide.windows.WindowManager;
     "HINT_CombineNMATopComponent=Combine Normal Mode Analysis",
     "PACKAGE_CombineNMATopComponent=cz.caver.nma.gui"
 })
-public final class CombineNMATopComponent extends AbstractTopComponent<NMAController> {
+public final class CombineNMATopComponent extends TopComponent implements NMAListener, StructureListener, StructureActivityListener, StructureModificationListener,
+        WorkspaceStateListener, TunnelListener, SelectionListener {
 
     /**
      * The unique name under which this top component is registered in the
@@ -56,7 +71,7 @@ public final class CombineNMATopComponent extends AbstractTopComponent<NMAContro
 
     public CombineNMATopComponent() {
         // The super constructors registers automatically this as a listener.
-        super(NMAController.class, Bundle.CTL_CombineNMATopComponent(), "", false);
+        //super(NMAController.class, Bundle.CTL_CombineNMATopComponent(), "", false);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
         structureController = Lookup.getDefault().lookup(StructureController.class);
         // Initialize all components.
@@ -164,26 +179,20 @@ public final class CombineNMATopComponent extends AbstractTopComponent<NMAContro
     }//GEN-LAST:event_combinedChartComboBoxActionPerformed
 
     private void compositionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_compositionButtonActionPerformed
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
-        if (ntc != null) {
-            ntc.testModeExploration(true);
-            List<NMA> stockList = new ArrayList<>();
-            for (Object o : ((DefaultListModel<NMA>) ntc.getNmaListSel().getModel()).toArray()) {
-                stockList.add((NMA) o);
-            }
-            Tunnel tunnelFromComp = null;
-            SingleNMATopComponent snmvTp = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent("SingleNMATopComponent");
-            if (snmvTp != null) {
-                tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
-            }
-            nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
-                    stockList,
-                    tunnelFromComp)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                    });
+        nmaController.testModeExploration(true);
+
+        Tunnel tunnelFromComp = null;
+        SingleNMATopComponent snmvTp = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent("SingleNMATopComponent");
+        if (snmvTp != null) {
+            tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
         }
+        nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
+                nmaController.getActiveNmaListSel(),
+                tunnelFromComp)
+                .whenComplete((r, t) -> {
+                    // either fnished or failed, re-enable all GUI components
+                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                });
     }//GEN-LAST:event_compositionButtonActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
@@ -194,13 +203,31 @@ public final class CombineNMATopComponent extends AbstractTopComponent<NMAContro
     private javax.swing.JLabel tunnelPropertyCombinedLabel;
     // End of variables declaration//GEN-END:variables
 
+    public void refreshComboBoxes(boolean refreshNma) {
+        Structure structure = getSelectedStructure();
+        if (refreshNma) {
+            // get selected genericproperty           
+            nmaController.getSelPropChartCombinedMapByStruct().put(getSelectedStructure(), (GenericProperty) combinedChartComboBoxModel.getSelectedItem());
+            combinedChartComboBoxModel.removeAllElements();
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.BOTTLENECK));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.STRUCTURE_RMSD));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.TUNNEL_RMSD));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.TUNNEL_RADIUS_SUM));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
+
+            if (nmaController.getSelPropChartCombinedMapByStruct().get(structure) != null) {
+                combinedChartComboBoxModel.setSelectedItem(nmaController.getSelPropChartCombinedMapByStruct().get(structure));
+            }
+        }
+    }
+
     public void setGUIEnabled(boolean enabled, boolean excludeImport) {
         setTunnelAnalysisGUIEnabled(true);
 
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
-        if (ntc != null) {
-            ntc.getNmaComputationPanel().repaint();
-        }
+        combineNMAPanel1.repaint();
     }
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
@@ -240,5 +267,150 @@ public final class CombineNMATopComponent extends AbstractTopComponent<NMAContro
 
     public JButton getCompositionButton() {
         return compositionButton;
+    }
+
+    @Override
+    public void onExampleColorChangedEvent(Color color) {
+
+    }
+
+    @Override
+    public void nmaResultAdded(NMAEvent e) {
+        refreshComboBoxes(true);
+    }
+
+    @Override
+    public void nmaResultRemoved(NMAEvent e) {
+        refreshComboBoxes(true);
+    }
+
+    @Override
+    public void nmaRemoved(NMAEvent e) {
+        refreshComboBoxes(true);
+    }
+
+    @Override
+    public void activeNMAsChanged(NMAEvent e) {
+
+    }
+
+    @Override
+    public void activeNMASetsChanged() {
+
+    }
+
+    @Override
+    public void refreshNMAResultEvent(NMAEvent e) {
+
+    }
+
+    @Override
+    public IDataType getDataType() {
+        return NMADataType.NMA;
+    }
+
+    @Override
+    public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
+
+    }
+
+    @Override
+    public void structureAdded(StructureEvent e) {
+
+    }
+
+    @Override
+    public void structureRemoved(StructureEvent e) {
+        refreshComboBoxes(true);
+    }
+
+    @Override
+    public void structureChanged(StructureEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+        refreshComboBoxes(true);
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+        refreshComboBoxes(true);
+    }
+
+    @Override
+    public void structureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
+
+    }
+
+    @Override
+    public void structureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
+
+    }
+
+    @Override
+    public void onWorkspaceSaveStarted() {
+
+    }
+
+    @Override
+    public void onWorkspaceSaveFinished() {
+
+    }
+
+    @Override
+    public void onWorkspaceLoadStarted() {
+
+    }
+
+    @Override
+    public void onWorkspaceLoadFinished() {
+
+    }
+
+    @Override
+    public void tunnelResultAdded(TunnelEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void tunnelResultRemoved(TunnelEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void tunnelRemoved(TunnelEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void activeTunnelsChanged(TunnelEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void activeTunnelSetsChanged() {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void refreshTunnelResultEvent(TunnelEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void selectionAdded(GlobalSelection selection) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void selectionRemoved(GlobalSelection selection) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void selectionPropertiesChanged(GlobalSelection selection) {
+
     }
 }
