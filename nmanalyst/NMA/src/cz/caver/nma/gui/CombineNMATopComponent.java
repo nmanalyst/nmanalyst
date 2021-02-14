@@ -12,6 +12,8 @@ import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.nma.NMACombinationEvent;
+import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
@@ -23,6 +25,7 @@ import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
+import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import java.awt.Color;
 import java.util.List;
@@ -54,7 +57,7 @@ import org.openide.windows.WindowManager;
     "HINT_CombineNMATopComponent=Combine Normal Mode Analysis",
     "PACKAGE_CombineNMATopComponent=cz.caver.nma.gui"
 })
-public final class CombineNMATopComponent extends TopComponent implements NMAListener, StructureListener, StructureActivityListener, StructureModificationListener,
+public final class CombineNMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, StructureActivityListener, StructureModificationListener,
         WorkspaceStateListener, TunnelListener, SelectionListener {
 
     /**
@@ -64,6 +67,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     public final static String UNIQUE_NAME = "CombineNMATopComponent";
     private final NMAController nmaController;
     private final StructureController structureController;
+    private final WorkspaceController workspaceController;
     /**
      * The default model for Combined Chart combo box.
      */
@@ -73,9 +77,24 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         // The super constructors registers automatically this as a listener.
         //super(NMAController.class, Bundle.CTL_CombineNMATopComponent(), "", false);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
-        structureController = Lookup.getDefault().lookup(StructureController.class);
+        structureController = Lookup.getDefault().lookup(StructureController.class); 
+        workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
+
+        setName(Bundle.CTL_CombineNMATopComponent());
+        setToolTipText(Bundle.HINT_CombineNMATopComponent());
         // Initialize all components.
         initComponents();
+        init();
+        refreshGUI();
+    }
+
+    private void init() {
+        structureController.addStructureListener(this);
+        structureController.addStructureActivityListener(this);
+        structureController.addStructureModificationListener(this);
+//        nmaController.addNMAEventListener(this);
+        nmaController.registerListener(this);
+        workspaceController.addWorkspaceStateListener(this);
     }
 
 
@@ -222,6 +241,12 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 combinedChartComboBoxModel.setSelectedItem(nmaController.getSelPropChartCombinedMapByStruct().get(structure));
             }
         }
+        // enable/disable rest of GUI
+        if (nmaController.getActiveChainList().size() > 0) {
+            setGUIEnabled(true, true);
+        } else {
+            setGUIEnabled(false, true);
+        }
     }
 
     public void setGUIEnabled(boolean enabled, boolean excludeImport) {
@@ -276,7 +301,13 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void nmaResultAdded(NMAEvent e) {
+        if (!structureController.getActiveStructures().isEmpty()) {
+            setGUIEnabled(true, false);
+        }
+
+        refresh();
         refreshComboBoxes(true);
+        repaint();
     }
 
     @Override
@@ -324,18 +355,60 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         refreshComboBoxes(true);
     }
 
+    private void setWindowTitle(final String title) {
+        if (title == null) {
+            setName(cz.caver.nma.gui.Bundle.CTL_CombineNMATopComponent());
+        } else {
+            setName(cz.caver.nma.gui.Bundle.CTL_CombineNMATopComponent() + " (" + title + ")");
+        }
+    }
+
+    /**
+     * Resets all container panels and disables all GUI components.
+     */
+    private void refreshGUI() {
+        // window title with current structure is cleared
+        setWindowTitle(null);
+
+        revalidate();
+        setGUIEnabled(false, false);
+    }
+
+    public void refresh() {
+        refreshGUI();
+
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            setGUIEnabled(false, true);
+            return;
+        }
+        // single structure is selected
+        nmaController.setPreviousStructure(structure);
+        // currently active structure is set
+        setWindowTitle(structure.getName());
+    }
+
     @Override
     public void structureChanged(StructureEvent e) {
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            setWindowTitle(null);
+        } else {
+            setWindowTitle(structure.getName());
+        }
+        refresh();
         refreshComboBoxes(false);
     }
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
+        refresh();
         refreshComboBoxes(true);
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
+                refresh();
         refreshComboBoxes(true);
     }
 
@@ -411,6 +484,16 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void selectionPropertiesChanged(GlobalSelection selection) {
+
+    }
+
+    @Override
+    public void activeNMACombinationsChanged(NMACombinationEvent e) {
+        refreshComboBoxes(false);
+    }
+
+    @Override
+    public void activeNMACombinationSetsChanged() {
 
     }
 }

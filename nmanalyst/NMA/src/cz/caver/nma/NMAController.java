@@ -318,14 +318,14 @@ public class NMAController extends AbstractVisController implements StructureLis
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
     private ModeExploration modeExplorationTest = null;
-    private List<String> activeChainList = null;
-    private List<NMA> activeNmaListSel = null;
+    private List<String> activeChainList = new ArrayList<>();
+    private List<NMA> activeNmaListSel = new ArrayList<>();
     private boolean isWholeSet = false;
     private boolean isMassWeighted = false;
     private boolean isRawModes = false;
     private boolean isOnlyCalphas = false;
     private boolean isNmVecNormalized = false;
-    
+
     /**
      * Last active structure.
      */
@@ -7432,7 +7432,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setIsNmVecNormalized(boolean isNmVecNormalized) {
         this.isNmVecNormalized = isNmVecNormalized;
     }
-    
+
     public void deselectRemovedActiveSphereResidues(double sphereId) {
         Double sphereIdDouble = sphereId;
         GlobalSelection toRemove = null;

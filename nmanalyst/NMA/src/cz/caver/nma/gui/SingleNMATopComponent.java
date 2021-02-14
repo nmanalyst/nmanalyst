@@ -13,6 +13,8 @@ import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.nma.NMACombinationEvent;
+import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
@@ -59,7 +61,7 @@ import org.openide.windows.WindowManager;
     "PACKAGE_SingleNMATopComponent=cz.caver.nma.gui"
 })
 //public final class SingleNMATopComponent extends AbstractTopComponent<NMAController> {
-public class SingleNMATopComponent extends TopComponent implements NMAListener, StructureListener, StructureActivityListener, StructureModificationListener,
+public class SingleNMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, StructureActivityListener, StructureModificationListener,
         WorkspaceStateListener, TunnelListener, SelectionListener {
 
     /**
@@ -91,6 +93,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Initialize all components.
         initComponents();
 
+        setName(Bundle.CTL_SingleNMATopComponent());
+        setToolTipText(Bundle.HINT_SingleNMATopComponent());
+        
         init();
         refreshGUI();
     }
@@ -619,6 +624,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 }
             }
         }
+        // enable/disable rest of GUI
+        if (nmaController.getActiveChainList().size() > 0) {
+            setGUIEnabled(true, true);
+        } else {
+            setGUIEnabled(false, true);
+        }
     }
 
     public void refresh() {
@@ -637,9 +648,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     private void setWindowTitle(final String title) {
         if (title == null) {
-            setName(cz.caver.nma.gui.Bundle.CTL_NMATopComponent());
+            setName(cz.caver.nma.gui.Bundle.CTL_SingleNMATopComponent());
         } else {
-            setName(cz.caver.nma.gui.Bundle.CTL_NMATopComponent() + " (" + title + ")");
+            setName(cz.caver.nma.gui.Bundle.CTL_SingleNMATopComponent() + " (" + title + ")");
         }
     }
 
@@ -648,6 +659,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      */
     private void refreshGUI() {
         // window title with current structure is cleared
+        setWindowTitle(null);
 
         revalidate();
         setGUIEnabled(false, false);
@@ -687,7 +699,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (!structureController.getActiveStructures().isEmpty()) {
             setGUIEnabled(true, false);
         }
+
+        refresh();
         refreshComboBoxes(true);
+        repaint();
     }
 
     @Override
@@ -702,12 +717,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-
+        refreshComboBoxes(true);
     }
 
     @Override
     public void activeNMASetsChanged() {
-
+        refresh();
     }
 
     @Override
@@ -737,16 +752,25 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void structureChanged(StructureEvent e) {
+             Structure structure = getSelectedStructure();
+        if (structure == null) {
+            setWindowTitle(null);
+        } else {
+            setWindowTitle(structure.getName());
+        }
+        refresh();
         refreshComboBoxes(false);
     }
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
+        refresh();
         refreshComboBoxes(true);
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
+                refresh();
         refreshComboBoxes(true);
     }
 
@@ -822,6 +846,16 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void selectionPropertiesChanged(GlobalSelection selection) {
+
+    }
+
+    @Override
+    public void activeNMACombinationsChanged(NMACombinationEvent e) {
+
+    }
+
+    @Override
+    public void activeNMACombinationSetsChanged() {
 
     }
 
