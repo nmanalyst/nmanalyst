@@ -75,7 +75,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         this.property.set(property);
         // We used default property color to be consistent across all visualizations
         this.color.set(PropertyController.getDefault().getProperty(property).getDefaultColor());
-        this.uniformColor.set(true);
+        this.useCustomColor.set(true);
 
         switch (type) {
             case HORIZONTAL:
@@ -195,7 +195,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         state.ticks.put(axisType, axis.computeTicks(g2d, area, axisType, /*settings.getSortByProperty()*/ property.get()));
         state.ticks.get(axisType).forEach(tick -> {
 
-            if (!uniformColor.get()) {
+            if (!useCustomColor.get()) {
                 g2d.setColor(axis.getColor(tick.value).toColor());
             }
 
