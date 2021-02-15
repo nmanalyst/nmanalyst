@@ -7,8 +7,8 @@ import lombok.NonNull;
 import cz.visitlab.visualization.editable.IEditableClass;
 
 /**
- * The panel allowing modification of variables exposed from a particular canvas painter. The panel is auto generated
- * from UI elements obtained from the exposed variables.
+ * The panel allowing modification of exposed variables. The panel is auto
+ * generated from UI elements obtained from the exposed variables.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
