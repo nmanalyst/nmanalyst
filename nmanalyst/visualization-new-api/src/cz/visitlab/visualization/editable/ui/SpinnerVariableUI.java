@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.editable.ui;
 
-import cz.visitlab.visualization.editable.variables.EditableInteger;
 import cz.visitlab.visualization.editable.variables.EditableNumber;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -14,7 +13,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class SpinnerVariableUI<T extends Number> extends LabeledVariableUI<EditableNumber<T>> {
+public class SpinnerVariableUI<T extends Number & Comparable> extends LabeledVariableUI<EditableNumber<T>> {
 
     /**
      * The spinner for editing the variable value.
@@ -32,7 +31,9 @@ public class SpinnerVariableUI<T extends Number> extends LabeledVariableUI<Edita
     public SpinnerVariableUI(@NonNull EditableNumber<T> variable) {
         super(variable);
 
-        spinner.setModel(new SpinnerNumberModel(variable.get().doubleValue(), variable.min().doubleValue(), variable.max().doubleValue(), variable.step().doubleValue()));
+       SpinnerNumberModel model = new SpinnerNumberModel(variable.get(), variable.min(), variable.max(), variable.step());
+        spinner.setModel(model);
+        spinner.getModel().setValue(variable.get());
         spinner.addChangeListener(this::spinnerStateChanged);
         add(spinner);
     }

@@ -1,9 +1,7 @@
 package cz.visitlab.visualization.editable.variables;
 
-import cz.visitlab.visualization.editable.ui.SpinnerVariableUI;
-
 /**
- * The editable variable that can represent an integer value.
+ * The editable variable that represents an integer value.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -23,49 +21,29 @@ public class EditableInteger extends EditableNumber<Integer> {
     }
 
 //==============================================================================
-// Methods
+// EditableNumber
 //==============================================================================
     /**
-     * Returns a minimum value this variable can take.
-     *
-     * @return the minimum value
-     *
+     * {@inheritDoc}
      */
+    @Override
     public Integer min() {
         return Integer.MIN_VALUE;
     }
 
     /**
-     * Returns a maximum value this variable can take.
-     *
-     * @return the maximum value
-     *
+     * {@inheritDoc}
      */
+    @Override
     public Integer max() {
         return Integer.MAX_VALUE;
     }
 
     /**
-     * Returns a step that will be used in by a spinner when modifying this variable in the settings.
-     *
-     * @return the maximum value
-     *
+     * {@inheritDoc}
      */
+    @Override
     public Integer step() {
         return 1;
     }
-
-//==============================================================================
-// IEditableVariable
-//==============================================================================
-    /**
-     * {@inheritDoc}
-     * <p>
-     * The default implementation returns a new instance of {@link SpinnerVariableUI}.
-     */
-    @Override
-    public SpinnerVariableUI generateVariableUI() {
-        return new SpinnerVariableUI<Integer>(this);
-    }
-
 }

@@ -124,7 +124,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
 
                 AbstractVisualMark mark = ShapeProvider.getShape(shape, item);
                 mark.translate(x, y);
-                if (!uniformColor.get() && item.hasProperty(colorBy.get())) {
+                if (!useCustomColor.get() && item.hasProperty(colorBy.get())) {
                     mark.mapColorTo(colorBy.get());
                 } else {
                     mark.mapColorTo(color.get());
@@ -137,7 +137,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
                         double px = domainAxis.valueToJava2D(previous.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domain.get());
                         double py = rangeAxis.valueToJava2D(previous.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, range.get());
 
-                        if (!uniformColor.get() && item.hasProperty(colorBy.get())) {
+                        if (!useCustomColor.get() && item.hasProperty(colorBy.get())) {
                             g2d.setColor(view.getAxis(colorBy.get(), false).getColor(item).toColor());
                         } else {
                             g2d.setColor(color.get().toColor());

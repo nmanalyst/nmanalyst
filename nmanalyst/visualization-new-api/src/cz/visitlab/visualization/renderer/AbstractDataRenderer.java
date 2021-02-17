@@ -31,9 +31,9 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      * the {@link #color} variable, when {@code false} the data items should be colored based on {@link #colorBy}
      * property.
      */
-    protected final EditableBoolean uniformColor = new EditableBoolean(true, "Uniform Color");
+    protected final EditableBoolean useCustomColor = new EditableBoolean(true, "Custom Color");
     /**
-     * The property used for coloring the data items when {@link #uniformColor} is {@code false}.
+     * The property used for coloring the data items when {@link #useCustomColor} is {@code false}.
      */
     protected final EditableProperty colorBy = new EditableProperty(SpecialPropertyID.ID, "Color By", this::getAvailableProperties);
     /**
@@ -54,7 +54,7 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
     public AbstractDataRenderer(@NonNull T view, @NonNull String name) {
         super(name);
         this.view = view;
-        exposeVariable(this.uniformColor);
+        exposeVariable(this.useCustomColor);
         exposeVariable(this.colorBy);
         exposeVariable(this.labelBy);
     }
@@ -143,13 +143,13 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      * @return the editable flag determining the type of coloring for data items
      */
     public EditableBoolean getUniformColorFlag() {
-        return uniformColor;
+        return useCustomColor;
     }
 
     /**
      * Returns the editable property that is used for coloring the data items.
      * <p>
-     * Note that the value may not be used depending on the current value of {@link #uniformColor}) flag.
+     * Note that the value may not be used depending on the current value of {@link #useCustomColor}) flag.
      * <p>
      * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
      * allows linking this variable with other variables from different renderers.
