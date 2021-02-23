@@ -56,10 +56,12 @@ public class SingleNMAPlot extends MatrixPlot {
      * The orientation of range axis.
      */
     private final RectangleEdge rangeAxisOrientation = RectangleEdge.RIGHT;
+    private final RectangleEdge domainAxisOrientation = RectangleEdge.TOP;
     protected GraphCursor cursorVertLeft = new GraphCursor();
     protected GraphCursor cursorVertRight = new GraphCursor();
     protected GraphCursor cursorHorizontalDown = new GraphCursor();
     protected GraphCursor cursorHorizontalUp = new GraphCursor();
+    protected Rectangle2D rightLabelSphereArea = new Rectangle2D.Double();
 
     public SingleNMAPlot(IMatrixDataset dataset) {
         super(dataset);
@@ -108,75 +110,68 @@ public class SingleNMAPlot extends MatrixPlot {
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
-
-        /*LinkedHashMap<NMA, Double> map = null;
-        if (NMAController.getDefault().isColoringByAverageOveralp()) {
-            map = NMAController.getDefault().getReturnSortedMap();
-        } else {
-            map = NMAController.getDefault().getReturnSortedMapSingleMode();
-        }
-
-        if (map != null) {
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
-            for (NMA nma : map.keySet()) {
-                double value = 0;
-                if (map.containsKey(nma)) {
-                    value = Math.abs(map.get(nma));
-                }
-                min = Math.min(min, value);
-                max = Math.max(max, value);
-            }
-
-            
-
-            PropertyHelper.getQuantitativeProperty_OLD(NMAPropertyID.NMA_RANK).drawLegend(g2d, RectangleEdge.TOP, legend, new Range(min, max));
-        }*/
         NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
-        QuantitativeProperty_OLD<IDataItem_OLD> property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
-        double max = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) property, false).getUpperBound();
+        QuantitativeProperty_OLD<IDataItem_OLD> propertyModes = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
+        double maxModes = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertyModes, false).getUpperBound() - 5d;
+        QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
+        double maxSpheres = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertySpheres, false).getUpperBound() + 1d;
 
-        double x = area.getX() + datasetNMA.getColumnKeys().size() * BLOCK_WIDTH + 5;
-        Rectangle2D legend = new Rectangle2D.Double(x, 10, area.getWidth() - x, 100);
+        double x = area.getX() + maxModes * BLOCK_WIDTH + 5;
+        double LEGEND_WIDTH = area.getWidth() - x;
+        Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
 
         double cursorPlotWidth = x - 5;
+        double cursorPlotHeight = maxSpheres * BLOCK_HEIGHT;
+
+        rightLabelSphereArea.setRect(area.getX(), area.getY(), cursorPlotWidth + LEFT_AXIS_SIZE + 2 * 5, area.getHeight());
 
         // Recompute area for cursorVertLeft drawing
-        Rectangle2D cursorArea = new Rectangle2D.Double(0, area.getY(), cursorPlotWidth, area.getHeight());
+        Rectangle2D cursorArea = integerise(new Rectangle2D.Double(area.getX(), area.getY() + TOP_AXIS_SIZE + 2 * 5, cursorPlotWidth, area.getHeight() - TOP_AXIS_SIZE - 2 * 5));
 
-        //domainAxis.setRange(0, datasetNMA.getPropertyValuesRange(PropertyController_OLD.getDefault().getIdentifier(property), true).getUpperBound());
         domainAxis.setRange(0, cursorPlotWidth);
-        //domainAxis = property.getAxis(range);
+        rangeAxis.setRange(0, cursorPlotHeight);
 
         DecimalFormat formater = new DecimalFormat();
-        formater.setMaximumFractionDigits(0);
-        formater.setMinimumFractionDigits(0);
+        formater.setMaximumFractionDigits(1);
+        formater.setMinimumFractionDigits(1);
         domainAxis.setNumberFormatOverride(formater);
+        rangeAxis.setNumberFormatOverride(formater);
 
         domainAxis.setTickUnit(new NumberTickUnit(1));
+        rangeAxis.setTickUnit(new NumberTickUnit(1));
 
-        property.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
-        //property.drawLegend(g2d, RectangleEdge.TOP, legend, axis);
+        if (BLOCK_WIDTH > 0d) {
+            propertyModes.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
+        }
 
         // Reserves space for range axis.
         AxisSpace axisSpace = new AxisSpace();
-        axisSpace = rangeAxis.reserveSpace(g2d, this, cursorArea, rangeAxisOrientation, axisSpace);
+        axisSpace = domainAxis.reserveSpace(g2d, this, cursorArea, domainAxisOrientation, axisSpace);
         Rectangle2D dataArea = integerise(axisSpace.shrink(cursorArea, null));
+
+        //cursorsPlotArea.setRect(cursorArea);
         cursorsPlotArea.setRect(dataArea);
 
         super.draw(g2d, area);
         areaOffsetX = area.getX();
         areaOffsetY = area.getY();
         cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
+        cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
         double pixelsDown = domainAxis.valueToJava2D(cursorHorizontalDown.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        if (cursorVertLeft.getValue() <= cursorArea.getWidth() && cursorVertRight.getValue() <= cursorArea.getWidth()) {
-            cursorVertLeft.draw(g2d, domainAxis, cursorsPlotArea);
-            cursorVertRight.draw(g2d, domainAxis, cursorsPlotArea);
-        }
-        if (cursorHorizontalDown.getValue() <= cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()) {
-            g2d.draw(new Line2D.Double(0d, pixelsDown, area.getWidth(), pixelsDown));
-            g2d.draw(new Line2D.Double(0d, pixelsDown + BLOCK_HEIGHT, area.getWidth(), pixelsDown + BLOCK_HEIGHT));
-        }
+        double pixelsLeft = domainAxis.valueToJava2D(cursorVertLeft.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+
+        double pixelsUp = domainAxis.valueToJava2D(cursorHorizontalUp.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+        double pixelsRight = domainAxis.valueToJava2D(cursorVertRight.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+        //if (cursorVertLeft.getValue() < cursorsPlotArea.getWidth() && cursorVertRight.getValue() <= cursorsPlotArea.getWidth()
+        //        && cursorVertRight.getValue() > BLOCK_WIDTH) {
+        g2d.draw(new Line2D.Double(pixelsLeft, TOP_AXIS_SIZE + 2 * 5, pixelsLeft, cursorsPlotArea.getHeight() + TOP_AXIS_SIZE + 2 * 5));
+        g2d.draw(new Line2D.Double(pixelsRight, TOP_AXIS_SIZE + 2 * 5, pixelsRight, cursorsPlotArea.getHeight() + TOP_AXIS_SIZE + 2 * 5));
+        //}
+        //if (/*cursorHorizontalDown.getValue() < cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()
+        //        &&*/cursorHorizontalUp.getValue() > BLOCK_HEIGHT) {
+        g2d.draw(new Line2D.Double(0d, pixelsDown, cursorsPlotArea.getWidth() + LEFT_AXIS_SIZE + 2 * 5, pixelsDown));
+        g2d.draw(new Line2D.Double(0d, pixelsUp, cursorsPlotArea.getWidth() + LEFT_AXIS_SIZE + 2 * 5, pixelsUp));
+        // }
     }
 
     @Override
@@ -232,6 +227,10 @@ public class SingleNMAPlot extends MatrixPlot {
 
     public double getAreaOffsetY() {
         return areaOffsetY;
+    }
+
+    public Rectangle2D getRightLabelSphereArea() {
+        return rightLabelSphereArea;
     }
 
     /**

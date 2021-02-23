@@ -453,6 +453,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                         modesObj.getUniverse().addObject(structure);
                     } else {
                         clearActiveNMAResultSet(structure);
+                        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                        if (ntc != null) {
+                            ntc.setComputationEnabled(true);
+                        }
                         return;
                     }
 
@@ -481,10 +485,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         setFirstActiveNMAResultInStructSetMap(structure, tr);
                         StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + structure + " finished successfully.");
 
-                        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                        if (ntc != null) {
-                            ntc.setGUIEnabled(true, true);
-                        }
+                        fireNMAResultAddedEvent(previousStructure, tr);
                     }
 
                 } catch (Exception ex) {
@@ -6978,7 +6979,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void setFirstActiveNMAResultInStructSetMap(Structure struct, NMAResult nmaResult) {
-        if (getFirstActiveNMAResultByStruct(struct) != null) {
+        if (getFirstActiveNMAResultByStruct(struct, nmaResult) != null) {
             activeNMAResultStructSetMap.get(struct).remove(getFirstActiveNMAResultByStruct(struct));
             activeNMAResultStructSetMap.get(struct).add(nmaResult);
         }
@@ -7009,6 +7010,20 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
+    public NMAResult getFirstActiveNMAResultByStruct(Structure struct, NMAResult nmaResult) {
+        if (activeNMAResultStructSetMap.get(struct) != null) {
+            //if (activeNMAResultStructSetMap.get(struct).size() == 1) {
+            Iterator nmaResultIt = activeNMAResultStructSetMap.get(struct).iterator();
+            if (nmaResultIt.hasNext()) {
+                return (NMAResult) nmaResultIt.next();
+            } else {
+                // StructSetMap has the structure but nmaResultSet is empty: been removed
+                activeNMAResultStructSetMap.get(struct).add(nmaResult);
+            }
+        }
+        return null;
+    }
+
     public NMAResult getLatestActiveNMAResultByStruct(Structure struct) {
         if (activeNMAResultStructSetMap.get(struct) != null) {
             if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
@@ -7035,7 +7050,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void clearActiveNMAResultSet(Structure struct) {
         if (activeNMAResultStructSetMap.get(struct) != null) {
             if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
-                activeNMAResultStructSetMap.get(struct).clear();
+                activeNMAResultStructSetMap.put(struct, activeNMAResultStructSetMap.get(struct).stream().filter(x -> !x.getComputedForChainList().isEmpty())
+                        .collect(Collectors.toCollection(LinkedHashSet::new)));
             }
         }
     }

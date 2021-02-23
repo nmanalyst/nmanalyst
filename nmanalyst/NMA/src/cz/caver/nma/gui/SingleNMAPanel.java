@@ -33,6 +33,7 @@ import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.plot.Plot;
+import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
@@ -157,12 +158,16 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         // Moves the active cursorVertLeft.
         double valueX = 0;
         double valueY = 0;
-        if (plot.getCursorsPlotArea().contains(mouseX, mouseY)) {
-            //value = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
-            NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
-            Double pitchX = mouseX / plot.getBLOCK_WIDTH();
+        double valuePlotX = 0;
+        double valuePlotY = 0;
+        if (plot.getRightLabelSphereArea().contains(mouseX, mouseY)) {
+            valuePlotX = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
+            valuePlotY = plot.getDomainAxis().java2DToValue(mouseY, plot.getCursorsPlotArea(), RectangleEdge.TOP);
+            //valuePlotX = mouseX;
+            //valuePlotY = mouseY;
+            Double pitchX = valuePlotX / plot.getBLOCK_WIDTH();
             valueX = (Math.floor(pitchX) * plot.getBLOCK_WIDTH()) + plot.getAreaOffsetX();
-            Double pitchY = mouseY / plot.getBLOCK_HEIGHT();
+            Double pitchY = valuePlotY / plot.getBLOCK_HEIGHT();
             valueY = (Math.floor(pitchY) * plot.getBLOCK_HEIGHT()) - plot.getAreaOffsetY();
         }
         plot.cursorVertLeft.setValue(Math.max(0, valueX));

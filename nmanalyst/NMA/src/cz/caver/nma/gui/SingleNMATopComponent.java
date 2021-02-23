@@ -108,6 +108,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.registerListener(this);
         tunnelController.addTunnelEventListener(this);
         workspaceController.addWorkspaceStateListener(this);
+        
+        nmaController.setModeSliderValue(this.getModeSliderValue());
     }
 
     public int getModeSliderValue() {
@@ -283,9 +285,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                             .addComponent(jLabel3)
                             .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(jLabel4)
                                 .addComponent(tunnelPropertySinglePanel)
-                                .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                                .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(jLabel4)))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addGap(6, 6, 6)
                         .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)

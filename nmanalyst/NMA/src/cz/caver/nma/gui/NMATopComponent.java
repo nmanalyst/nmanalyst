@@ -973,9 +973,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.loadFile(structure, chooser.getSelectedFile())
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
                         stp.getStructurePanel(structure).setCloseEnabled(true);
-                        refreshComboBoxes(true);
+                        //refreshComboBoxes(true);
                     });
 
         }
@@ -1173,14 +1173,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                     nmaController.loadFile(entry.getValue(), entry.getKey().getValue()).whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
                         stp.getStructurePanel(entry.getValue()).setCloseEnabled(true);
-                        refreshComboBoxes(true);
+                        //refreshComboBoxes(true);
                     });
                 }
             }
         }
-        this.refreshGUI();
+        //this.refreshGUI();
     }
 
     private void openFiles(File[] files) {
