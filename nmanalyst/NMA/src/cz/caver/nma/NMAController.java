@@ -325,6 +325,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isRawModes = false;
     private boolean isOnlyCalphas = false;
     private boolean isNmVecNormalized = false;
+    private HashMap<Structure, Boolean> isCorrelationStickGoodStructMap = new HashMap<>();
 
     /**
      * Last active structure.
@@ -2901,6 +2902,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         corrListPosMapByStruct.sort(Comparator.comparingDouble(Math::abs));
         corrListNegMapByStruct.sort(Comparator.comparingDouble(Math::abs));
+
+        if (!corrListPosMapByStruct.isEmpty()) {
+            setIsCorrelationStickGoodStructMap(nmaRes.getStructure(), true);
+
+            getSpecificListeners(NMACorrelationListener.class
+            ).stream().forEach((listener) -> {
+                listener.onCorrelationsComputed();
+            });
+        }
     }
 
     /**
@@ -7447,6 +7457,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setIsNmVecNormalized(boolean isNmVecNormalized) {
         this.isNmVecNormalized = isNmVecNormalized;
+    }
+
+    public HashMap<Structure, Boolean> getIsCorrelationStickGoodStructMap() {
+        return isCorrelationStickGoodStructMap;
+    }
+
+    public void setIsCorrelationStickGoodStructMap(Structure struct, boolean bool) {
+        this.isCorrelationStickGoodStructMap.put(struct, bool);
     }
 
     public void deselectRemovedActiveSphereResidues(double sphereId) {

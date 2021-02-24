@@ -180,4 +180,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 //        buffers.clear();
     }
 
+    @Override
+    public void onCorrelationsComputed() {
+    }
+
 }

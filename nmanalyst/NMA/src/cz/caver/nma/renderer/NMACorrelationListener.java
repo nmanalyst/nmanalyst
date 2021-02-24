@@ -1,6 +1,5 @@
 package cz.caver.nma.renderer;
 
-
 import cz.caver.core.events.IGenericEventListener;
 
 /**
@@ -13,4 +12,9 @@ public interface NMACorrelationListener extends IGenericEventListener {
      * Invoked when correlation threshold is changed via controller.
      */
     public void onCorrelationThresholdChanged();
+
+    /**
+     * Invoked when correlation threshold is changed via controller.
+     */
+    public void onCorrelationsComputed();
 }

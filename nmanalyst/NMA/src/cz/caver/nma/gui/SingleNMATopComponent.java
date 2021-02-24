@@ -113,7 +113,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     public int getModeSliderValue() {
-        return ((int) this.nmaSlider2.getValue());
+        return ((int) this.nmaSlider2.getValue() + 1);
     }
 
     public float getAmplitudeSlider2Value() {
@@ -180,9 +180,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         org.openide.awt.Mnemonics.setLocalizedText(amplitudeLabel2, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.amplitudeLabel2.text")); // NOI18N
         amplitudeLabel2.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.amplitudeLabel2.toolTipText")); // NOI18N
 
+        nmaSlider2.setMaximum(99);
+        nmaSlider2.setMinimum(6);
         nmaSlider2.setPaintTicks(true);
         nmaSlider2.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.nmaSlider2.toolTipText")); // NOI18N
-        nmaSlider2.setValue(100);
         nmaSlider2.setName("Modes"); // NOI18N
         nmaSlider2.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
