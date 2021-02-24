@@ -1,6 +1,5 @@
 package cz.caver.nma;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
@@ -66,7 +65,8 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     /**
      * Constructs a new dataset from a specified collection of data items.
      *
-     * @param data the collection of data items that will be stored in this dataset
+     * @param data the collection of data items that will be stored in this
+     * dataset
      *
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
@@ -173,9 +173,18 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     @Override
     public IDataItem_OLD getColumnKeyDataItem(PropertyValue_OLD value) {
-        for (NMA mode : NMAController.getNmaListByStruct(NMAController.getDefault().getSelectedStructure())) {
-            if (String.format("%s", mode.getName()).equals(value.stringValue())) {
-                return mode;
+        if (value.stringValue().contains("Mode#")) {
+            for (NMA mode : NMAController.getNmaListByStruct(NMAController.getDefault().getSelectedStructure())) {
+                if (String.format("%s", mode.getName()).equals(value.stringValue())) {
+                    return mode;
+                }
+            }
+        } else {
+            for (NMA mode : NMAController.getNmaListByStruct(NMAController.getDefault().getSelectedStructure())) {
+                if (Double.valueOf(Double.parseDouble(String.format("%s", mode.getName()).replace("Mode#", ""))- 1d)
+                        .equals(value.doubleValue())) {
+                    return mode;
+                }
             }
         }
         return super.getColumnKeyDataItem(value);
@@ -225,7 +234,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
                         return Integer.valueOf(value1).compareTo(Integer.valueOf(value2));
                     } else {
                         // otherwise we use the whole string (for combinations)
-                        return prop1.stringValue().compareTo(prop2.stringValue());
+                        return prop1.doubleValue().compareTo(prop2.doubleValue());
                     }
                 }
             }

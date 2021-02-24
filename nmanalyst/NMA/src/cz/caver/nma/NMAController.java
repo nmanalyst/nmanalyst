@@ -525,7 +525,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
 
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Loading Normal Modes.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -569,7 +569,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             stp.getStructurePanel(getSelectedStructure()).setCloseEnabled(false);
         }
         // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask("Computing Mode trajectory.", runnable)
+        return computeAsyncTask("Computing Normal Mode trajectory.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -642,7 +642,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask("Computing Mode trajectory.", runnable)
+        return computeAsyncTask("Computing Normal Mode trajectory.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -1330,7 +1330,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Suggesting Normal Mode enhancement.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -1454,7 +1454,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Suggesting Normal Mode combination.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -1701,7 +1701,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Computing Normal Mode combination.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -1855,7 +1855,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Computing Normal Mode combination.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -2194,7 +2194,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Computing Single Normal Mode View.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -2834,7 +2834,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Computing structure chart.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -3015,7 +3015,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
+                "Computing Normal Mode fluctuations.", runnable)
                 .thenApply(r -> null);
     }
 
