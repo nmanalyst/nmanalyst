@@ -163,15 +163,15 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         if (plot.getRightLabelSphereArea().contains(mouseX, mouseY)) {
             valuePlotX = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
             valuePlotY = plot.getDomainAxis().java2DToValue(mouseY, plot.getCursorsPlotArea(), RectangleEdge.TOP);
-            //valuePlotX = mouseX;
-            //valuePlotY = mouseY;
-            Double pitchX = valuePlotX / plot.getBLOCK_WIDTH();
-            valueX = (Math.floor(pitchX) * plot.getBLOCK_WIDTH()) + plot.getAreaOffsetX();
-            Double pitchY = valuePlotY / plot.getBLOCK_HEIGHT();
-            valueY = (Math.floor(pitchY) * plot.getBLOCK_HEIGHT()) - plot.getAreaOffsetY();
+
+            Double pitchX = (mouseX - plot.getCursorsPlotArea().getX()) / plot.getBLOCK_WIDTH();
+            valueX = Math.floor(pitchX) * plot.getBLOCK_WIDTH() + plot.getAreaOffsetX();
+            Double pitchY = (mouseY - plot.getCursorsPlotArea().getY()) / plot.getBLOCK_HEIGHT();
+            valueY = Math.max(plot.getRightLabelSphereArea().getY(),
+                    Math.min(plot.getRightLabelSphereArea().getHeight(), Math.floor(pitchY) * plot.getBLOCK_HEIGHT() + plot.getRightLabelSphereArea().getY()));
         }
-        plot.cursorVertLeft.setValue(Math.max(0, valueX));
-        plot.cursorHorizontalDown.setValue(Math.max(0, valueY));
+        plot.getCursorVertLeft().setValue(valueX);
+        plot.getCursorHorizontalDown().setValue(valueY);
         fireChartChangeEvent();
 
         // ####################### Try 1, real time search #####################

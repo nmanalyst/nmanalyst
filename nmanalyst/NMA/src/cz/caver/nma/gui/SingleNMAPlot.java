@@ -18,6 +18,7 @@ import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.RectangularDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
@@ -25,7 +26,6 @@ import java.awt.Shape;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
-import org.jfree.chart.axis.AxisSpace;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.NumberTickUnit;
 import org.jfree.ui.RectangleEdge;
@@ -57,9 +57,9 @@ public class SingleNMAPlot extends MatrixPlot {
      */
     private final RectangleEdge rangeAxisOrientation = RectangleEdge.RIGHT;
     private final RectangleEdge domainAxisOrientation = RectangleEdge.TOP;
-    protected GraphCursor cursorVertLeft = new GraphCursor();
+    private GraphCursor cursorVertLeft = new GraphCursor();
     protected GraphCursor cursorVertRight = new GraphCursor();
-    protected GraphCursor cursorHorizontalDown = new GraphCursor();
+    private GraphCursor cursorHorizontalDown = new GraphCursor();
     protected GraphCursor cursorHorizontalUp = new GraphCursor();
     protected Rectangle2D rightLabelSphereArea = new Rectangle2D.Double();
 
@@ -120,16 +120,20 @@ public class SingleNMAPlot extends MatrixPlot {
         double LEGEND_WIDTH = area.getWidth() - x;
         Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
 
-        double cursorPlotWidth = x - 5;
-        double cursorPlotHeight = maxSpheres * BLOCK_HEIGHT;
-
-        rightLabelSphereArea.setRect(area.getX(), area.getY(), cursorPlotWidth + LEFT_AXIS_SIZE + 2 * 5, area.getHeight());
-
         // Recompute area for cursorVertLeft drawing
-        Rectangle2D cursorArea = integerise(new Rectangle2D.Double(area.getX(), area.getY() + TOP_AXIS_SIZE + 2 * 5, cursorPlotWidth, area.getHeight() - TOP_AXIS_SIZE - 2 * 5));
+        Rectangle2D columnLabelRectangle = new Rectangle2D.Double(area.getX(), area.getY(), BLOCK_WIDTH * maxModes - 1, TOP_AXIS_SIZE + 2 * 5);
+        Rectangle2D rowLabelRectangle = new Rectangle2D.Double(
+                area.getX() + BLOCK_WIDTH * maxModes - 1,
+                area.getY(),
+                area.getWidth() - (area.getX() + BLOCK_WIDTH * maxModes - 2 * 5 + 1),
+                BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY());
 
-        domainAxis.setRange(0, cursorPlotWidth);
-        rangeAxis.setRange(0, cursorPlotHeight);
+        Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
+                TOP_AXIS_SIZE + 2 * 5 + area.getY(),
+                BLOCK_WIDTH * maxModes + area.getX() - 2,
+                BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
+
+        rightLabelSphereArea.setRect(cursorArea);
 
         DecimalFormat formater = new DecimalFormat();
         formater.setMaximumFractionDigits(1);
@@ -142,12 +146,16 @@ public class SingleNMAPlot extends MatrixPlot {
 
         if (BLOCK_WIDTH > 0d) {
             propertyModes.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
+            domainAxis.setRange(area.getX(), BLOCK_WIDTH * maxModes + area.getX() - 2);
+            rangeAxis.setRange(TOP_AXIS_SIZE + 2 * 5 + area.getY(), BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
         }
 
         // Reserves space for range axis.
-        AxisSpace axisSpace = new AxisSpace();
-        axisSpace = domainAxis.reserveSpace(g2d, this, cursorArea, domainAxisOrientation, axisSpace);
-        Rectangle2D dataArea = integerise(axisSpace.shrink(cursorArea, null));
+        //AxisSpace axisSpace = new AxisSpace();
+        //axisSpace = domainAxis.reserveSpace(g2d, this, cursorArea, domainAxisOrientation, axisSpace);
+        //axisSpace = rangeAxis.reserveSpace(g2d, this, cursorArea, rangeAxisOrientation, axisSpace);
+        //Rectangle2D dataArea = integerise(axisSpace.shrink(cursorArea, null));
+        Rectangle2D dataArea = cursorArea;
 
         //cursorsPlotArea.setRect(cursorArea);
         cursorsPlotArea.setRect(dataArea);
@@ -157,21 +165,25 @@ public class SingleNMAPlot extends MatrixPlot {
         areaOffsetY = area.getY();
         cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
         cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
-        double pixelsDown = domainAxis.valueToJava2D(cursorHorizontalDown.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        double pixelsLeft = domainAxis.valueToJava2D(cursorVertLeft.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+        //double pixelsDown = domainAxis.valueToJava2D(cursorHorizontalDown.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+        //double pixelsLeft = domainAxis.valueToJava2D(cursorVertLeft.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+        g2d.setStroke(new BasicStroke(1.2f,
+                BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        //double pixelsUp = domainAxis.valueToJava2D(cursorHorizontalUp.getValue(), cursorsPlotArea, RectangleEdge.TOP);
+        //double pixelsRight = domainAxis.valueToJava2D(cursorVertRight.getValue(), cursorsPlotArea, RectangleEdge.TOP);
 
-        double pixelsUp = domainAxis.valueToJava2D(cursorHorizontalUp.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        double pixelsRight = domainAxis.valueToJava2D(cursorVertRight.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        //if (cursorVertLeft.getValue() < cursorsPlotArea.getWidth() && cursorVertRight.getValue() <= cursorsPlotArea.getWidth()
-        //        && cursorVertRight.getValue() > BLOCK_WIDTH) {
-        g2d.draw(new Line2D.Double(pixelsLeft, TOP_AXIS_SIZE + 2 * 5, pixelsLeft, cursorsPlotArea.getHeight() + TOP_AXIS_SIZE + 2 * 5));
-        g2d.draw(new Line2D.Double(pixelsRight, TOP_AXIS_SIZE + 2 * 5, pixelsRight, cursorsPlotArea.getHeight() + TOP_AXIS_SIZE + 2 * 5));
-        //}
-        //if (/*cursorHorizontalDown.getValue() < cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()
-        //        &&*/cursorHorizontalUp.getValue() > BLOCK_HEIGHT) {
-        g2d.draw(new Line2D.Double(0d, pixelsDown, cursorsPlotArea.getWidth() + LEFT_AXIS_SIZE + 2 * 5, pixelsDown));
-        g2d.draw(new Line2D.Double(0d, pixelsUp, cursorsPlotArea.getWidth() + LEFT_AXIS_SIZE + 2 * 5, pixelsUp));
-        // }
+        if (cursorVertLeft.getValue() < cursorsPlotArea.getWidth() && cursorVertRight.getValue() > BLOCK_WIDTH) {
+            g2d.draw(new Line2D.Double(cursorVertLeft.getValue(), cursorsPlotArea.getY(), cursorVertLeft.getValue(), cursorsPlotArea.getHeight()));
+            g2d.draw(new Line2D.Double(cursorVertRight.getValue(), cursorsPlotArea.getY(), cursorVertRight.getValue(), cursorsPlotArea.getHeight()));
+            //g2d.draw(new Line2D.Double(pixelsLeft, cursorsPlotArea.getY(), pixelsLeft, cursorsPlotArea.getHeight()));
+            //g2d.draw(new Line2D.Double(pixelsRight, cursorsPlotArea.getY(), pixelsRight, cursorsPlotArea.getHeight()));
+        }
+        if (/*cursorHorizontalDown.getValue() < cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()
+                &&*/cursorHorizontalUp.getValue() >= cursorsPlotArea.getY()) {
+            g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalDown.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalDown.getValue()));
+            g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalUp.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalUp.getValue()));
+            //g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), pixelsUp, cursorsPlotArea.getWidth(), pixelsUp));
+        }
     }
 
     @Override
@@ -231,6 +243,14 @@ public class SingleNMAPlot extends MatrixPlot {
 
     public Rectangle2D getRightLabelSphereArea() {
         return rightLabelSphereArea;
+    }
+
+    public GraphCursor getCursorVertLeft() {
+        return cursorVertLeft;
+    }
+
+    public GraphCursor getCursorHorizontalDown() {
+        return cursorHorizontalDown;
     }
 
     /**
