@@ -270,7 +270,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Vector4f, ArrayList<Atom>> sphereAtomMap = new HashMap<>();
     private HashMap<Structure, HashMap<Vector4f, HashSet<Residue>>> sphereResidueMapByStruct = new HashMap<>();
     private LinkedHashMap<SimpleEntry<Integer, Integer>, AbstractDataItemShape> shapeLinkedMap = new LinkedHashMap<>();
-    private QuadTree<Integer, AbstractDataItemShape> quad = new QuadTree<>();
+
     private ArrayList<AbstractDataItemShape> shapeList = new ArrayList<>();
 
     private List<Double> activeSphereId = new ArrayList<>();
@@ -1981,10 +1981,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 tunnelChartresult = getTunnelChartResult(modeExpl);
                 if (!tunnelPrecomputedDatasets.containsKey(tunnelChartresult)) {
                     List<NMADataItem> dataItems = new ArrayList<>();
-                    // Reset shape QuadTree
-                    if (getQuad() != null) {
-                        getQuad().cleanse();
-                    }
+
                     final List<Atom> posInitTunnelCalphasList = tempTunnelAtomMap.keySet().stream().filter(x
                             -> x.isAlphaCarbon()
                             && x.getAlternateLocation() == x.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
@@ -2266,10 +2263,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 tunnelChartresult = getTunnelChartResult(modeTraj);
                 if (tunnel != null && !tunnelPrecomputedDatasets.containsKey(tunnelChartresult)) {
                     List<NMADataItem> dataItems = new ArrayList<>();
-                    // Reset shape QuadTree
-                    if (getQuad() != null) {
-                        getQuad().cleanse();
-                    }
+
                     final AtomicInteger i = new AtomicInteger(1);
                     final AtomicDouble d = new AtomicDouble();
                     nma_s.getNMAList().stream().skip(6).limit(modeTraj.getModeRange() - 6).forEach((NMA nma) -> {
@@ -6602,18 +6596,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.shapeLinkedMap.put(entry, shape);
     }
 
-    public QuadTree<Integer, AbstractDataItemShape> getQuad() {
-        return quad;
-    }
-
-    public void setQuad(QuadTree<Integer, AbstractDataItemShape> quad) {
-        this.quad = quad;
-    }
-
-    public void addToQuadTree(int x, int y, AbstractDataItemShape shape) {
-        this.quad.insert(x, y, shape);
-    }
-
     public ArrayList<AbstractDataItemShape> getShapeList() {
         return shapeList;
     }
@@ -7676,7 +7658,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         fluctMapByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
         fluctMapAllByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
         corrMapByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
-        quad.cleanse();
+
         listMissingMap.keySet().removeIf(k -> k.equals(e.getStructure()));
         isStructAlternateMap.keySet().removeIf(k -> k.equals(e.getStructure()));
         posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(e.getStructure()));

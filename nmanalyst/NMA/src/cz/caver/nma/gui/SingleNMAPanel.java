@@ -1,7 +1,5 @@
 package cz.caver.nma.gui;
 
-import cz.caver.nma.Interval;
-import cz.caver.nma.Interval2D;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
@@ -15,14 +13,12 @@ import cz.caver.visualization.gui.AbstractVisPlot;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPanel;
 import cz.caver.visualization.matrix.MatrixPlot;
-import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -48,28 +44,6 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     public SingleNMAPanel() {
         super(NMADataType.NMA, NMAController.class);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
-
-        addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override
-            public void componentHidden(ComponentEvent e) {
-            }
-
-            @Override
-            public void componentShown(ComponentEvent e) {
-            }
-
-            @Override
-            public void componentMoved(ComponentEvent e) {
-            }
-
-            @Override
-            public void componentResized(ComponentEvent e) {
-                super.componentResized(e); //To change body of generated methods, choose Tools | Templates.
-//                SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
-//                nmaController.storeSingleMatrixPlotSize(plot.getBLOCK_HEIGHT(), plot.getBLOCK_WIDTH());
-                nmaController.getQuad().cleanse();
-            }
-        });
     }
 
     public void setSphereSelectionFromNmaPanel(DefaultStringDataItem tempItem) {
@@ -173,75 +147,6 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         plot.getCursorVertLeft().setValue(valueX);
         plot.getCursorHorizontalDown().setValue(valueY);
         fireChartChangeEvent();
-
-        // ####################### Try 1, real time search #####################
-//        int modifiers = event.getModifiers();
-//        NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
-//        plot.getDataset().setNotify(false);
-//        plot.getShapes().stream()
-//                //.filter((shape) -> ((modifiers & shape.getSelectionMask()) == shape.getSelectionMask() && shape.contains(mouseX, mouseY)))
-//                .filter((shape) -> ((shape.getSelectionMask() == shape.getSelectionMask()) && shape.contains(mouseX, mouseY)))
-//                .forEach((shape) -> {
-//                    // Possible to also use nmaDataset?
-//                    nmaController.setHighlightedNMA(nmaController.getNMAbyNameByStruct(
-//                            shape.getDataItem().getPropertyValue(NMAPropertyID.MODE).stringValue()));
-//                    nmaController.setHighlightedSphereId(shape.getDataItem().getPropertyValue(NMAPropertyID.SPHERE_ID).doubleValue());
-//                });
-        // ####################### Try 3, shape QuadTree #######################
-        if (plot.getDataset() != null) {
-            plot.getDataset().setNotify(false);
-            int x = (int) mouseX;
-            int y = (int) mouseY;
-            int heigth = this.getHeight();
-//            int shapeY = heigth / nmaController.getActiveTunnel().getTunnelSnapshotById(0).getSphereCount();
-            int width = this.getWidth();
-//            int shapeX = width / nmaController.getActiveModeTrajectory().getModeRange() - 6;
-//            Integer xmin = Math.max(x - (shapeX / 2), -(x - (shapeX / 2)));
-//            Integer ymin = Math.max(y - (shapeY / 2), -(y - (shapeY / 2)));
-            int topAxisSize = (int) Math.round(plot.TOP_AXIS_SIZE) + 2 * 5;
-            int leftAxisSize = (int) Math.round(plot.LEFT_AXIS_SIZE) - 5;
-            Integer xmin = 0;
-            Integer ymin = 0;
-            Integer xmax = 0;
-            Integer ymax = 0;
-            if (y <= topAxisSize) {
-                xmin = x - (leftAxisSize / 2);
-                ymin = y - (topAxisSize / 2);
-                xmax = x + (leftAxisSize / 2);
-                ymax = y + (topAxisSize / 2);
-            } else {
-                int shapeX = (int) Math.round(plot.getBLOCK_WIDTH());
-                int shapeY = (int) Math.round(plot.getBLOCK_HEIGHT());
-                xmin = x - (shapeX / 2);
-                ymin = y - (shapeY / 2);
-                xmax = x + (shapeX / 2);
-                ymax = y + (shapeY / 2);
-            }
-            Interval<Integer> intX = new Interval<Integer>(xmin, xmax);
-            Interval<Integer> intY = new Interval<Integer>(ymin, ymax);
-            Interval2D<Integer> rect = new Interval2D<Integer>(intX, intY);
-
-            nmaController.getQuad().query2D(rect);
-            if (!nmaController.getShapeList().isEmpty()) {
-                AbstractDataItemShape sh = nmaController.getShapeList().get(0);
-//                if (sh.getDataItem() instanceof SimpleDataItemNMAShape) {
-                if (!(sh.getDataItem() instanceof DefaultStringDataItem)
-                        //&& sh.getDataItem().getCategoricalProperties().contains(PropertyController_OLD.getDefault().getCategoricalProperty(NMAPropertyID.MODE))) {
-                        && sh.getDataItem().getQuantitativeProperties().contains(PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.MODE))) {
-                    nmaController.setHighlightedNMA(nmaController.getNMAbyNameByStruct(nmaController.getSelectedStructure(),
-                            sh.getDataItem().getPropertyValue(NMAPropertyID.MODE).stringValue()));
-                    nmaController.setHighlightedSphereId(sh.getDataItem().getPropertyValue(NMAPropertyID.SPHERE_ID).doubleValue());
-                } else if (sh.getDataItem() instanceof DefaultStringDataItem) {
-                    DefaultStringDataItem tempItem = (DefaultStringDataItem) sh.getDataItem();
-                    nmaController.setHighlightedSphereId(Double.parseDouble(tempItem.getName()));
-                } else if (sh.getDataItem() instanceof NMA) {
-                    NMA tempItem = (NMA) sh.getDataItem();
-                    nmaController.setHighlightedNMA(tempItem);
-                }
-            }
-            plot.getDataset().setNotify(true);
-            fireChartChangeEvent();
-        }
     }
 
     private class MyJMenuItem extends JMenuItem {

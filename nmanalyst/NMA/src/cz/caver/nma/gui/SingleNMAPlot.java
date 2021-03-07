@@ -68,43 +68,6 @@ public class SingleNMAPlot extends MatrixPlot {
         nmaController = Lookup.getDefault().lookup(NMAController.class);
     }
 
-    @Override
-    protected void registerDataItemShape(AbstractDataItemShape shape) {
-        super.registerDataItemShape(shape);
-
-        if ((nmaController.getSingleStroredBlockHeight() == this.BLOCK_HEIGHT
-                || nmaController.getSingleStroredBlockWidth() == this.BLOCK_WIDTH)) {
-//                && !nmaController.getIsMatrixPlotChanged()) {
-            if (shape instanceof SimpleDataItemNMAShape || shape instanceof SimpleDataItemSphereLabelShape
-                    || shape instanceof SimpleDataItemNMALabelShape) {
-                RectangularDataItemShape nmaShape = null;
-                if (shape instanceof SimpleDataItemNMAShape) {
-                    nmaShape = (SimpleDataItemNMAShape) shape;
-                } else if (shape instanceof SimpleDataItemSphereLabelShape) {
-                    nmaShape = (SimpleDataItemSphereLabelShape) shape;
-                } else if (shape instanceof SimpleDataItemNMALabelShape) {
-                    nmaShape = (SimpleDataItemNMALabelShape) shape;
-                }
-                int xCenter = (int) nmaShape.getShape().getCenterX();
-                int yCenter = (int) nmaShape.getShape().getCenterY();
-
-                nmaController.addToQuadTree(xCenter, yCenter, shape);
-            }
-        } else if (nmaController.getQuad().getRoot() == null) {
-            nmaController.storeSingleMatrixPlotSize(this.BLOCK_HEIGHT, this.BLOCK_WIDTH);
-//            nmaController.getQuad().cleanse();
-        } else {
-            nmaController.getQuad().cleanse();
-        }
-//        String[] xs = shape.getShapeCoords().split(",");
-//        int x = Integer.parseInt(xs[0]);
-//        int y = Integer.parseInt(xs[1]);
-//        SimpleEntry<Integer, Integer> ent = new SimpleEntry<>(x, y);
-//        nmaController.addToShapeLinkedMap(ent, shape);
-        // Insert shapes into the tree
-//        nmaController.addToQuadTree(x1, y1, shape);
-    }
-
     /**
      * {@inheritDoc}
      */
@@ -180,7 +143,7 @@ public class SingleNMAPlot extends MatrixPlot {
             //g2d.draw(new Line2D.Double(pixelsRight, cursorsPlotArea.getY(), pixelsRight, cursorsPlotArea.getHeight()));
         }
         if (/*cursorHorizontalDown.getValue() < cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()
-                &&*/cursorHorizontalUp.getValue() >= TOP_AXIS_SIZE + 2 * 5 + cursorsPlotArea.getY()) {
+                &&*/cursorHorizontalUp.getValue() >= TOP_AXIS_SIZE + 2 * 5 + area.getY()) {
             g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalDown.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalDown.getValue()));
             g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalUp.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalUp.getValue()));
             //g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), pixelsUp, cursorsPlotArea.getWidth(), pixelsUp));
