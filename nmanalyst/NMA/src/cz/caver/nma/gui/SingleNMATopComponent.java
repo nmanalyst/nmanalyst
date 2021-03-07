@@ -149,6 +149,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         setBackground(new java.awt.Color(0, 255, 0));
         setMaximumSize(new java.awt.Dimension(360, 2147483647));
+        setMinimumSize(new java.awt.Dimension(1500, 420));
 
         singleNMAPanel2.setBackground(new java.awt.Color(255, 102, 102));
 
@@ -160,7 +161,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         );
         singleNMAPanel2Layout.setVerticalGroup(
             singleNMAPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 323, Short.MAX_VALUE)
+            .addGap(0, 342, Short.MAX_VALUE)
         );
 
         nmaTunnelPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.nmaTunnelPanel.border.title"))); // NOI18N
@@ -405,7 +406,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 82, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 82, Short.MAX_VALUE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 323, Short.MAX_VALUE))
+                .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 342, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 

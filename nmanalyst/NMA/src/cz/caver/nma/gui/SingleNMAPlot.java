@@ -160,6 +160,7 @@ public class SingleNMAPlot extends MatrixPlot {
         //cursorsPlotArea.setRect(cursorArea);
         cursorsPlotArea.setRect(dataArea);
 
+        super.setIsNormalModeView(true);
         super.draw(g2d, area);
         areaOffsetX = area.getX();
         areaOffsetY = area.getY();
@@ -179,7 +180,7 @@ public class SingleNMAPlot extends MatrixPlot {
             //g2d.draw(new Line2D.Double(pixelsRight, cursorsPlotArea.getY(), pixelsRight, cursorsPlotArea.getHeight()));
         }
         if (/*cursorHorizontalDown.getValue() < cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()
-                &&*/cursorHorizontalUp.getValue() >= cursorsPlotArea.getY()) {
+                &&*/cursorHorizontalUp.getValue() >= TOP_AXIS_SIZE + 2 * 5 + cursorsPlotArea.getY()) {
             g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalDown.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalDown.getValue()));
             g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalUp.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalUp.getValue()));
             //g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), pixelsUp, cursorsPlotArea.getWidth(), pixelsUp));

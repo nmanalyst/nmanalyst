@@ -29,10 +29,16 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      * The predefined block height.
      */
     protected double BLOCK_HEIGHT;
-    /** TODO */
+    /**
+     * TODO
+     */
     public float LEFT_AXIS_SIZE = 0;
-    /** TODO */
+    /**
+     * TODO
+     */
     public float TOP_AXIS_SIZE = 0;
+
+    private boolean isNormalModeView = false;
 
     /**
      * Constructs a new matrix plot.
@@ -118,7 +124,12 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
                 float strX = (float) (area.getX() + i * BLOCK_WIDTH + BLOCK_WIDTH / 2.f) + 3;
                 float strY = (float) (area.getY() + TOP_AXIS_SIZE + INNER_AXIS_OFFSET);
                 g2d.rotate(Math.toRadians(-90), strX, strY);
-                g2d.drawString(columnKey.stringValue(), strX, strY);
+                if (!isNormalModeView) {
+                    g2d.drawString(columnKey.stringValue(), strX, strY);
+                } else {
+                    g2d.drawString(String.format("%.0f", columnKey.doubleValue() + 1f), strX, strY);
+                }
+
                 g2d.setTransform(oldTransform);
             }
 
@@ -136,9 +147,15 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
                     rowLabelShape.draw(g2d);
 
                     if (BLOCK_HEIGHT > 10) {
-                        g2d.drawString(rowKey.stringValue(),
-                                INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET,
-                                (float) (TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET + BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+                        if (!isNormalModeView) {
+                            g2d.drawString(rowKey.stringValue(),
+                                    INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET,
+                                    (float) (TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET + BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+                        } else {
+                            g2d.drawString(String.format("%.0f", rowKey.doubleValue()),
+                                    INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET,
+                                    (float) (TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET + BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+                        }
                     }
                     //(float) (LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET + area.getY() + (j + 1) * BLOCK_HEIGHT - BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1
 
@@ -159,6 +176,14 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
             }
             i++;
         }
+    }
+
+    public boolean isIsNormalModeView() {
+        return isNormalModeView;
+    }
+
+    public void setIsNormalModeView(boolean isNormalModeView) {
+        this.isNormalModeView = isNormalModeView;
     }
 
     /**
