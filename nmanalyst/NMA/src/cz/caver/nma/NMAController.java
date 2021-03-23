@@ -6996,7 +6996,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     public NMAResult getFirstActiveNMAResultByStruct(Structure struct) {
         if (activeNMAResultStructSetMap.get(struct) != null) {
             //if (activeNMAResultStructSetMap.get(struct).size() == 1) {
-            return activeNMAResultStructSetMap.get(struct).iterator().next();
+            Iterator<NMAResult> resIterator = activeNMAResultStructSetMap.get(struct).iterator();
+            if (resIterator != null && resIterator.hasNext()) {
+                return resIterator.next();
+            } else {
+                return null;
+            }
             //}
         }
         return null;
@@ -7990,6 +7995,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setIsVectorField(boolean isVectorField) {
         this.isVectorField = isVectorField;
+    }
+
+    public boolean isIsVectorField() {
+        return isVectorField;
     }
 
     public List<String> getTempComputedForChainList() {

@@ -1091,7 +1091,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.computeCorrelations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(nmaController.getPreviousStructure()), (List<String>) chainList.getSelectedValuesList())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));                   
+                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
                     renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
                 });
     }//GEN-LAST:event_corrButtonActionPerformed
@@ -1535,6 +1535,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             correlationsSpinner.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             vectorfieldRadioButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     && !nmaListSelModel.isEmpty());
+            if (!vectorfieldRadioButton.isEnabled() && vectorfieldRadioButton.isSelected()) {
+                vectorfieldRadioButton.setSelected(false);
+            } else if (vectorfieldRadioButton.isEnabled() && renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_ARROW_VECTORFIELD)) {
+                vectorfieldRadioButton.setSelected(true);
+            }
         }
     }
 

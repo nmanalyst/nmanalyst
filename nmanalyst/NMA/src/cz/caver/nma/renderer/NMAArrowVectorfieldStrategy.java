@@ -9,7 +9,6 @@ import com.jogamp.opengl.fixedfunc.GLMatrixFunc;
 import com.jogamp.opengl.util.PMVMatrix;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMA;
-import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.renderer.display.Camera;
 import cz.caver.renderer.display.DisplayManager;
@@ -102,7 +101,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
         int i = 0;
         for (Atom atom : getFilteredAtoms()) {
 
-            if (atom.isAlphaCarbon()) {
+            if (atom.isAlphaCarbon() && atom.getResidue().isAminoAcid()) {
                 Vector3f atomPosition = positions.get(atom.getId());
                 Vector3f modePosition = modePositions.get(atom.getResidue().getId());
 

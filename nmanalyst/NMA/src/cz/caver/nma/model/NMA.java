@@ -188,9 +188,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setX(int residueIndex, float value) {
         this.modeArray.get(residueIndex).x = value;
         Structure struct = this.getStructure();
-        Atom atom = struct
-                .getResiduesById(residueIndex).getAlphaCarbon();
-        if (atom != null) {
+        Residue res = struct
+                .getResiduesById(residueIndex);
+        Atom atom = res.getAlphaCarbon();
+        if (atom != null && res.isAminoAcid()) {
             this.modeAtomMap.get(atom).x = value;
         }
     }
@@ -198,9 +199,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setY(int residueIndex, float value) {
         this.modeArray.get(residueIndex).y = value;
         Structure struct = this.getStructure();
-        Atom atom = struct
-                .getResiduesById(residueIndex).getAlphaCarbon();
-        if (atom != null) {
+        Residue res = struct
+                .getResiduesById(residueIndex);
+        Atom atom = res.getAlphaCarbon();
+        if (atom != null && res.isAminoAcid()) {
             this.modeAtomMap.get(atom).y = value;
         }
     }
@@ -208,9 +210,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setZ(int residueIndex, float value) {
         this.modeArray.get(residueIndex).z = value;
         Structure struct = this.getStructure();
-        Atom atom = struct
-                .getResiduesById(residueIndex).getAlphaCarbon();
-        if (atom != null) {
+        Residue res = struct
+                .getResiduesById(residueIndex);
+        Atom atom = res.getAlphaCarbon();
+        if (atom != null && res.isAminoAcid()) {
             this.modeAtomMap.get(atom).z = value;
         }
     }

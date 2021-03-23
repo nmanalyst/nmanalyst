@@ -743,11 +743,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (structure.getSnapshotCount() > 1 && structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRange / 2) + 1 && coeff == 0.0) {
             currSnapTrans = currSnap;
         } else {
-            List<Atom> calphaAtoms = atoms.stream().filter(atom -> chains.contains(atom.getChain().getIdentifier())
-                    && atom.isAlphaCarbon()
-                    && !atom.getResidue().isSolvent()
-                    && atom.getResidue().isAminoAcid()
-                    && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+            List<Atom> calphaAtoms = atoms.stream().filter(atom -> {
+                return chains.contains(atom.getChain().getIdentifier())
+                        && atom.isAlphaCarbon()
+                        && !atom.getResidue().isSolvent()
+                        && atom.getResidue().isAminoAcid()
+                        && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation();
+            }).collect(Collectors.toList());
             Map<Atom, Vector3f> currSnapMap = zipToMap(calphaAtoms, currSnapCA);
 
             Map<Atom, Vector3f> testMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
@@ -990,7 +992,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             tempVec.y -= translationA.y;
                             tempVec.z -= translationA.z;
                             returnVecMap.put(atRes, tempVec);
-                        } else {
+                        } else if (atRes.getAlternateLocation() == res.getPreferredAlternateLocation()) {
                             returnVecMap.put(atRes, new Vector3f(calphaModePosMap.get(atRes).x,
                                     calphaModePosMap.get(atRes).y,
                                     calphaModePosMap.get(atRes).z));
