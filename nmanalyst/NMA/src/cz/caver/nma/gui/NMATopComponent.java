@@ -1345,6 +1345,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 if (ind.isEmpty()) {
                     chainList.setSelectedIndex(0);
                 }
+                nmaController.setActiveChainList(chainList.getSelectedValuesList());
                 if (nmaListSelMapByStruct.get(nmaController.getSelectedStructure()) != null) {
                     List<Integer> alreadySelectedIndex = nmaListSelMapByStruct.get(nmaController.getSelectedStructure());
                     nmaListSelModel.removeAllElements();

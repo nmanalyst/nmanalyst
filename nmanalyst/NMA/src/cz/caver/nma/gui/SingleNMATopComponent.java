@@ -110,6 +110,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         workspaceController.addWorkspaceStateListener(this);
         
         nmaController.setModeSliderValue(this.getModeSliderValue());
+        nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
     }
 
     public int getModeSliderValue() {

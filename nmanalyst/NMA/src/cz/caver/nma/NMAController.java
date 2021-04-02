@@ -7666,7 +7666,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         listMissingMap.keySet().removeIf(k -> k.equals(e.getStructure()));
         isStructAlternateMap.keySet().removeIf(k -> k.equals(e.getStructure()));
-        posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(e.getStructure()));
+        posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnel()));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
         returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
         returnSortedMapByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
