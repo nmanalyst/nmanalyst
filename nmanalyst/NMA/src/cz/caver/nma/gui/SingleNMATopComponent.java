@@ -856,7 +856,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
-
+        refreshComboBoxes(true);
     }
 
     @Override

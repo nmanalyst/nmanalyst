@@ -6402,7 +6402,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void removeModeInActiveModeStructMap(Structure struct) {
         activeModeStructMap.remove(struct);
         // Color change for FLuctuations
-        colorChangedFluctuations(struct);
+        try {
+            colorChangedFluctuations(struct);
+        } catch (NullPointerException ex) {
+            RenderingRefresher.requestRefresh();
+            log.error(ex.getMessage());
+        }
     }
 
     public void colorChangedFluctuations(Structure struct) {

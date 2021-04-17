@@ -13,6 +13,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.compnma.api.CompnmaSettings;
 import cz.caver.nma.gui.NMATopComponent;
+import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -423,6 +424,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                 if (ntc != null) {
                     ntc.setGUIEnabled(true, true);
+                }
+                SingleNMATopComponent sntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+                if (sntc != null) {
+                    sntc.setGUIEnabled(true, true);
                 }
             }
         }

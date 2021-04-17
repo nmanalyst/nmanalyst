@@ -14,8 +14,6 @@ import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
-import cz.caver.visualization.shapes.AbstractDataItemShape;
-import cz.caver.visualization.shapes.RectangularDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
 import java.awt.BasicStroke;
@@ -28,6 +26,7 @@ import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.NumberTickUnit;
+import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 
@@ -99,16 +98,28 @@ public class SingleNMAPlot extends MatrixPlot {
         rightLabelSphereArea.setRect(cursorArea);
 
         DecimalFormat formater = new DecimalFormat();
-        formater.setMaximumFractionDigits(1);
-        formater.setMinimumFractionDigits(1);
+        formater.setMaximumFractionDigits(0);
+        formater.setMinimumFractionDigits(0);
         domainAxis.setNumberFormatOverride(formater);
         rangeAxis.setNumberFormatOverride(formater);
 
-        domainAxis.setTickUnit(new NumberTickUnit(1));
-        rangeAxis.setTickUnit(new NumberTickUnit(1));
+        domainAxis.setTickUnit(new NumberTickUnit(0));
+        rangeAxis.setTickUnit(new NumberTickUnit(0));
 
         if (BLOCK_WIDTH > 0d) {
-            propertyModes.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
+            if (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) == null) {
+                propertyModes.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
+            } else {
+                QuantitativeProperty_OLD<IDataItem_OLD> property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK);
+
+                Range range = new Range(0, 1);
+                NumberAxis axis = property.getAxis(range);
+
+                axis.setNumberFormatOverride(formater);
+                axis.setTickUnit(new NumberTickUnit(0));
+
+                property.drawLegend(g2d, RectangleEdge.TOP, legend, axis.getRange());
+            }
             domainAxis.setRange(area.getX(), BLOCK_WIDTH * maxModes + area.getX() - 2);
             rangeAxis.setRange(TOP_AXIS_SIZE + 2 * 5 + area.getY(), BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
         }
