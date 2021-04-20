@@ -585,7 +585,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 // Change 27082018: add NMAResult tr to the list corresponding to the Structure
                 if (getActiveCombinationByStruct(getSelectedStructure()) != null /*&& getActiveCombination().getNmalist().size() == 1*/) {
-                    if (getActiveModeByStruct(struct) != null) {
+                    if (getActiveModeByStruct(struct) != null
+                            && getActiveNmaListSel().size() == 1) {
                         NMA nma = getActiveModeByStruct(struct);
                         try {
                             compute(modeTraj, nma, this::progress);
@@ -607,7 +608,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         for (TunnelSnapshot ts : activeTunnel.getTunnelSnapshots()) {
                             String[] stts = ts.getName().split(".pdb");
                             if (stts.length > 1) {
-                                if (stts[1].equals("0.0")) {
+                                if (stts[1].equals("0.0") || stts[1].equals("0")) {
                                     tsList.add(ts);
                                 }
                             } else if (stts.length == 1) {
@@ -7235,13 +7236,15 @@ public class NMAController extends AbstractVisController implements StructureLis
             this.activeTunnel = tunnel;
 
             // Get the tunnel bootleneck
-            double bottleneck = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel)).getBottleneckRadius();
-            PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.BOTTLENECK).setNeutralValue(bottleneck);
-            // Test setting neutral value for tunnel sphere radius sum
-            TunnelSnapshot tunsnap = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
-            float sphereRadiusSum = 0f;
-            sphereRadiusSum = tunsnap.getSpheres().stream().map((sph) -> sph.getZ()).reduce(sphereRadiusSum, (accumulator, _item) -> accumulator + _item);
-            PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.TUNNEL_RADIUS_SUM).setNeutralValue(sphereRadiusSum);
+            if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel)) != null) {
+                double bottleneck = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel)).getBottleneckRadius();
+                PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.BOTTLENECK).setNeutralValue(bottleneck);
+                // Test setting neutral value for tunnel sphere radius sum
+                TunnelSnapshot tunsnap = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
+                float sphereRadiusSum = 0f;
+                sphereRadiusSum = tunsnap.getSpheres().stream().map((sph) -> sph.getZ()).reduce(sphereRadiusSum, (accumulator, _item) -> accumulator + _item);
+                PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.TUNNEL_RADIUS_SUM).setNeutralValue(sphereRadiusSum);
+            }
 //        setDataset(TunnelVisType.AAM, precomputedDatasets.get(tunnel));
 //        MoleCollarController.getInstance().clearDataset(TunnelVisType.MC);
         }

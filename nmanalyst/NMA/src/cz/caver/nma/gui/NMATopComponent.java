@@ -909,9 +909,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void addModeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_addModeButtonActionPerformed
         //List<Integer> list = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toList());
-
+        Structure struct = nmaController.getSelectedStructure();
         if (nmaList.getSelectedValuesList().size() > 1) {
-            nmaController.addModeInActiveCombination(nmaController.getSelectedStructure(), nmaList.getSelectedValuesList());
+            nmaController.addModeInActiveCombination(struct, nmaList.getSelectedValuesList());
         } else if (!nmaList.getSelectedValuesList().isEmpty()) {
             NMA value = nmaList.getModel().getElementAt(nmaList.getSelectedIndex());
             //        ((DefaultListModel<NMA>) nmaListSel.getModel()).addElement(value);
@@ -948,7 +948,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
                 stockList.add((NMA) o);
             }
-            nmaController.setActiveNmaListSel(stockList);
+            //nmaController.setActiveNmaListSel(stockList);
             if (!nmaListSelMapByStruct.get(nmaController.getSelectedStructure()).containsAll(listSel)) {
                 nmaListSelMapByStruct.put(nmaController.getSelectedStructure(), listSel);
                 if (nmaListSel.getSelectedValuesList().size() == 1) {
@@ -1922,7 +1922,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             nmaController.setActiveCombinationChart((GenericProperty) nmaController.getActiveCombinedChart());
         }
-
+        nmaController.setActiveNmaListSel(nmaListSel.getSelectedValuesList());
         // Color change for FLuctuations
         nmaController.colorChangedFluctuations(nmaController.getSelectedStructure());
     }
