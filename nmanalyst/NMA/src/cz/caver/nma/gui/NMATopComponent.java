@@ -263,6 +263,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         secondSnapshotJSpinner = new javax.swing.JSpinner();
         motionButton = new javax.swing.JButton();
         isAChainFilterRadioButton = new javax.swing.JRadioButton();
+        computeModes = new javax.swing.JButton();
 
         setMinimumSize(new java.awt.Dimension(450, 0));
         setPreferredSize(new java.awt.Dimension(470, 846));
@@ -688,6 +689,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(computeModes, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computeModes.text")); // NOI18N
+        computeModes.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                computeModesActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
         jPanel1Layout.setHorizontalGroup(
@@ -727,6 +735,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                                     .addGroup(jPanel1Layout.createSequentialGroup()
                                         .addComponent(isAChainFilterRadioButton)
+                                        .addGap(49, 49, 49)
+                                        .addComponent(computeModes)
                                         .addGap(0, 0, Short.MAX_VALUE))
                                     .addGroup(jPanel1Layout.createSequentialGroup()
                                         .addComponent(isNmVecNormalizedRadioButton)
@@ -766,7 +776,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(motionButton)
                     .addComponent(isNmVecNormalizedRadioButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(isAChainFilterRadioButton)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(isAChainFilterRadioButton)
+                    .addComponent(computeModes))
                 .addGap(10, 10, 10))
         );
 
@@ -1165,6 +1177,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setIsOnlyCalphas(isOnlyCalphasRadioButton.isSelected());
     }//GEN-LAST:event_isOnlyCalphasRadioButtonActionPerformed
 
+    private void computeModesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeModesActionPerformed
+        // disable all GUI components
+        setGUIEnabled(false, false);
+        nmaController.computeNormalModes()
+                .whenComplete((r, t) -> {
+                    // either fnished or failed, re-enable all GUI components
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        setGUIEnabled(true, false);
+                    });
+                });
+    }//GEN-LAST:event_computeModesActionPerformed
+
     public void showOpenWizard(File[] pdbFiles) {
         OpenModeWizardIterator wizardIterator = new OpenModeWizardIterator();
 
@@ -1241,6 +1265,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel amplitudeLabel;
     private javax.swing.JList<String> chainList;
     private javax.swing.JButton chartButton;
+    private javax.swing.JButton computeModes;
     private javax.swing.JButton computeTrajButton;
     private javax.swing.JLabel computedForChainsjLabel;
     private javax.swing.JButton corrButton;

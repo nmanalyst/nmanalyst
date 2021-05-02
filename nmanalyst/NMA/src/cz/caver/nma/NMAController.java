@@ -99,7 +99,10 @@ import cz.caver.workspace.SaveContext;
 import geometry.primitives.Point;
 import geometry.primitives.Sphere;
 import java.awt.Color;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileReader;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.util.AbstractMap.SimpleEntry;
@@ -132,6 +135,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import static java.util.stream.Collectors.toCollection;
 import java.util.stream.DoubleStream;
@@ -3037,7 +3041,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                 try {
                     mode.rawModeToVibrational();
                 } catch (IOException ex) {
-                    Exceptions.printStackTrace(ex);
+                    log.error(ex.getMessage());
+                    Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - selected Normal Mode file type is wrong<br />Please, try again.</body></html>",
+                            "NMA Computation",
+                            NotifyDescriptor.ERROR_MESSAGE);
                 }
             }
             HashMap<Residue, Double> fluctResMap = new HashMap<>();
@@ -3079,6 +3086,173 @@ public class NMAController extends AbstractVisController implements StructureLis
             double norm = 100d * displ.getValue() * displ.getValue() / sumAll;
             getFluctMapAllByStruct(nmaRes.getStructure()).replace(displ.getKey(), norm);
         }
+    }
+
+    public Promise<Void> computeNormalModes() {
+        ListenableRunnable runnable;
+        runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException, IOException {
+                compNormalModes();
+            }
+        };
+        // TODO replace with runAsyncTask or change result type
+        return computeAsyncTask(
+                "Computing Normal Mode fluctuations.", runnable)
+                .thenApply(r -> null);
+    }
+
+    public void compNormalModes() throws IOException {
+        List<Atom> caAtomListFilter = filterManager.filterAtoms(getSelectedStructure());
+        // filter Calpha
+        caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
+                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+        int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(getSelectedStructure());
+        List<Vector3f> caAtomVecList = caAtomListFilter.stream().map(a -> a.getPosition(activeInitialIndex)).collect(Collectors.toList());
+        caAtomVecList.stream().forEach(v -> v.scale(1.0f / 10.0f));
+        double[][] diss = cdist(caAtomVecList);
+        double[][] ks = konradForceCons(diss);
+
+        RealMatrix h = buildH(caAtomListFilter, caAtomVecList, ks, diss);
+
+        System.out.println("TEST");
+    }
+
+    public RealMatrix buildH(List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException {
+        int n = caAtomListFilter.size();
+        double[][][][] h = new double[n][n][3][3];
+        double[][] H = new double[3 * n][3 * n];
+        RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
+        HashMap<Residue, Double> mass = getMassesData();
+
+        for (int i = 0; i < caAtomListFilter.size(); i++) {
+            for (int j = 0; j <= i; j++) {
+                h[i][j] = Hij(caAtomVecList.get(i), caAtomVecList.get(j),
+                        diss[i][j], ks[i][j]);
+                h[j][i] = h[i][j];
+
+                HMatrix.setSubMatrix(h[i][j], i * 3, j * 3);
+                HMatrix.setSubMatrix(h[i][j], j * 3, i * 3);
+            }
+        }
+
+        RealMatrix row_sumMatrix;
+        for (int k = 0; k < n; k++) {
+            double[][] row_sum = new double[3][3];
+            row_sumMatrix = MatrixUtils.createRealMatrix(3, 3);
+            for (int l = 0; l < n; l++) {
+                if (l != k) {
+                    RealMatrix hMatrix = MatrixUtils.createRealMatrix(h[k][l]);
+                    row_sumMatrix.setSubMatrix(row_sumMatrix.add(hMatrix).getData(), 0, 0);
+                }
+            }
+            h[k][k] = row_sumMatrix.scalarMultiply(-1).getData();
+
+            HMatrix.setSubMatrix(h[k][k], k * 3, k * 3);
+        }
+
+        for (int k = 0; k < n; k++) {
+            for (int l = 0; l < n; l++) {
+                HMatrix.setSubMatrix(HMatrix.getSubMatrix(k * 3, k * 3 + 3, l * 3, l * 3 + 3).scalarMultiply(1 / mass.get(caAtomListFilter.get(k).getResidue()))
+                        .scalarMultiply(1 / mass.get(caAtomListFilter.get(l).getResidue()))
+                        .getData(), k * 3, l * 3);
+            }
+        }
+        return HMatrix;
+    }
+
+    public double[][] Hij(Vector3f i, Vector3f j, double d, double k) {
+        j.scale(1.0f / 10.0f);
+        i.scale(1.0f / 10.0f);
+        j.sub(i);
+        double[][] r0d = new double[3][1];
+        r0d[0][0] = j.x;
+        r0d[1][0] = j.y;
+        r0d[2][0] = j.z;
+        RealMatrix r_0 = MatrixUtils.createRealMatrix(r0d);
+        RealMatrix r_0T = r_0.multiply(r_0.transpose());
+        double kTemp = -k / (d * d);
+        double[][] hij = r_0T.scalarMultiply(kTemp).getData();
+        return hij;
+    }
+
+    public double[][] konradForceCons(double[][] diss) {
+        double[][] ks = new double[diss.length][diss.length];
+        for (int i = 0; i < diss.length; i++) {
+            for (int j = 0; j <= i; j++) {
+                double r = diss[i][j];
+                if (r < 0.4) {
+                    double rConstAB = (8.6 * 100000) * r - (2.39 * 100000);
+                    ks[i][j] = rConstAB;
+                } else {
+                    double rConstC = (1.28 * 100) * Math.pow(r, -6);
+                    ks[i][j] = rConstC;
+                }
+                ks[j][i] = ks[i][j];
+            }
+        }
+        return ks;
+    }
+
+    public double[][] cdist(List<Vector3f> caAtomListVec) {
+        double[][] A = new double[caAtomListVec.size()][caAtomListVec.size()];
+
+        for (int i = 0; i < caAtomListVec.size(); i++) {
+            for (int j = 0; j <= i; j++) {
+                Vector3f ivec = caAtomListVec.get(i);
+                Vector3f jvec = caAtomListVec.get(j);
+                A[i][j] = VecmathUtils.distance(ivec, jvec);
+                //A[i][j] = Math.sqrt((ivec.x - jvec.x) * (ivec.x - jvec.x)
+                //        + (ivec.y - jvec.y) * (ivec.y - jvec.y)
+                //        + (ivec.z - jvec.z) * (ivec.z - jvec.z));
+                A[j][i] = A[i][j];
+            }
+        }
+        return A;
+    }
+
+    public HashMap<Residue, Double> getMassesData() throws FileNotFoundException, IOException {
+//        String myDir = System.getProperty("user.dir");
+        HashMap<Residue, Double> residueMassHashMap = new HashMap<>();
+        File currentDirectory = new File("");
+        String myPath = currentDirectory.getAbsolutePath();
+        List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
+        if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
+            myPathList.remove(myPathList.size() - 1);
+        }
+        myPathList.add("cz.caver.nma");
+        myPath = String.join(File.separator, myPathList);
+        File dir = new File(myPath + File.separator + "Data" + File.separator + "residues");
+        File[] directoryListing = dir.listFiles();
+        int fileCpt = 0;
+        if (directoryListing != null) {
+            for (Residue res : getSelectedStructure().getAminoAcidResidues()) {
+                for (File child : directoryListing) {
+                    // Do something with child
+                    if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
+                        try (BufferedReader br = new BufferedReader(new FileReader(child))) {
+                            String line;
+                            while ((line = br.readLine()) != null) {
+                                // process the line.
+                                if (line.startsWith("mass")) {
+                                    Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
+                                    residueMassHashMap.put(res, sub);
+                                    fileCpt += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (fileCpt == 0) {
+                    System.err.printf(res.toString());
+                }
+                fileCpt = 0;
+            }
+        } else {
+            // dir is not a directory.
+            // Checking dir.isDirectory() not be sufficient to avoid race conditions
+        }
+        return residueMassHashMap;
     }
 
     @Deprecated
