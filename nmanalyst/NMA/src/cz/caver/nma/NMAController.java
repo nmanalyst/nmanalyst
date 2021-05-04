@@ -3126,7 +3126,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         HashMap<Residue, Double> mass = getMassesData();
 
         for (int i = 0; i < caAtomListFilter.size(); i++) {
-            for (int j = 0; j <= i; j++) {
+            for (int j = 0; j < i; j++) {
                 h[i][j] = Hij(caAtomVecList.get(i), caAtomVecList.get(j),
                         diss[i][j], ks[i][j]);
                 h[j][i] = h[i][j];
@@ -3151,8 +3151,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             HMatrix.setSubMatrix(h[k][k], k * 3, k * 3);
         }
 
-        for (int k = 0; k < n; k++) {
-            for (int l = 0; l < n; l++) {
+        for (int k = 0; k < n - 3; k++) {
+            for (int l = 0; l < n - 3; l++) {
                 HMatrix.setSubMatrix(HMatrix.getSubMatrix(k * 3, k * 3 + 3, l * 3, l * 3 + 3).scalarMultiply(1 / mass.get(caAtomListFilter.get(k).getResidue()))
                         .scalarMultiply(1 / mass.get(caAtomListFilter.get(l).getResidue()))
                         .getData(), k * 3, l * 3);
@@ -3162,8 +3162,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public double[][] Hij(Vector3f i, Vector3f j, double d, double k) {
-        j.scale(1.0f / 10.0f);
-        i.scale(1.0f / 10.0f);
         j.sub(i);
         double[][] r0d = new double[3][1];
         r0d[0][0] = j.x;
@@ -3179,7 +3177,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public double[][] konradForceCons(double[][] diss) {
         double[][] ks = new double[diss.length][diss.length];
         for (int i = 0; i < diss.length; i++) {
-            for (int j = 0; j <= i; j++) {
+            for (int j = 0; j < i; j++) {
                 double r = diss[i][j];
                 if (r < 0.4) {
                     double rConstAB = (8.6 * 100000) * r - (2.39 * 100000);
