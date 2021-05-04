@@ -3124,6 +3124,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
         HashMap<Residue, Double> mass = getMassesData();
+        // Convert masses to weights
+        mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
 
         for (int i = 0; i < caAtomListFilter.size(); i++) {
             for (int j = 0; j < i; j++) {
@@ -3132,6 +3134,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 h[j][i] = h[i][j];
 
                 HMatrix.setSubMatrix(h[i][j], i * 3, j * 3);
+                //HMatrix.getSubMatrix( i * 3, i * 3 + 2, j * 3, j * 3 + 2);
                 HMatrix.setSubMatrix(h[i][j], j * 3, i * 3);
             }
         }
@@ -3151,24 +3154,24 @@ public class NMAController extends AbstractVisController implements StructureLis
             HMatrix.setSubMatrix(h[k][k], k * 3, k * 3);
         }
 
-        for (int k = 0; k < n - 3; k++) {
-            for (int l = 0; l < n - 3; l++) {
-                HMatrix.setSubMatrix(HMatrix.getSubMatrix(k * 3, k * 3 + 3, l * 3, l * 3 + 3).scalarMultiply(1 / mass.get(caAtomListFilter.get(k).getResidue()))
+        for (int k = 0; k < n; k++) {
+            for (int l = 0; l < n; l++) {
+                HMatrix.setSubMatrix(HMatrix.getSubMatrix(k * 3, k * 3 + 2, l * 3, l * 3 + 2).scalarMultiply(1 / mass.get(caAtomListFilter.get(k).getResidue()))
                         .scalarMultiply(1 / mass.get(caAtomListFilter.get(l).getResidue()))
                         .getData(), k * 3, l * 3);
             }
         }
+        //HMatrix.getData();
         return HMatrix;
     }
 
     public double[][] Hij(Vector3f i, Vector3f j, double d, double k) {
-        j.sub(i);
-        double[][] r0d = new double[3][1];
-        r0d[0][0] = j.x;
-        r0d[1][0] = j.y;
-        r0d[2][0] = j.z;
+        double[][] r0d = new double[1][3];
+        r0d[0][0] = j.x - i.x;
+        r0d[0][1] = j.y - i.y;
+        r0d[0][2] = j.z - i.z;
         RealMatrix r_0 = MatrixUtils.createRealMatrix(r0d);
-        RealMatrix r_0T = r_0.multiply(r_0.transpose());
+        RealMatrix r_0T = r_0.transpose().multiply(r_0);
         double kTemp = -k / (d * d);
         double[][] hij = r_0T.scalarMultiply(kTemp).getData();
         return hij;
