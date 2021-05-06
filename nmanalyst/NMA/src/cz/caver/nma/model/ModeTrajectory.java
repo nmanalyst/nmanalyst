@@ -781,10 +781,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     && res.getId() != resPrev.getId()
                     && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                 id = cAlphaAtomList.indexOf(atom);
-                if (id == 0 || id == 1 || id == 2) {
+                if (id == 0 || id == 1 /*|| id == 2*/) {
                     refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) || (id == cAlphaAtomList.size() - 3)) {
-                    refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(cAlphaAtomList.size() - 4),
+                } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) /*|| (id == cAlphaAtomList.size() - 3)*/) {
+                    refs = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5), cAlphaAtomList.get(cAlphaAtomList.size() - 4),
                         cAlphaAtomList.get(cAlphaAtomList.size() - 3),
                         cAlphaAtomList.get(cAlphaAtomList.size() - 2),
                         cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
@@ -926,15 +926,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         && res.getId() != resPrev.getId()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                     id = cAlphaAtomList.indexOf(atom);
-                    if (id == 0 || id == 1 || id == 2) {
+                    if (id == 0 || id == 1 /*|| id == 2*/) {
                         refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
                         refs2 = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                    } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) || (id == cAlphaAtomList.size() - 3)) {
-                        refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(cAlphaAtomList.size() - 4),
+                    } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) /*|| (id == cAlphaAtomList.size() - 3)*/) {
+                        refs = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5),
+                            cAlphaAtomList.get(cAlphaAtomList.size() - 4),
                             cAlphaAtomList.get(cAlphaAtomList.size() - 3),
                             cAlphaAtomList.get(cAlphaAtomList.size() - 2),
                             cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(cAlphaAtomList.size() - 4),
+                        refs2 = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5),
+                            cAlphaAtomList.get(cAlphaAtomList.size() - 4),
                             cAlphaAtomList.get(cAlphaAtomList.size() - 3),
                             cAlphaAtomList.get(cAlphaAtomList.size() - 2),
                             cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
