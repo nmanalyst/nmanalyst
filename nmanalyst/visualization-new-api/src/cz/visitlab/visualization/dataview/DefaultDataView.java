@@ -462,6 +462,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @return the set of extracted data items
      */
+    @SuppressWarnings("unchecked")
     public Set<IDataItem> extract(Set<? extends IDataItem> data, Set<IDataItem> processed) {
         Set<IDataItem> extracted = new HashSet<>();
 

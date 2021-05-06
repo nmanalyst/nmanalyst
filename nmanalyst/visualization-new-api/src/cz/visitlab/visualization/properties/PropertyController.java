@@ -27,6 +27,12 @@ public class PropertyController extends AbstractController {
      */
     private static PropertyController instance = null;
     /**
+     * This variable will be always {@code true} in runtime and should be always {@code false} when the code is run from
+     * the IDE. The variable is set in the installer of the module and the idea is to avoid throwing exceptions in UI
+     * designer.
+     */
+    public static boolean runtime = false;
+    /**
      * The logger.
      */
     protected Log log = new Log(PropertyController.class);
@@ -102,7 +108,7 @@ public class PropertyController extends AbstractController {
      * @throws IllegalStateException if there is no property registered with the given identifier
      */
     public Property getProperty(@NonNull IPropertyID property) {
-        if (!registeredProperties.containsKey(property)) {
+        if (!registeredProperties.containsKey(property) && runtime) {
             throw new IllegalStateException("There is no property registered with the given identifier (" + property + "). Make sure that the property was registered with the property controller.");
         }
         return registeredProperties.get(property);
@@ -131,7 +137,10 @@ public class PropertyController extends AbstractController {
                 return propertyID;
             }
         }
-        throw new IllegalStateException("The property (" + property.getName() + ") was not registered. Make sure that the property was registered with the property controller.");
+        if (runtime) {
+            throw new IllegalStateException("The property (" + property.getName() + ") was not registered. Make sure that the property was registered with the property controller.");
+        }
+        return SpecialPropertyID.NONE; // this should not be ever run outside IDE
     }
 
     /**
@@ -150,7 +159,7 @@ public class PropertyController extends AbstractController {
         if (property == SpecialPropertyID.NONE) {
             return property;
         }
-        if (!clazz.isInstance(getProperty(property))) {
+        if (!clazz.isInstance(getProperty(property)) && runtime) {
             throw new IllegalArgumentException("The property registered with the specified identifier (" + property + ") is not an instance of " + clazz.getName() + ".");
         }
         return property;

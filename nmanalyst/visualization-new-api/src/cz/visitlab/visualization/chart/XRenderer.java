@@ -1,7 +1,5 @@
 package cz.visitlab.visualization.chart;
 
-import cz.visitlab.visualization.axis.Axis;
-import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
@@ -31,6 +29,9 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      * The property determining the domain axis.
      */
     protected EditableProperty domain = new EditableProperty(SpecialPropertyID.ID, "Domain", this::getAvailableProperties);
+    
+    /** The base name for the renderer. */
+    protected String baseName;
 
 //==============================================================================
 // Constructors
@@ -42,6 +43,7 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      */
     public XRenderer(@NonNull IDataView<? extends IDataItem> view) {
         this(view, "XRenderer");
+        baseName = "XRenderer";
     }
 
     /**
@@ -52,7 +54,7 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      */
     public XRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
         super(view, name);
-
+        baseName = name;
         exposeVariable(domain);
     }
 
@@ -70,10 +72,7 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
             IDataItem item = items.get(i);
 
             if (item.hasProperty(domain.get())) {
-                paintItem(item, g2d, area, state, cursor,
-                        i > 0 ? items.get(i - 1) : null,
-                        i < items.size() - 1 ? items.get(i + 1) : null
-                );
+                paintItem(item, g2d, area, state, cursor, i > 0 ? items.get(i - 1) : null, i < items.size() - 1 ? items.get(i + 1) : null);
             }
         }
     }
@@ -103,7 +102,7 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
     public void onVariableValueChanged(IEditableVariable<?> variable) {
         super.onVariableValueChanged(variable);
         if (variable == domain) {
-            setName(String.format("XRenderer (%s)", domain.get()));
+            setName(String.format(baseName + "(%s)", domain.get()));
         }
     }
 

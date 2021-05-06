@@ -13,6 +13,7 @@ import cz.visitlab.visualization.dataitem.IDataItemEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.util.ArrayList;
@@ -523,6 +524,27 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         return Collections.unmodifiableSet(lookuptable.keySet());
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public double getAverage(IPropertyID property) {
+        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+
+        double sum = 0;
+        int count = 0;
+        for (IDataItem item : getUnsorted()) {
+            if (item.hasProperty(property)) {
+                sum += item.getPropertyValue(property).doubleValue();
+                count++;
+            }
+        }
+        return sum / count;
+    }
+
+//==============================================================================
+// Methods
+//==============================================================================
     /**
      * Creates a copy of this data container.
      * <p>

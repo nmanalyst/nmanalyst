@@ -60,7 +60,7 @@ public class ChartPanel extends CanvasPanel {
      * @param name   the name of this canvas that will be depicted in UI
      */
     public ChartPanel(@NonNull ICanvasLayout layout, @NonNull String name) {
-        this(new DefaultDataSource(), layout, name);
+        this(new DefaultDataSource<IDataItem>(), layout, name);
     }
 
     /**
