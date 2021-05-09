@@ -159,6 +159,7 @@ import org.apache.commons.math3.linear.RealVector;
 import org.apache.commons.math3.linear.SingularValueDecomposition;
 import org.apache.commons.math3.stat.descriptive.DescriptiveStatistics;
 import org.ojalgo.matrix.decomposition.Eigenvalue;
+import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.Primitive64Store;
 import org.openide.NotifyDescriptor;
 import org.openide.awt.StatusDisplayer;
@@ -3117,17 +3118,26 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         RealMatrix h = buildH(caAtomListFilter, caAtomVecList, ks, diss);
 
-        //Primitive64Store mtrxA = Primitive64Store.FACTORY.makeSPD(dim);
-        //Primitive64Store mtrxB = Primitive64Store.FACTORY.makeSPD(dim);
+        Primitive64Store mtrxA = Primitive64Store.FACTORY.columns(h.getData());
 
         /*
          * There are several generalisations. 3 are supported by ojAlgo, specified by the enum:
          * Eigenvalue.Generalisation This factory method returns the most common alternative.
          */
-        //Eigenvalue.Generalised<Double> generalisedEvD = Eigenvalue.PRIMITIVE.makeGeneralised(mtrxA);
+        Eigenvalue.Generalised<Double> generalisedEvD = Eigenvalue.PRIMITIVE.makeGeneralised(mtrxA);
         // Generalisation: [A][V] = [B][V][D]
-        // Use 2-args alternative
-        //generalisedEvD.computeValuesOnly(mtrxA, mtrxB);
+
+        generalisedEvD.decompose(mtrxA);
+        MatrixStore<Double> mtrxV = generalisedEvD.getV();
+        // Eigenvectors in the columns
+        double[][] myEigenVectors = mtrxV.toRawCopy2D();
+
+        MatrixStore<Double> mtrxD = generalisedEvD.getD();
+        // Eigenvalues on the diagonal
+        double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
+        ArrayUtils.reverse(myEigenValues);
+
+        System.out.println("TEST");
     }
 
     public RealMatrix buildH(List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException {
