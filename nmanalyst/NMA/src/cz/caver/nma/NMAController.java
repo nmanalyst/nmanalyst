@@ -3131,12 +3131,36 @@ public class NMAController extends AbstractVisController implements StructureLis
         MatrixStore<Double> mtrxV = generalisedEvD.getV();
         // Eigenvectors in the columns
         double[][] myEigenVectors = mtrxV.toRawCopy2D();
+//        ArrayUtils.reverse(myEigenVectors);
+        for (int i = 0; i < myEigenVectors.length; i++) {
+
+            // Initialise start and end index
+            int start = 0;
+            int end = myEigenVectors.length - 1;
+
+            // Till start < end, swap the element
+            // at start and end index
+            while (start < end) {
+
+                // Swap the element
+                double temp = myEigenVectors[i][start];
+                myEigenVectors[i][start] = myEigenVectors[i][end];
+                myEigenVectors[i][end] = temp;
+
+                // Increment start and decrement
+                // end for next pair of swapping
+                start++;
+                end--;
+            }
+        }
 
         MatrixStore<Double> mtrxD = generalisedEvD.getD();
         // Eigenvalues on the diagonal
         double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
         ArrayUtils.reverse(myEigenValues);
 
+        Modefiles mf = new Modefiles("test.modes");
+        mf.writeModeFile(myEigenValues, myEigenVectors, getSelectedStructure().getResidues());
         System.out.println("TEST");
     }
 
