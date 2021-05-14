@@ -135,7 +135,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         for (String aaletters : AaLetters) {
             String chainStr = aaletters.split("\\.")[0];
             String resSeqNb = aaletters.replaceAll("\\D+", "");
-            String resLetters = aaletters.split("\\.")[1].replaceAll("\\d", "");
+            String resLetters = aaletters.split("\\.")[1].replaceAll("\\d", "").trim();
             List<Structure> structList = nmaController.getActiveModeFileStructMap().entrySet().stream().filter(x -> x.getKey().getValue().equals(this.getNmas().getModesFile()))
                     .map(x -> x.getValue())
                     .collect(Collectors.toList());
@@ -319,9 +319,9 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         return null;
     }
 
-    public ArrayList<Double> omegaSqToLambda(ArrayList<Float> omegaSq) {
+    public ArrayList<Double> omegaSqToLambda(ArrayList<Double> omegaSq) {
         ArrayList<Double> lambda = new ArrayList<>();
-        for (Float omgsq : omegaSq) {
+        for (Double omgsq : omegaSq) {
             lambda.add(Math.sqrt(Math.abs(omgsq)) / (2 * Math.PI));
         }
         return lambda;
@@ -329,7 +329,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     public void rawModeToVibrational() throws IOException {
         double unitskB = (1.3806513e-23) * (6.0221367e23) / (1.0e3) / 1.;
-        ArrayList<Float> eigen = this.getNmas().getEigenvalues();
+        ArrayList<Double> eigen = this.getNmas().getEigenvalues();
         ArrayList<Double> lamb = omegaSqToLambda(eigen);
         double ampl = Math.sqrt(2. * this.temperature * unitskB) / (2 * Math.PI * lamb.get(this.getNumber()));
         List<Vector3f> newMode = new ArrayList<>();

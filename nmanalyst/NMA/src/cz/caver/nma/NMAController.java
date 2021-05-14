@@ -146,6 +146,7 @@ import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import one.util.streamex.StreamEx;
 import org.apache.commons.lang3.ArrayUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.apache.commons.math3.complex.Complex;
 import org.apache.commons.math3.linear.ArrayRealVector;
@@ -3105,7 +3106,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
-    public void compNormalModes() throws IOException {
+    public void compNormalModes() throws IOException, IncompleteDataException {
         List<Atom> caAtomListFilter = filterManager.filterAtoms(getSelectedStructure());
         // filter Calpha
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
@@ -3131,27 +3132,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         MatrixStore<Double> mtrxV = generalisedEvD.getV();
         // Eigenvectors in the columns
         double[][] myEigenVectors = mtrxV.toRawCopy2D();
-//        ArrayUtils.reverse(myEigenVectors);
+        // Revert rows of eigenvector 2d array
         for (int i = 0; i < myEigenVectors.length; i++) {
-
-            // Initialise start and end index
-            int start = 0;
-            int end = myEigenVectors.length - 1;
-
-            // Till start < end, swap the element
-            // at start and end index
-            while (start < end) {
-
-                // Swap the element
-                double temp = myEigenVectors[i][start];
-                myEigenVectors[i][start] = myEigenVectors[i][end];
-                myEigenVectors[i][end] = temp;
-
-                // Increment start and decrement
-                // end for next pair of swapping
-                start++;
-                end--;
-            }
+            ArrayUtils.reverse(myEigenVectors[i]);
         }
 
         MatrixStore<Double> mtrxD = generalisedEvD.getD();
@@ -3159,9 +3142,118 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
         ArrayUtils.reverse(myEigenValues);
 
-        Modefiles mf = new Modefiles("test.modes");
-        mf.writeModeFile(myEigenValues, myEigenVectors, getSelectedStructure().getResidues());
-        System.out.println("TEST");
+        //Modefiles mf = new Modefiles("test.modes");
+        //mf.writeModeFile(myEigenValues, myEigenVectors, getSelectedStructure().getResidues());
+        NMAResult nmaResult = new NMAResult(generateNMAResultId(), getSelectedStructure());
+        nmaResult.setNMAs(new NMAs(nmaResult));
+        setActiveNMAResult(getSelectedStructure(), nmaResult);
+        Double[] doubleArray = ArrayUtils.toObject(myEigenValues);
+        List<Double> listVal = Arrays.asList(doubleArray);
+        nmaResult.getNMAs().setEigenvalues(new ArrayList<>(listVal));
+
+        ArrayList<NMA> modeList = new ArrayList<>();
+        for (int cpt = 0; cpt < nmaResult.getNMAs().getEigenvaluesLen(); cpt++) {
+            NMA t = new NMA(cpt, nmaResult.getNMAs());
+            nmaResult.getNMAs().add(t);
+            modeList.add(t);
+        }
+
+        List<String> r = new ArrayList<>();
+        List<Residue> residues = getSelectedStructure().getResidues();
+        for (int g = 0; g < residues.size(); g++) {
+            if (residues.get(g).isAminoAcid() && !residues.get(g).isSolvent()) {
+                r.add(String.format("%s.%s%d", residues.get(g).getChain().getIdentifier(),
+                        StringUtils.capitalize(residues.get(g).getIdentifier().toLowerCase()), residues.get(g).getSequenceNumber()) + " ");
+            }
+        }
+        nmaResult.getNMAs().setAaLetters(r);
+        // Build the Vec3f list for each residue of the mode object
+        nmaResult.getNMAs().getNMAList().forEach((mode) -> {
+            mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
+            mode.initModeAtomMap(nmaResult.getNMAs().getAaLetters());
+        });
+        // Set the chains for which the modes have initially been computed
+        /*List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
+                    .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
+            setTempComputedForChainList(chainList);
+            Set<String> set = new HashSet<>(getTempComputedForChainList());
+            getTempComputedForChainList().clear();
+            getTempComputedForChainList().addAll(set);
+            getComputedForChainFileListMap().put(new File(), chainList);*/
+
+        setNmaListByStruct(getSelectedStructure(), modeList);
+        loadNMAinNMAResultNMAs(nmaResult, listVal, myEigenVectors);
+
+        setFirstActiveNMAResultInStructSetMap(getSelectedStructure(), nmaResult);
+        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + getSelectedStructure() + " finished successfully.");
+
+        fireNMAResultAddedEvent(previousStructure, nmaResult);
+    }
+
+    public void loadNMAinNMAResultNMAs(NMAResult nmaResult, List<Double> myEigenValues, double[][] myEigenVec) {
+        int num_line = 0;
+        for (int line_cpt = 0; line_cpt < myEigenVec.length; line_cpt++) {
+            for (int j = 0; j < myEigenVec.length; j++) {
+                switch (num_line) {
+                    case 1:
+                        // set X for the objects Vec3f
+                        int resCptX = (int) (line_cpt / 3);
+
+                        NMA nX = nmaResult.getNMAs().getNMAList().get(j);
+                        nX.setX(resCptX, (float) myEigenVec[resCptX][j]);
+
+                        break;
+                    case 2:
+                        int resCptY = (int) (line_cpt / 3);
+
+                        NMA nY = nmaResult.getNMAs().getNMAList().get(j);
+                        nY.setY(resCptY, (float) myEigenVec[resCptY][j]);
+
+                        break;
+                    case 3:
+                        int resCptZ = (int) (line_cpt / 3);
+
+                        NMA nZ = nmaResult.getNMAs().getNMAList().get(j);
+                        nZ.setZ(resCptZ, (float) myEigenVec[resCptZ][j]);
+
+                        num_line = 0;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            num_line += 1;
+            /*switch (num_line) {
+                case 1:
+                    // set X for the objects Vec3f
+                    int resCptX = (int) (line_cpt / 3);
+                    for (final ListIterator<Double> it = myEigenValues.listIterator(); it.hasNext();) {
+                        int i = it.nextIndex();
+                        NMA nX = nmaResult.getNMAs().getNMAList().get(i);
+                        nX.setX(resCptX, (float) myEigenVec[i][resCptX]);
+                    }
+                    break;
+                case 2:
+                    int resCptY = (int) (line_cpt / 3);
+                    for (final ListIterator<Double> it = myEigenValues.listIterator(); it.hasNext();) {
+                        int i = it.nextIndex();
+                        NMA nY = nmaResult.getNMAs().getNMAList().get(i);
+                        nY.setY(resCptY, (float) myEigenVec[i][resCptY]);
+                    }
+                    break;
+                case 3:
+                    int resCptZ = (int) (line_cpt / 3);
+                    for (final ListIterator<Double> it = myEigenValues.listIterator(); it.hasNext();) {
+                        int i = it.nextIndex();
+                        NMA nZ = nmaResult.getNMAs().getNMAList().get(i);
+                        nZ.setZ(resCptZ, (float) myEigenVec[i][resCptZ]);
+                    }
+                    num_line = 0;
+                    break;
+                default:
+                    break;
+            }*/
+        }
     }
 
     public RealMatrix buildH(List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException {
@@ -7164,18 +7256,37 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    public void setActiveNMAResult(Structure struct, NMAResult nmaResult) {
+        if (activeNMAResultStructSetMap.get(struct) != null) {
+            if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
+                LinkedHashSet<NMAResult> tempSet = activeNMAResultStructSetMap.get(struct);
+                LinkedHashSet<NMAResult> mySet = new LinkedHashSet<>();
+                mySet.add(nmaResult);
+                mySet.addAll(tempSet);
+                activeNMAResultStructSetMap.replace(struct, mySet);
+                return;
+            }
+        }
+        LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
+        newSet.add(nmaResult);
+        activeNMAResultStructSetMap.put(struct, newSet);
+
+        //fireActiveNMAResultsChangedEvent(struct, activeNMAResultStructSetMap.get(struct));
+    }
+
     public void addActiveNMAResult(Structure struct, NMAResult nmaResult) {
         if (activeNMAResultStructSetMap.get(struct) != null) {
             if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
                 LinkedHashSet<NMAResult> tempSet = activeNMAResultStructSetMap.get(struct);
                 tempSet.add(nmaResult);
                 activeNMAResultStructSetMap.replace(struct, tempSet);
+                return;
             }
-        } else {
-            LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
-            newSet.add(nmaResult);
-            activeNMAResultStructSetMap.put(struct, newSet);
         }
+        LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
+        newSet.add(nmaResult);
+        activeNMAResultStructSetMap.put(struct, newSet);
+
         //fireActiveNMAResultsChangedEvent(struct, activeNMAResultStructSetMap.get(struct));
     }
 

@@ -51,7 +51,7 @@ public class Modefiles {
             String r = "";
             for (int g = 0; g < residues.size(); g++) {
                 if (residues.get(g).isAminoAcid() && !residues.get(g).isSolvent()) {
-                    r += String.format("%s.%s%d", residues.get(g).getChain().getIdentifier(), StringUtils.capitalize(residues.get(g).getIdentifier()), residues.get(g).getSequenceNumber()) + " ";
+                    r += String.format("%s.%s%d", residues.get(g).getChain().getIdentifier(), StringUtils.capitalize(residues.get(g).getIdentifier().toLowerCase()), residues.get(g).getSequenceNumber()) + " ";
                 }
             }
             output.println(r);

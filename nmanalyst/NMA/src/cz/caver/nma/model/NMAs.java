@@ -43,7 +43,7 @@ public class NMAs {
     private SortedSet<NMA> nmas_ = new TreeSet<NMA>();
     private transient CompnmaSettings cs_;
     private File modesFile;
-    private ArrayList<Float> eigenvalues;
+    private ArrayList<Double> eigenvalues;
     private List<String> aaLetters;
     private String type;
     private Universe universe;
@@ -125,7 +125,7 @@ public class NMAs {
         return new ArrayList<>(nmas_);
     }
 
-    public void setEigenvalues(ArrayList<Float> eigenvalues) {
+    public void setEigenvalues(ArrayList<Double> eigenvalues) {
         this.eigenvalues = eigenvalues;
     }
 
@@ -137,7 +137,7 @@ public class NMAs {
         }
     }
 
-    public ArrayList<Float> getEigenvalues() {
+    public ArrayList<Double> getEigenvalues() {
         return this.eigenvalues;
     }
 
@@ -247,9 +247,9 @@ public class NMAs {
         return residueMassHashMap;
     }
 
-    public ArrayList<Double> omegaSqToLambda(ArrayList<Float> omegaSq) {
+    public ArrayList<Double> omegaSqToLambda(ArrayList<Double> omegaSq) {
         ArrayList<Double> lambda = new ArrayList<>();
-        for (Float omgsq : omegaSq) {
+        for (Double omgsq : omegaSq) {
             lambda.add(Math.sqrt(Math.abs(omgsq)) / (2 * Math.PI));
         }
         return lambda;

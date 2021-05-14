@@ -308,9 +308,9 @@ public class Loading implements AutoCloseable {
         try {
             List<String> modeLineList = Arrays.asList(modeLine.split(" "));
 
-            ArrayList<Float> listEigenval = (ArrayList<Float>) modeLineList
+            ArrayList<Double> listEigenval = (ArrayList<Double>) modeLineList
                     .stream()
-                    .map(a -> Float.parseFloat(a))
+                    .map(a -> Double.parseDouble(a))
                     .collect(Collectors.toList());
             nmaResult.getNMAs().setEigenvalues(listEigenval);
             for (int cpt = 0; cpt < nmaResult.getNMAs().getEigenvaluesLen(); cpt++) {
