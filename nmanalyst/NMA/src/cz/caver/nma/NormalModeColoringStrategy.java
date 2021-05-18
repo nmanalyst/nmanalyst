@@ -36,7 +36,7 @@ public class NormalModeColoringStrategy extends AbstractAtomColoringStrategy {
         if (getColors(profile) == null || getColors(profile).get(index) == null) {
 
             Color color = Color.DEFAULT_COLOR;
-            color = Color.interpolate(Color.RED, Color.BLUE, index / 100.0f);
+            color = Color.interpolate(Color.BLUE, Color.RED, index / 100.0f);
             setColor(index, new Color(Math.min(color.getR(),1),Math.min(color.getG(),1),Math.min(color.getB(),1)), profile);
 
         }
