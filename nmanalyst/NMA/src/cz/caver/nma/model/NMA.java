@@ -65,7 +65,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     private Map<Atom, Vector3f> vibrationalAtomMap;
     private double temperature = 300.;
     private final NMAs nmas;
-
+    
     public NMA(int number, NMAs nmas) throws IncompleteDataException {
         //super(NMAPropertyID.MODE);
         this.number = number;
@@ -154,6 +154,24 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
     }
 
+    public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode) {
+        List<Residue> residues = nmaController.getSelectedStructure().getResidues();
+        int line_cpt = 0;
+        for (int g = 0; g < residues.size(); g++) {
+            Residue tempRes = residues.get(g);
+            if (tempRes.isAminoAcid() && !tempRes.isSolvent()
+                    && tempRes.getAlphaCarbon().getAlternateLocation() == tempRes.getPreferredAlternateLocation()) {
+                modeAtomMap.put(tempRes.getAlphaCarbon(), new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
+                        (float) myEigenVectorsMode[line_cpt + 1][this.number],
+                        (float) myEigenVectorsMode[line_cpt + 2][this.number]));
+                this.modeArray.add(new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
+                        (float) myEigenVectorsMode[line_cpt + 1][this.number],
+                        (float) myEigenVectorsMode[line_cpt + 2][this.number]));
+                line_cpt += 3;
+            }
+        }
+    }
+
     public void setModeArray(List<Vector3f> array) {
         this.modeArray = array;
     }
@@ -168,6 +186,16 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             myModeArray.add(new Vector3f());
         }
         this.modeArray = myModeArray;
+    }
+
+    public void initModeArrayFromVectors(double[] myEigenVectorsMode) {
+        if (this.modeArray.isEmpty()) {
+            for (int i = 0; i < myEigenVectorsMode.length - 2; i += 3) {
+                this.modeArray.add(new Vector3f((float) myEigenVectorsMode[i],
+                        (float) myEigenVectorsMode[i + 1],
+                        (float) myEigenVectorsMode[i + 2]));
+            }
+        }
     }
 
     public List<Vector3f> getModeArrayList() {

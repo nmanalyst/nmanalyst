@@ -3110,9 +3110,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Atom> caAtomListFilter = filterManager.filterAtoms(getSelectedStructure());
         // filter Calpha
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
+                && !atom.getResidue().isSolvent()
                 && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
         int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(getSelectedStructure());
-        List<Vector3f> caAtomVecList = caAtomListFilter.stream().map(a -> a.getPosition(activeInitialIndex)).collect(Collectors.toList());
+        List<Vector3f> caAtomVecList = caAtomListFilter.stream().map(a -> {
+            return new Vector3f(a.getPosition(activeInitialIndex));
+        })
+                .collect(Collectors.toList());
         caAtomVecList.stream().forEach(v -> v.scale(1.0f / 10.0f));
         double[][] diss = cdist(caAtomVecList);
         double[][] ks = konradForceCons(diss);
@@ -3142,12 +3146,22 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
         ArrayUtils.reverse(myEigenValues);
 
+        // slicing
+        double[] myEigenValuesSlice = Arrays.copyOfRange(myEigenValues, 0, 206);
+        double[][] myEigenVectorsSlice = new double[myEigenVectors.length][207];
+        for (int i = 0; i < myEigenVectors.length; i++) {
+            for (int j = 0; j < 207; j++) {
+                myEigenVectorsSlice[i][j] = myEigenVectors[i][j];
+            }
+        }
+
         //Modefiles mf = new Modefiles("test.modes");
         //mf.writeModeFile(myEigenValues, myEigenVectors, getSelectedStructure().getResidues());
         NMAResult nmaResult = new NMAResult(generateNMAResultId(), getSelectedStructure());
+        nmaResult.setIsComputed(true);
         nmaResult.setNMAs(new NMAs(nmaResult));
         setActiveNMAResult(getSelectedStructure(), nmaResult);
-        Double[] doubleArray = ArrayUtils.toObject(myEigenValues);
+        Double[] doubleArray = ArrayUtils.toObject(myEigenValuesSlice);
         List<Double> listVal = Arrays.asList(doubleArray);
         nmaResult.getNMAs().setEigenvalues(new ArrayList<>(listVal));
 
@@ -3169,8 +3183,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaResult.getNMAs().setAaLetters(r);
         // Build the Vec3f list for each residue of the mode object
         nmaResult.getNMAs().getNMAList().forEach((mode) -> {
-            mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
-            mode.initModeAtomMap(nmaResult.getNMAs().getAaLetters());
+            //mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
+            mode.initModeAtomMapFromVectors(myEigenVectorsSlice);
+            //mode.initModeAtomMap(nmaResult.getNMAs().getAaLetters());
         });
         // Set the chains for which the modes have initially been computed
         /*List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
@@ -3182,7 +3197,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             getComputedForChainFileListMap().put(new File(), chainList);*/
 
         setNmaListByStruct(getSelectedStructure(), modeList);
-        loadNMAinNMAResultNMAs(nmaResult, listVal, myEigenVectors);
+        //loadNMAinNMAResultNMAs(nmaResult, listVal, myEigenVectors);
 
         setFirstActiveNMAResultInStructSetMap(getSelectedStructure(), nmaResult);
         StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + getSelectedStructure() + " finished successfully.");

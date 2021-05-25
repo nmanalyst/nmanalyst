@@ -720,6 +720,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             y = (float) (mode.getVibrationalAtomY(atom) * coeff);
                             z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
                             currSnapCA.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
+                            // currSnapCA.add(new Vector3f((p.x + x) / 0.1f, (p.y + y) / 0.1f, (p.z + z) / 0.1f));
                         }
                     } else {
                         if (atom.isAlphaCarbon()) {
@@ -727,6 +728,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             y = (float) (mode.getVibrationalAtomY(atom) * coeff);
                             z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
                             currSnapCA.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
+                            //  currSnapCA.add(new Vector3f((p.x + x) / 0.1f, (p.y + y) / 0.1f, (p.z + z) / 0.1f));
                         }
                     }
                 } else {

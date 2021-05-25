@@ -57,6 +57,7 @@ public class NMAResult implements Comparable<NMAResult> {
     private Map<Integer, String> filenames = new HashMap<>();
     private List<String> computedForChainList = new ArrayList<>();
 
+    private Boolean isComputed =  Boolean.FALSE;
     /**
      * NMA result constructor.
      */
@@ -190,6 +191,14 @@ public class NMAResult implements Comparable<NMAResult> {
         nmas.getNMAList().remove(nma);
     }
 
+    public Boolean getIsComputed() {
+        return isComputed;
+    }
+
+    public void setIsComputed(Boolean isComputed) {
+        this.isComputed = isComputed;
+    }
+    
     @Override
     public String toString() {
         return name;
