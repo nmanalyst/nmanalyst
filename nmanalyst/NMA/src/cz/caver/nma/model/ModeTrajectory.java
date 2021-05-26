@@ -55,8 +55,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private int trajRange = 8;
     private static final Log log = new Log(Functions.class);
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
-    private static final NMACombination tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
-            .getActiveCombinationByStruct(nmaController.getSelectedStructure());
+    private static NMACombination tunnelsComputedForModeComp;
     private static final NMA tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
             .getActiveModeByStruct(nmaController.getSelectedStructure());
     private static boolean tunnelsHaveBeenComputed = false;
@@ -288,6 +287,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRange / 2), i -> i + (this.amplitude / (this.trajRange / 2))).limit(this.trajRange / 2);
         DoubleStream stream1 = DoubleStream.of(0);
         DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
+        tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
+                .getActiveCombinationByStruct(nmaController.getSelectedStructure());
         AtomPositions ap = structure.getAtomPositions();
         int mainindex = structure.getSnapshotCount() / 2;
         int shift = 0;
@@ -347,7 +348,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         });
         if (nmaController.getActiveTunnel() != null) {
             if (!tunnelsHaveBeenComputed && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure))
-                    || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))) {
+                    /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/)) {
                 int currentMidTrajId = (this.getTrajRange() / 2);
                 for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
                     Iterator snapIt = tun.getTunnelSnapshots().iterator();
@@ -378,7 +379,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRange / 2), i -> i + (this.amplitude / (this.trajRange / 2))).limit(this.trajRange / 2);
         DoubleStream stream1 = DoubleStream.of(0);
         DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
-
+        tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
+                .getActiveCombinationByStruct(nmaController.getSelectedStructure());
         AtomPositions ap = structure.getAtomPositions();
 //        int snapAccess;
 //        if (structure.getSnapshotCount() == 1) {
@@ -465,7 +467,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     }
                 }
             } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure))
-                    || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) {
+                    /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
                 int currentMidTrajId = (this.getTrajRange() / 2);
                 for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
 //            if (!tunnel.equals(nmaController.getActiveTunnel())) {
