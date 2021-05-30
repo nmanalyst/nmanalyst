@@ -193,6 +193,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private static final int MIN_NMA_RESULT_ID = 1;
 
     private float correlationThreshold = 0.9f;
+    private float correlationThresholdNeg = 0.9f;
 
     private StructureController structureController;
     private DynamicsController dynamicsController;
@@ -8147,7 +8148,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public float getCorrelationThresholdNeg() {
         // Add percentile handling based on the slider value
-        return getCorrelationPercentile(corrListNegMapByStruct, correlationThreshold);
+        return getCorrelationPercentile(corrListNegMapByStruct, correlationThresholdNeg);
     }
 
     public void setCorrelationThreshold(float threshold) {
@@ -8158,6 +8159,14 @@ public class NMAController extends AbstractVisController implements StructureLis
             listener.onCorrelationThresholdChanged();
         });
 
+    }
+
+    public void setCorrelationThresholdNeg(float threshold) {
+        this.correlationThresholdNeg = threshold;
+        getSpecificListeners(NMACorrelationListener.class
+        ).stream().forEach((listener) -> {
+            listener.onCorrelationThresholdChanged();
+        });
     }
 
     public Map<Residue, Map<Residue, Double>> getCorrMapByStruct(Structure struct) {

@@ -34,7 +34,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
     /**
      * Object of tube batch for rendering.
      */
-    private StickBatch tubeBatch;
+    private StickBatch tubeBatchPos;
+    private StickBatch tubeBatchNeg;
     private int tubesPerBatch;
 
     public CorrelationStrategy(int divSteps, int tubesPerBatch) {
@@ -87,7 +88,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 //        int si = 0;
         gl.glDisable(GL.GL_CULL_FACE);
         prepareRendering(gl);
-        tubeBatch = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
+        tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
+        tubeBatchNeg = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
 
 //        if (!buffers.containsKey(structure) || buffers.get(structure) == null) {
         for (int ri1 = 0; ri1 < residues.size(); ri1++) {
@@ -99,17 +101,16 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 //                    Color lineColor = Color.interpolate(Color.BLUE, Color.RED, (correlation + 1.0f) / 2.0f);
                 Color lineColor = Color.interpolate(new Color("#5ab4ac"), new Color("#d8b365"), (correlation + 1.0f) / 2.0f);
 
-                if (((correlation > NMAController.getDefault().getCorrelationThresholdPos()) && (correlation <= 1.0)) && correlation >= 0.) {
-//                        || ((correlation < NMAController.getDefault().getCorrelationThresholdNeg()) && (correlation >= -1.0))) {
-
+//                if (Math.abs(correlation) > NMAController.getDefault().getCorrelationThresholdPos()) {
+                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
+                            r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
+                        if ((correlation <= 1.0) && correlation >= 0.) {
 //                        Vector3f p1 = r1.getAlphaCarbon().getPosition();
 //                        Vector3f p2 = r2.getAlphaCarbon().getPosition();
 //
 //                        if (p1 == null || p2 == null) {
 //                            continue;
 //                        }
-                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
-                            r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
 //                            Vertex start = new Vertex(p1);
 //                            Vertex end = new Vertex(p2);
 //                            Face line = new Face(si, si + 1, 0);
@@ -123,16 +124,27 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 //                            //buffer.addColoredVertex(p2, lineColor);
 //                            colors.add(lineColor);
 //                            colors.add(lineColor);
-                        if (tubeBatch.isAlmostFull() || tubeBatch.isFull()) {
-                            renderBatch(gl);
+                            if (tubeBatchPos.isAlmostFull() || tubeBatchPos.isFull()) {
+                                renderBatchPos(gl);
+                            }
+                            try {
+                                tubeBatchPos.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
+                            } catch (BatchOverflowException ex) {
+                                System.err.println("Batch overflowed:" + ex.getMessage());
+                            }
                         }
-                        try {
-                            tubeBatch.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
-                        } catch (BatchOverflowException ex) {
-                            System.err.println("Batch overflowed:" + ex.getMessage());
+                        if ((correlation < NMAController.getDefault().getCorrelationThresholdNeg()) && (correlation >= -1.0) /*&& correlation < 0.*/) {
+                            if (tubeBatchNeg.isAlmostFull() || tubeBatchNeg.isFull()) {
+                                renderBatchNeg(gl);
+                            }
+                            try {
+                                tubeBatchNeg.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
+                            } catch (BatchOverflowException ex) {
+                                System.err.println("Batch overflowed:" + ex.getMessage());
+                            }
                         }
                     }
-                }
+//                }
             }
         }
 //            buffers.put(structure, new ColoredVertexBuffer(mesh));
@@ -152,8 +164,11 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         /*
          * Render last batch - if there is something to render.
          */
-        if (!tubeBatch.isEmpty()) {
-            renderBatch(gl);
+        if (!tubeBatchPos.isEmpty()) {
+            renderBatchPos(gl);
+        }
+        if (!tubeBatchNeg.isEmpty()) {
+            renderBatchNeg(gl);
         }
 
         geomBuffer.unbind();
@@ -164,9 +179,14 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
      *
      * @param gl
      */
-    private void renderBatch(GL2GL3 gl) {
-        tubeBatch.renderBatch(gl);
-        tubeBatch.clearBatch();
+    private void renderBatchPos(GL2GL3 gl) {
+        tubeBatchPos.renderBatch(gl);
+        tubeBatchPos.clearBatch();
+    }
+
+    private void renderBatchNeg(GL2GL3 gl) {
+        tubeBatchNeg.renderBatch(gl);
+        tubeBatchNeg.clearBatch();
     }
 
     @Override
