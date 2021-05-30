@@ -6,6 +6,7 @@
 package cz.caver.nma.model;
 
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
+import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -39,6 +40,7 @@ import javax.vecmath.Vector3f;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.TransformerUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
+import org.openide.NotifyDescriptor;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
@@ -347,8 +349,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             this.computeRMSD(posi, positions);
         });
         if (nmaController.getActiveTunnel() != null) {
-            if (!tunnelsHaveBeenComputed && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure))
-                    /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/)) {
+            if (!tunnelsHaveBeenComputed && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/)) {
                 int currentMidTrajId = (this.getTrajRange() / 2);
                 for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
                     Iterator snapIt = tun.getTunnelSnapshots().iterator();
@@ -466,8 +467,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         }
                     }
                 }
-            } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure))
-                    /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
+            } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
                 int currentMidTrajId = (this.getTrajRange() / 2);
                 for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
 //            if (!tunnel.equals(nmaController.getActiveTunnel())) {
@@ -971,7 +971,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     } catch (NullPointerException ex) {
                         // If atoms are selected correctly, it shouldn't happen
                         // For some edge cases
-                        System.err.println("o");
+                        Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                                "NMA Trajectory Computation",
+                                NotifyDescriptor.ERROR_MESSAGE);
+                        log.error("NMA Trajectory Computation error");
                     }
                     Vector3f translationA = sa.getTranslationA();
                     Vector3f translationB = sa.getTranslationB();

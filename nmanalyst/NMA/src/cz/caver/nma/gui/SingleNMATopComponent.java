@@ -95,7 +95,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         setName(Bundle.CTL_SingleNMATopComponent());
         setToolTipText(Bundle.HINT_SingleNMATopComponent());
-        
+
         init();
         refreshGUI();
     }
@@ -108,7 +108,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.registerListener(this);
         tunnelController.addTunnelEventListener(this);
         workspaceController.addWorkspaceStateListener(this);
-        
+
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
     }
@@ -757,7 +757,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void structureChanged(StructureEvent e) {
-             Structure structure = getSelectedStructure();
+        Structure structure = getSelectedStructure();
         if (structure == null) {
             setWindowTitle(null);
         } else {
@@ -775,7 +775,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-                refresh();
+        refresh();
         refreshComboBoxes(true);
     }
 

@@ -593,9 +593,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 // Change 27082018: add NMAResult tr to the list corresponding to the Structure
-                if (getActiveCombinationByStruct(getSelectedStructure()) != null /*&& getActiveCombination().getNmalist().size() == 1*/) {
-                    if (getActiveModeByStruct(struct) != null
-                            && getActiveNmaListSel().size() == 1) {
+                if (getActiveCombinationByStruct(getSelectedStructure()) != null
+                        || getActiveModeByStruct(struct) != null/*&& getActiveCombination().getNmalist().size() == 1*/) {
+                    if (getActiveModeByStruct(struct) != null /*getActiveNmaListSel().size() == 1*/) {
                         NMA nma = getActiveModeByStruct(struct);
                         try {
                             compute(modeTraj, nma, this::progress);
@@ -660,7 +660,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         int snapCountId = structureController.getFirstActiveStructure().getAtomPositions().getSnapshotCount();
         for (int i = 0; i < snapCountId; i += 1) {
             if (i == getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())) {
-//                                    getActiveTunnel().
                 continue;
             } else {
                 Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
@@ -6717,7 +6716,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     public NMA getActiveModeByStruct(Structure struct) {
         if (activeModeStructMap != null && activeModeStructMap.get(struct) != null) {
             return activeModeStructMap.get(struct);
-        } else if (getActiveCombinationByStruct(struct) != null) {
+        }
+        /*else if (getActiveCombinationByStruct(struct) != null) {
             if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()
                     && getActiveCombinationByStruct(struct).getNmalist().size() == 1) {
                 activeModeStructMap.put(struct, getActiveCombinationByStruct(struct).getNmalist().iterator().next());
@@ -6725,7 +6725,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 colorChangedFluctuations(struct);
                 return activeModeStructMap.get(struct);
             }
-        }
+        }*/
         return null;
     }
 
@@ -6980,6 +6980,25 @@ public class NMAController extends AbstractVisController implements StructureLis
                     getActiveCombinationByStruct(struct).getNmalist().addAll(nmaListForStruct);
                     fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
                 }
+            } else {
+                LinkedHashSet<NMA> nmaSet = new LinkedHashSet<>();
+                nmaSet.addAll(nmaListForStruct);
+                NMACombination newComb = new NMACombination(nmaSet, Color.MAGENTA);
+                setActiveCombination(struct, newComb);
+                fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
+            }
+        }
+        if (getDataset(NMADataType.NMA) != null) {
+            getDataset(NMADataType.NMA).repaintJFreeChart();
+        }
+    }
+
+    public void replaceModeListInActiveCombination(Structure struct, List<NMA> nmaList) {
+        List<NMA> nmaListForStruct = nmaList.stream().filter(p -> p.getStructure().equals(struct)).collect(Collectors.toList());
+        if (!nmaListForStruct.isEmpty()) {
+            if (getActiveCombinationByStruct(struct) != null) {
+                getActiveCombinationByStruct(struct).setNmaSet(new LinkedHashSet<>(nmaList));
+                fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
             } else {
                 LinkedHashSet<NMA> nmaSet = new LinkedHashSet<>();
                 nmaSet.addAll(nmaListForStruct);
