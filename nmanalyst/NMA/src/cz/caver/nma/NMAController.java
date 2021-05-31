@@ -606,7 +606,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                         try {
                             computeCombine(modeTraj, this::progress);
                         } catch (InterruptedException | IOException | IncompleteDataException ex) {
+                            Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                                    "NMA Trajectory Computation",
+                                    NotifyDescriptor.ERROR_MESSAGE);
+                            log.error("NMA Trajectory Computation error");
                             Exceptions.printStackTrace(ex);
+                            return;
                         }
                     }
                     tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
@@ -634,6 +639,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                                         NotifyDescriptor.ERROR_MESSAGE);
                                 log.error("Tunnel chart computation error");
                                 removeFirstActiveModeTrajectoryByStruct(struct);
+                                return;
+                            } catch (NullPointerException npe){
+                                log.error("Tunnel chart computation error");
                                 return;
                             }
                         }
@@ -727,7 +735,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Perform Traj computation
             modeTraj.compCombineTrajectoryFromChart();
         } catch (Exception ex) {
+            Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                    "NMA Trajectory Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            log.error("NMA Trajectory Computation error");
             Exceptions.printStackTrace(ex);
+            return;
         } finally {
             structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
         }
@@ -759,6 +772,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             modeTraj.compCombineTrajectory();
         } catch (IndexOutOfBoundsException ex) {
             Exceptions.printStackTrace(ex);
+        } catch (Exception e) {
+            throw new IncompleteDataException(e.getMessage());
         } finally {
             structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
         }
@@ -2282,6 +2297,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                             snapshotVecList = modeTraj.compSnapshot(nma, amplitude, posAtomMap);
                         } catch (IOException ex) {
                             throw new RuntimeException(ex.getMessage() + "");
+                        } catch (Exception e) {
+                            try {
+                                throw new IncompleteDataException(e.getMessage());
+                            } catch (IncompleteDataException ex) {
+                                Exceptions.printStackTrace(ex);
+                            }
                         }
                         // Convert List<Vector3f> snap into a Map<Atom, Vector3f>
                         HashMap<Atom, Vector3f> snapMap = new HashMap<>();
@@ -2519,7 +2540,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void addTunnelForSnapWithCompSphereLocal(Structure struct, AtomicInteger i, AtomicInteger snapId1, float amplitude,
-            ModeTrajectory modeTraj, NMAs nma_s, Tunnel tunnel, List<Vector3f> positions, HashMap<Atom, Vector3f> posInitMap, HashMap<Atom, Vector3f> posInitTunnel) {
+            ModeTrajectory modeTraj, NMAs nma_s, Tunnel tunnel, List<Vector3f> positions, HashMap<Atom, Vector3f> posInitMap, HashMap<Atom, Vector3f> posInitTunnel) throws IncompleteDataException {
         // Add TunnelSnapshot at amplitude 0 for mode 7
         List<Vector3f> snapTest = new ArrayList<>();
         Map<Atom, Vector3f> posAtomMap = new HashMap<>();
@@ -2527,6 +2548,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             snapTest = modeTraj.compSnapshot(nma_s.getNMAList().get(6), amplitude, posAtomMap);
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
+        } catch (Exception e) {
+            throw new IncompleteDataException(e.getMessage());
         }
         HashMap<Atom, Vector3f> snapMapTest = new HashMap<>();
         List<Vector3f> currSnapTest = snapTest;
@@ -2657,6 +2680,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     snap = modeTraj.compSnapshot(nma, amp, posAtomMap);
                                 } catch (IOException ex) {
                                     Exceptions.printStackTrace(ex);
+                                } catch (Exception e) {
+                                    try {
+                                        throw new IncompleteDataException(e.getMessage());
+                                    } catch (IncompleteDataException ex) {
+                                        Exceptions.printStackTrace(ex);
+                                    }
                                 }
                             }
                             // Convert List<Vector3f> snap into a Map<Atom, Vector3f>
@@ -2782,6 +2811,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 snap = modeTraj.compSnapshot(nma, amp, posAtomMap);
                             } catch (IOException ex) {
                                 Exceptions.printStackTrace(ex);
+                            } catch (Exception e) {
+                                try {
+                                    throw new IncompleteDataException(e.getMessage());
+                                } catch (IncompleteDataException ex) {
+                                    Exceptions.printStackTrace(ex);
+                                }
                             }
                             // Convert List<Vector3f> snap into a Map<Atom, Vector3f>
                             HashMap<Atom, Vector3f> snapMap = new HashMap<>();
@@ -6512,6 +6547,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                         snap = m.compSnapshot(nma, amp, initialPos);
                     } catch (IOException ex) {
                         Exceptions.printStackTrace(ex);
+                    } catch (Exception e) {
+                        try {
+                            throw new IncompleteDataException(e.getMessage());
+                        } catch (IncompleteDataException ex) {
+                            Exceptions.printStackTrace(ex);
+                        }
                     }
                     Entry<NMA, Double> pair1 = new SimpleEntry<>(nma, amp);
                     snapMap.put(pair1, snap);

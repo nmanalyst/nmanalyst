@@ -249,7 +249,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //                currSnapTransList = currSnapList;
 //            } else {
 
-            currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+            try {
+                currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+            } catch (NullPointerException npe) {
+                Exceptions.printStackTrace(npe);
+                return;
+            }
 //            }
             List<Vector3f> currSnapTransList = currSnapTransMap
                     .entrySet().stream()
@@ -334,7 +339,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //                currSnapTransList = currSnapList;
 //            } else {
 //            }
-            currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+            try {
+                currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+            } catch (NullPointerException npe) {
+                Exceptions.printStackTrace(npe);
+                return;
+            }
             currSnapTransList = currSnapTransMap.entrySet().stream()
                     .sorted(Comparator.comparing(Map.Entry::getKey))
                     .map(Map.Entry::getValue)
@@ -430,6 +440,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 currSnapSC = compSnapshot(nma, coeff, positionRefAtomMap);
             } catch (IOException ex) {
                 Exceptions.printStackTrace(ex);
+            } catch (Exception e) {
+                try {
+                    throw new IncompleteDataException(e.getMessage());
+                } catch (IncompleteDataException ex) {
+                    Exceptions.printStackTrace(ex);
+                }
             }
 
 //            ap.addSnapshot(currSnap);
@@ -690,7 +706,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return currSnapTrans;
     }
 
-    public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException {
+    public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException {
         boolean isCATrace = true;
         List<Vector3f> currSnap = new ArrayList<>();
         List<Vector3f> currSnapCA = new ArrayList<>();
@@ -756,7 +772,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }).collect(Collectors.toList());
             Map<Atom, Vector3f> currSnapMap = zipToMap(calphaAtoms, currSnapCA);
 
-            Map<Atom, Vector3f> testMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+            Map<Atom, Vector3f> testMap;
+            try {
+                testMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+            } catch (NullPointerException npe) {
+                Exceptions.printStackTrace(npe);
+                log.error("NMA Trajectory Computation error");
+                throw new NullPointerException(npe.getMessage());
+            }
 
             currSnapTrans = testMap.entrySet().stream()
                     .sorted(Comparator.comparing(Map.Entry::getKey))
@@ -971,10 +994,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     } catch (NullPointerException ex) {
                         // If atoms are selected correctly, it shouldn't happen
                         // For some edge cases
-                        Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                "NMA Trajectory Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
                         log.error("NMA Trajectory Computation error");
+                        throw new NullPointerException(ex.getMessage());
                     }
                     Vector3f translationA = sa.getTranslationA();
                     Vector3f translationB = sa.getTranslationB();
