@@ -640,7 +640,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 log.error("Tunnel chart computation error");
                                 removeFirstActiveModeTrajectoryByStruct(struct);
                                 return;
-                            } catch (NullPointerException npe){
+                            } catch (NullPointerException npe) {
                                 log.error("Tunnel chart computation error");
                                 return;
                             }
@@ -1936,6 +1936,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         return tunnelChartResultTest;
     }
 
+    private void callLiningResiduesError(Structure struct) {
+        Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                "Single NMA Chart Computation",
+                NotifyDescriptor.ERROR_MESSAGE);
+        log.error("Tunnel chart computation error");
+        removeFirstActiveModeExplorationByStruct(struct);
+        nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+    }
+
     public Promise<Void> computeLocalSpheresChart(@NonNull NMAResult nmaRes, @NonNull Tunnel tunnel, Boolean isWholeVectorSet,
             Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
         ModeExploration modeExpl = getTopCompModeExploration(nmaRes.getStructure(), false);
@@ -1964,17 +1975,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // find residues
                 LiningResidues liningResidues = new LiningResidues();
                 //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
-                Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()));
+                Set<Residue> residues = null;
+                try {
+                    residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()));
+                } catch (NullPointerException npe) {
+                    callLiningResiduesError(struct);
+                    return;
+                }
                 Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
                 if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeExpl.getChains())) {
-                    Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                            "Single NMA Chart Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
-                    log.error("Tunnel chart computation error");
-                    removeFirstActiveModeExplorationByStruct(struct);
-                    nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
-                    activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
-                    nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+                    callLiningResiduesError(struct);
                     return;
                 }
                 for (Residue element : residues) {

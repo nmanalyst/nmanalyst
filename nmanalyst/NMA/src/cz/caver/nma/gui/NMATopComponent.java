@@ -1045,8 +1045,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 } else {
                     // TODO forcing first mode selection when more than 1 mode is selected: should be changed 
                     // TODO instead replace to modeCombination. And remove activeModeStruct to only consider modeCombination
-                    nmaController.replaceModeListInActiveCombination(struct, nmaListSel.getSelectedValuesList());
                     nmaListSelIndexMapByStruct.put(struct, listSel);
+                    nmaController.replaceModeListInActiveCombination(struct, nmaListSel.getSelectedValuesList());
                     if (nmaController.getActiveModeByStruct(struct) != null) {
                         nmaController.removeModeInActiveModeStructMap(struct);
                     }
@@ -1910,34 +1910,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             nmaController.setActiveCombinationChart((GenericProperty) nmaController.getActiveCombinedChart());
             if (nmaListSelIndexMapByStruct.get(struct) != null) {
-                List<Integer> alreadySelectedIndex = nmaListSelIndexMapByStruct.get(struct);
+                List<Integer> alreadySelectedIndices = nmaListSelIndexMapByStruct.get(struct);
                 if (nmaController.getActiveCombinationByStruct(struct) != null) {
-                    if (alreadySelectedIndex.size() > 0 && Collections.max(alreadySelectedIndex) <= nmaListSel.getModel().getSize() - 1) {
-                        NMA alreadyValue = nmaListSel.getModel().getElementAt(alreadySelectedIndex.get(0));
+                    if (alreadySelectedIndices.size() > 0 && Collections.max(alreadySelectedIndices) <= nmaListSel.getModel().getSize() - 1) {
+                        NMA alreadyValue = nmaListSel.getModel().getElementAt(alreadySelectedIndices.get(0));
                         NMA activeModeByStruct = nmaController.getActiveModeByStruct(struct);
-                        if (activeModeByStruct != null
-                                && activeModeByStruct.equals(alreadyValue)
-                                && nmaListSel.getModel().getSize() == 1) {
-                            if (!nmaController.isActiveByStruct(struct, alreadyValue)) {
-                                nmaController.setActiveModeByStruct(struct, alreadyValue);
-                            }
-                            // TODO the already selected (tried with 7 as first sel) is NOT deselected upon combination 
-                            nmaListSel.setSelectedIndex(alreadySelectedIndex.get(0));
-                        } else if (activeModeByStruct != null && !e.getNMA().getNmalist().contains(activeModeByStruct)) {
-                            nmaListSel.setSelectedIndex(0);
-                            ArrayList<Integer> tempNmaListSel = new ArrayList();
-                            tempNmaListSel.add(0);
-                            nmaListSelIndexMapByStruct.put(struct, tempNmaListSel);
-                        } else if (alreadyValue != null) {
-                            // TODO the mode combination is selected for the first time??
-                            nmaListSel.setSelectedIndices(alreadySelectedIndex.stream().mapToInt(Integer::intValue).toArray());
-                            if (!nmaController.isActiveByStruct(struct, alreadyValue) && alreadySelectedIndex.size() == 1) {
-                                nmaController.setActiveModeByStruct(struct, alreadyValue);
+                        if (activeModeByStruct != null) {
+                            if (alreadySelectedIndices.size() == 1) {
+                                // TODO We had one mode from before, now we SHIFT/CTRL click on Another mode, it becomes the new active one.
+                                // Doesnt take into account all the shift/ctrl selected in between.
+                                // TODO really neede as it was done before already?
+                                nmaListSel.setSelectedIndex(0);
+                                ArrayList<Integer> tempNmaListSel = new ArrayList();
+                                tempNmaListSel.add(0);
+                                nmaListSelIndexMapByStruct.put(struct, tempNmaListSel);
                             }
                         } else {
+                            // TODO the mode combination is selected for the first time??
+                            nmaListSel.setSelectedIndices(alreadySelectedIndices.stream().mapToInt(Integer::intValue).toArray());
+                            if (!nmaController.isActiveByStruct(struct, alreadyValue) && alreadySelectedIndices.size() == 1) {
+                                nmaController.setActiveModeByStruct(struct, alreadyValue);
+                            }
                             // TODO removed mode is before activeMode
                             // TODO when selecting multiple modes directly in nmaListSel??
-                            nmaListSelIndexMapByStruct.put(struct, alreadySelectedIndex);
+                            nmaListSelIndexMapByStruct.put(struct, alreadySelectedIndices);
                         }
                     } else if (nmaListSel.getModel().getSize() > 0) {
                         // TODO here we dont want to force the selection of the first mode of the list upon multiple adding??
