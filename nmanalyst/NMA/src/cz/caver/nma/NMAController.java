@@ -335,6 +335,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isOnlyCalphas = false;
     private boolean isNmVecNormalized = false;
     private HashMap<Structure, Boolean> isCorrelationStickGoodStructMap = new HashMap<>();
+    private HashMap<Structure, List<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
 
     /**
      * Last active structure.
@@ -887,16 +888,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Atom> calphaAtomList = modeTraj.getStructure().getCAlphaAtoms().stream().filter(a -> a.getResidue().isAminoAcid()
                 && a.getAlternateLocation() == a.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
         HashMap<NMA, Double> modeOverlapMap = new HashMap<>();
-        for (NMA mode : allModes) {
-            double temp_ol = 0;
-            for (Atom at : calphaAtomList) {
-                Vector3f displacedMode = new Vector3f(mode.getVibrationalAtomMap().get(at));
-                Vector3f displacedSelected = new Vector3f(selectedMode.getVibrationalAtomMap().get(at));
-                displacedSelected.normalize();
-                temp_ol += displacedSelected.dot(displacedMode);
+        if (selectedMode != null) {
+            for (NMA mode : allModes) {
+                double temp_ol = 0;
+                for (Atom at : calphaAtomList) {
+                    Vector3f displacedMode = new Vector3f(mode.getVibrationalAtomMap().get(at));
+                    Vector3f displacedSelected = new Vector3f(selectedMode.getVibrationalAtomMap().get(at));
+                    displacedSelected.normalize();
+                    temp_ol += displacedSelected.dot(displacedMode);
 //                System.out.println(temp_ol);
+                }
+                modeOverlapMap.put(mode, temp_ol);
             }
-            modeOverlapMap.put(mode, temp_ol);
         }
         // Sort the allModeOverlap map by absolute values
         LinkedHashMap<NMA, Double> linkedMap = new LinkedHashMap<>();
@@ -2179,20 +2182,21 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
                                     result.setSphereO(inSphereOverlap);
                                     // Set sphere Fluctuations
+                                    double fluctSum = 0d;
                                     if (getFluctMapByStruct(struct).isEmpty()) {
                                         try {
                                             compFlucts(nmaRes);
                                         } catch (IOException ex) {
                                             Exceptions.printStackTrace(ex);
                                         }
-                                    }
-                                    double fluctSum = 0d;
-                                    for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                        if (res.isAminoAcid()
-                                                && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
-                                            fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
+                                        for (Residue res : getSphereResidueMap(struct).get(sphere)) {
+                                            if (res.isAminoAcid()
+                                                    && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
+                                                fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
+                                            }
                                         }
                                     }
+
                                     // Normalized by Residue sphere number
                                     fluctSum = fluctSum / getSphereResidueMap(struct).get(sphere).size();
                                     SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
@@ -7036,7 +7040,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 nmaSet.addAll(nmaListForStruct);
                 NMACombination newComb = new NMACombination(nmaSet, Color.MAGENTA);
                 setActiveCombination(struct, newComb);
-                fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
+                //TODO Fire twice? after the fire in setActive COMB?
+                //fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
             }
         }
         if (getDataset(NMADataType.NMA) != null) {
@@ -7068,6 +7073,16 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (getActiveCombinationByStruct(struct).getNmalist().containsAll(nmaList)) {
                 getActiveCombinationByStruct(struct).getNmalist().removeAll(nmaList);
             }
+            fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
+            if (getDataset(NMADataType.NMA) != null) {
+                getDataset(NMADataType.NMA).repaintJFreeChart();
+            }
+        }
+    }
+
+    public void removeActiveCombination(Structure struct) {
+        if (getActiveCombinationByStruct(struct) != null) {
+            getActiveCombinationByStruct(struct).getNmalist().clear();
             fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
             if (getDataset(NMADataType.NMA) != null) {
                 getDataset(NMADataType.NMA).repaintJFreeChart();
@@ -7878,6 +7893,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setIsCorrelationStickGoodStructMap(Structure struct, boolean bool) {
         this.isCorrelationStickGoodStructMap.put(struct, bool);
+    }
+
+    public HashMap<Structure, List<Integer>> getNmaListSelIndexMapByStruct() {
+        return nmaListSelIndexMapByStruct;
+    }
+
+    public void setNmaListSelIndexMapByStruct(HashMap<Structure, List<Integer>> nmaListSelIndexMapByStruct) {
+        this.nmaListSelIndexMapByStruct = nmaListSelIndexMapByStruct;
     }
 
     public void deselectRemovedActiveSphereResidues(double sphereId) {

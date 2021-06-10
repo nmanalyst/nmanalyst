@@ -65,7 +65,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     private Map<Atom, Vector3f> vibrationalAtomMap;
     private double temperature = 300.;
     private final NMAs nmas;
-    
+
     public NMA(int number, NMAs nmas) throws IncompleteDataException {
         //super(NMAPropertyID.MODE);
         this.number = number;
@@ -436,7 +436,9 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(this);
-                    nmaController.addModeInActiveCombination(this.getStructure(), tempList);
+                    if (!nmaController.getActiveCombinationByStruct(this.getStructure()).getNmalist().contains(this)) {
+                        nmaController.addModeInActiveCombination(this.getStructure(), tempList);
+                    }
                 } else {
                     nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
                         d.setSelected(false, true);
@@ -444,6 +446,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(this);
+                    nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
+                    nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                     nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
                 }
 //            if (nmaController.getActiveCombinationNMACount() == 1) {
