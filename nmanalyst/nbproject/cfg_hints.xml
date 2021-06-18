@@ -12,5 +12,8 @@
             <attribute name="availabilitytrue" value="true"/>
             <attribute name="hintSeverity" value="ERROR"/>
         </node>
+        <node name="obsoleteAnnotationSupportedSource">
+            <attribute name="enabled" value="false"/>
+        </node>
     </tool>
 </configuration>

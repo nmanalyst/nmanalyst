@@ -390,7 +390,6 @@ public class RenderManager extends AbstractController implements StructureListen
      * Deactivates all rendering types for a specified structure.
      *
      * @param structure     the structure for which all rendering types will be deactivated
-     * @param renderingType rendering type to be deactivated
      */
     private void deactivateAllStructureRenderingTypes(@NonNull Structure structure) {
         RenderableStructure renderable = getRenderableStructure(structure);
@@ -411,7 +410,7 @@ public class RenderManager extends AbstractController implements StructureListen
         IStructureRenderingListener.fireStructureLockStateChangedEvent(this, structure);
         RenderingRefresher.requestRefresh();
     }
-
+    
 //==============================================================================
 // Methods (Tunnels)
 //==============================================================================
@@ -614,7 +613,7 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Registered rendering event listeners.
      */
-    //private Set<IStructureRenderingListener> structureRenderingListeners;
+    //private Set<IStructureRenderingListener> structureRenderingListeners = new HashSet<>();
     private Set<SelectionRenderingListener> selectionRenderingListeners = new HashSet<>();
     //private Set<ITunnelRenderingListener> tunnelRenderingListeners;
     /**
