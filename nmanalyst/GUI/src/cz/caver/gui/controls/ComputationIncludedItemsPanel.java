@@ -152,10 +152,10 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() != 1) {
+        if (structureController.getActiveDataItemsCount() != 1) {
             return null;
         }
-        return structureController.getFirstActiveStructure();
+        return structureController.getFirstActiveDataItem();
     }
     
     /**

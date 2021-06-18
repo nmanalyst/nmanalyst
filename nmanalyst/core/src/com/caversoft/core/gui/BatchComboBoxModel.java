@@ -1,6 +1,6 @@
 package com.caversoft.core.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.util.Collection;
 import java.util.ConcurrentModificationException;
 import javax.swing.DefaultComboBoxModel;
@@ -27,7 +27,7 @@ public class BatchComboBoxModel<E> extends DefaultComboBoxModel<E> {
      * @param elements 
      */
     public void addElements(Collection<E> elements) {
-        CodeUtils.requireNonNull(elements, "elements");
+         Assert.nonNullArgument(elements, "elements");
         
         // disable item selection
         selectionEnabled = false;

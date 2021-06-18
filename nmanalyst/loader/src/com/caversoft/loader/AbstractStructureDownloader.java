@@ -15,7 +15,7 @@ import org.openide.util.RequestProcessor;
 /**
  * Abstract structure downloader.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public abstract class AbstractStructureDownloader implements StructureDownloader {

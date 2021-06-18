@@ -11,7 +11,7 @@ import cz.caver.controller.selection.GlobalSelection;
 /**
  * TODO JavaDoc, comment on facade
  * 
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class SelectionColorProfile extends ColorProfile {

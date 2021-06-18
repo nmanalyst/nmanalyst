@@ -23,10 +23,10 @@ import javax.vecmath.Vector3f;
 
 /**
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Lukáš Ďurovský <author24@nmanalyst.invalid>
  * @author Filip Volner <author12@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 public class CHARMMStructureLoader extends AbstractDynamicsLoader {

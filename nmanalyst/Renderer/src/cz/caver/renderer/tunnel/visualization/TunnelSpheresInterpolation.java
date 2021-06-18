@@ -1,6 +1,6 @@
 package cz.caver.renderer.tunnel.visualization;
 
-import com.caversoft.core.math.Interpolation;
+import cz.visitlab.core.math.Interpolation;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.Chemistry;
 import com.caversoft.structure.primary.Atom;

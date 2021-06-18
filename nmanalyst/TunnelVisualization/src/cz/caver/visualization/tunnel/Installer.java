@@ -1,10 +1,11 @@
 package cz.caver.visualization.tunnel;
 
 import com.caversoft.color.Color;
-import cz.caver.visualization.newAPI.color.ContinuousColorScale;
-import cz.caver.visualization.newAPI.properties.PropertyController;
-import cz.caver.visualization.newAPI.properties.ScalarProperty;
+import cz.visitlab.visualization.color.ContinuousColorScale;
+import cz.visitlab.visualization.properties.PropertyController;
+import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
+import cz.visitlab.visualization.properties.AxisScale;
 import org.openide.modules.ModuleInstall;
 
 /**
@@ -21,8 +22,8 @@ public class Installer extends ModuleInstall {
      */
     @Override
     public void restored() {
-        PropertyController.getDefault().registerProperty(AAMPropertyID.RESIDUE_ANGLE, new ScalarProperty());
-        PropertyController.getDefault().registerProperty(AAMPropertyID.TUNNEL_SLICE_RADIUS, new ScalarProperty(new ContinuousColorScale(Color.RED, Color.GREEN)));
+        PropertyController.getDefault().registerProperty(AAMPropertyID.RESIDUE_ANGLE, new ScalarProperty(new ContinuousColorScale(Color.RED, Color.GREEN), AxisScale.ANGULAR));
+        PropertyController.getDefault().registerProperty(AAMPropertyID.TUNNEL_SLICE_ID, new ScalarProperty());
 
     }
 

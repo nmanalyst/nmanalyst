@@ -13,8 +13,8 @@ import org.openide.util.Lookup;
 
 /**
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class GlobalColoringPanel extends ColoringPanel implements ConfigurationListener {
 

@@ -59,8 +59,8 @@ public final class TunnelColoringPanel extends DefaultColoringPanel implements T
 
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
-        if (tunnelController.getActiveTunnelCount() == 1) {
-            colorablesModel.setSelectedItem(tunnelController.getFirstActiveTunnel());
+        if (tunnelController.getActiveDataItemsCount() == 1) {
+            colorablesModel.setSelectedItem(tunnelController.getFirstActiveDataItem());
         }
         refresh();
     }
@@ -101,8 +101,8 @@ public final class TunnelColoringPanel extends DefaultColoringPanel implements T
 
     @Override
     protected String getColorableName() {
-        if (tunnelController.getActiveTunnelCount() == 1) {
-            return tunnelController.getFirstActiveTunnel().getName();
+        if (tunnelController.getActiveDataItemsCount() == 1) {
+            return tunnelController.getFirstActiveDataItem().getName();
         }
         return null;
     }
@@ -110,7 +110,7 @@ public final class TunnelColoringPanel extends DefaultColoringPanel implements T
     @Override
     protected void applyCurrentSettingsToAll(boolean activeOnly) {
         if (activeOnly) {
-            for (Tunnel selection : tunnelController.getActiveTunnels()) {
+            for (Tunnel selection : tunnelController.getActiveDataItems()) {
                 colorController.applyCurrentSettingsToColorable(selection);
             }
         } else {

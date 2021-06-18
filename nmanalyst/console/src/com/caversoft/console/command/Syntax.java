@@ -10,7 +10,7 @@ import java.util.Map;
  * Class defining a choose synax.
  * Regex debugger: {@link https://www.debuggex.com/}.
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 public class Syntax {

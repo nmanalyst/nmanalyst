@@ -3,7 +3,7 @@ package cz.caver.renderer.strategy.structure;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColoringGlobalType;
 import com.caversoft.configuration.Configuration;
-import com.caversoft.core.math.Interpolation;
+import cz.visitlab.core.math.Interpolation;
 import com.caversoft.structure.color.StructureColoringGroup;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;

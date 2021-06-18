@@ -215,7 +215,7 @@ final class StructureSettingsPanel extends javax.swing.JPanel {
         
         SiteOptionsPanelController.setSelectedCSALibrary(csaFileName);
         
-        for (Structure structure : structureController.getActiveStructures()) {
+        for (Structure structure : structureController.getActiveDataItems()) {
             structureController.updateStructure(structure);
         }
     }

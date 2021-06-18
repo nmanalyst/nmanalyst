@@ -6,9 +6,9 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.data.AggregationType;
-import static cz.caver.visualization.newAPI.data.AggregationType.MEAN;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.data.AggregationType;
+import static cz.visitlab.visualization.data.AggregationType.MEAN;
+import cz.visitlab.visualization.properties.PropertyID;
 
 /**
  * The data item representing several merged data items that can be rendered at once. The class is internally using a dataset.

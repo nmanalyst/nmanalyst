@@ -7,7 +7,7 @@ import java.util.List;
  * Interface representing a component which is able to listen and react to
  * structure(s) activity events. <<interface>>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public interface StructureActivityListener {

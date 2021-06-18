@@ -5,7 +5,7 @@ import com.caversoft.color.ColorListener;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.color.Colorable;
 import com.caversoft.color.ColoringGlobalType;
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -37,7 +37,7 @@ public class CoulombicColoringRangeManager implements ColorListener {
     }
     
     public boolean updateRange(Colorable colorable, ColorProfile profile, float[] charges) {
-        CodeUtils.checkEmpty(charges, "charges");
+        Assert.nonEmpty(charges, "charges");
         
         Optional<CoulombicColoring.Range> range = findRange(colorable, profile);
         if (range.isPresent()) {

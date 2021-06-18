@@ -3,7 +3,7 @@ package cz.caver.visualization.controllers;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 
 /**
  * The base interface designed for receiving "interesting" events from

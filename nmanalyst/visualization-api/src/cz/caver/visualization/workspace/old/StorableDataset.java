@@ -17,9 +17,8 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.PropertyID;
-import cz.caver.visualization.newAPI.properties.SpecialPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.SpecialPropertyID;
 
 /**
  * The storable counterpart of an {@link IDataset}.

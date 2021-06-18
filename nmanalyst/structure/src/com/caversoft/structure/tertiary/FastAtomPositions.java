@@ -9,7 +9,7 @@ import javax.vecmath.Vector3f;
  * Simple implementation without buffering.
  *
  * @author Andrej Kuročenko <author13@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Ondřej Strnad <author07@nmanalyst.invalid>
  */
 public class FastAtomPositions implements AtomPositions {

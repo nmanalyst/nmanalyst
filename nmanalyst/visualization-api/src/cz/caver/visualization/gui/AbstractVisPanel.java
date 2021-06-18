@@ -1,6 +1,5 @@
 package cz.caver.visualization.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.controllers.AbstractVisController;
 import cz.caver.visualization.controllers.VisualizationEventListener;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
@@ -41,6 +40,7 @@ import javax.swing.JPopupMenu.Separator;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract base class for all panels that can be used to render a visualization. The actual rendering is delegated to an {@link AbstractVisPlot}
@@ -131,7 +131,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
         this.panMask = InputEvent.SHIFT_MASK;
 
         // Initlializes the controller.
-        controller = (C) Lookup.getDefault().lookup(CodeUtils.requireNonNull(controllerClass, "controllerClass"));
+        controller = (C) Lookup.getDefault().lookup( Assert.nonNullArgument(controllerClass, "controllerClass"));
         if (controller == null) {
             Logger.getLogger(getClass().getName()).log(Level.SEVERE, "The controller initialization failed. Check whether the controller supporsts Lookup API or whether there isn't a problem in the default constuctor of this controller!");
         } else {
@@ -270,7 +270,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
     }
 
     /**
-     * Adds an optional menu items into the JFreeChart pop-up menu.
+     * Adds an optional menu items into the JFreeChart popup menu.
      */
     protected void createOptionalPopUpMenu() {
         // Creates a menu item for reseting the selections.
@@ -428,7 +428,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
     }
 
     /**
-     * Updates the data specific pop-up menu items.
+     * Updates the data specific popup menu items.
      */
     protected void updateDataSpecificMenuItems(double x, double y) {
         if (dataSpecificMenuItems != null) {
@@ -482,7 +482,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
                     AbstractVisPlot<IDataset<IDataItem_OLD>> plot = (AbstractVisPlot<IDataset<IDataItem_OLD>>) getChart().getPlot();
                     if (plot.getDataset() != null && !plot.getDataset().isEmpty()) {
                         // Suppresses notifications on the dataset.
-                        plot.getDataset().setNotify(false);
+                        plot.getDataset().disableBroadcast();
                         selectionShape = generateSelectionShape(this.selectionStartPoint, this.selectionEndPoint);
 
                         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
@@ -495,7 +495,7 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
                         }
 
                         // Allows notifications on the dataset and fires manually the dataset items modified event.
-                        plot.getDataset().setNotify(true);
+                        plot.getDataset().restoreBroadcast();
                         plot.getDataset().fireDatasetItemsSelectionModifiedEvent(modified);
 
                     }

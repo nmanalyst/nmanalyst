@@ -7,7 +7,7 @@ import java.util.Comparator;
  * Compares tunnels according to their priority (or rank) within their result
  * set.
  * 
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class TunnelPriorityComparator implements Comparator<Tunnel> {
 

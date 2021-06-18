@@ -19,7 +19,7 @@ import org.openide.util.lookup.ServiceProvider;
  * Service for computing of pore direction represented by vector of loaded active structure
  *
  * @author Andrej Kuročenko <author13@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 @ServiceProvider(service = PoreService.class)
 public class PoreService {

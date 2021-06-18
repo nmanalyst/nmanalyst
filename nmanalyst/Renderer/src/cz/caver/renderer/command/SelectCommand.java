@@ -19,7 +19,7 @@ import org.openide.util.Lookup;
  * Creates or modifies a selection.
  *
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class SelectCommand extends AbstractCommand {
 

@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * Listener connected to graph events.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public interface GraphListener {
 

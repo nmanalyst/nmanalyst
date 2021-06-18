@@ -1,6 +1,5 @@
 package cz.caver.visualization.tunnel.data;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.dataitem.interfaces.ITunnelDataItem;
@@ -8,7 +7,8 @@ import cz.caver.visualization.tunnel.aam.data.TunnelLiningResidueDataItem;
 import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.ITimeDataItem;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The common base class for both AAM an MC data items.
@@ -37,7 +37,7 @@ public abstract class AAMMCDataItem extends DefaultDataItem_OLD implements IData
     public AAMMCDataItem(Tunnel tunnel, int keyframe, IPropertyID... propertyIDs) {
         super(propertyIDs);
         this.keyframe = keyframe;
-        this.tunnel = CodeUtils.requireNonNull(tunnel, "tunnel");
+        this.tunnel =  Assert.nonNullArgument(tunnel, "tunnel");
     }
 
     /**

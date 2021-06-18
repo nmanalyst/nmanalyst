@@ -15,10 +15,9 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.StructureRenderingEvent;
-import cz.caver.renderer.StructureRenderingListener;
 import java.awt.Color;
 import java.awt.EventQueue;
 import java.lang.reflect.InvocationTargetException;
@@ -44,6 +43,7 @@ import org.openide.util.RequestProcessor;
 import org.openide.util.Task;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.renderer.events.IStructureRenderingListener;
 
 /**
  * Window displaying sequence of structures' residues.
@@ -60,10 +60,10 @@ import org.openide.windows.WindowManager;
     "HINT_SequenceTopComponent=Displays sequence of loaded structures' residues"
 })
 public final class SequenceTopComponent extends TopComponent implements StructureListener, StructureModificationListener,
-        SelectionChangeListener, SelectionActivityListener, StructureRenderingListener, StructuresOrderListener {
-    
+        SelectionChangeListener, SelectionActivityListener, IStructureRenderingListener, StructuresOrderListener {
+
     public static final String ID = "SequenceTopComponent";
-    
+
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private SelectionController selectionController = Lookup.getDefault().lookup(SelectionController.class);
     private RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
@@ -80,7 +80,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
      * Sequence pick listeners.
      */
     private List<SequencePickListener> pickListeners = new ArrayList<>();
-    
+
     public SequenceTopComponent() {
         initComponents();
         setName(Bundle.CTL_SequenceTopComponent());
@@ -93,7 +93,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
         headersPanel.setBackground(Color.WHITE);
         headersPanel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 0));
         headersPanel.setLayout(new BoxLayout(headersPanel, BoxLayout.PAGE_AXIS));
-        
+
         sequencesScrollPane.setRowHeaderView(headersPanel);
         sequencesScrollPane.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
         sequencesScrollPane.getViewport().addChangeListener(e -> {
@@ -102,7 +102,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
                 hp.refreshChain(left);
             }
         });
-        
+
         init();
 
         refresh();
@@ -115,7 +115,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
         structureController.addStructuresOrderChangedListener(this);
         selectionController.addSelectionActivityListener(this);
         selectionController.addSelectionChangeListener(this);
-        renderManager.addStructureRenderingListener(this);
+        renderManager.registerListener(this);
     }
 
     /**
@@ -131,8 +131,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
     }
 
     /**
-     * Sequence panel for given structure is refreshed for structure/sequence
-     * changes.
+     * Sequence panel for given structure is refreshed for structure/sequence changes.
      *
      * @param structure
      */
@@ -182,28 +181,28 @@ public final class SequenceTopComponent extends TopComponent implements Structur
 
         Runnable r = () -> {
             ph.start();
-            
+
             FastSequencePanel sequencePanel = new FastSequencePanel(structure);
             SequenceHeaderPanel headerPanel = new SequenceHeaderPanel(sequencePanel);
-            
+
             boolean visible = renderManager.getRenderableStructure(structure).isVisible();
             SequencePickListener listener = new SequencePickListener() {
                 @Override
                 public void chainPicked(Chain chain) {
                     fireChainPicked(chain);
                 }
-                
+
                 @Override
                 public void residuePicked(Residue residue) {
                     fireResiduePicked(residue);
                 }
             };
-            
+
             headerPanel.setVisible(visible);
             headerPanel.addSequencePickListener(listener);
             sequencePanel.setVisible(visible);
             sequencePanel.addSequencePickListener(listener);
-            
+
             try {
                 // headersPanel and sequencesPanel are visible, they have to be
                 // updated on EDT
@@ -218,7 +217,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
                 // unxpected error, rethrow
                 throw new RuntimeException(ex);
             }
-            
+
             headerPanels.put(structure, headerPanel);
             sequencePanels.put(structure, sequencePanel);
         };
@@ -232,21 +231,21 @@ public final class SequenceTopComponent extends TopComponent implements Structur
                 headersPanel.repaint();
                 sequencesPanel.revalidate();
                 sequencesPanel.repaint();
-                
+
                 headerPanels.get(structure).refresh();
                 // AJ: this should not be necessary, remove in future
                 sequencePanels.get(structure).refreshSelection();
-                
-                StructureTopComponent stc =
-                        (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.ID);
+
+                StructureTopComponent stc
+                        = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
                 stc.getStructurePanel(structure).setCloseEnabled(true);
             });
         });
-        
+
         // start the task
         task.schedule(0);
     }
-    
+
     public void setSelectionEnabled(boolean enabled) {
         for (SequenceHeaderPanel p : headerPanels.values()) {
             p.setSelectionEnabled(enabled);
@@ -255,21 +254,21 @@ public final class SequenceTopComponent extends TopComponent implements Structur
             p.setSelectionEnabled(enabled);
         }
     }
-    
+
     public void addSequencePickListener(SequencePickListener l) {
         pickListeners.add(l);
     }
-    
+
     public void removeSequencePickListener(SequencePickListener l) {
         pickListeners.remove(l);
     }
-    
+
     private void fireChainPicked(Chain chain) {
         for (SequencePickListener l : pickListeners) {
             l.chainPicked(chain);
         }
     }
-    
+
     private void fireResiduePicked(Residue residue) {
         for (SequencePickListener l : pickListeners) {
             l.residuePicked(residue);
@@ -336,9 +335,9 @@ public final class SequenceTopComponent extends TopComponent implements Structur
                         sequencePanels.get(s).markResidueCompletely(r);
                     }
                 }
-            }            
+            }
         }
-        
+
         for (FastSequencePanel p : sequencePanels.values()) {
             p.repaint();
         }
@@ -374,7 +373,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
                 }
             }
         }
-        
+
         for (FastSequencePanel p : sequencePanels.values()) {
             p.repaint();
         }
@@ -416,7 +415,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
     }
 
     @Override
-    public void structureRenderingTypesChanged() {
+    public void activeStructuresRemoved() {
         // nothing
     }
 
@@ -433,7 +432,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
     }
 
     @Override
-    public void structureStateChanged(StructureRenderingEvent e) {
+    public void structureLockStateChanged(StructureRenderingEvent e) {
         // nothing
     }
 
@@ -441,33 +440,32 @@ public final class SequenceTopComponent extends TopComponent implements Structur
     public void structuresOrderChanged(StructuresEvent e) {
         headersPanel.removeAll();
         sequencesPanel.removeAll();
-        
+
         Set<Structure> added = new HashSet<>();
-        
+
         for (Structure s : e.getStructures()) {
             headersPanel.add(headerPanels.get(s));
             sequencesPanel.add(sequencePanels.get(s));
             added.add(s);
         }
-        
+
         for (Map.Entry<Structure, FastSequencePanel> sp : sequencePanels.entrySet()) {
             Structure s = sp.getKey();
             if (!added.contains(s)) {
                 headersPanel.add(headerPanels.get(s));
-                sequencesPanel.add(sp.getValue());                
+                sequencesPanel.add(sp.getValue());
             }
         }
-        
+
         headersPanel.revalidate();
         headersPanel.repaint();
         sequencesPanel.revalidate();
         sequencesPanel.repaint();
     }
-    
+
     /**
-     * This method is called from within the constructor to initialize the form.
-     * WARNING: Do NOT modify this code. The content of this method is always
-     * regenerated by the Form Editor.
+     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
+     * content of this method is always regenerated by the Form Editor.
      */
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -506,5 +504,5 @@ public final class SequenceTopComponent extends TopComponent implements Structur
     void readProperties(java.util.Properties p) {
         String version = p.getProperty("version");
     }
-    
+
 }

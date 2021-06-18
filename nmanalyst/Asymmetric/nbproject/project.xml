@@ -187,6 +187,7 @@
                 <package>cz.caver.asymmetric.renderer</package>
                 <package>cz.caver.asymmetric.search</package>
                 <package>cz.caver.asymmetric.tools</package>
+                <package>cz.visitlab.asymmetric.crosssection</package>
             </public-packages>
             <class-path-extension>
                 <runtime-relative-path>ext/jmathplot.jar</runtime-relative-path>

@@ -15,7 +15,7 @@ import javax.vecmath.Vector4f;
 /**
  * Strategy for tunnel sphere coloring
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class TunnelBottleneckColoringStrategy extends AbstractTunnelColoringStrategy {
 

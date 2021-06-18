@@ -27,7 +27,7 @@ import javax.vecmath.Vector4f;
 /**
  * Strategy for rendering surfaces and cavities calculated using LSMS algorithm.
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * 
  * @deprecated Not ported to modern GL yet.
  */

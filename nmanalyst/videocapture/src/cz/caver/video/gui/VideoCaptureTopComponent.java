@@ -26,7 +26,7 @@ import org.openide.windows.TopComponent;
 
 /**
  * @author Juraj Páleník <author28@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 @ConvertAsProperties(dtd = "-//VideoCapture//VideoCapture//EN", autostore = false)
 @TopComponent.Description(preferredID = "VideoCaptureTopComponent", persistenceType = TopComponent.PERSISTENCE_ALWAYS)

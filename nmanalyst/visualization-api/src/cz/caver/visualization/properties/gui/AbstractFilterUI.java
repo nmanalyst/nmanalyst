@@ -1,11 +1,11 @@
 package cz.caver.visualization.properties.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.util.Set;
 import javax.swing.JPanel;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract class defining functionality for a single property filter UI.
@@ -40,8 +40,8 @@ public abstract class AbstractFilterUI<T extends GenericProperty> extends JPanel
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public AbstractFilterUI(final T property, Set<IDataset<? extends IDataItem_OLD>> datasets) throws IllegalArgumentException {
-        this.property = CodeUtils.requireNonNull(property, "properties");
-        this.datasets = CodeUtils.requireNonNull(datasets, "datasets");
+        this.property =  Assert.nonNullArgument(property, "properties");
+        this.datasets =  Assert.nonNullArgument(datasets, "datasets");
     }
 
     /**

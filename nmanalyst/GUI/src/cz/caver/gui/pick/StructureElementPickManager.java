@@ -169,7 +169,7 @@ public class StructureElementPickManager {
         // consider structure filter
         Structure structure = picker.getStructureFilter();
         if (structure == null) {
-            structure = structureController.getFirstActiveStructure();
+            structure = structureController.getFirstActiveDataItem();
         }
         
         if (picker instanceof AtomPicker) {

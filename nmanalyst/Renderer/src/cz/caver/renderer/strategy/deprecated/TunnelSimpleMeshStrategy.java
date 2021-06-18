@@ -26,7 +26,7 @@ import javax.vecmath.Vector4f;
  * A simple mesh strategy.
  *
  * @author xkotry
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * 
  * @deprecated Not ported to modern GL yet.
  */

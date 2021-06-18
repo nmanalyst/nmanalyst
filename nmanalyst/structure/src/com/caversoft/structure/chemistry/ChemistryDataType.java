@@ -3,7 +3,7 @@ package com.caversoft.structure.chemistry;
 /**
  * Abstract type of chemistry data element.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class ChemistryDataType {
 

@@ -20,7 +20,7 @@ import org.openide.windows.TopComponent;
 
 /**
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 @ConvertAsProperties(dtd = "-//com.caversoft.graph.gui//Graph//EN", autostore = false)

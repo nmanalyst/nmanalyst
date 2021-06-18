@@ -1,7 +1,7 @@
 package cz.caver.visualization.dataset;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
+import cz.visitlab.core.assertion.Assert;
 import java.util.ArrayList;
 import java.util.Collection;
 
@@ -27,6 +27,6 @@ public class ResidueDataset extends DefaultDataset<ResidueDataItem> {
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public ResidueDataset(Collection<ResidueDataItem> data) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(data, "data"));
+        super( Assert.nonNullArgument(data, "data"));
     }
 }

@@ -5,7 +5,7 @@ import com.caversoft.color.Color;
 /**
  * Component, which ability to be assigned and represented by a color.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public interface ColorableComponent {
 

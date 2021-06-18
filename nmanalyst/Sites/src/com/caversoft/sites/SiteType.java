@@ -6,7 +6,7 @@ import cz.caver.workspace.annotation.WorkspaceType;
 /**
  * Type of site of interest.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 @WorkspaceType(uuid = "a4414fc8-97ea-4a0c-96f5-5b54fc9ba814")

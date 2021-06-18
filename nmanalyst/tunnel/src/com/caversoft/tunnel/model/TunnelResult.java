@@ -2,6 +2,8 @@ package com.caversoft.tunnel.model;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.sites.Site;
+import com.caversoft.tunnel.controller.TunnelController;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,23 +14,54 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.openide.util.Lookup;
 
 /**
- * Class representing the result of the tunnel computation. Contains the set of
- * resulting tunnels Philosophy:
+ * Class representing the result of the tunnel computation. Contains the set of resulting tunnels Philosophy:
  * <p>
  * TunnelResult -> Tunnel -> TunnelSnapshot.
  * <p>
  * Such design can capture clustering, tracking and also dynamic tunnels.
  *
- * @author Petr Beneš <author17@nmanalyst.invalid>
- * @author Ondřej Strnad <author07@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @author Matúš Kotry <author16@nmanalyst.invalid>
+ * @author <a href="mailto:author17@nmanalyst.invalid">Petr Beneš</a>
+ * @author <a href="mailto:author07@nmanalyst.invalid">Ondřej Strnad</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author15@nmanalyst.invalid">Martin Bezděka</a>
+ * @author <a href="mailto:author16@nmanalyst.invalid">Matúš Kotry</a>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> {
+public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult>, IDisposableListenerTarget {
 
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The instance of the tunnel controller.
+     */
+    protected static TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
+
+//==============================================================================
+// Methods
+//==============================================================================    
+    /**
+     * Checks if all tunnels in this tunnel result are active.
+     *
+     * @return {@code true} if all tunnels are active; {@code false} otherwise
+     */
+    public boolean hasAllTunnelsActive() {
+        boolean active = true;
+        for (Tunnel tunnel : getTunnels()) {
+            if (!tunnelController.isActive(tunnel)) {
+                active = false;
+                break;
+            }
+        }
+        return active;
+    }
+
+//==============================================================================
+// NOT CLEARED
+//==============================================================================
     /**
      * Unique ID.
      */
@@ -105,14 +138,13 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
     public Map<Integer, String> getFilenames() {
         return filenames;
     }
-    
 
     /**
-     * Finds the index of filename. Since Caver 3 produces filenames "aaa.pdb0"
-     * when no number character is presented in original filename such a fix is
-     * necessary.
+     * Finds the index of filename. Since Caver 3 produces filenames "aaa.pdb0" when no number character is presented in
+     * original filename such a fix is necessary.
      *
      * @param name
+     *
      * @return
      */
     public int findFilename(String name) {
@@ -197,6 +229,7 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
      * Retrieves a tunnel.
      *
      * @param i tunnel index
+     *
      * @return tunnel with given index
      */
     public Tunnel getTunnel(int i) {
@@ -211,6 +244,7 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
      * Retrieves a tunnel by its id.
      *
      * @param id
+     *
      * @return
      */
     public Tunnel getTunnelById(int id) {
@@ -219,11 +253,12 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
                 .findAny()
                 .orElse(null);
     }
-    
+
     /**
      * Retrieves a tunnel by its name.
      *
      * @param id
+     *
      * @return
      */
     public Tunnel getTunnelByName(String name) {
@@ -353,5 +388,5 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult> 
             return tunnels.get(0).getStructure();
         }
     }
-    
+
 }

@@ -1,12 +1,12 @@
 package cz.caver.visualization.shapes;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.shapes.selection.LineSelectionShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import java.awt.Paint;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * Rectangular shape is the base class for a number of data item objects whose
@@ -31,9 +31,9 @@ public class RectangularDataItemShape extends SimpleDataItemShape<Rectangle2D> {
      */
     public RectangularDataItemShape(IDataItem_OLD item, Rectangle2D shape, Paint paint, boolean displayToolTip) {
         super(
-                CodeUtils.requireNonNull(item, "item"),
-                CodeUtils.requireNonNull(shape, "shape"),
-                CodeUtils.requireNonNull(paint, "paint"),
+                 Assert.nonNullArgument(item, "item"),
+                 Assert.nonNullArgument(shape, "shape"),
+                 Assert.nonNullArgument(paint, "paint"),
                 displayToolTip
         );
     }

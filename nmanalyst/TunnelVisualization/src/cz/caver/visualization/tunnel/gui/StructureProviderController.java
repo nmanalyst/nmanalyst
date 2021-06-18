@@ -56,7 +56,7 @@ public abstract class StructureProviderController extends AbstractVisController 
      * Notifies all registered listeners that the active structure was changed.
      */
     public void fireActiveStructureChanged() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             getSpecificListeners(StructureProviderListener.class).forEach((listener) -> {
                 listener.onActiveStructureChanged(activeStructure);
             });

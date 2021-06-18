@@ -7,6 +7,14 @@
             <suite-component/>
             <module-dependencies>
                 <dependency>
+                    <code-name-base>com.caversoft.clipplane</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency>
+                        <specification-version>3.0.0</specification-version>
+                    </run-dependency>
+                </dependency>
+                <dependency>
                     <code-name-base>com.caversoft.color</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
@@ -320,7 +328,10 @@
                 <package>cz.caver.gui.rangeslider</package>
                 <package>cz.caver.gui.structure</package>
                 <package>cz.caver.gui.tunnel</package>
-                <package>cz.caver.gui.undertesting</package>
+                <package>cz.visitlab.gui</package>
+                <package>cz.visitlab.gui.controls</package>
+                <package>cz.visitlab.gui.molecule.structure</package>
+                <package>cz.visitlab.gui.molecule.tunnel</package>
             </public-packages>
         </data>
     </configuration>

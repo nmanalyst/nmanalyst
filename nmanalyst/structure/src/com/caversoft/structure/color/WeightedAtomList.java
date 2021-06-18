@@ -9,7 +9,7 @@ import java.util.List;
  * vertex. This information is required in order to color the surface.
  *
  * @author Matúš
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class WeightedAtomList {
 

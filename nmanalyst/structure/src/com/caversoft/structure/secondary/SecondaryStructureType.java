@@ -5,7 +5,7 @@ import com.caversoft.structure.chemistry.ChemistryDataType;
 /**
  * Representation of a single known type of secondary structure.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id: SecondaryStructureType.java 927 2013-09-22 17:55:50Z xsustr $
  */
 public class SecondaryStructureType extends ChemistryDataType implements Comparable<SecondaryStructureType> {

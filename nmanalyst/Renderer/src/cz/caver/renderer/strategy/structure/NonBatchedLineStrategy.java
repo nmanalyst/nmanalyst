@@ -40,7 +40,7 @@ import org.openide.util.Lookup;
  * Strategy for line (including double bond) visualization.
  *
  * @author Matúš
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class NonBatchedLineStrategy extends StructureRenderingStrategy implements
         StructureListener, StructureModificationListener, StructureFilterListener {

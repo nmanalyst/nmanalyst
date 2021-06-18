@@ -44,7 +44,7 @@ import org.openide.windows.WindowManager;
 /**
  * Controls graph panels & present tunnels.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 @ServiceProvider(service = GraphController.class)
 public class GraphController implements TunnelListener, DynamicsListener {

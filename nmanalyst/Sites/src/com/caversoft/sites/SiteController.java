@@ -51,7 +51,7 @@ import org.openide.windows.WindowManager;
 /**
  * Stores and controls sites loaded for structures.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
  * @author Filip Volner <author12@nmanalyst.invalid>
  * @author Adam Jurcik <author06@nmanalyst.invalid>

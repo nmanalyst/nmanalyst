@@ -18,7 +18,7 @@ import org.openide.util.Lookup;
  * @author Filip Volner <author12@nmanalyst.invalid>
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Andrej Kuročenko <author13@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class FetchCommand extends AbstractCommand {
 

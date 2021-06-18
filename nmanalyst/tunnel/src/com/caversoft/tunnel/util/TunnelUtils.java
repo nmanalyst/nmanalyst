@@ -30,7 +30,7 @@ import org.netbeans.api.annotations.common.NonNull;
  * 
  * @author Libor Vaněk <author23@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 public class TunnelUtils {

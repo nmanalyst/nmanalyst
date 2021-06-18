@@ -3,7 +3,7 @@ package com.caversoft.loader.exception;
 /**
  * Thrown when structure loading failed for some reason.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class StructureLoaderException extends Exception {
 

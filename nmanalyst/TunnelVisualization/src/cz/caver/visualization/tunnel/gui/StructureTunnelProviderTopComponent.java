@@ -1,16 +1,16 @@
 package cz.caver.visualization.tunnel.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.visitlab.gui.AbstractTopComponent;
 import javax.swing.DefaultComboBoxModel;
 import org.openide.util.Lookup;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The extension of {@link StructureProviderTopComponent} defining the shared functionality for top components that utilize combo box of both structures and tunnels.
@@ -46,8 +46,8 @@ public abstract class StructureTunnelProviderTopComponent<T extends StructureTun
      */
     public StructureTunnelProviderTopComponent(Class<? extends T> controllerClass, String name, String toolTipText) throws IllegalArgumentException, IllegalStateException {
         super(
-                CodeUtils.requireNonNull(controllerClass, "controllerClass"),
-                CodeUtils.nonEmptyString(name, "name"),
+                 Assert.nonNullArgument(controllerClass, "controllerClass"),
+                Assert.nonEmpty(name, "name"),
                 toolTipText
         );
 

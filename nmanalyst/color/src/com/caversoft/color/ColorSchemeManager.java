@@ -43,7 +43,7 @@ import org.xml.sax.SAXException;
  * export, import, delete and add. It also supports notifications via
  * {@link ColorSchemeListener}.
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author Jan Stourac <author21@nmanalyst.invalid>
  * @author Henrich Lauko <author22@nmanalyst.invalid>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>

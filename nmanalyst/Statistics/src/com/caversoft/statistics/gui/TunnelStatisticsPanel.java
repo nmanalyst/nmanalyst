@@ -1387,7 +1387,7 @@ public final class TunnelStatisticsPanel extends AbstractStatisticsPanel {
             if (this.hideInactive() && tunnelController.isActive(e.getTunnel())) {
                 Set<Integer> tunnelIds = new HashSet<>();
 
-                for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+                for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
                     if (tunnel.getTunnelResult().equals(this.result)) {
                         tunnelIds.add(tunnel.getPriority());
                     }

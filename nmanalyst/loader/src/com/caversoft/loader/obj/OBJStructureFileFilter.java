@@ -3,7 +3,7 @@ package com.caversoft.loader.obj;
 import com.caversoft.loader.StructureFileFilter;
 
 /**
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class OBJStructureFileFilter extends StructureFileFilter {
 

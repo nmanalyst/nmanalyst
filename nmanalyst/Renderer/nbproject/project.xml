@@ -290,6 +290,7 @@
                 <package>cz.caver.renderer.strategy.tunnel</package>
                 <package>cz.caver.renderer.util</package>
                 <package>cz.caver.renderer.util.levelsetsurf</package>
+                <package>cz.visitlab.renderer.events</package>
                 <package>jogamp.common</package>
                 <package>jogamp.common.jvm</package>
                 <package>jogamp.common.os</package>
@@ -347,7 +348,6 @@
                 <package>jogamp.opengl.glu.tessellator</package>
                 <package>jogamp.opengl.macosx.cgl</package>
                 <package>jogamp.opengl.macosx.cgl.awt</package>
-                <package>jogamp.opengl.openal.av</package>
                 <package>jogamp.opengl.util</package>
                 <package>jogamp.opengl.util.av</package>
                 <package>jogamp.opengl.util.av.impl</package>

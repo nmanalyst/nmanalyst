@@ -11,7 +11,7 @@ import java.util.concurrent.Future;
  * <p>
  * TODO replace Future with Promise, remove add/remove*Listener methods
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 public interface StructureLoader {

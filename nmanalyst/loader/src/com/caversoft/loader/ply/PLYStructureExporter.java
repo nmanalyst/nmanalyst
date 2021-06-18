@@ -16,7 +16,7 @@ import java.util.List;
 import org.openide.util.Exceptions;
 
 /**
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class PLYStructureExporter extends AbstractStructureFileExporter {
 

@@ -1,9 +1,9 @@
 package cz.caver.visualization.data.molecule;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.primary.Atom;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import org.apache.commons.lang3.ArrayUtils;
 
 /**
@@ -21,7 +21,7 @@ public class AtomDataItem extends StructureElementDataItem {
      * @throws IllegalArgumentException if {@code atom} is {@code null}
      */
     public AtomDataItem(Atom atom) throws IllegalStateException {
-        super(CodeUtils.requireNonNull(atom, "atom"), ArrayUtils.addAll(new IPropertyID[]{PropertyID.ATOM_ELEMENT, PropertyID.CHARGE, PropertyID.ATOM_RESIDUE_ID}));
+        super( Assert.nonNullArgument(atom, "atom"), ArrayUtils.addAll(new IPropertyID[]{PropertyID.ATOM_ELEMENT, PropertyID.CHARGE, PropertyID.ATOM_RESIDUE_ID}));
     }
 
     /**

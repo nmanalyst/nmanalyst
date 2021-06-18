@@ -279,9 +279,9 @@ public final class PoreDetectionTopComponent extends TopComponent implements Str
 
     private void refresh() {
         // if single structure is selected
-        if (structureController.getActiveStructures().size() > 0) {
+        if (structureController.getActiveDataItems().size() > 0) {
             // creating gizmos
-            structure = structureController.getFirstActiveStructure();
+            structure = structureController.getFirstActiveDataItem();
 
             setWindowTitle(structure.toString());
 
@@ -357,7 +357,7 @@ public final class PoreDetectionTopComponent extends TopComponent implements Str
      *
      */
     private void runComputation() {
-        final Structure cs = structureController.getFirstActiveStructure();
+        final Structure cs = structureController.getFirstActiveDataItem();
 
         List<Site> sites = getPointsOfInterest(cs);
 
@@ -1162,8 +1162,8 @@ public final class PoreDetectionTopComponent extends TopComponent implements Str
     }//GEN-LAST:event_computePoresAdditionalButtonActionPerformed
 
     private void computeChannelsButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeChannelsButtonActionPerformed
-        if (structureController.getActiveStructures().size() > 0) {
-            this.estimateStartPositions(this.structureController.getFirstActiveStructure());
+        if (structureController.getActiveDataItems().size() > 0) {
+            this.estimateStartPositions(this.structureController.getFirstActiveDataItem());
         }
     }//GEN-LAST:event_computeChannelsButtonActionPerformed
 
@@ -1254,7 +1254,7 @@ public final class PoreDetectionTopComponent extends TopComponent implements Str
     }
 
     private void runVoronoiComputation() {
-        final Structure s = structureController.getFirstActiveStructure();
+        final Structure s = structureController.getFirstActiveDataItem();
 
         final ProgressHandle ph = ProgressHandleFactory.createHandle("Computing Voronoi ...");
 
@@ -1586,7 +1586,7 @@ public final class PoreDetectionTopComponent extends TopComponent implements Str
     }//GEN-LAST:event_showSuggestedAxisCheckBoxActionPerformed
 
     private void runTunnelsComputation() {
-        final Structure cs = structureController.getFirstActiveStructure();
+        final Structure cs = structureController.getFirstActiveDataItem();
 
         List<Site> sites = getPointsOfInterest(cs);
 

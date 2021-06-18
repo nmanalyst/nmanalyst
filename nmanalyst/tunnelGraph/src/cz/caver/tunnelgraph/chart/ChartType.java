@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * Type of graphic chart interpretation.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @date $Id$
  */

@@ -21,7 +21,7 @@ import org.openide.util.Lookup;
  * <p>
  * TODO unused, fix or remove
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class ImportTunnelsCommand extends AbstractCommand {
 

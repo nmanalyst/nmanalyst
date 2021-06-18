@@ -5,7 +5,7 @@ import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.tunnel.data.AAMMCDataItem;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarController;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarDataset;

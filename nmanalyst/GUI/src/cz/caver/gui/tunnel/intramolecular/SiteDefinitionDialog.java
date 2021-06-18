@@ -664,10 +664,10 @@ public class SiteDefinitionDialog extends AbstractDialog {
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructures().isEmpty()) {
+        if (structureController.getActiveDataItems().isEmpty()) {
             return null;
         }
-        return structureController.getFirstActiveStructure();
+        return structureController.getFirstActiveDataItem();
     }
 
     private void addItemButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_addItemButtonActionPerformed

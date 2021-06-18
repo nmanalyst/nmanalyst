@@ -12,7 +12,7 @@ import org.openide.windows.TopComponent;
 /**
  * Window for color management.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Henrich Lauko
  */
 @ConvertAsProperties(dtd = "-//cz.caver.color.gui//Color//EN", autostore = false)

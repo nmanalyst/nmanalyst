@@ -43,7 +43,7 @@ public class BioprodictHelper {
     private static HashMap<SuperFamily3dm, List<Compound3dm>> cachedCompounds = new HashMap<>();
 
     public static Structure getActiveStructure() {
-        return structureController.getFirstActiveStructure();
+        return structureController.getFirstActiveDataItem();
     }
 
     /**

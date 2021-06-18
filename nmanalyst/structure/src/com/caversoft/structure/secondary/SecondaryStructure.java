@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * Representation of a chain's (molecule's) secondary structure.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id: SecondaryStructure.java 1686 2014-07-23 15:25:35Z xstrnad2 $
  */
 public class SecondaryStructure {

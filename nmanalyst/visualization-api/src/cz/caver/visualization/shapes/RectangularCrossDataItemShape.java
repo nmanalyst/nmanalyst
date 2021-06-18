@@ -1,12 +1,12 @@
 package cz.caver.visualization.shapes;
 
-import com.caversoft.core.utilities.CodeUtils;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * An extension of rectangular shape that denotes the selected blocks with
@@ -31,9 +31,9 @@ public class RectangularCrossDataItemShape extends SimpleDataItemShape<Rectangle
      */
     public RectangularCrossDataItemShape(IDataItem_OLD dataItem, Rectangle2D shape, Paint paint, boolean displayToolTip) {
         super(
-                CodeUtils.requireNonNull(dataItem, "dataItem"),
-                CodeUtils.requireNonNull(shape, "shape"),
-                CodeUtils.requireNonNull(paint, "paint"),
+                 Assert.nonNullArgument(dataItem, "dataItem"),
+                 Assert.nonNullArgument(shape, "shape"),
+                 Assert.nonNullArgument(paint, "paint"),
                 displayToolTip
         );
     }

@@ -1,7 +1,7 @@
 package cz.caver.visualization.tunnel.properties;
 
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 import cz.caver.workspace.annotation.WorkspaceType;
 
 /**
@@ -19,5 +19,5 @@ public enum AAMPropertyID implements IPropertyID {
     @XStreamAlias("TUNNEL_LENGTH")       TUNNEL_LENGTH,
     @XStreamAlias("TUNNEL_MAXRADIUS")    TUNNEL_MAXRADIUS,
     @XStreamAlias("TUNNEL_ID")           TUNNEL_ID,
-    @XStreamAlias("TUNNEL_SLICE_RADIUS") TUNNEL_SLICE_RADIUS,
+    @XStreamAlias("TUNNEL_SLICE_ID")     TUNNEL_SLICE_ID,
 }

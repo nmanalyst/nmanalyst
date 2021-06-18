@@ -9,6 +9,7 @@ import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 import javax.swing.AbstractAction;
@@ -36,9 +37,9 @@ public class RemoveLigandsDialog extends javax.swing.JDialog {
      */
     public static final int RET_OK = 1;
     private int returnStatus;
-    private Set<Structure> structures;
+    private Collection<Structure> structures;
 
-    public RemoveLigandsDialog(java.awt.Frame parent, boolean modal, Set<Structure> structures) {
+    public RemoveLigandsDialog(java.awt.Frame parent, boolean modal, Collection<Structure> structures) {
         super(parent, modal);
         initComponents();
         setTitle("Remove ligands from structure");

@@ -64,7 +64,7 @@ public abstract class StructureTunnelProviderController extends StructureProvide
      * Notifies all registered listeners that the active tunnel was changed.
      */
     public void fireActiveTunnelChanged() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             getSpecificListeners(StructureTunnelProviderlListener.class).forEach((listener) -> {
                 listener.onActiveTunnelChanged(activeTunnel);
             });

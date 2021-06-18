@@ -13,7 +13,7 @@ import org.openide.util.Lookup;
  * Save workspace dialog.
  * 
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class SaveWorkspaceDialog extends AbstractDialog {
 

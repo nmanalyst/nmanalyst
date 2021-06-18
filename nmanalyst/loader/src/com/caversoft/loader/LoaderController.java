@@ -86,7 +86,7 @@ import org.openide.util.lookup.ServiceProvider;
 /**
  * Controller for the loader module.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 @ServiceProvider(service = LoaderController.class)
@@ -102,9 +102,8 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     private StructureController structureController;
     private StructureColorController structureColorController;
     /**
-     * Dynamics loaders that were used to load a dynamics. A dynamics loader may
-     * use system resources, e.g., opened files, that should be closed after
-     * structure removal.
+     * Dynamics loaders that were used to load a dynamics. A dynamics loader may use system resources, e.g., opened
+     * files, that should be closed after structure removal.
      */
     private Map<File, DynamicsLoader> notLoadedDynamicsLoaders = new HashMap<>();
     private Map<Structure, DynamicsLoader> dynamicsLoaders = new HashMap<>();
@@ -631,7 +630,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             final Set<File> missing = new LinkedHashSet<>();
             if (ss.topologyFile != null && !ss.topologyFile.exists()) {
                 missing.add(ss.topologyFile);
-                
+
                 EventQueueUtils.invokeAndWait(() -> {
                     WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(ss.name, missing);
                     dlg.setVisible(true);

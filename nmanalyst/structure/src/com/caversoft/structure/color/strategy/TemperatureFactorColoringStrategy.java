@@ -14,7 +14,7 @@ import java.util.Map;
  * Strategy for coloring atoms by their temperature factor.
  *
  * @author Júlia Murínová <author19@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * 
  * @deprecated Superseded by {@link BFactorColoringStrategy}.
  */

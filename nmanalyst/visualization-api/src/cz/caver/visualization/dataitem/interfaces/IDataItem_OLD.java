@@ -1,7 +1,7 @@
 package cz.caver.visualization.dataitem.interfaces;
 
 import com.caversoft.color.Color;
-import cz.caver.core.events.INotificationBroadcaster;
+import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.workspace.IntermediateDataItem;
 import java.util.List;
@@ -12,10 +12,10 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
- * The common super-interface for all data items.
+ * The common interface for all data items.
  * <p>
  * All data items are required to support the {@link GenericProperty} mechanism
  * by allowing to ask for a property value and corresponding color.

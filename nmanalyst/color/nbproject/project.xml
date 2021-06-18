@@ -126,6 +126,7 @@
                 <package>com.caversoft.color.scale</package>
                 <package>com.caversoft.color.settings</package>
                 <package>com.caversoft.color.strategy</package>
+                <package>cz.visitlab.color.gui</package>
             </public-packages>
         </data>
     </configuration>

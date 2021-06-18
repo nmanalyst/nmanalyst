@@ -8,7 +8,7 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * Interactive Visualization Analysis controller used to interconnect MoleCollar and AminiAnimoMiner.
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = IVAController.class)
 public class IVAController {

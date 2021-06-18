@@ -3,6 +3,7 @@ package com.caversoft.core;
 import com.caversoft.core.gui.documentation.UserGuideAction;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.core.utilities.resources.ResourceUtils;
+import cz.visitlab.core.util.CodeUtils;
 import java.io.File;
 import java.util.prefs.Preferences;
 import javax.swing.JFileChooser;
@@ -18,7 +19,7 @@ import org.openide.util.NbPreferences;
  *   <li>Copies user guide to {@code {$CAVER_HOME}/user_guide} directory.</li>
  * </ul>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Katarína Furmanová <author03@nmanalyst.invalid>
  */
 public class Installer extends ModuleInstall {
@@ -29,6 +30,8 @@ public class Installer extends ModuleInstall {
         
         createWorkspace();
         copyManual();
+        
+        CodeUtils.runtime = true;
         
         //TODO try in Netbeans 7.3.1 - should remove scrolling of tabs ans list of opened tabs
         //import org.netbeans.core.windows.options.WinSysPrefs;

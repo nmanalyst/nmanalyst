@@ -8,7 +8,7 @@ import org.jfree.chart.renderer.GrayPaintScale;
  * Colored scale for heat plots.
  *
  * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class ColorPaintScale extends GrayPaintScale {
 

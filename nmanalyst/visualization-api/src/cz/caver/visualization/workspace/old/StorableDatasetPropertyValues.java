@@ -1,10 +1,10 @@
 package cz.caver.visualization.workspace.old;
 
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.DatasetPropertyValues;
 import cz.caver.workspace.annotation.WorkspaceType;
+import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.Optional;
 import java.util.Set;
 

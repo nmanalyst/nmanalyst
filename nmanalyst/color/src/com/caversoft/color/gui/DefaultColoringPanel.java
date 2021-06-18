@@ -50,8 +50,8 @@ import org.openide.util.Lookup;
 /**
  * Default Coloring panel describes interface of basic work with color schemes.
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Henrich Lauko
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
@@ -422,6 +422,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     
     @Override
     public void activeColorableChanged(Colorable colorable) {
+        colorableComboBox.setSelectedItem(colorable);
         refresh();
     }
     
