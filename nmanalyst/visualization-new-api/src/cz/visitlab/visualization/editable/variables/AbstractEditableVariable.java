@@ -1,6 +1,7 @@
 package cz.visitlab.visualization.editable.variables;
 
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
 import java.util.HashSet;
 import lombok.NonNull;
 

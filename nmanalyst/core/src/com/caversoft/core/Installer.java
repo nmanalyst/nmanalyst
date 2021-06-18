@@ -3,6 +3,7 @@ package com.caversoft.core;
 import com.caversoft.core.gui.documentation.UserGuideAction;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.core.utilities.resources.ResourceUtils;
+import cz.visitlab.core.util.CodeUtils;
 import java.io.File;
 import java.util.prefs.Preferences;
 import javax.swing.JFileChooser;
@@ -29,6 +30,8 @@ public class Installer extends ModuleInstall {
         
         createWorkspace();
         copyManual();
+        
+        CodeUtils.runtime = true;
         
         //TODO try in Netbeans 7.3.1 - should remove scrolling of tabs ans list of opened tabs
         //import org.netbeans.core.windows.options.WinSysPrefs;

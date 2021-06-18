@@ -8,6 +8,18 @@ package cz.visitlab.visualization.properties.values;
 public class BooleanValue extends CategoricalValue {
 
 //==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The value representing the upper bound trajectory.
+     */
+    public static BooleanValue TRUE = new BooleanValue(true);
+    /**
+     * The value representing the lower bound trajectory.
+     */
+    public static BooleanValue FALSE = new BooleanValue(false);
+
+//==============================================================================
 // Constructors
 //==============================================================================
     /**
@@ -18,5 +30,4 @@ public class BooleanValue extends CategoricalValue {
     public BooleanValue(boolean value) {
         super(Boolean.toString(value));
     }
-
 }

@@ -23,8 +23,6 @@ public class ColorVariableUI extends LabeledVariableUI<EditableColor> {
      */
     JPanel colorPanel = new JPanel();
 
-    ;
-
 //==============================================================================
 // Constructors
 //==============================================================================

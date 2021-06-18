@@ -12,6 +12,7 @@ import cz.visitlab.visualization.editable.variables.EditableInteger;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.gui.Cursor;
 import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.Property;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.renderer.AbstractDataRenderer;
@@ -74,7 +75,10 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         axisType = type;
         this.property.set(property);
         // We used default property color to be consistent across all visualizations
-        this.color.set(PropertyController.getDefault().getProperty(property).getDefaultColor());
+        Property prop = PropertyController.getDefault().getProperty(property);
+        if (prop != null) {
+            this.color.set(prop.getDefaultColor());
+        }
         this.useCustomColor.set(true);
 
         switch (type) {

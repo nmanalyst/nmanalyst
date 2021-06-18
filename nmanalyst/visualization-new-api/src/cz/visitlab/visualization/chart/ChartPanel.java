@@ -106,8 +106,10 @@ public class ChartPanel extends CanvasPanel {
      * @param range
      * @param colorBy
      * @param series
+     *
+     * @return the created renderer
      */
-    public void addChartRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
+    public XYRenderer addChartRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
         // Data Renderer
         //XYDataHandler handler = new XYDataHandler(source);
         //XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(view);
@@ -141,6 +143,8 @@ public class ChartPanel extends CanvasPanel {
         // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
         rangeRenderers.get(range).getEditableColor().link(xyRenderer.getEditableColor());
         rangeRenderers.get(range).getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
+        
+        return xyRenderer;
     }
 
 //==============================================================================

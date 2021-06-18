@@ -12,7 +12,17 @@ import org.apache.commons.lang3.builder.HashCodeBuilder;
 public class CodeUtils {
 
 //==============================================================================
-// equals and hashCode
+// Variables
+//==============================================================================
+    /**
+     * This variable will be always {@code true} in runtime and should be always {@code false} when the code is run from
+     * the IDE. The variable is set in the installer of the module and the idea is to avoid throwing exceptions in UI
+     * designer.
+     */
+    public static boolean runtime = false;
+
+//==============================================================================
+// Equals and hashCode
 //==============================================================================
     /**
      * Tests if two objects are "equal to" each other using a custom test performed by {@link EqualsBuilder}. The main
