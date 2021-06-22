@@ -19,7 +19,7 @@ import org.xml.sax.SAXException;
  * Represents set of known data about chemical elements, residues, chains and
  * sites.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public final class Chemistry {

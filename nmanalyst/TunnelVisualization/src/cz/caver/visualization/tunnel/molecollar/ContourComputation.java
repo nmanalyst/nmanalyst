@@ -1,7 +1,5 @@
 package cz.caver.visualization.tunnel.molecollar;
 
-import com.caversoft.core.vecmath.Plane3f;
-import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.StructureHelper;
 import com.caversoft.tunnel.model.Tunnel;
@@ -10,9 +8,11 @@ import com.vividsolutions.jts.geom.Coordinate;
 import com.vividsolutions.jts.geom.GeometryFactory;
 import com.vividsolutions.jts.geom.LinearRing;
 import com.vividsolutions.jts.simplify.DouglasPeuckerSimplifier;
-import cz.caver.asymmetric.crosssection.Volume;
-import cz.caver.core.controller.ListenableCallable;
+import cz.visitlab.core.controller.progress.ListenableCallable;
 import cz.caver.visualization.tunnel.aam.data.TunnelLiningResidueDataItem;
+import cz.visitlab.asymmetric.crosssection.Volume;
+import cz.visitlab.core.math.VecmathUtils;
+import cz.visitlab.core.math.geometry.Plane3f;
 import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.io.File;

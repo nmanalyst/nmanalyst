@@ -1,11 +1,11 @@
 package cz.caver.visualization.tunnel.aam.data;
 
 import cz.caver.visualization.dataitem.interfaces.ITunnelDataItem;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
+import cz.visitlab.core.assertion.Assert;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +54,7 @@ public class TunnelLiningResidueDataItem extends ResidueDataItem implements ITun
      */
     public TunnelLiningResidueDataItem(Residue residue, Tunnel tunnel) throws IllegalArgumentException {
         super(residue, AAMPropertyID.RESIDUE_INFLUENCE, AAMPropertyID.TUNNEL_ID, AAMPropertyID.RESIDUE_POSITION);
-        this.tunnel = CodeUtils.requireNonNull(tunnel, "tunnel");
+        this.tunnel =  Assert.nonNullArgument(tunnel, "tunnel");
     }
 
     /**

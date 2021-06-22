@@ -17,73 +17,87 @@ import org.openide.util.Lookup;
 /**
  * Representation of a single chain (molecule).
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Barbora Kozlíková <author25@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
  */
 public class Chain extends AbstractStructureElement implements Comparable<Chain> {
 
+//==============================================================================
+// Variables
+//==============================================================================
     /**
-     * Identifier (PDB).
+     * The chain name (identifier).
      */
     private String identifier;
     /**
-     * Atoms in the chain, keys are serial numbers (PDB IDs).
+     * Atoms in the chain according to their serial numbers.
      * <p>
-     * TODO serial numbers might not be unique and might be PDB specific
+     * TODO: The serial numbers might not be unique and might be PDB specific.
      */
     private final Map<Integer, Atom> atoms;
     /**
-     * Bonds of the chain mapped by their atoms.
-     */
-    private final Map<Atom, Set<Bond>> atomBonds;
-    /**
-     * All bonds of the chain.
+     * The bonds between atoms withing the chain.
      */
     private final Set<Bond> bonds;
     /**
-     * Residues belonging to the chain regardless to their sequence order.
+     * The bonds between atoms withing the chain mapped by their atoms.
+     */
+    private final Map<Atom, Set<Bond>> bondsPerAtom;
+    /**
+     * The list of residues belonging to the chain regardless to their sequence order.
      */
     private final List<Residue> residues;
     /**
-     * Secondary structure computed for the chain in every snapshot.
+     * The secondary structure computed for the chain in every snapshot.
      */
     private final Map<Integer, SecondaryStructure> secondaryStructures;
     /**
-     * List of alpha carbon atoms
+     * The list of alpha carbon atoms.
      */
     private List<Atom> alphaCarbons;
     /**
-     * Structure, to which the chain belongs.
+     * The structure to which the chain belongs.
      */
     private transient Structure structure;
     /**
-     * The main chain for symmetry. Chains created by symmetry have this flag
-     * set to {@code false}.
+     * The flat determining the main chain for symmetry. The base chain has this flag set to {@code true}, the other
+     * chains created by symmetry have this flag set to {@code false}.
      */
     private transient boolean symmetryBaseChain = true;
 
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Creates a new empty chain.
+     * Constructs an empty {@link Chain}.
+     *
      */
     public Chain() {
         identifier = " ";
         atoms = new HashMap<>();
-        atomBonds = new HashMap<>();
+        bondsPerAtom = new HashMap<>();
         bonds = new HashSet<>();
         residues = new ArrayList<>();
         secondaryStructures = new HashMap<>();
     }
 
+//==============================================================================
+// Methods
+//==============================================================================
+//==============================================================================
+// NOT CLEANED
+//==============================================================================
     public void clearBonds() {
         bonds.clear();
-        atomBonds.clear();
+        bondsPerAtom.clear();
     }
-    
+
     /**
      * Factory method to create copy of a chain with new parent.
      *
      * @param other
      * @param structure
+     *
      * @return new instance of chain
      */
     public static Chain newInstance(Chain other, Structure structure) {
@@ -160,7 +174,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
         }
         return Collections.unmodifiableList(alphaCarbons);
     }
-    
+
     public Collection<Residue> getResiduesRange(int startIndex, int endIndex) {
         Set<Residue> resids = new HashSet<>();
 
@@ -175,7 +189,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      * Returns atom according to its serial number.
      *
      * @param serialNumber atom's serial number
-     * 
+     *
      * @return atom
      */
     public Atom getAtom(int serialNumber) {
@@ -192,8 +206,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     }
 
     /**
-     * Removes given atom from the chain. Not recommended, use
-     * structure.removeAtom(Atom atom) instead.
+     * Removes given atom from the chain. Not recommended, use structure.removeAtom(Atom atom) instead.
      *
      * @param atom
      */
@@ -220,6 +233,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      * TODO change name to find* and return type to Optional<...>
      *
      * @param sequenceIdef
+     *
      * @return
      */
     public Residue getResidue(String sequenceIdef) {
@@ -233,7 +247,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      * Finds C-term residue in the chain.
      * <p>
      * TODO use sequence information from PDB
-     * 
+     *
      * @return C-term residue, or empty {@link Optional} if not found
      */
     public Optional<Residue> findCTermResidue() {
@@ -242,7 +256,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
                 .mapToObj(residues::get)
                 .filter(r -> r.isAminoAcid())
                 .findFirst();
-        
+
         // check COO(H) group
         if (cTerm.isPresent()) {
             Atom C = cTerm.get().findAtom("C");
@@ -256,22 +270,22 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
                 }
             }
         }
-        
+
         return Optional.empty();
     }
-    
+
     /**
      * Finds N-term residue in the chain.
      * <p>
      * TODO use sequence information from PDB
-     * 
+     *
      * @return N-term residue, or empty {@link Optional} if not found
      */
     public Optional<Residue> findNTermResidue() {
         Optional<Residue> nTerm = residues.stream()
                 .filter(r -> r.isAminoAcid())
                 .findFirst();
-        
+
         // check no peptide bond, i.e., free amide group NH2(3+)
         if (nTerm.isPresent()) {
             Atom N = nTerm.get().findAtom("N");
@@ -285,10 +299,10 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
                 }
             }
         }
-        
+
         return Optional.empty();
     }
-    
+
     /**
      * Adds a loaded residue to the chain.
      *
@@ -297,7 +311,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     public void addResidue(Residue residue) {
         residue.setId(getStructure().generateResidueId());
         residue.setChain(this);
-        
+
         getStructure().addResidue(residue);
         residues.add(residue);
     }
@@ -307,10 +321,10 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
         // have to refresh alpha carbons list
         alphaCarbons = null;
     }
-    
+
     public void removeResidueBySequnceNumber(int sequenceNumber) {
         for (int i = residues.size() - 1; i >= 0; i--) {
-            if(residues.get(i).getSequenceNumber() == sequenceNumber) {
+            if (residues.get(i).getSequenceNumber() == sequenceNumber) {
                 residues.remove(i);
                 alphaCarbons = null;
                 return;
@@ -334,8 +348,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     /**
      * Determines, if chain contains only water or unknown residues.
      *
-     * @return true, if all chains's residues are water (or other non-amino
-     * acids), false othewise
+     * @return true, if all chains's residues are water (or other non-amino acids), false othewise
      */
     public boolean hasNoAminoAcidResidue() {
         for (Residue residue : residues) {
@@ -369,10 +382,11 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      * Returns set of bonds belonging to given atom.
      *
      * @param atom atom for which the bonds will be found
+     *
      * @return set of bonds for specific atom
      */
     public Set<Bond> getBonds(Atom atom) {
-        Set<Bond> bs = atomBonds.get(atom);
+        Set<Bond> bs = bondsPerAtom.get(atom);
         if (bs == null) {
             return Collections.emptySet();
         }
@@ -382,13 +396,14 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     /**
      * Returns bond between two atoms.
      *
-     * @param firstAtom first atom
+     * @param firstAtom  first atom
      * @param secondAtom second atom
+     *
      * @return bond instance between atoms if exists, null otherwise
      */
     public Bond getBond(Atom firstAtom, Atom secondAtom) {
         if (hasBonds(firstAtom)) {
-            for (Bond bond : atomBonds.get(firstAtom)) {
+            for (Bond bond : bondsPerAtom.get(firstAtom)) {
                 if (bond.bondExists(firstAtom, secondAtom)) {
                     return bond;
                 }
@@ -404,15 +419,15 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      */
     public void addBond(Bond bond) {
         // bond is added for its first atom
-        if (!atomBonds.containsKey(bond.getFirstAtom())) {
-            atomBonds.put(bond.getFirstAtom(), new HashSet<>());
+        if (!bondsPerAtom.containsKey(bond.getFirstAtom())) {
+            bondsPerAtom.put(bond.getFirstAtom(), new HashSet<>());
         }
-        atomBonds.get(bond.getFirstAtom()).add(bond);
+        bondsPerAtom.get(bond.getFirstAtom()).add(bond);
         // bond is added for its second atom
-        if (!atomBonds.containsKey(bond.getSecondAtom())) {
-            atomBonds.put(bond.getSecondAtom(), new HashSet<>());
+        if (!bondsPerAtom.containsKey(bond.getSecondAtom())) {
+            bondsPerAtom.put(bond.getSecondAtom(), new HashSet<>());
         }
-        atomBonds.get(bond.getSecondAtom()).add(bond);
+        bondsPerAtom.get(bond.getSecondAtom()).add(bond);
         // bond is added into collection of all bonds of the chain
         bonds.add(bond);
     }
@@ -425,7 +440,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     private void removeAtomBonds(Atom atom) {
         for (Bond bond : atom.getBonds()) {
             // removes the bond record for the other atom in the bond
-            atomBonds.get(bond.getOtherAtom(atom)).remove(bond);
+            bondsPerAtom.get(bond.getOtherAtom(atom)).remove(bond);
 
             // removing connected atoms from different chains
             if (!bond.getOtherAtom(atom).getChain().equals(atom.getChain())) {
@@ -433,12 +448,12 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
             }
         }
 
-        if (atomBonds.containsKey(atom)) {
-            for (Bond b : atomBonds.get(atom)) {
+        if (bondsPerAtom.containsKey(atom)) {
+            for (Bond b : bondsPerAtom.get(atom)) {
                 bonds.remove(b);
             }
 
-            atomBonds.remove(atom);
+            bondsPerAtom.remove(atom);
         }
 
 //        atomBonds.remove(atom);
@@ -455,26 +470,29 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      * Determines, if atom has any bonds.
      *
      * @param atom
+     *
      * @return true if atom has any bonds, false otherwise
      */
     public boolean hasBonds(Atom atom) {
-        return atomBonds.containsKey(atom);
+        return bondsPerAtom.containsKey(atom);
     }
 
     /**
      * Returns chain's secondary structures for particular snapshot.
      *
      * @param snapshotId
+     *
      * @return secondary structure
      */
     public SecondaryStructure getSecondaryStructure(int snapshotId) {
         return secondaryStructures.get(snapshotId);
     }
-    
+
     /**
      * FIXME fix or remove.
-     * 
+     *
      * @param snapshotId
+     *
      * @deprecated Will be removed
      */
     @Deprecated
@@ -483,7 +501,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
 //            DSSP dssp = new DSSP();
 //            dssp.computeDSSP(structure, structure.getNearestSnaphotId());
             DSSP2.computeDSSP(structure, structure.getNearestSnaphotId(), false);
-        } catch (DSSPException ex) {            
+        } catch (DSSPException ex) {
             structure.setSecondaryStructureFailed(true);
         }
     }
@@ -510,10 +528,11 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     }
 
     /**
-     * Returns residue ID identifying residue corresponding to residue
-     * identyfied by given residue ID in parent structure.
+     * Returns residue ID identifying residue corresponding to residue identyfied by given residue ID in parent
+     * structure.
      *
      * @param resID Structure (global) residue ID
+     *
      * @return Molecule (local) residue ID
      */
 //    public int getLocalResidueID(int resID) {
@@ -527,10 +546,11 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
 //        return resID - offset;
 //    }
     /**
-     * Returns ID identifying alpha carbon atom corresponding to alpha carbon
-     * atom identyfied by given ID in parent structure.
+     * Returns ID identifying alpha carbon atom corresponding to alpha carbon atom identyfied by given ID in parent
+     * structure.
      *
      * @param alphaCID Structure (global) alpha C ID
+     *
      * @return Chain (local) residue alpha C ID
      */
     @Deprecated
@@ -544,7 +564,6 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
         }
         return alphaCID - offset;
     }
-
 
     public void setStructure(Structure structure) {
         this.structure = structure;
@@ -563,21 +582,19 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     /**
      * Assembles tooltip information about the chain.
      * <p>
-     * TODO extract from model to some utility class, StructureHelper or
-     * StructureTooltips?
+     * TODO extract from model to some utility class, StructureHelper or StructureTooltips?
      *
      * @return tooltip string or <b>null</b> when color profile is not available
      */
     public String getToolTipText() {
         StructureColorController colorController = Lookup.getDefault().lookup(StructureColorController.class);
-        StructureColorProfile colorProfile = (StructureColorProfile)
-                colorController.getColorProfile(StructureColoringGroup.ATOMS_AND_BONDS, getStructure());
-        
+        StructureColorProfile colorProfile = (StructureColorProfile) colorController.getColorProfile(StructureColoringGroup.ATOMS_AND_BONDS, getStructure());
+
         if (colorProfile == null) {
             // color profile probably not loaded yet
             return null;
         }
-        
+
         Color color = ChainColoringStrategy.getColor(this, colorProfile);
         StringBuilder toolTipText = new StringBuilder();
         toolTipText.append("<html><div style='margin-top: 3px; padding: 1px; height: 20px; background-color: rgb(")
@@ -586,10 +603,10 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
             toolTipText.append(" color: WHITE;");
         }
         toolTipText.append("'><b><i>Chain:</i> ").append(identifier).append("</b></div><hr>");
-        
+
         // structure
         toolTipText.append("<p><i>Structure:</i> ").append(structure.getName()).append("<br></p></html>");
-        
+
         return toolTipText.toString();
     }
 
@@ -624,7 +641,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
 
     /**
      * Whether the chain is a base chain of one or more symmetry chains.
-     * 
+     *
      * @return true if the chain is a base chain, false otherwise
      */
     public boolean isSymmetryBaseChain() {
@@ -639,5 +656,5 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
         Collections.sort(residues,
                 (r1, r2) -> Integer.compare(r1.getSequenceNumber(), r2.getSequenceNumber()));
     }
-    
+
 }

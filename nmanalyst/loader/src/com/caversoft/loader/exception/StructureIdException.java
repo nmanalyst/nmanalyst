@@ -3,7 +3,7 @@ package com.caversoft.loader.exception;
 /**
  * Thrown when file with given ID doesn't exist on the remote server.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class StructureIdException extends Exception {

@@ -14,7 +14,7 @@ import org.openide.util.Lookup;
 /**
  * Menu item representing one atom in the residue popup menu.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class ResiduePopupMenuItem extends JCheckBoxMenuItem {

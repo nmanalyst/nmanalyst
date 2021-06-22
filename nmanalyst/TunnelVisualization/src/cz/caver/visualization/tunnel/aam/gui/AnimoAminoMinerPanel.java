@@ -4,7 +4,7 @@ import com.caversoft.core.gui.dialog.ConfirmDialog;
 import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.visualization.gui.AbstractVisPanel;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.selection.LineSelectionShape;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;

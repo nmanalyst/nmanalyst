@@ -1,7 +1,6 @@
 package cz.caver.visualization.properties;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.utilities.CodeUtils;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.geom.Rectangle2D;
@@ -14,6 +13,7 @@ import org.jfree.ui.RectangleEdge;
 import cz.caver.visualization.ColorScale;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The base class for all properties that can be measured using the double
@@ -55,9 +55,9 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color upperBoundColor) {
         this(
-                CodeUtils.requireNonNull(lowerBoundColor, "lowerBoundColor"),
+                 Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"),
                 null,
-                CodeUtils.requireNonNull(upperBoundColor, "upperBoundColor"),
+                 Assert.nonNullArgument(upperBoundColor, "upperBoundColor"),
                 false
         );
     }
@@ -76,9 +76,9 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color upperBoundColor, boolean cacheable) {
         this(
-                CodeUtils.requireNonNull(lowerBoundColor, "lowerBoundColor"),
+                 Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"),
                 null,
-                CodeUtils.requireNonNull(upperBoundColor, "upperBoundColor"),
+                 Assert.nonNullArgument(upperBoundColor, "upperBoundColor"),
                 cacheable
         );
     }
@@ -96,9 +96,9 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color neutralColor, Color upperBoundColor) {
         this(
-                CodeUtils.requireNonNull(lowerBoundColor, "lowerBoundColor"),
-                CodeUtils.requireNonNull(neutralColor, "neutralColor"),
-                CodeUtils.requireNonNull(upperBoundColor, "upperBoundColor"),
+                 Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"),
+                 Assert.nonNullArgument(neutralColor, "neutralColor"),
+                 Assert.nonNullArgument(upperBoundColor, "upperBoundColor"),
                 false);
     }
 
@@ -117,7 +117,7 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     public QuantitativeProperty_OLD(Color lowerBoundColor, Color neutralColor, Color upperBoundColor, boolean cacheable) {
         super(cacheable);
-        this.baseColorScale = new ColorScale(0f, 1f, CodeUtils.requireNonNull(lowerBoundColor, "lowerBoundColor"), neutralColor, CodeUtils.requireNonNull(upperBoundColor, "upperBoundColor"));
+        this.baseColorScale = new ColorScale(0f, 1f,  Assert.nonNullArgument(lowerBoundColor, "lowerBoundColor"), neutralColor,  Assert.nonNullArgument(upperBoundColor, "upperBoundColor"));
     }
 
     /**
@@ -133,10 +133,10 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
     @Deprecated
     public void drawLegend(Graphics2D g2d, RectangleEdge direction, Rectangle2D area, IDataset<? extends IDataItem_OLD> dataset) {
 
-        CodeUtils.requireNonNull(g2d, "g2d");
-        CodeUtils.requireNonNull(direction, "direction");
-        CodeUtils.requireNonNull(area, "area");
-        CodeUtils.requireNonNull(dataset, "dataset");
+         Assert.nonNullArgument(g2d, "g2d");
+         Assert.nonNullArgument(direction, "direction");
+         Assert.nonNullArgument(area, "area");
+         Assert.nonNullArgument(dataset, "dataset");
 
         Range range = dataset.getPropertyValuesRange(this, true);
         drawLegend(g2d, direction, area, range);
@@ -158,10 +158,10 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
      */
     @Deprecated
     public void drawLegend(Graphics2D g2d, RectangleEdge direction, Rectangle2D area, Range range) {
-        CodeUtils.requireNonNull(g2d, "g2d");
-        CodeUtils.requireNonNull(direction, "direction");
-        CodeUtils.requireNonNull(area, "area");
-        CodeUtils.requireNonNull(range, "range");
+         Assert.nonNullArgument(g2d, "g2d");
+         Assert.nonNullArgument(direction, "direction");
+         Assert.nonNullArgument(area, "area");
+         Assert.nonNullArgument(range, "range");
 
         DecimalFormat formater = new DecimalFormat();
         formater.setMaximumFractionDigits(1);

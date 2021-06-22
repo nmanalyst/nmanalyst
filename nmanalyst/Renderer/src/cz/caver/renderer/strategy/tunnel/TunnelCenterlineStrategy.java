@@ -2,7 +2,7 @@ package cz.caver.renderer.strategy.tunnel;
 
 import com.caversoft.color.Color;
 import com.caversoft.color.ColoringGlobalType;
-import com.caversoft.core.math.Interpolation;
+import cz.visitlab.core.math.Interpolation;
 import com.caversoft.tunnel.color.TunnelColoringGroup;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;

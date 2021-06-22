@@ -1,6 +1,5 @@
 package cz.caver.visualization.matrix;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -13,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
 
 /**
  * The default implementation of the {@link IMatixDataset}
@@ -25,7 +26,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
     /**
      * The lookup table for the data items using the pair of keys (order of keys: row, colum).
      */
-    private Map<PropertyValue_OLD, Map<PropertyValue_OLD, T>> lookupTable;
+    private Map<PropertyValue_OLD, HashMap<PropertyValue_OLD, T>> lookupTable;
 
     /**
      * Constructs a new dataset from the specified collection of data items.
@@ -34,7 +35,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultMatrixDataset(Collection<T> data) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(data, "data"));
+        super( Assert.nonNullArgument(data, "data"));
     }
 
     /**
@@ -48,7 +49,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
             lookupTable = new HashMap<>();
         }
 
-        CodeUtils.putToMapOfHashMaps(lookupTable, getRowKey(item), getColumnKey(item), item);
+        CollectionUtils.putToMapOfHashMaps(lookupTable, getRowKey(item), getColumnKey(item), item);
         return result;
     }
 

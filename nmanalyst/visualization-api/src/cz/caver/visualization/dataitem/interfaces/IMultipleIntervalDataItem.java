@@ -1,6 +1,6 @@
 package cz.caver.visualization.dataitem.interfaces;
 
-import cz.caver.visualization.newAPI.dataitem.Interval;
+import cz.visitlab.visualization.dataitem.Interval;
 import java.util.Collection;
 
 /**

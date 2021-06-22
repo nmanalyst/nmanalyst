@@ -32,7 +32,7 @@ import java.util.Map;
  *   </li>
  * </ul>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurčík <author06@nmanalyst.invalid>
  */
 @WorkspaceType(uuid = StorableSites.UUID, fieldOrder = { "sites", "lastUsedSites", "sitesLoaded" })

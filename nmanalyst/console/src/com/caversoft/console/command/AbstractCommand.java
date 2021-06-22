@@ -17,8 +17,8 @@ import org.openide.util.Lookup;
  * functionality similar to all commands.
  *
  * @author Andrej Kuročenko <author13@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public abstract class AbstractCommand implements Command {
 

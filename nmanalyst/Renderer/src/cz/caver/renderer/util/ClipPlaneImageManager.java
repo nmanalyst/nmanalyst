@@ -1,11 +1,11 @@
 package cz.caver.renderer.util;
 
 import com.caversoft.clipplane.ClipPlane;
-import com.caversoft.core.utilities.CodeUtils;
 import com.jogamp.opengl.GL;
 import com.jogamp.opengl.GL2GL3;
 import cz.caver.renderer.objects.GLFactory;
 import cz.caver.renderer.objects.GLObject;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.Graphics2D;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
@@ -16,12 +16,12 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * Manages images for clip planes. This class <b>is not</b> thread-safe.
- * 
+ *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 @ServiceProvider(service = ClipPlaneImageManager.class)
 public class ClipPlaneImageManager {
-    
+
     /**
      * Clip plane images.
      */
@@ -34,110 +34,108 @@ public class ClipPlaneImageManager {
      * Clip plane image textures.
      */
     private Map<ClipPlane, GLObject> textures = new HashMap<>();
-    
+
     /**
-     * Clears clip plane's image, i.e., the clip plane will be associated with
-     * no image.
-     * 
+     * Clears clip plane's image, i.e., the clip plane will be associated with no image.
+     *
      * @param cp clip plane
      */
     public void clearClipPlaneImage(ClipPlane cp) {
-        CodeUtils.requireNonNull(cp, "cp");
-        
+        Assert.nonNullArgument(cp, "cp");
+
         images.remove(cp);
         scales.remove(cp);
         textures.remove(cp);
     }
-    
+
     /**
      * Return the scale of a clip plane image.
-     * 
+     *
      * @param cp clip plane
-     * 
+     *
      * @return clip plane's image scale
      */
     public float getClipPlaneImageScale(ClipPlane cp) {
-        CodeUtils.requireNonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
         checkClipPlaneImage(cp);
-        
+
         return scales.get(cp);
     }
-    
+
     /**
      * Returns the width of a clip plane image.
-     * 
+     *
      * @param cp clip plane
-     * 
+     *
      * @return clip plane's image width
      */
     public float getClipPlaneImageWidth(ClipPlane cp) {
-        CodeUtils.requireNonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
         BufferedImage image = checkClipPlaneImage(cp);
-        
+
         return image.getWidth();
     }
-    
+
     /**
      * Returns the height of a clip plane image.
-     * 
+     *
      * @param cp clip plane
-     * 
+     *
      * @return clip plane's image height
      */
     public float getClipPlaneImageHeight(ClipPlane cp) {
-        CodeUtils.requireNonNull(cp, "cp");
+        Assert.nonNullArgument(cp, "cp");
         BufferedImage image = checkClipPlaneImage(cp);
-        
+
         return image.getHeight();
     }
-    
+
     /**
      * Sets an {@code image} for a clip plane.
-     * 
-     * @param cp clip plane
+     *
+     * @param cp    clip plane
      * @param image image
      * @param scale scale
      */
     public void setClipPlaneImage(ClipPlane cp, BufferedImage image, float scale) {
-        CodeUtils.requireNonNull(cp, "cp");
-        CodeUtils.requireNonNull(image, "image");
-        
+        Assert.nonNullArgument(cp, "cp");
+        Assert.nonNullArgument(image, "image");
+
         images.put(cp, image);
         scales.put(cp, scale);
         textures.put(cp, null);
     }
-    
+
     /**
-     * Returns a texture for a clip plane for which an image was previously set.
-     * The texture is created if it was not created before or it was removed as
-     * of OpenGL context invalidation.
-     * 
+     * Returns a texture for a clip plane for which an image was previously set. The texture is created if it was not
+     * created before or it was removed as of OpenGL context invalidation.
+     *
      * @param gl GL
      * @param cp clip plane
-     * 
+     *
      * @return texture representing clip plane's image
      */
     public GLObject getClipPlaneTexture(GL2GL3 gl, ClipPlane cp) {
-        CodeUtils.requireNonNull(gl, "gl");
-        CodeUtils.requireNonNull(cp, "cp");
+        Assert.nonNullArgument(gl, "gl");
+        Assert.nonNullArgument(cp, "cp");
         BufferedImage image = checkClipPlaneImage(cp);
-        
+
         return textures.computeIfAbsent(cp, cp2 -> createTexture(gl, image));
     }
-    
+
     /**
      * Returns whether a clip plane has a texture.
-     * 
+     *
      * @param cp
-     * 
-     * @return 
+     *
+     * @return
      */
     public boolean hasClipPlaneTexture(ClipPlane cp) {
-        CodeUtils.requireNonNull(cp, "cp");
-        
+        Assert.nonNullArgument(cp, "cp");
+
         return textures.containsKey(cp);
     }
-    
+
     private GLObject createTexture(GL2GL3 gl, BufferedImage image) {
         AffineTransform at = new AffineTransform();
         at.concatenate(AffineTransform.getScaleInstance(1, -1));
@@ -171,15 +169,15 @@ public class ClipPlaneImageManager {
 
         return texture;
     }
-    
+
     /**
-     * Invalidates OpenGL textures. The is supposed to be called when the OpenGL
-     * context used to create the textures becomes invalid.
+     * Invalidates OpenGL textures. The is supposed to be called when the OpenGL context used to create the textures
+     * becomes invalid.
      */
     public void invalidateTextures() {
         textures.clear();
     }
-    
+
     private BufferedImage checkClipPlaneImage(ClipPlane cp) {
         BufferedImage image = images.get(cp);
         if (image == null) {
@@ -187,5 +185,5 @@ public class ClipPlaneImageManager {
         }
         return image;
     }
-    
+
 }

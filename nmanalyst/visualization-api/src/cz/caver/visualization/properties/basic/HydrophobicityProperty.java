@@ -1,8 +1,8 @@
 package cz.caver.visualization.properties.basic;
 
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.dataitem.interfaces.IHydrophobicityDataItem;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
+import cz.visitlab.visualization.DefaultColors;
 
 /**
  * The definition of a hydrophobicity property for any

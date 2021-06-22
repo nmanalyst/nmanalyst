@@ -16,7 +16,7 @@ import org.openide.windows.WindowManager;
 /**
  * Action for toggling the coloring window open and closed.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 @ActionID(category = "Tools", id = "cz.caver.color.gui.ColorToggleAction")

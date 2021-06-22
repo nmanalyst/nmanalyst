@@ -2,7 +2,7 @@ package com.caversoft.graph.axis;
 
 /**
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public enum ParameterType {
 

@@ -154,8 +154,15 @@
                 <package>com.thoughtworks.xstream.mapper</package>
                 <package>com.thoughtworks.xstream.persistence</package>
                 <package>com.thoughtworks.xstream.security</package>
-                <package>cz.caver.core.controller</package>
-                <package>cz.caver.core.events</package>
+                <package>cz.visitlab.core.assertion</package>
+                <package>cz.visitlab.core.collections</package>
+                <package>cz.visitlab.core.controller</package>
+                <package>cz.visitlab.core.controller.progress</package>
+                <package>cz.visitlab.core.events</package>
+                <package>cz.visitlab.core.function</package>
+                <package>cz.visitlab.core.math</package>
+                <package>cz.visitlab.core.math.geometry</package>
+                <package>cz.visitlab.core.util</package>
                 <package>javax.help</package>
                 <package>javax.vecmath</package>
                 <package>javax.xml.bind</package>
@@ -354,8 +361,8 @@
                 <binary-origin>release/modules/ext/lombok.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
-                <runtime-relative-path>ext/commons-lang3-3.1.jar</runtime-relative-path>
-                <binary-origin>release/modules/ext/commons-lang3-3.1.jar</binary-origin>
+                <runtime-relative-path>ext/commons-lang3-3.11.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/commons-lang3-3.11.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
                 <runtime-relative-path>ext/commons-collections4-4.1.jar</runtime-relative-path>

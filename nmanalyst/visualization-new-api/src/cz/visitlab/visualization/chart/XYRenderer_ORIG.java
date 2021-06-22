@@ -1,0 +1,273 @@
+package cz.visitlab.visualization.chart;
+
+import com.caversoft.color.Color;
+import cz.visitlab.visualization.axis.Axis;
+import cz.visitlab.visualization.axis.SortingOrder;
+import cz.visitlab.visualization.axis.AxisType;
+import cz.visitlab.visualization.data.SortingRules;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import java.awt.Graphics2D;
+import cz.visitlab.visualization.gui.RenderArea;
+import cz.visitlab.visualization.gui.RenderState;
+import cz.visitlab.visualization.editable.variables.EditableProperty;
+import cz.visitlab.visualization.gui.Cursor;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.SpecialPropertyID;
+import cz.visitlab.visualization.properties.values.PropertyValue;
+import cz.visitlab.visualization.renderer.AbstractDataRenderer;
+import cz.visitlab.visualization.renderer.shape.AbstractVisualMark;
+import cz.visitlab.visualization.renderer.shape.ShapeProvider;
+import cz.visitlab.visualization.renderer.shape.basic.DataItemShapeID;
+import java.util.ArrayList;
+import java.util.Collection;
+import lombok.NonNull;
+
+/**
+ * THIS IS JUST BACKUP FOR NOW
+ * 
+ * A renderer that considers data items to be (X,Y) tuples and draws them using small glyphs. The location of data items
+ * is defined by one {@link #domainAxisSettings} property and one or multiple {@link #ranges} properties.
+ * <p>
+ * The renderer also allows to separate the data items into multiple series based on a specified {@link #series}
+ * property.
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ */
+public class XYRenderer_ORIG extends AbstractDataRenderer<XYDataView> {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The series property used to split the data into series.
+     */
+    protected EditableProperty series = new EditableProperty(SpecialPropertyID.NONE, "Series Property", this::getAvailableProperties, true);
+    /**
+     * The shape that will be used to represent individual data items.
+     */
+    protected DataItemShapeID shape = DataItemShapeID.POINT;
+
+//==============================================================================
+// Constructors
+//==============================================================================
+    /**
+     * Constructs a new {@link XYRenderer} for a specified data view.
+     *
+     * @param view the data view that will be rendered
+     */
+    public XYRenderer_ORIG(@NonNull XYDataView view) {
+        this(view, "XYRenderer");
+    }
+
+    /**
+     * Constructs a new {@link XYRenderer} with a custom name for a specified data view.
+     *
+     * @param view the data view that will be rendered
+     * @param name the renderer name
+     */
+    public XYRenderer_ORIG(@NonNull XYDataView view, String name) {
+        super(view, name);
+        exposeVariable(view.getEditableDomainProperty());
+        exposeVariable(view.getEditableRangeProperty());
+        exposeVariable(this.series);
+    }
+
+//==============================================================================
+// AbstractRenderer
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+        IPropertyID domain = view.getEditableDomainProperty().get();
+        IPropertyID range = view.getEditableRangeProperty().get();
+
+        if (series.get() == SpecialPropertyID.NONE) {
+            //for (AxisRenderer rangeAxisSettings : ranges) {
+            paintItems(g2d, area, range, view.getSorted(domain, SortingOrder.ASCENDING), state, cursor);
+            //}
+        } else {
+            Collection<PropertyValue> seriesKeys = view.getUniqueValues(series.get());
+            //for (AxisRenderer rangeAxisSettings : ranges) {
+            for (PropertyValue seriesKey : seriesKeys) {
+                ArrayList<IDataItem> items = new ArrayList<>();
+                items.addAll(view.getUnsorted(series.get(), seriesKey));
+                items.sort(new PropertyValueComparator(new SortingRules(domain, SortingOrder.ASCENDING)));
+
+                paintItems(g2d, area, range, items, state, cursor);
+            }
+            //}
+        }
+
+//            for (IDataItem item : view.getSorted(domainAxisSettings, SortingOrder.NONE)) {
+//                if (item.hasProperties(domainAxisSettings) && item.hasProperties(ranges)) {
+//                    int x = domainAxis.valueToJava2D(item.getPropertyValue(domainAxisSettings), area, AxisType.HORIZONTAL);
+//                    int y = rangeAxis.valueToJava2D(item.getPropertyValue(ranges), area, AxisType.VERTICAL);
+//
+//                    System.out.print(String.format("%d-%d", x, y));
+//
+//                    AbstractDataItemShape renderableShape = ShapeProvider.getShape(shape, item);
+//                    renderableShape.translate(x, y);
+//                    renderableShape.paint(g2d, colorBy, view);
+//
+//                    state.marks.add(renderableShape);
+//                }
+//            }
+    }
+
+    /**
+     * Paints a collection of items within the specified area on a canvas.
+     *
+     * @param g2d   the graphics device used to paint on the canvas
+     * @param area  the available area for the painting
+     * @param range the rangeAxisSettings axis renderer
+     * @param items the collection of items to be painted
+     * @param state the render state where the rendered items will be stored
+     * @param cursor the information relevant to the mouse cursor
+     */
+    private void paintItems(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull IPropertyID range, @NonNull Collection<IDataItem> items, RenderState state, @NonNull Cursor cursor) {
+        IPropertyID domainProperty = view.getEditableDomainProperty().get();
+        IPropertyID domainSortByProperty = view.getEditableDomainProperty().get();
+        IPropertyID rangeSortByProperty = view.getEditableRangeProperty().get();
+        IPropertyID rangeProperty = view.getEditableRangeProperty().get();
+        boolean domainDiscrete = false;
+        boolean rangeDiscrete = false;
+
+        Axis domainAxis = view.getAxis(domainProperty, domainDiscrete);
+        Axis rangeAxis = view.getAxis(range, rangeDiscrete);
+
+        IDataItem previous = null;
+        for (IDataItem item : items/*view.getSorted(domainAxisSettings, SortingOrder.NONE)*/) {
+            if (item.hasProperty(domainProperty) && item.hasProperty(rangeAxis.getProperty())) {
+                double x = domainAxis.valueToJava2D(item.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domainSortByProperty);
+                double y = rangeAxis.valueToJava2D(item.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, rangeSortByProperty);
+
+                AbstractVisualMark mark = ShapeProvider.getShape(shape, item);
+                mark.translate(x, y);
+                mark.mapColorTo(colorBy.get());
+                mark.mapLabelTo(labelBy.get());
+                mark.paint(g2d, view, area, state, cursor);
+
+                //if (series.get() != SpecialPropertyID.NONE) {
+                if (previous != null) {
+                    double px = domainAxis.valueToJava2D(previous.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domainSortByProperty);
+                    double py = rangeAxis.valueToJava2D(previous.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, rangeSortByProperty);
+
+                    Color color = Color.DEFAULT_COLOR;
+                    if (item.hasProperty(colorBy.get())) {
+                        color = view.getAxis(colorBy.get(), false).getColor(item);
+                    }
+                    g2d.setColor(color.toColor());
+                    g2d.drawLine((int) px, (int) py, (int) x, (int) y); // todo make shape
+                }
+                previous = item;
+                //}
+            }
+        }
+    }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+//    /**
+//     * Returns the editable settings defining the domainAxisSettings axis.
+//     *
+//     * @return the domainAxisSettings axis settings
+//     */
+//    public EditableAxisSettings getDomainAxisSettings() {
+//        return domainAxisSettings;
+//    }
+//
+//    /**
+//     * Returns the editable settings defining the rangeAxisSettings axis.
+//     *
+//     * @return the rangeAxisSettings axis settings
+//     */
+//    public EditableAxisSettings getRangeAxisSettings() {
+//        return rangeAxisSettings;
+//    }
+//    /**
+//     * Returns an instance of the editable boolean that defines whether if the domainAxisSettings axis should be always considered
+//     * as {@link DiscreteAxis}.
+//     */
+//    public EditableBoolean getEnforceDiscreteDomain() {
+//        return enforceDiscreteDomain;
+//    }
+//
+//    /**
+//     * Returns an instance of the editable boolean that defines whether if the rangeAxisSettings axis should be always considered as
+//     * {@link DiscreteAxis}.
+//     */
+//    public EditableBoolean getEnforceDiscreteRange() {
+//        return enforceDiscreteRange;
+//    }
+    /**
+     * Sets a new property defining the domain axis.
+     *
+     * @param property the property to be set
+     */
+    public void setDomainProperty(@NonNull IPropertyID property) {
+        getView().setDomainProperty(property);
+        //  domainAxisSettings.setProperty(property);
+    }
+
+    /**
+     * Sets a new property defining the range axis.
+     *
+     * @param property the property to be set
+     */
+    public void setRangeProperty(@NonNull IPropertyID property) {
+        getView().setRangeProperty(property);
+        // rangeAxisSettings.setProperty(property);
+    }
+
+    /**
+     * Sets a new property defining the series axis.
+     *
+     * @param property the property to be set
+     */
+    public void setSeriesProperty(@NonNull IPropertyID property) {
+        this.series.set(property);
+    }
+
+    /**
+     * Sets a new property that will be used to determine the color of individual data items.
+     *
+     * @param property the property to be set
+     */
+    public void setColorProperty(IPropertyID property) {
+        colorBy.set(property);
+    }
+
+//==============================================================================
+// DEPRECATED
+//==============================================================================
+    /**
+     * Sets a new collection of ranges properties.
+     *
+     * @param properties the properties to set
+     *
+     * @throws IllegalArgumentException if the collection of {@code properties} is empty
+     */
+    /* public void setRangeProperties(@NonNull Collection<EditableProperty> properties) {
+        if (properties.size() == 0) {
+            throw new IllegalArgumentException("There has to be at least one rangeAxisSettings property specified.");
+        }
+
+        this.ranges.clear();
+        for (EditableProperty property : properties) {
+            this.ranges.add(property);
+        }
+    }*/
+    /**
+     * Sets a new collection of range properties. This is a convenience method that internally calls
+     * {@link #setRangeProperties(java.util.Collection)}
+     *
+     * @param properties the properties to be set set
+     */
+    /* public void setRangeProperties(@NonNull EditableProperty... properties) {
+        this.setRangeProperties(Arrays.asList(properties));
+    }*/
+}

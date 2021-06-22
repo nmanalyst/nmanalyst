@@ -1,7 +1,6 @@
 package cz.caver.visualization.properties.gui;
 
 import com.caversoft.color.Color;
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import java.awt.Dimension;
 import java.util.ArrayList;
@@ -11,7 +10,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import javax.swing.BoxLayout;
 import javax.swing.JPanel;
 import cz.caver.visualization.properties.CategoricalProperty_OLD;
@@ -20,7 +18,9 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The default GUI interface for setting filter values for given properties.
@@ -55,7 +55,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public PropertyFilterPanel(IDataset<? extends IDataItem_OLD> dataset, IPropertyID... properties) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(properties, "properties");
+         Assert.nonNullArgument(properties, "properties");
 
         List<GenericProperty> instances = new ArrayList<>();
         for (IPropertyID propertyID : properties) {
@@ -81,7 +81,7 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public PropertyFilterPanel(IDataset<? extends IDataItem_OLD> dataset, Collection<GenericProperty> properties) throws IllegalArgumentException {
-        init(CodeUtils.requireNonNull(dataset, "dataset"), CodeUtils.requireNonNull(properties, "properties"));
+        init( Assert.nonNullArgument(dataset, "dataset"),  Assert.nonNullArgument(properties, "properties"));
     }
 
     /**
@@ -122,12 +122,12 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public final void addProperties(IDataset<? extends IDataItem_OLD> dataset, Collection<GenericProperty> properties) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(dataset, "dataset");
-        CodeUtils.requireNonNull(properties, "properties");
+         Assert.nonNullArgument(dataset, "dataset");
+         Assert.nonNullArgument(properties, "properties");
         dataset.registerListener(this);
 
         properties.forEach((property) -> {
-            CodeUtils.addToMapOfHashSets(this.properties, property, dataset);
+            CollectionUtils.addToMapOfHashSets(this.properties, property, dataset);
         });
 
         update();
@@ -145,14 +145,14 @@ public class PropertyFilterPanel extends JPanel implements DatasetEventListener 
      * @throws IllegalArgumentException if {@code dataset} is {@code null}
      */
     public final void addProperties(IDataset dataset, IPropertyID... properties) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(dataset, "dataset");
-        CodeUtils.requireNonNull(properties, "properties");
+         Assert.nonNullArgument(dataset, "dataset");
+         Assert.nonNullArgument(properties, "properties");
         dataset.registerListener(this);
 
         for (IPropertyID propertyID : properties) {
             GenericProperty property = PropertyController_OLD.getDefault().getProperty(propertyID);
             if (dataset.getDataItemsProperties().contains(property)) {
-                CodeUtils.addToMapOfHashSets(this.properties, property, dataset);
+                CollectionUtils.addToMapOfHashSets(this.properties, property, dataset);
             }
         }
 

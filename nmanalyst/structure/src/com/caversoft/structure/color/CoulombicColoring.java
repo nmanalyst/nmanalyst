@@ -3,7 +3,6 @@ package com.caversoft.structure.color;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.core.math.utilities.MathUtilities;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureHelper;
@@ -17,6 +16,7 @@ import com.caversoft.structure.tertiary.FastAtomPositions;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
+import cz.visitlab.core.assertion.Assert;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -177,7 +177,7 @@ public class CoulombicColoring {
     public static float[] getCharges(List<Vector3f> positions, List<Vector3f> normals,
             float surfaceDist, Collection<Atom> atoms) {
         
-        CodeUtils.checkEmpty(atoms, "atoms cannot be empty");
+        Assert.nonEmpty(atoms, "atoms cannot be empty");
         
         Structure structure = atoms.stream().findAny().get().getStructure();
         Structure protonated = getProtonated(structure);
@@ -407,7 +407,7 @@ public class CoulombicColoring {
      * @return range
      */
     public static Range getRange(float[] charges) {
-        CodeUtils.checkEmpty(charges, "charges");
+        Assert.nonEmpty(charges, "charges");
         
         // compute min, max, and standard deviation
         float min = charges[0];

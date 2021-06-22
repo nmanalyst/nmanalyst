@@ -8,6 +8,7 @@ import com.caversoft.tunnel.color.TunnelColorController;
 import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.caver2.api.Caver2Tunnel;
 import cz.caver.caver2.api.Caver2TunnelSnapshot;
+import cz.visitlab.core.events.IDisposableListenerTarget;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,9 +32,9 @@ import javax.vecmath.Vector4f;
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @author Matúš Kotry <author16@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Colorable {
+public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Colorable, IDisposableListenerTarget {
 
     /**
      * public ID.

@@ -23,26 +23,50 @@ import org.openide.util.Lookup;
 /**
  * Representation of a single residue (amino acid).
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Barbora Kozlíková <author25@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">"Adam Jurčík</a>
  */
 public class Residue extends AbstractStructureElement implements Comparable<Residue> {
 
+//==============================================================================
+// Variables
+//==============================================================================
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Residue ID: may not start from 1 and contain voids. Voids are important
-     * for bonds computation - residues divided with a void are not bonded.
+     * Constructs an empty {@link Residue}.
+     *
+     */
+    public Residue() {
+        sequenceNumber = 0;
+        insertionCode = 32; // space - ' '
+        identifier = "";
+        preferredAlternateLocation = 0;
+        removedAlternateLocations = new ArrayList<>();
+        secondaryStructureFamily = SecondaryStructureTypeFamily.UNDEFINED;
+        protonationChanged = false;
+        atoms = new ArrayList<>();
+        chain = null;
+        type = null;
+    }
+//==============================================================================
+// NOT CLEANED
+//==============================================================================
+    /**
+     * Residue ID: may not start from 1 and contain voids. Voids are important for bonds computation - residues divided
+     * with a void are not bonded.
      */
     private int sequenceNumber;
     /**
-     * If the sequenceNumber in the PDB file is not a number (data from 3DM
-     * database) the sequenceNumber is increased automatically and a String is
-     * stored.
+     * If the sequenceNumber in the PDB file is not a number (data from 3DM database) the sequenceNumber is increased
+     * automatically and a String is stored.
      */
     private String sequenceIdef;
     /**
-     * Residue insertion code. Records with same sequence numbers and different
-     * insertion codes form two different residues.
+     * Residue insertion code. Records with same sequence numbers and different insertion codes form two different
+     * residues.
      */
     private char insertionCode;
     /**
@@ -79,24 +103,8 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     private ResidueType type;
 
     /**
-     * Creates an empty residue.
-     */
-    public Residue() {
-        sequenceNumber = 0;
-        insertionCode = 32; // ' '
-        identifier = "";
-        preferredAlternateLocation = 0;
-        removedAlternateLocations = new ArrayList<>();
-        secondaryStructureFamily = SecondaryStructureTypeFamily.UNDEFINED;
-        protonationChanged = false;
-        atoms = new ArrayList<>();
-        chain = null;
-        type = null;
-    }
-
-    /**
-     * Factory method to create a copy of the residue {@code other} with the new
-     * parent {@code chain}. {@code other}'s atoms are also copied.
+     * Factory method to create a copy of the residue {@code other} with the new parent {@code chain}. {@code other}'s
+     * atoms are also copied.
      *
      * @param other residue to copy
      * @param chain parent of the new residue
@@ -108,11 +116,10 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Factory method to create a copy of the residue {@code other} with the new
-     * parent {@code chain}.
+     * Factory method to create a copy of the residue {@code other} with the new parent {@code chain}.
      *
-     * @param other residue to copy
-     * @param chain parent of the new residue
+     * @param other     residue to copy
+     * @param chain     parent of the new residue
      * @param copyAtoms whether to copy also atoms
      *
      * @return new residue instance
@@ -252,8 +259,8 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Adds an atom to the residue and generates and sets its unique ID. Also
-     * adds atom record to the residue's parent chain and to structure.
+     * Adds an atom to the residue and generates and sets its unique ID. Also adds atom record to the residue's parent
+     * chain and to structure.
      *
      * @param atom loaded atom
      */
@@ -282,8 +289,7 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Removes given atom from the residue. Not recommended, use
-     * structure.removeAtom(Atom atom) instead.
+     * Removes given atom from the residue. Not recommended, use structure.removeAtom(Atom atom) instead.
      *
      * @param atom
      */
@@ -292,8 +298,7 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Gets all atoms which belong to the residue. Returns atoms with preferred
-     * alternate location.
+     * Gets all atoms which belong to the residue. Returns atoms with preferred alternate location.
      *
      * @return set of all atoms which belong to the residue
      */
@@ -315,8 +320,7 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Returns all atoms in the residue including duplicite atoms with alternate
-     * location.
+     * Returns all atoms in the residue including duplicite atoms with alternate location.
      *
      * @return
      */
@@ -325,9 +329,8 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Determines if residue is empty (has no atoms). Returns true if and only
-     * if when the residue has no preffered location atoms neighter alternate
-     * location atoms.
+     * Determines if residue is empty (has no atoms). Returns true if and only if when the residue has no preffered
+     * location atoms neighter alternate location atoms.
      *
      * @return true if residue has no atoms, false otherwise
      */
@@ -336,10 +339,10 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Checks if the atom with specified name (PDB identifier) is present in the
-     * residue.
+     * Checks if the atom with specified name (PDB identifier) is present in the residue.
      *
      * @param atomName name of the atom element
+     *
      * @return atom instance or null, if no such atom is present in this residue
      */
     public Atom findAtom(String atomName) {
@@ -367,9 +370,8 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     }
 
     /**
-     * Computes preferred alternate location flag for residue's atoms Residue's
-     * atoms with higher occurence probability are prefered. Other alternate
-     * locations will be removed.
+     * Computes preferred alternate location flag for residue's atoms Residue's atoms with higher occurence probability
+     * are prefered. Other alternate locations will be removed.
      */
     public void processAlternateLocations() {
         removedAlternateLocations.clear();
@@ -443,19 +445,16 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     /**
      * Determines, if a <b>known</b> residue iis one of the base 20 amino acids.
      *
-     * @return true, if residue is one of the base 20 amino acids, false
-     * otherwise
+     * @return true, if residue is one of the base 20 amino acids, false otherwise
      */
     public boolean isBase20AminoAcid() {
         return type != null && type.isBase20AminoAcid();
     }
 
     /**
-     * Determines, if a <b>known</b> residue is one of the explicitly protonated
-     * amino acids.
+     * Determines, if a <b>known</b> residue is one of the explicitly protonated amino acids.
      *
-     * @return true, if residue is one of the explicitly protonated amino acids,
-     * false otherwise
+     * @return true, if residue is one of the explicitly protonated amino acids, false otherwise
      */
     public boolean isExplicitlyProtonatedAminoAcid() {
         return type != null && type.isExplicitlyProtonatedAminoAcid();
@@ -495,8 +494,8 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
      * Determines, if this residue is directly followed by given residue.
      *
      * @param other given residue
-     * @return true, if this residue is directly followed by given residue,
-     * false otherwise.
+     *
+     * @return true, if this residue is directly followed by given residue, false otherwise.
      */
     public boolean isFollowedBy(Residue other) {
         Atom carbon = null, nitrogen = null;
@@ -565,8 +564,7 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
     /**
      * States if the residue's default protonation has been changed manually.
      *
-     * @return true if residue's default protonation has been changed, false
-     * otherwise
+     * @return true if residue's default protonation has been changed, false otherwise
      */
     public boolean protonationChanged() {
         return protonationChanged;

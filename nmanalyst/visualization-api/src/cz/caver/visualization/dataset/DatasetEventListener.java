@@ -2,7 +2,7 @@ package cz.caver.visualization.dataset;
 
 import java.util.Collection;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 
 /**
  * The base interface designed for receiving "interesting" events from datasets.

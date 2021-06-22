@@ -405,7 +405,7 @@ public final class SurfaceConfigurationTopComponent extends TopComponent impleme
     private void surfaceTunnelSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_surfaceTunnelSliderStateChanged
         float opacity = 1f - surfaceTunnelSlider.getValue() / 100f;
 
-        for (Tunnel tunnel : this.tunnelController.getActiveTunnels()) {
+        for (Tunnel tunnel : this.tunnelController.getActiveDataItems()) {
             RenderableTunnel rt = this.renderManager.getRenderableTunnel(tunnel);
             rt.setSurfaceOpacity(opacity);
         }
@@ -416,7 +416,7 @@ public final class SurfaceConfigurationTopComponent extends TopComponent impleme
     private void surfaceSelectionSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_surfaceSelectionSliderStateChanged
         float opacity = 1f - surfaceSelectionSlider.getValue() / 100f;
 
-        for (Structure struct : this.structureController.getActiveStructures()) {
+        for (Structure struct : this.structureController.getActiveDataItems()) {
             RenderableStructure rs = this.renderManager.getRenderableStructure(struct);
 
             for (RenderableStructureSelection sel : rs.getRenderableStructureSelections().values()) {

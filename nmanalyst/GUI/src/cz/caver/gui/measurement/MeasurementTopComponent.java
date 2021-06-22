@@ -34,7 +34,7 @@ import org.openide.windows.WindowManager;
 /**
  * 
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author Adam Jurčík <author06@nmanalyst.invalid>
  */
 @ConvertAsProperties(
@@ -94,7 +94,7 @@ public final class MeasurementTopComponent extends TopComponent implements Measu
     }
     
     public Atom validateAtom(String atomText) {
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
         if (structure == null) {
             return null;
         }

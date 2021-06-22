@@ -4,11 +4,11 @@ import com.caversoft.structure.chemistry.AmberAminoAcids;
 import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.data.molecule.AtomDataItem;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
 import cz.caver.visualization.data.molecule.StructureElementDataItem;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
+import cz.visitlab.visualization.DefaultColors;
 import javax.vecmath.Vector3f;
 
 /**

@@ -5,7 +5,7 @@ import com.caversoft.console.command.AbstractCommand;
 /**
  * Command waiting for yes or no enter
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class WaitCommand extends AbstractCommand {
 

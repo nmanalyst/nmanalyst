@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * Runs a command script.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class RunCommand extends AbstractCommand {
 

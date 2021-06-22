@@ -3,7 +3,7 @@ package cz.caver.visualization;
 import cz.caver.workspace.annotation.WorkspaceType;
 
 /**
- * The common super-interface for all enums that can identify data types for
+ * The common interface for all enums that can identify data types for
  * various visualizations.
  * <p>
  * These identifiers are used across the whole framework on several places

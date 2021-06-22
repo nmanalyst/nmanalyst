@@ -1,11 +1,11 @@
 package cz.caver.visualization.workspace.old;
 
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.visualization.newAPI.dataitem.Interval;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.annotation.WorkspaceType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.visualization.dataitem.Interval;
 
 /**
  * The storable counterpart of a {@link Interval<Integer>}. TODO consider making this class also a template.

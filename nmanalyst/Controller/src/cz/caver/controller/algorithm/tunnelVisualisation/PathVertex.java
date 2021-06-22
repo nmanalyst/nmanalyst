@@ -1,6 +1,6 @@
 package cz.caver.controller.algorithm.tunnelVisualisation;
 
-import com.caversoft.core.math.Interpolation;
+import cz.visitlab.core.math.Interpolation;
 import com.caversoft.core.math.geometry.utilities.VectorUtilities;
 import com.caversoft.structure.primary.Atom;
 import javax.vecmath.Matrix3f;

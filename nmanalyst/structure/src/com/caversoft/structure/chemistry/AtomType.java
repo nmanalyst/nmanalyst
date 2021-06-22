@@ -3,7 +3,7 @@ package com.caversoft.structure.chemistry;
 /**
  * Represents a signle element from periodic table of elements.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class AtomType extends ChemistryDataType implements Comparable<AtomType> {
 

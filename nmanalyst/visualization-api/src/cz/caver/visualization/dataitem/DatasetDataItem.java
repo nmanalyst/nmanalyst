@@ -1,6 +1,5 @@
 package cz.caver.visualization.dataitem;
 
-import com.caversoft.core.utilities.CodeUtils;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.properties.DatasetPropertyValues;
@@ -21,7 +20,8 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.HashSet;
 
 /**
@@ -77,7 +77,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      */
     public boolean deselectAllDataItemsRecursively() {
         // Suppresses the notifications on the dataset.
-        setNotify(false);
+        disableBroadcast();
 
         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
         for (T item : datasetAdapter.getDataItems()) {
@@ -90,7 +90,7 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
         }
 
         // Allows notifications on the dataset and fires dataset items modified event if needed.
-        setNotify(true);
+        restoreBroadcast();
         if (!modified.isEmpty()) {
             datasetAdapter.fireDatasetItemsVisibilityModifiedEvent(modified);
         }
@@ -168,15 +168,15 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      * <p>
      * When invoked the event will be forwarded up in the hierarchy.
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns
+     * The notification happens only if the {@link #canBroadcast()} returns
      * {@code true}) and the {@code items} was not empty. The method also fires
      * the {@code JFreeChart} "dataset changed event" to ensure that registered
      * plots will be repainted.
      */
     @Override
     public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items, boolean removed) {
-        CodeUtils.requireNonNull(items, "items");
-        if (getNotify() && !items.isEmpty()) {
+         Assert.nonNullArgument(items, "items");
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetModified(this, items, removed);
             });
@@ -189,15 +189,15 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      * <p>
      * When invoked the event will be forwarded up in the hierarchy.
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns
+     * The notification happens only if the {@link #canBroadcast()} returns
      * {@code true}) and the {@code items} was not empty. The method also fires
      * the {@code JFreeChart} "dataset changed event" to ensure that registered
      * plots will be repainted.
      */
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        CodeUtils.requireNonNull(items, "items");
-        if (getNotify() && !items.isEmpty()) {
+         Assert.nonNullArgument(items, "items");
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
             });
@@ -210,15 +210,15 @@ public class DatasetDataItem<T extends IDataItem_OLD> extends DefaultDataItem_OL
      * <p>
      * When invoked the event will be forwarded up in the hierarchy.
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns
+     * The notification happens only if the {@link #canBroadcast()} returns
      * {@code true}) and the {@code items} was not empty. The method also fires
      * the {@code JFreeChart} "dataset changed event" to ensure that registered
      * plots will be repainted.
      */
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        CodeUtils.requireNonNull(items, "items");
-        if (getNotify() && !items.isEmpty()) {
+         Assert.nonNullArgument(items, "items");
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
                 listener.onDatasetItemsSelectionModified(this, items);
             });

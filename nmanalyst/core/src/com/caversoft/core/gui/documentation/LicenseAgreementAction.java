@@ -12,7 +12,7 @@ import org.openide.util.NbBundle.Messages;
  * <p>
  * <b>Note:</b> Inactive in version 2.0.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 //@ActionID(category = "Help", id = "cz.caver.gui.help.LicenseAgreementAction")
 //@ActionRegistration(displayName = "#CTL_LicenseAgreementAction")

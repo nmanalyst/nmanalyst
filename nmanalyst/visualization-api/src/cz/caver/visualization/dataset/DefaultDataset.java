@@ -1,7 +1,6 @@
 package cz.caver.visualization.dataset;
 
-import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.core.events.NotificationBroadcasterAdapter;
+import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.properties.DatasetPropertyValues;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -41,8 +40,10 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-import cz.caver.visualization.newAPI.properties.values.PropertyValue;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
+import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.values.PropertyValue;
 
 /**
  * The default implementation of {@link IDataset} interface.
@@ -118,7 +119,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultDataset(Collection<T> data) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(data, "data");
+         Assert.nonNullArgument(data, "data");
         addDataItems(data);
         // Sorts the data if autosort is on.
         if (autosort) {
@@ -440,7 +441,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     private boolean modifyFlags(boolean visibility, boolean value, boolean sync, GenericProperty property, PropertyValue_OLD propertyValue) {
         // Suppresses the notifications on the dataset.
-        setNotify(false);
+        disableBroadcast();
 
         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
         for (IDataItem_OLD item : data) {
@@ -458,7 +459,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Allows notifications on the dataset and fires dataset items modified event if needed.
-        setNotify(true);
+        restoreBroadcast();
         if (!modified.isEmpty()) {
             fireDatasetItemsVisibilityModifiedEvent(modified);
         }
@@ -475,7 +476,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void sort(GenericProperty property) {
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNullArgument(property, "property");
 
         SortedSet<GenericProperty> set = new TreeSet();
         set.add(property);
@@ -490,7 +491,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     @Deprecated
     @Override
     public void sort(SortedSet<GenericProperty> properties) {
-        sortingProperties = CodeUtils.requireNonNull(properties, "properties");
+        sortingProperties =  Assert.nonNullArgument(properties, "properties");
 
         data.sort(new PropertyValueComparator(sortingProperties));
         repaintJFreeChart();
@@ -513,7 +514,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public Map<PropertyValue_OLD, HashSet<T>> getLookupTable(GenericProperty property) {
         Map<PropertyValue_OLD, HashSet<T>> table = new LinkedHashMap<>();
         data.forEach((item) -> {
-            CodeUtils.addToMapOfHashSets(table, item.getPropertyValue(property), item);
+            CollectionUtils.addToMapOfHashSets(table, item.getPropertyValue(property), item);
         });
         return table;
     }
@@ -569,7 +570,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public DatasetPropertyValues getDatasetPropertyValues(GenericProperty property) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNullArgument(property, "property");
         if (!datasetProperties.keySet().contains(property)) {
             throw new IllegalArgumentException("Not a single data item in the dataset posses the specified property (" + property.getName() + ").");
         }
@@ -592,8 +593,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public double getNormalizedPropertyValue(QuantitativeProperty_OLD<IDataItem_OLD> property, IDataItem_OLD item) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(property, "property");
-        CodeUtils.requireNonNull(item, "item");
+         Assert.nonNullArgument(property, "property");
+         Assert.nonNullArgument(item, "item");
 
         double value = item.getPropertyValue(property);
         Range propertyRange = getPropertyValuesRange(property, false);
@@ -740,7 +741,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void setRangeFilter(GenericProperty property, Range range) throws IllegalArgumentException {
         // Takes care of throwing exceptions.
         DatasetPropertyValues datasetPropertyValues = getDatasetPropertyValues(property);
-        CodeUtils.requireNonNull(range, "range");
+         Assert.nonNullArgument(range, "range");
 
         // Makes sure we can used this property as a filter.
         datasetPropertyValues.isFilter = true;
@@ -774,7 +775,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void setCategoricalFilter(CategoricalProperty_OLD<? extends IDataItem_OLD> property, String value, boolean valid) {
         // Takes care of throwing exceptions.
         DatasetPropertyValues datasetPropertyValues = getDatasetPropertyValues(property);
-        CodeUtils.nonEmptyString(value, "value");
+        Assert.nonEmpty(value, "value");
 
         // Makes sure we can used this property as a filter.
         datasetPropertyValues.isFilter = true;
@@ -827,7 +828,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     protected void updateVisibilityBasedOnFilters() {
         // Suppresses the notifications to avoid redrawing the chart multiple times.
-        setNotify(false);
+        disableBroadcast();
         ArrayList<IDataItem_OLD> modified = new ArrayList<>();
         for (T item : data) {
             boolean visible = true;
@@ -863,7 +864,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Allow notifications and manually fires the dataset items modified event.
-        setNotify(true);
+        restoreBroadcast();
 
         fireDatasetItemsVisibilityModifiedEvent(modified);
     }
@@ -874,16 +875,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}) and the {@code items} was not empty. The method also fires the
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
      * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
      */
     @Override
     public void fireDatasetModifiedEvent(Collection<? extends IDataItem_OLD> items, boolean removed) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNullArgument(items, "items");
 
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
             ).forEach((listener) -> {
                 listener.onDatasetModified(this, items, removed);
@@ -895,16 +896,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}) and the {@code items} was not empty. The method also fires the
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
      * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
      */
     @Override
     public void fireDatasetItemsVisibilityModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNullArgument(items, "items");
 
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
             ).forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
@@ -916,16 +917,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}) and the {@code items} was not empty. The method also fires the
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
      * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
      */
     @Override
     public void fireDatasetItemsSelectionModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(items, "items");
+         Assert.nonNullArgument(items, "items");
 
-        if (getNotify() && !items.isEmpty()) {
+        if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
             ).forEach((listener) -> {
                 listener.onDatasetItemsSelectionModified(this, items);
@@ -937,11 +938,11 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #getNotify()} returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} returns {@code true}).
      */
     @Override
     public void repaintJFreeChart() {
-        if (getNotify()) {
+        if (canBroadcast()) {
             jFreeChartListeners.forEach((listener) -> {
                 listener.datasetChanged(new DatasetChangeEvent(this, this));
             });
@@ -1058,8 +1059,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void synchronize(DefaultDataset<? extends IDataItem_OLD> dataset, GenericProperty property) throws IllegalArgumentException, IllegalStateException {
-        CodeUtils.requireNonNull(dataset, "dataset");
-        CodeUtils.requireNonNull(property, "property");
+         Assert.nonNullArgument(dataset, "dataset");
+         Assert.nonNullArgument(property, "property");
 
         Map<PropertyValue_OLD, Boolean> visibilityLookupTable = new HashMap<>();
         Map<PropertyValue_OLD, Boolean> selectionLookupTable = new HashMap<>();
@@ -1084,7 +1085,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Suppresses the notifications on the dataset.
-        setNotify(false);
+        disableBroadcast();
 
         // Runs the synchronization
         ArrayList<IDataItem_OLD> itemsVisibilityModified = new ArrayList<>();
@@ -1113,7 +1114,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         // Allows notifications on the dataset and fires dataset items modified event if needed.
-        setNotify(true);
+        restoreBroadcast();
         if (!itemsVisibilityModified.isEmpty()) {
             fireDatasetItemsVisibilityModifiedEvent(itemsVisibilityModified);
         }

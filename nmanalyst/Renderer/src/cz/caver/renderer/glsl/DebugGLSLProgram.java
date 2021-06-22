@@ -1,11 +1,11 @@
 package cz.caver.renderer.glsl;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.utilities.DebugUtils;
 import com.caversoft.log.Log;
 import com.jogamp.opengl.GL2GL3;
 import cz.caver.renderer.controller.ShaderDebuggerController;
 import cz.caver.renderer.effect.Effect;
+import cz.visitlab.core.assertion.Assert;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -27,7 +27,7 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
      * Log.
      */
     private static final Log log = new Log(DebugGLSLProgram.class);
-    
+
     protected static class DebugGLSLProgramImpl extends GLSLUsableProgram {
 
         /**
@@ -53,22 +53,22 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
         @Override
         public void addShader(GLSLShader shader) {
             super.addShader(shader);
-            
+
             switch (shader.getType()) {
                 case FRAGMENT:
                     fragmentShaders.add(shader);
                     break;
-                    
+
                 case VERTEX:
                     vertexShaders.add(shader);
                     break;
-                
+
                 case GEOMETRY:
                     geometryShaders.add(shader);
                     break;
             }
         }
-        
+
         public void setShaderSource(GLSLShader shader, String source) {
             modified.put(shader, source);
         }
@@ -107,7 +107,7 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
         }
 
     }
-    
+
     /**
      * Shader debugger controller.
      */
@@ -122,25 +122,24 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
     private boolean registered = false;
 
     /**
-     * Creates an instance of debuggable GLSL program. The name for the program
-     * is generated from the current call stack.
-     * 
+     * Creates an instance of debuggable GLSL program. The name for the program is generated from the current call
+     * stack.
+     *
      * @param gl modern GL >= 3.0
      */
     public DebugGLSLProgram(GL2GL3 gl) {
         this(gl, "Default");
     }
-    
+
     /**
-     * Creates an instance of debuggable GLSL program. The name for the program
-     * is provided explicitly.
-     * 
+     * Creates an instance of debuggable GLSL program. The name for the program is provided explicitly.
+     *
      * @param gl modern GL >= 3.0
      */
     public DebugGLSLProgram(GL2GL3 gl, String name) {
         super(new DebugGLSLProgramImpl(
-                CodeUtils.requireNonNull(gl, "gl"),
-                getUniqueName(getCreatorClassName() + "." + CodeUtils.nonEmptyString(name, "name"))));
+                Assert.nonNullArgument(gl, "gl"),
+                getUniqueName(getCreatorClassName() + "." + Assert.nonEmpty(name, "name"))));
     }
 
     private static String getCreatorClassName() {
@@ -148,13 +147,13 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
             DebugGLSLProgram.class.getPackage().getName(),
             Effect.class.getPackage().getName()
         };
-        
+
         return Arrays.stream(DebugUtils.getCallers())
                 .filter(c -> !StringUtils.startsWithAny(c.getClassName(), excludedPackages))
                 .findFirst().get()
                 .getClassName();
     }
-    
+
     private static String getUniqueName(String name) {
         Integer lastIndex = usedNames.get(name);
         if (lastIndex != null) {
@@ -166,7 +165,7 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
             return name;
         }
     }
-    
+
     public String getName() {
         return impl.name;
     }
@@ -194,7 +193,7 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
     public int getGeometryShaderCount() {
         return impl.geometryShaders.size();
     }
-    
+
     public Set<GLSLShader> getVertexShaders() {
         return impl.vertexShaders;
     }
@@ -206,7 +205,7 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
     public void setShaderSource(GLSLShader shader, String source) {
         impl.setShaderSource(shader, source);
     }
-    
+
     public String getLog() {
         return impl.log;
     }
@@ -221,14 +220,14 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
             registered = true;
             sdc.addProgram(this);
         }
-        
+
         boolean modified = !impl.modified.isEmpty();
         boolean success = impl.use();
-        
+
         if (modified) {
             sdc.fireProgramChanged(this);
         }
-        
+
         return success;
     }
 
@@ -236,5 +235,5 @@ public class DebugGLSLProgram extends GLSLProgramAdapter<DebugGLSLProgram.DebugG
     public String toString() {
         return impl.name;
     }
-    
+
 }

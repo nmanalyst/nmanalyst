@@ -24,29 +24,9 @@ import javax.vecmath.Vector3f;
  */
 public class VecmathUtils {
 
-    /**
-     * Computes dot product of tuples {@code a} and {@code b}.
-     * 
-     * @param a a
-     * @param b b
-     * 
-     * @return dot product of {@code a} and {@code b}
-     */
-    public static float dot(Tuple3f a, Tuple3f b) {
-        return a.x * b.x + a.y * b.y + a.z * b.z;
-    }
+   
     
-    /**
-     * Computes dot product of tuples {@code a} and {@code b}.
-     * 
-     * @param a a
-     * @param b b
-     * 
-     * @return dot product of {@code a} and {@code b}
-     */
-    public static float dot(Tuple4f a, Tuple4f b) {
-        return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
-    }
+    
 
     public static void round(Tuple3f v) {
         v.set(Math.round(v.x), Math.round(v.y), Math.round(v.z));

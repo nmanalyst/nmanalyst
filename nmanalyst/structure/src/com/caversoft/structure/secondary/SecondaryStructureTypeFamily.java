@@ -6,7 +6,7 @@ import cz.caver.workspace.annotation.WorkspaceType;
 /**
  * Enumeration of the basic secondary structure types. <<enumeration>>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id: SecondaryStructureTypeFamily.java 1749 2014-08-12 13:39:10Z xjurc $
  */
 

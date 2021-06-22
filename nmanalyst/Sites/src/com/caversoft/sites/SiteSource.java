@@ -6,7 +6,7 @@ import cz.caver.workspace.annotation.WorkspaceType;
 /**
  * Origin of structure's site's of interest data.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 @WorkspaceType(uuid = "6d0322b0-96b1-44c0-a371-4a46bae1c93f")

@@ -303,11 +303,11 @@ public final class Caver2TopComponent extends TopComponent {
 
         StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
 
-        if (structureController.getActiveStructures().isEmpty()) {
+        if (structureController.getActiveDataItems().isEmpty()) {
             return;
         }
 
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
         
         List<Residue> removedResidues = new ArrayList<>();
         removedResidues.addAll(StructureHelper.removeWaterResidues(structure));
@@ -420,7 +420,7 @@ public final class Caver2TopComponent extends TopComponent {
 
     private void structureCenterButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_structureCenterButtonActionPerformed
         StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
-        Structure structure = structureController.getFirstActiveStructure();
+        Structure structure = structureController.getFirstActiveDataItem();
         
         if(structure == null)
             return;

@@ -2,7 +2,7 @@ package cz.caver.visualization.tunnel.molecollar.gui;
 
 import com.caversoft.color.Color;
 import cz.caver.visualization.gui.AbstractVisPlot;
-import cz.caver.visualization.newAPI.properties.PropertyID;
+import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.shapes.AbstractDataItemShape;

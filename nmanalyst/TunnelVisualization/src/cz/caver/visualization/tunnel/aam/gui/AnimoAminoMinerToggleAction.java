@@ -1,6 +1,6 @@
 package cz.caver.visualization.tunnel.aam.gui;
 
-import cz.caver.gui.undertesting.AbstractToggleAction;
+import cz.visitlab.gui.AbstractToggleAction;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;

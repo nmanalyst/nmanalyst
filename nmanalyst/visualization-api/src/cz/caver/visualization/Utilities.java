@@ -1,6 +1,6 @@
 package cz.caver.visualization;
 
-import com.caversoft.core.utilities.CodeUtils;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.geom.Rectangle2D;
@@ -75,8 +75,8 @@ public class Utilities {
      * BOTTOM, LEFT, or RIGHT
      */
     public static Rectangle2D addSpace(Rectangle2D rect, double space, RectangleEdge edge) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(rect, "rect");
-        CodeUtils.requireNonNull(edge, "edge");
+         Assert.nonNullArgument(rect, "rect");
+         Assert.nonNullArgument(edge, "edge");
 
         if (edge == RectangleEdge.TOP) {
             rect.setRect(rect.getX(), rect.getY() - space, rect.getWidth(), rect.getHeight() + space);

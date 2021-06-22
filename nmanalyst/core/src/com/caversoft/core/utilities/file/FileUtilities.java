@@ -1,5 +1,6 @@
 package com.caversoft.core.utilities.file;
 
+import cz.visitlab.core.util.FileUtils;
 import java.awt.Component;
 import java.io.BufferedReader;
 import java.io.File;
@@ -84,7 +85,7 @@ public final class FileUtilities {
      * @return name of file without extension
      */
     public static String getFileNameZip(String fileName) {
-        String ext = getFileExtension(fileName);
+        String ext = FileUtils.getFileExtension(fileName);
         if ("gz".equals(ext) || "zip".equals(ext)) {
             // remove gz or zip extension if present
             fileName = getFileName(fileName);
@@ -92,24 +93,7 @@ public final class FileUtilities {
         return getFileName(fileName);
     }
 
-    /**
-     * Returns extension from given file name.
-     *
-     * @param fileName Name of file
-     * @return extension of file
-     */
-    public static String getFileExtension(String filename) {
-        return getFileExtension(filename, null);
-    }
-
-    public static String getFileExtension(String filename, String defaultExtension) {
-        String ext = defaultExtension;
-        int i = filename.lastIndexOf('.');
-        if (i > 0 && i < filename.length() - 1) {
-            ext = filename.substring(i + 1).toLowerCase();
-        }
-        return ext;
-    }
+    
 
     /**
      * If a file with provided path exists, prompt user for file rewriting.

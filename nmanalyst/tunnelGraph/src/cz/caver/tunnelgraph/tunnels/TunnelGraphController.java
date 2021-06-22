@@ -1,14 +1,10 @@
 package cz.caver.tunnelgraph.tunnels;
 
-import com.caversoft.color.Color;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
-import com.caversoft.tunnel.color.TunnelColorController;
-import com.caversoft.tunnel.color.TunnelColorProfile;
-import com.caversoft.tunnel.color.TunnelColoringGroup;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.controller.TunnelController;

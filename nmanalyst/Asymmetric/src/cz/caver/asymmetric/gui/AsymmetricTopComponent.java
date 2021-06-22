@@ -14,7 +14,6 @@ import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import cz.caver.asymmetric.crosssection.Volume;
 import cz.caver.asymmetric.macrogrid.MacroGrid;
 import cz.caver.asymmetric.macrogrid.MacroGridController;
 import cz.caver.asymmetric.macrogrid.MacroGridEvent;
@@ -24,6 +23,7 @@ import cz.caver.asymmetric.search.LiningResidues;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.renderer.RenderingRefresher;
+import cz.visitlab.asymmetric.crosssection.Volume;
 import java.awt.Dimension;
 import java.io.BufferedReader;
 import java.io.File;
@@ -67,7 +67,7 @@ import org.openide.windows.TopComponent;
 })
 /**
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public final class AsymmetricTopComponent extends TopComponent implements TunnelListener, MacroGridEventListener {
 
@@ -691,7 +691,7 @@ public final class AsymmetricTopComponent extends TopComponent implements Tunnel
             FileNameExtensionFilter txtFilter = new FileNameExtensionFilter("TXT - text files (*.txt)", "txt");
             chooser.addChoosableFileFilter(txtFilter);
 
-            Structure structure = structureController.getActiveStructures().iterator().next();
+            Structure structure = structureController.getActiveDataItems().iterator().next();
 
             if (chooser.showDialog(null, "Select Residues") == JFileChooser.APPROVE_OPTION) {
                 File file = chooser.getSelectedFile();
@@ -857,7 +857,7 @@ public final class AsymmetricTopComponent extends TopComponent implements Tunnel
                     foundTotalCount += foundCount;
                     additionalTotalCount += additionalCount;
                 }
-                //writer.write("Total: " + tunnelController.getActiveTunnels().size() + " notfound: " + notFoundTotalCount + " found: " + foundTotalCount + ", additional: " + additionalTotalCount + "\n");
+                //writer.write("Total: " + tunnelController.getActiveDataItems().size() + " notfound: " + notFoundTotalCount + " found: " + foundTotalCount + ", additional: " + additionalTotalCount + "\n");
                 writer.write(s.getName() + " & " + tunnels.size() + " & " + notFoundTotalCount + " & " + foundTotalCount + " & " + additionalTotalCount + " \\\\\n");
 
                 writer.flush();
@@ -893,7 +893,7 @@ public final class AsymmetricTopComponent extends TopComponent implements Tunnel
         //            Exceptions.printStackTrace(ex);
         //        }
 
-        for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+        for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
             GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
 
             LiningResidues liningResidues = new LiningResidues();
@@ -1031,7 +1031,7 @@ public final class AsymmetricTopComponent extends TopComponent implements Tunnel
 
     private void exportButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_exportButtonActionPerformed
 
-        if (tunnelController.getActiveTunnelCount() != 1) {
+        if (tunnelController.getActiveDataItemsCount() != 1) {
             JOptionPane.showMessageDialog(null, "Select one tunnel only!", "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
@@ -1045,7 +1045,7 @@ public final class AsymmetricTopComponent extends TopComponent implements Tunnel
         if ((chooser.showDialog(null, "Select Folder") != JFileChooser.CANCEL_OPTION)) {
             // check if the file already exists
             final File exportFile = chooser.getSelectedFile();
-            final Tunnel tunnel = tunnelController.getActiveTunnels().iterator().next();
+            final Tunnel tunnel = tunnelController.getActiveDataItems().iterator().next();
             if (tunnel != null) {
                 RequestProcessor.Task task;
                 // init progress bar
@@ -1185,7 +1185,7 @@ public final class AsymmetricTopComponent extends TopComponent implements Tunnel
         // set active tunnels
         activeTunnels.clear();
         activeStructure = null;
-        for (Tunnel tunnel : tunnelController.getActiveTunnels()) {
+        for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
             if (activeStructure == null) {
                 // set active structure
                 activeStructure = tunnel.getStructure();

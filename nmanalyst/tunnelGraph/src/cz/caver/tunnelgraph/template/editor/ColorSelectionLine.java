@@ -1,7 +1,7 @@
 package cz.caver.tunnelgraph.template.editor;
 
 import com.caversoft.color.Color;
-import com.caversoft.color.gui.ColorChooser;
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;

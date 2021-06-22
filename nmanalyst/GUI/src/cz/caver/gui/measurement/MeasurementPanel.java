@@ -1,7 +1,7 @@
 package cz.caver.gui.measurement;
 
 import com.caversoft.color.Color;
-import com.caversoft.color.gui.ColorChooser;
+import cz.visitlab.color.gui.ColorChooser;
 import com.caversoft.color.gui.ColorableComponent;
 import com.caversoft.core.gui.util.Selectable;
 import com.caversoft.structure.Structure;

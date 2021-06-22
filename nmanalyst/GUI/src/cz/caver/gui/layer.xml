@@ -26,7 +26,7 @@
     <folder name="Menu">
         <file name="3DM_hidden"/>
         <file name="BuildProject_hidden"/>
-        <file name="Development_hidden"/>
+        <file name="Development"/>
         <folder name="File">
             <attr name="position" intvalue="100"/>
             <file name="Separator2.instance_hidden"/>

@@ -17,7 +17,7 @@ import java.util.Map;
  * Base class which implements {@link Colorable} as a support for the
  * {@link com.caversoft.structure.Structure} class.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public abstract class ColorableStructure implements Colorable {
 

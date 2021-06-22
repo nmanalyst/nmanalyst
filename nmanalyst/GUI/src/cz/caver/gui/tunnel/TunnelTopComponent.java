@@ -43,8 +43,8 @@ import cz.caver.gui.controls.ComputationIncludedItemsPanel;
 import cz.caver.gui.functions.Functions;
 import cz.caver.gui.selection.SelectionToActiveSiteDialog;
 import cz.caver.gui.site.ConvertSiteDialog;
-import cz.caver.gui.structure.StructurePanel;
-import cz.caver.gui.structure.StructureTopComponent;
+import cz.visitlab.gui.molecule.structure.StructurePanel;
+import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.StructureRenderingType;
@@ -302,10 +302,10 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
      * @return
      */
     private Structure getSelectedStructure() {
-        if (structureController.getActiveStructureCount() != 1) {
+        if (structureController.getActiveDataItemsCount() != 1) {
             return null;
         }
-        return structureController.getFirstActiveStructure();
+        return structureController.getFirstActiveDataItem();
     }
 
     /**
@@ -1050,7 +1050,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
         }
 
         // disable structure removal when a computation is being performed.
-        StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
         if (stp != null) {
             stp.getStructurePanel(structure).setCloseEnabled(false);
         }
@@ -1097,7 +1097,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
 
     @Override
     public void tunnelResultAdded(TunnelEvent e) {
-        if (!structureController.getActiveStructures().isEmpty()) {
+        if (!structureController.getActiveDataItems().isEmpty()) {
             setGUIEnabled(true);
         }
         repaint();
@@ -2024,12 +2024,12 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
     }//GEN-LAST:event_createFromSelectionButtonActionPerformed
 
     private void loadConfigurationFromTunnelResultButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_loadConfigurationFromTunnelResultButtonActionPerformed
-        StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
         if (tc == null) {
             return;
         }
 
-        List<StructurePanel> panels = tc.getStructurePanels();
+        Collection<StructurePanel> panels = tc.getStructurePanels();
         List<TunnelResult> availableResults = new ArrayList<>();
 
         for (StructurePanel panel : panels) {
@@ -2359,7 +2359,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
     @Override
     public void currentSiteChanged(Site site) {
         // ignore site change events when closed
-        if (!isOpened() || structureController.getActiveStructureCount() != 1) {
+        if (!isOpened() || structureController.getActiveDataItemsCount() != 1) {
             return;
         }
         
@@ -2461,7 +2461,7 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
     }
 
     private void caverParamsPropertyChanged(PropertyChangeEvent evt) {
-        if (!isOpened() || structureController.getActiveStructureCount() != 1) {
+        if (!isOpened() || structureController.getActiveDataItemsCount() != 1) {
             return;
         }
         

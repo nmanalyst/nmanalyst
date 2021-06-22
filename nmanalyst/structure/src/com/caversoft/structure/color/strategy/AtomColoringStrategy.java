@@ -9,7 +9,7 @@ import com.caversoft.structure.primary.Atom;
 /**
  * Strategy for coloring atoms.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public interface AtomColoringStrategy extends ElementColoringStrategy<Atom, Structure> {

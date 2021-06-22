@@ -1,7 +1,5 @@
 package cz.caver.visualization.shapes;
 
-import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import cz.caver.visualization.shapes.selection.LineSelectionShape;
@@ -12,6 +10,8 @@ import java.awt.geom.Rectangle2D;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.visualization.DefaultColors;
 
 /**
  * The polygonal chain shape consisting of set of line segments.
@@ -36,8 +36,8 @@ public class PolygonalChainShape extends AbstractDataItemShape {
      * @throws IllegalArgumentException if {@code segments} is {@code null}
      */
     public PolygonalChainShape(IDataItem_OLD dataItem, LinkedHashMap<Line2D, Color> segments, boolean displayToolTip) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(dataItem, "dataItem"), new Rectangle2D.Double(), displayToolTip);
-        this.segments = CodeUtils.requireNonNull(segments, "segments");
+        super( Assert.nonNullArgument(dataItem, "dataItem"), new Rectangle2D.Double(), displayToolTip);
+        this.segments =  Assert.nonNullArgument(segments, "segments");
 
         Rectangle2D rect = new Rectangle2D.Double();
         for (Line2D segment : segments.keySet()) {
@@ -83,7 +83,7 @@ public class PolygonalChainShape extends AbstractDataItemShape {
      */
     @Override
     public void drawImpl(Graphics2D g2d) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(g2d, "g2d");
+         Assert.nonNullArgument(g2d, "g2d");
         this.drawImpl(null, g2d);
     }
 
@@ -103,7 +103,7 @@ public class PolygonalChainShape extends AbstractDataItemShape {
      */
     @Override
     public boolean intersects(AbstractSelectionShape selectionShape) {
-        CodeUtils.requireNonNull(selectionShape, "selectionShape");
+         Assert.nonNullArgument(selectionShape, "selectionShape");
 
         if (selectionShape instanceof RectangularSelectionShape) {
             Rectangle2D selectionRectangle = (Rectangle2D) selectionShape.getTransformedShape(inverseTransformation);

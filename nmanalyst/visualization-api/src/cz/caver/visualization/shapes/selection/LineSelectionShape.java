@@ -1,7 +1,6 @@
 package cz.caver.visualization.shapes.selection;
 
-import com.caversoft.core.utilities.CodeUtils;
-import java.awt.Shape;
+import cz.visitlab.core.assertion.Assert;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Line2D;
 import java.awt.geom.Point2D;
@@ -23,7 +22,7 @@ public class LineSelectionShape extends AbstractSelectionShape<Line2D> {
      * @throws IllegalArgumentException if {@code endPoint} is {@code null}
      */
     public LineSelectionShape(Point2D startPoint, Point2D endPoint) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(startPoint, "startPoint"), CodeUtils.requireNonNull(endPoint, "endPoint"));
+        super( Assert.nonNullArgument(startPoint, "startPoint"),  Assert.nonNullArgument(endPoint, "endPoint"));
     }
 
     /**

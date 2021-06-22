@@ -14,6 +14,7 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import com.jogamp.opengl.GL2GL3;
+import cz.visitlab.core.math.MathUtils;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 
@@ -151,7 +152,7 @@ public class CartoonBatch extends AbstractBatch {
                     // if v1 and v2 are nearly parallel (below 90 degrees)
                     // it is ok. If they are nearly oposing (over 90 degrees)
                     // it is not ok and segment have to be modified.
-                    if (phi > Math.PI / 2.0) {
+                    if (phi > MathUtils.HALF_PI) {
                         alphaCPositions[seq[1]] = average(alphaCPositions[seq[1]], alphaCPositions[seq[2]]);
                         alphaCPositions[seq[2]] = null;
                     }
@@ -227,8 +228,8 @@ public class CartoonBatch extends AbstractBatch {
              }
              double phi1 = Math.acos(yDirections[i].dot(yDirections[prev]));
              double phi2 = Math.acos(yDirections[i].dot(yDirections[next]));
-             if ((phi1 > Math.PI / 2.0)
-             && (phi2 > Math.PI / 2.0)) {
+             if ((phi1 > MathUtils.HALF_PI)
+             && (phi2 > MathUtils.HALF_PI)) {
              yDirections[i].negate();
              }
              }*/

@@ -9,7 +9,7 @@ import com.caversoft.structure.primary.Atom;
 /**
  * Strategy for coloring atoms by custom colors.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class AtomCustomColoringStrategy extends AbstractAtomColoringStrategy {
 

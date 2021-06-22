@@ -1,10 +1,11 @@
 package cz.caver.asymmetric.crosssection;
 
-import com.caversoft.core.vecmath.Intersection;
-import com.caversoft.core.vecmath.Plane3f;
 import com.caversoft.core.vecmath.Segment3f;
 import com.caversoft.core.vecmath.Segment3i;
 import cz.caver.asymmetric.tools.Tools;
+import cz.visitlab.asymmetric.crosssection.Volume;
+import cz.visitlab.core.math.geometry.Intersection;
+import cz.visitlab.core.math.geometry.Plane3f;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -76,7 +77,7 @@ public class CrossSection {
         // transform AABB & the plane to low boolean grid space
         this.center.sub(min);
         this.center.scale(scale);
-        this.plane.setPoint(this.center);
+        this.plane.set(this.center);
         max.sub(min);
         max.scale(scale);
         min.set(0f, 0f, 0f);

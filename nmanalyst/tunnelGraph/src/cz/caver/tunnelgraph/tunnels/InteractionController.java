@@ -103,7 +103,7 @@ public class InteractionController implements StructureListener {
             return;
         }
 
-        Set<Structure> molecules = structureController.getActiveStructures();
+        Set<Structure> molecules = structureController.getActiveDataItems();
         if (molecules.size() != 1) {
             log.debug("Point selected in 2D but no active molecule or selected more than one molecule.");
             return;
@@ -160,7 +160,7 @@ public class InteractionController implements StructureListener {
             return;
         }
 
-        Set<Structure> molecules = structureController.getActiveStructures();
+        Set<Structure> molecules = structureController.getActiveDataItems();
         if (molecules.size() != 1) {
             log.debug("Point in 3D selected but no active molecule or selected more than one molecule.");
             return;

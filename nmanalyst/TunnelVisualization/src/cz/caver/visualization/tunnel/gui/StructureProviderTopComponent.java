@@ -1,12 +1,10 @@
 package cz.caver.visualization.tunnel.gui;
 
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
-import cz.caver.gui.undertesting.AbstractTopComponent;
-import cz.caver.visualization.dataset.DefaultDataset;
+import cz.visitlab.gui.AbstractTopComponent;
 import javax.swing.DefaultComboBoxModel;
 import org.openide.util.Lookup;
 import cz.caver.workspace.WorkspaceController;
@@ -16,6 +14,7 @@ import javax.swing.event.ListDataListener;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
 
 /**
  * The abstract base top component defining the shared functionality for top components that can select an active
@@ -54,8 +53,8 @@ public abstract class StructureProviderTopComponent<T extends StructureProviderC
      */
     public StructureProviderTopComponent(Class<? extends T> controllerClass, String name, String toolTipText) {
         super(
-                CodeUtils.requireNonNull(controllerClass, "controllerClass"),
-                CodeUtils.nonEmptyString(name, "name"),
+                 Assert.nonNullArgument(controllerClass, "controllerClass"),
+                Assert.nonEmpty(name, "name"),
                 toolTipText, true
         );
 

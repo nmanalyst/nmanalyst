@@ -11,7 +11,7 @@ import com.caversoft.structure.primary.Atom;
 /**
  * Strategy for coloring residues by their type.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public final class ResidueColoringStrategy extends AbstractAtomColoringStrategy {
 

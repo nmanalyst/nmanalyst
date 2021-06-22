@@ -1,9 +1,9 @@
 package cz.caver.visualization.properties.basic;
 
 import com.caversoft.color.Color;
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.dataitem.interfaces.IResidueDataItem;
 import cz.caver.visualization.properties.CategoricalProperty_OLD;
+import cz.visitlab.visualization.DefaultColors;
 
 /**
  * The definition of a donor and acceptor property for any

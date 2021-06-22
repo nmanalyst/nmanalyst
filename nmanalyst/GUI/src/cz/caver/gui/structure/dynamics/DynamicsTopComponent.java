@@ -8,7 +8,7 @@ import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.structure.dynamics.DynamicsListener;
 import com.caversoft.structure.tertiary.BufferedAtomPositions;
-import cz.caver.gui.undertesting.AbstractTopComponent;
+import cz.visitlab.gui.AbstractTopComponent;
 import java.util.List;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -74,8 +74,8 @@ public final class DynamicsTopComponent extends AbstractTopComponent<DynamicsCon
         structureController = Lookup.getDefault().lookup(StructureController.class);
         init();
 
-        if (structureController.getActiveStructures().size() == 1) {
-            setStructure(structureController.getFirstActiveStructure());
+        if (structureController.getActiveDataItems().size() == 1) {
+            setStructure(structureController.getFirstActiveDataItem());
         } else {
             this.structure = null;
         }
@@ -164,8 +164,8 @@ public final class DynamicsTopComponent extends AbstractTopComponent<DynamicsCon
         if (controller.isRunning()) {
             controller.pause();
         }
-        if (structureController.getActiveStructures().size() == 1) {
-            setStructure(structureController.getFirstActiveStructure());
+        if (structureController.getActiveDataItems().size() == 1) {
+            setStructure(structureController.getFirstActiveDataItem());
         } else {
             structure = null;
         }

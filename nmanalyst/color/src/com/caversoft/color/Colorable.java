@@ -5,7 +5,7 @@ import java.util.Map;
 /**
  * Colorable entity.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public interface Colorable {
 

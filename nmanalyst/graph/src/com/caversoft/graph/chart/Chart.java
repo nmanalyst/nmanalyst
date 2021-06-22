@@ -11,7 +11,7 @@ import org.jfree.chart.title.TextTitle;
 /**
  * Modified JFreeChart class to be able to hide title and legend.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class Chart extends JFreeChart {

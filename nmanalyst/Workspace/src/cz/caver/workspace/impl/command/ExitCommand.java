@@ -8,7 +8,7 @@ import org.openide.util.Lookup;
 /**
  * Terminates the application.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Jan Byška <author01@nmanalyst.invalid>
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
  */

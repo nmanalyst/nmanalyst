@@ -12,7 +12,7 @@ import javax.vecmath.Vector4f;
 
 /**
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class SnapshotTotalDistanceCalculator implements TunnelValueCalculator {

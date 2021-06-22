@@ -19,7 +19,7 @@ import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
 import cz.caver.gui.tunnel.TunnelTopComponent;
 import cz.caver.gui.functions.Functions;
 import cz.caver.gui.search.RemoveHelper;
-import cz.caver.gui.utilities.GUIUtils;
+import cz.visitlab.gui.utilities.GUIUtils;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.renderer.RenderManager;

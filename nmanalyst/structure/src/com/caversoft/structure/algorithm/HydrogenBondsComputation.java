@@ -11,7 +11,7 @@ import javax.vecmath.Vector3f;
  * Algorithm for detection of hydrogen bonds.
  *
  * @author Matej Ruzon <author26@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class HydrogenBondsComputation {

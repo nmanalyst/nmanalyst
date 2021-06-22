@@ -1,8 +1,8 @@
 package cz.caver.renderer.util;
 
-import com.caversoft.core.vecmath.Plane3f;
 import com.caversoft.core.vecmath.Segment3f;
 import cz.caver.renderer.util.Polygon.Vertex;
+import cz.visitlab.core.math.geometry.Plane3f;
 import javax.vecmath.Point2f;
 import javax.vecmath.Point3f;
 import org.apache.commons.lang3.mutable.MutableFloat;

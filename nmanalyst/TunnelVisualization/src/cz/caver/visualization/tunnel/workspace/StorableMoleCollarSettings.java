@@ -1,7 +1,7 @@
 package cz.caver.visualization.tunnel.workspace;
 
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarController;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarDataset;
 import cz.caver.visualization.tunnel.molecollar.gui.MoleCollarTopComponent;

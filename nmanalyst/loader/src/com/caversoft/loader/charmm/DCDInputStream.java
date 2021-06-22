@@ -20,7 +20,7 @@ import javax.vecmath.Vector3f;
  * https://github.com/thatchristoph/vmd-cvs-github/blob/master/plugins/molfile_plugin/doc/dcdplugin.html
  * 
  * @author Lukas
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
 public class DCDInputStream implements AtomPositionsInput, AutoCloseable {

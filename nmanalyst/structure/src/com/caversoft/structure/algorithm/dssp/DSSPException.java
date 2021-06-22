@@ -6,7 +6,7 @@ import com.caversoft.structure.Structure;
  * Thrown when DSSP algorithm for secondary structure detection fails for some
  * reason.
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class DSSPException extends Exception {

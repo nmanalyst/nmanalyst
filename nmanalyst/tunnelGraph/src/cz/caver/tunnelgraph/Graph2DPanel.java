@@ -349,7 +349,7 @@ public class Graph2DPanel extends javax.swing.JPanel implements StructureListene
         }
         if (dynamicAdapter == null && calc instanceof Calculator2DSnapshot
                 && settings2DPanel.isCurrentSnapshotSelected()) { //NOTE: Skipped
-            Structure selected = structureController.getFirstActiveStructure();
+            Structure selected = structureController.getFirstActiveDataItem();
             if (settings2DPanel.isCurrentSnapshotSelected()
                     && graphController.getCurrentStruture().getSnapshotCount() > 0) {
                 structureController.addStructureListener(this);
@@ -407,7 +407,7 @@ public class Graph2DPanel extends javax.swing.JPanel implements StructureListene
     private void currentSnapshotCheckBoxChanged() {
         if (settings2DPanel.isCurrentSnapshotSelected()) {
             structureController.addStructureListener(this);
-            Structure selected = structureController.getFirstActiveStructure();
+            Structure selected = structureController.getFirstActiveDataItem();
             if (selected != null && graphController.getCurrentStruture().equals(selected)) {
                 dynamicAdapter = DynamicAdapterImpl.get(selected);
                 dynamicAdapter.addListener(this);

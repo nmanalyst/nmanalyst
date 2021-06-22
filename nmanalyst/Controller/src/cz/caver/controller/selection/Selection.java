@@ -11,7 +11,7 @@ import java.util.Collection;
 /**
  * Selection. Contains and manages selected structure elements. <<interface>>
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public interface Selection {
 

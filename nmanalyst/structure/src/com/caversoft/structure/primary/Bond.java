@@ -5,8 +5,8 @@ package com.caversoft.structure.primary;
  * <p>
  * TODO make immutable
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
- * @author Barbora Kozlíková <author25@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
  */
 public class Bond {
 

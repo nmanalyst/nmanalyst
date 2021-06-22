@@ -5,7 +5,6 @@ import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.caverapi.caver3.api.parsers.StatisticsParser;
-import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.statistics.StatisticsCalculator;
 import com.caversoft.statistics.gui.StatisticsHelper;
 import com.caversoft.structure.Structure;
@@ -16,7 +15,7 @@ import com.caversoft.tunnel.model.StorableTunnel;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import cz.caver.core.controller.ListenableRunnable;
+import cz.visitlab.core.controller.progress.ListenableRunnable;
 import cz.caver.visualization.tunnel.gui.StructureTunnelProviderController;
 import cz.caver.visualization.tunnel.TunnelDataType;
 import cz.caver.visualization.tunnel.aam.data.AnimoAminoMinerDataItem;
@@ -39,6 +38,8 @@ import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.collections.CollectionUtils;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -116,7 +117,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnels} is {@code null}
      */
     public Promise<Void> compareAsync(Set<Tunnel> tunnels) {
-        CodeUtils.checkNullOrEmpty(tunnels, "tunnels");
+        Assert.nonEmpty(tunnels, "tunnels");
 
         Structure s = tunnels.stream()
                 .findAny().get()
@@ -165,7 +166,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnel} is {@code null}
      */
     public Promise<Void> computeAsync(Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(tunnel, "tunnel");
+         Assert.nonNullArgument(tunnel, "tunnel");
 
         ListenableRunnable runnable = new ListenableRunnable(tunnel.getStructure().getKeyframeCount()) {
             @Override
@@ -198,7 +199,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
      * @throws IllegalArgumentException if {@code tunnel} is {@code null}
      */
     public void computeSync(Tunnel tunnel) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(tunnel, "tunnel");
+         Assert.nonNullArgument(tunnel, "tunnel");
 
         List<AnimoAminoMinerDataItem> dataItems;
         try {
@@ -329,7 +330,7 @@ public class AnimoAminoMinerController extends StructureTunnelProviderController
                     if (!residuesLookupTable.containsKey(residue)) {
                         residuesLookupTable.put(residue, new TunnelLiningResidueDataItem(residue, tunnel));
                     }
-                    CodeUtils.addToMapOfArrayLists(liningResidues, residuesLookupTable.get(residue), sphereIndex);
+                    CollectionUtils.addToMapOfArrayLists(liningResidues, residuesLookupTable.get(residue), sphereIndex);
                 }
             }
 

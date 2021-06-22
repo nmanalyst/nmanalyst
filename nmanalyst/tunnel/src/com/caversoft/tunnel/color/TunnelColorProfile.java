@@ -14,7 +14,7 @@ import javax.vecmath.Vector4f;
 /**
  * This class is a facade for tunnel color profiles.
  * 
- * @author Jan Byška <author01@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class TunnelColorProfile extends ColorProfile {

@@ -2,7 +2,7 @@ package cz.caver.visualization.tunnel.workspace;
 
 import com.caversoft.tunnel.model.StorableTunnel;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 import cz.caver.visualization.tunnel.aam.AnimoAminoMinerController;
 import cz.caver.visualization.tunnel.aam.gui.AnimoAminoMinerPlot;
 import cz.caver.visualization.tunnel.aam.gui.AnimoAminoMinerTopComponent;

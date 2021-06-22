@@ -18,8 +18,8 @@ import org.openide.util.Lookup;
 
 /**
  *
- * @author Jan Byška <author01@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public final class StructureColoringPanel extends DefaultColoringPanel implements
         StructureActivityListener, StructureModificationListener, WorkspaceStateListener {
@@ -58,8 +58,8 @@ public final class StructureColoringPanel extends DefaultColoringPanel implement
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
-        if (structureController.getActiveStructureCount() == 1) {
-            colorablesModel.setSelectedItem(structureController.getFirstActiveStructure());
+        if (structureController.getActiveDataItemsCount() == 1) {
+            colorablesModel.setSelectedItem(structureController.getFirstActiveDataItem());
         }
     }
 
@@ -93,7 +93,7 @@ public final class StructureColoringPanel extends DefaultColoringPanel implement
     @Override
     protected void applyCurrentSettingsToAll(boolean activeOnly) {
         if (activeOnly) {
-            for (Structure structure : structureController.getActiveStructures()) {
+            for (Structure structure : structureController.getActiveDataItems()) {
                 colorController.applyCurrentSettingsToColorable(structure);
             }
         } else {

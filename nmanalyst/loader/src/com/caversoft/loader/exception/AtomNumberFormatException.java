@@ -3,7 +3,7 @@ package com.caversoft.loader.exception;
 /**
  * Thrown, when an atom ID number is in a wrong format (not a number).
  *
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @date $Id$
  */
 public class AtomNumberFormatException extends Exception {

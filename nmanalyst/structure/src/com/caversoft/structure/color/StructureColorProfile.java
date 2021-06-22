@@ -11,9 +11,9 @@ import com.caversoft.structure.color.strategy.AtomColoringStrategy;
 
 /**
  * TODO JavaDoc, comment on facade
- * 
- * @author Jan Byška <author01@nmanalyst.invalid>
- * @author Vilém Šustr <author11@nmanalyst.invalid>
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class StructureColorProfile extends ColorProfile {
 
@@ -23,7 +23,7 @@ public class StructureColorProfile extends ColorProfile {
 
     public StructureColorProfile(ColorController controller, ColoringGroup group, boolean useDefaultStrategies) {
         super(controller, group, useDefaultStrategies);
-        
+
         ColoringStrategy custom = getColoringStrategy(StructureColorController.getDefault().CUSTOM_COLORING_TYPE);
         if (custom == null) {
             AtomCustomColoringStrategy strategy = (AtomCustomColoringStrategy) controller.getColoringStrategy(StructureColorController.getDefault().CUSTOM_COLORING_TYPE, "Custom atoms");
@@ -33,17 +33,17 @@ public class StructureColorProfile extends ColorProfile {
     }
 
     /**
-     * Returns color for an {@code atom} obtained by active coloring strategy.
+     * Returns a color for an {@code atom} obtained from the currently active coloring strategy.
      * <p>
-     * <b>Note:</b> This method is a facade for the underlying active coloring
-     * strategy which may not implement {@link AtomColoringStrategy}.
+     * <b>Note:</b> This method is a facade for the underlying active coloring strategy which may not implement
+     * {@link AtomColoringStrategy}.
      *
-     * @param atom
-     * 
-     * @return color for given atom
-     * 
-     * @throws UnsupportedOperationException when the underlying active coloring
-     *   strategy does not implement {@link AtomColoringStrategy}
+     * @param atom the atom for which the color is requested
+     *
+     * @return the color for specified atom
+     *
+     * @throws UnsupportedOperationException if the underlying active coloring strategy does not implement
+     *                                       {@link AtomColoringStrategy}
      */
     public Color getColor(Atom atom) {
         ColoringStrategy custom = getColoringStrategy(StructureColorController.getDefault().CUSTOM_COLORING_TYPE);
@@ -53,19 +53,19 @@ public class StructureColorProfile extends ColorProfile {
                 return color;
             }
         }
-        
+
         if (coloringStrategy instanceof AtomColoringStrategy) {
             return ((AtomColoringStrategy) coloringStrategy).getColor(atom, this);
         } else {
-            throw new UnsupportedOperationException("coloringStrategy does not support coloring of atoms");
+            throw new UnsupportedOperationException("The coloring strategy (" + coloringStrategy + ") does not support coloring of atoms.");
         }
     }
-    
+
     public void resetCustomColoring() {
         AtomCustomColoringStrategy strategy = (AtomCustomColoringStrategy) colorController.getColoringStrategy(StructureColorController.getDefault().CUSTOM_COLORING_TYPE, "Custom atoms");
         if (strategies.containsKey(StructureColorController.getDefault().CUSTOM_COLORING_TYPE)) {
             strategies.get(StructureColorController.getDefault().CUSTOM_COLORING_TYPE).get(strategy).clear();
         }
     }
-    
+
 }

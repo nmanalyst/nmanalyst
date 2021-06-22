@@ -1,14 +1,13 @@
 package cz.caver.visualization.shapes;
 
-import com.caversoft.core.utilities.CodeUtils;
-import cz.caver.visualization.newAPI.DefaultColors;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
-import java.awt.geom.AffineTransform;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.visualization.DefaultColors;
 
 /**
  * The default implementation of {@link AbstractDataItemShape} that allows to render a single specified shape with a given paint.
@@ -48,9 +47,9 @@ public abstract class SimpleDataItemShape<T extends Shape> extends AbstractDataI
      * @throws IllegalArgumentException if {@code paint} is {@code null}
      */
     public SimpleDataItemShape(IDataItem_OLD dataItem, T shape, Paint paint, boolean displayToolTip) throws IllegalArgumentException {
-        super(CodeUtils.requireNonNull(dataItem, "dataItem"), shape.getBounds2D(), displayToolTip);
-        this.shape = CodeUtils.requireNonNull(shape, "shape");
-        this.paint = CodeUtils.requireNonNull(paint, "paint");
+        super( Assert.nonNullArgument(dataItem, "dataItem"), shape.getBounds2D(), displayToolTip);
+        this.shape =  Assert.nonNullArgument(shape, "shape");
+        this.paint =  Assert.nonNullArgument(paint, "paint");
     }
 
     /**
@@ -115,7 +114,7 @@ public abstract class SimpleDataItemShape<T extends Shape> extends AbstractDataI
      */
     @Override
     public boolean intersects(AbstractSelectionShape selectionShape) throws IllegalArgumentException {
-        CodeUtils.requireNonNull(selectionShape, "selectionShape");
+         Assert.nonNullArgument(selectionShape, "selectionShape");
 
         if (selectionShape instanceof RectangularSelectionShape) {
             RectangularSelectionShape rectangularSelectionShape = (RectangularSelectionShape) selectionShape;
