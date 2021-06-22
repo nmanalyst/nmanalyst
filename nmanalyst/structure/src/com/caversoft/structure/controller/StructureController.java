@@ -10,6 +10,7 @@ import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
 import cz.caver.workspace.WorkspaceController;
 import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.core.util.FileUtils;
 import java.awt.EventQueue;
 import java.io.File;
 import java.util.ArrayList;
@@ -235,7 +236,7 @@ public class StructureController extends AbstractDataController<Structure> {
             if (s.isDynamic()) {
                 List<File> sources = s.getSources();
                 String firstSourceName = sources.get(0).getName();
-                if ("pdb".equals(FileUtilities.getFileExtension(firstSourceName))) {
+                if ("pdb".equals(FileUtils.getFileExtension(firstSourceName))) {
                     boolean sameSource = true;
                     for (int i = 1; i < sources.size(); i++) {
                         if (!sources.get(i).getName().startsWith(firstSourceName)) {
