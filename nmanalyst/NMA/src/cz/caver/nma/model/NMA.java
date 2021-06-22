@@ -17,11 +17,14 @@ import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
@@ -362,7 +365,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         double ampl = Math.sqrt(2. * this.temperature * unitskB) / (2 * Math.PI * lamb.get(this.getNumber()));
         List<Vector3f> newMode = new ArrayList<>();
         Map<Atom, Vector3f> newModeAtomMap = new HashMap<>();
-        //for (Vector3f modeVec : this.getModeArrayList()) {
         for (Map.Entry<Atom, Vector3f> entry : this.getModeAtomMap().entrySet()) {
             float x = (float) (entry.getValue().x * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
             float y = (float) (entry.getValue().y * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
@@ -423,11 +425,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     @Override
     protected void onSelectionChanged() {
         super.onSelectionChanged();
-//        System.out.println((isSelected() ? "selected: " : "deselected: ") + this.toString());
-        //NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
-        if (nmaController.getFirstActiveModeExplorationByStruct(this.getStructure()) != null) {
+        Structure struct = this.getStructure();
+        if (nmaController.getFirstActiveModeExplorationByStruct(struct) != null) {
             NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
-                    .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(this.getStructure())));
+                    .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
             if (nmaDataset != null) {
                 if (isSelected()) {
                     nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
@@ -436,8 +437,24 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(this);
-                    if (!nmaController.getActiveCombinationByStruct(this.getStructure()).getNmalist().contains(this)) {
+                    if (!nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
+                        if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
+                                && nmaController.getActiveNmaListSel() != null) {
+                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSel().indexOf(this));
+                        } else if (nmaController.getNmaListSelIndexMapByStruct().get(struct) == null) {
+                            HashMap<Structure, Set<Integer>> tempMap = new HashMap<>();
+                            tempMap.put(struct, new HashSet<>(Arrays.asList(0)));
+                            nmaController.setNmaListSelIndexMapByStruct(tempMap);
+                        }
                         nmaController.addModeInActiveCombination(this.getStructure(), tempList);
+                    } else {
+                        // TODO The mode is single selected from SNMV
+                        if (nmaController.getNmaListSelIndexMapByStruct() != null
+                                && nmaController.getActiveNmaListSel() != null) {
+                            nmaController.getNmaListSelIndexMapByStruct().put(struct,
+                                    new HashSet<>(Arrays.asList(nmaController.getActiveNmaListSel().indexOf(this))));
+                        }
+                        nmaController.setActiveModeByStruct(struct, this);
                     }
                 } else {
                     nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
@@ -446,13 +463,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(this);
-                    nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
+                    //nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
                     nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                     nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
                 }
-//            if (nmaController.getActiveCombinationNMACount() == 1) {
-//                nmaController.setActiveModeByStruct(this);
-//            }
                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                 if (ntc != null) {
                     ntc.setGUIEnabled(true, true);
