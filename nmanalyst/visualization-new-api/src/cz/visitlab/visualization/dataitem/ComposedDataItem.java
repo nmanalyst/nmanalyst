@@ -245,7 +245,19 @@ public class ComposedDataItem extends DefaultDataItem {
      */
     @Override
     public String toString() {
-        return this.propertyValues.toString() + " with the following exposed properties: " + sources.getDataItemsProperties();
+        StringBuilder sb = new StringBuilder(this.propertyValues.toString());
+        sb.append(" with the following exposed properties: ");
+        boolean first = true;
+        for (IPropertyID propertyID : sources.getDataItemsProperties()) {
+            if (!first) {
+                sb.append(", ");
+                first = false;
+            }
+            sb.append(propertyID);
+            sb.append("=");
+            sb.append(getPropertyValue(propertyID).toString());
+        }
+        return sb.toString();
     }
 
     /**
