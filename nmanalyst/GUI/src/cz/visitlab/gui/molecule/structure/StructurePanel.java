@@ -51,6 +51,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.swing.*;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -104,9 +105,9 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
      */
     protected final StructureTopComponent structureTopComponent;
     /**
-     * The map of all sub panels per mapped to the object they represent.
+     * The map of all sub panels per object they represent.
      */
-    protected Map<Object, AbstractDataPanel<?>> subPanels = new HashMap<>();
+    protected Set<AbstractDataPanel<?>> subPanels = new HashSet<>();
     /**
      * The map of related tunnel result panels.
      */
@@ -419,8 +420,21 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
      * @param panel the sub panel to register
      */
     public void addSubPanel(AbstractDataPanel<?> panel) {
-        subPanels.put(panel.getControlledDataItem(), panel);
+        //subPanels.put(panel.getControlledDataItem(), panel); // this will not work for residues as their IDs can change
+        subPanels.add(panel);
         add(panel);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * Removes a specified sub panel.
+     *
+     * @param panel the panel to remove
+     */
+    public void removeSubPanel(AbstractDataPanel<?> panel) {
+        subPanels.remove(panel);
+        remove(panel);
         revalidate();
         repaint();
     }

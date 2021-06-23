@@ -24,6 +24,10 @@ public class RemoveHelper {
     private static RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     private static StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
 
+    public static void remove(Structure structure, StructureElement elements) {
+        remove(structure, Collections.singleton(elements));
+    }
+    
     public static void remove(Structure structure, Set<StructureElement> elements) {
         Set<StructureElement> structureElements = new HashSet<>();
         for (StructureElement e : elements) {

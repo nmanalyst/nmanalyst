@@ -326,6 +326,7 @@
             <public-packages>
                 <package>cz.caver.gui.functions</package>
                 <package>cz.caver.gui.rangeslider</package>
+                <package>cz.caver.gui.search</package>
                 <package>cz.caver.gui.structure</package>
                 <package>cz.caver.gui.tunnel</package>
                 <package>cz.visitlab.gui</package>
