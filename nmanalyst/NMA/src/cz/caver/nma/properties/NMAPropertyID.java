@@ -1,7 +1,6 @@
 package cz.caver.nma.properties;
 
-import cz.caver.visualization.newAPI.properties.IPropertyID;
-
+import cz.visitlab.visualization.properties.IPropertyID;
 
 /**
  * The enum that identify extra properties needed for AnimoAminoMiner

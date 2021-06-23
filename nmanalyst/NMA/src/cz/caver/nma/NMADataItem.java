@@ -10,7 +10,7 @@ import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
-import cz.caver.visualization.newAPI.properties.IPropertyID;
+import cz.visitlab.visualization.properties.IPropertyID;
 import java.awt.Color;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.HashMap;

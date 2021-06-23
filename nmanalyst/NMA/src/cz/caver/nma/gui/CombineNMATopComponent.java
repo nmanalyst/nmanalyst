@@ -77,7 +77,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         // The super constructors registers automatically this as a listener.
         //super(NMAController.class, Bundle.CTL_CombineNMATopComponent(), "", false);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
-        structureController = Lookup.getDefault().lookup(StructureController.class); 
+        structureController = Lookup.getDefault().lookup(StructureController.class);
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
 
         setName(Bundle.CTL_CombineNMATopComponent());
@@ -273,12 +273,12 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      */
     private Structure getSelectedStructure() {
         if (structureController != null) {
-            if (structureController.getActiveStructureCount() != 1) {
+            if (structureController.getActiveDataItemsCount() != 1) {
                 return null;
             }
-            return structureController.getFirstActiveStructure();
+            return structureController.getFirstActiveDataItem();
         } else {
-            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
+            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveDataItem();
         }
     }
 
@@ -301,7 +301,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void nmaResultAdded(NMAEvent e) {
-        if (!structureController.getActiveStructures().isEmpty()) {
+        if (!structureController.getActiveDataItems().isEmpty()) {
             setGUIEnabled(true, false);
         }
 
@@ -408,7 +408,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-                refresh();
+        refresh();
         refreshComboBoxes(true);
     }
 

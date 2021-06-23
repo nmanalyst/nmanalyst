@@ -8,13 +8,13 @@ package cz.caver.nma.model;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.controller.TunnelController;
-import cz.caver.gui.structure.StructureTopComponent;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
+import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -136,7 +136,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                 }
                 nmaController.setActiveCombination(nmaController.getSelectedStructure(), this);
                 // stops the animation playback if played?
-                if (structureController.getFirstActiveStructure().isDynamic()) {
+                if (structureController.getFirstActiveDataItem().isDynamic()) {
                     DynamicsController.getDefault().stop();
                 }
                 try {
@@ -163,9 +163,9 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 //                }
                 // re-enable structure removing
                 StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
-                        .findTopComponent(StructureTopComponent.ID);
+                        .findTopComponent(StructureTopComponent.UNIQUE_ID);
                 if (stc != null) {
-                    stc.getStructurePanel(structureController.getFirstActiveStructure()).setCloseEnabled(true);
+                    stc.getStructurePanel(structureController.getFirstActiveDataItem()).setCloseEnabled(true);
                 }
                 nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
             } else {

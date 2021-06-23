@@ -1,6 +1,6 @@
 package cz.caver.nma.renderer;
 
-import cz.caver.core.events.IGenericEventListener;
+import cz.visitlab.core.events.IGenericEventListener;
 
 /**
  *

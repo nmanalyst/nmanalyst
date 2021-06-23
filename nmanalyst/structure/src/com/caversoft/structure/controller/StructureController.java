@@ -16,6 +16,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,7 +47,7 @@ public class StructureController extends AbstractDataController<Structure> {
     public final static StructureController getDefault() {
         return Lookup.getDefault().lookup(StructureController.class);
     }
-    
+
 //==============================================================================
 // NOT CLEANED
 //==============================================================================
@@ -122,7 +123,8 @@ public class StructureController extends AbstractDataController<Structure> {
      *
      * @param name name of desired structure
      *
-     * @return structure with given name or null in case of such structure was not found
+     * @return structure with given name or null in case of such structure was
+     * not found
      */
     public Structure getStructure(String name) {
         for (Structure structure : structures) {
@@ -136,10 +138,11 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Rename existing structure.
      *
-     * @param structure     loaded structure
+     * @param structure loaded structure
      * @param structureName desired name of structure
      *
-     * @return true if successful or false if structure with such name (ignoring case) is present
+     * @return true if successful or false if structure with such name (ignoring
+     * case) is present
      */
     public boolean renameStructure(Structure structure, String structureName) {
         for (Structure other : structures) {
@@ -172,8 +175,9 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Can be used to checked whether the structure really exists. Dependant controllers (e.g. RenderManager) can be out
-     * of sync when a structure is removed.
+     * Can be used to checked whether the structure really exists. Dependant
+     * controllers (e.g. RenderManager) can be out of sync when a structure is
+     * removed.
      *
      * @param structure
      *
@@ -184,11 +188,11 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Adds structure to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
-     * is not blocked.
+     * Adds structure to the structure controller. Structures are added
+     * asynchronously so that the calling thread (EDT) is not blocked.
      *
      * @param structures structures to be added to the application
-     * @param ph         progress handle
+     * @param ph progress handle
      *
      * @return promise which can be used to chain async operations or to wait
      */
@@ -197,11 +201,11 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Adds structures to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
-     * is not blocked.
+     * Adds structures to the structure controller. Structures are added
+     * asynchronously so that the calling thread (EDT) is not blocked.
      *
      * @param structures structures to be added to the application
-     * @param ph         progress handle
+     * @param ph progress handle
      *
      * @return promise which can be used to chain async operations or to wait
      */
@@ -337,7 +341,7 @@ public class StructureController extends AbstractDataController<Structure> {
      * Performs all postprocessing algorithms on loaded structure.
      *
      * @param structure loaded structure to be postprocessed
-     * @param ph        progress handle for custom message displaying
+     * @param ph progress handle for custom message displaying
      */
     private void postprocessStructure(Structure structure, ProgressHandle ph) {
         // missing C-terminus oxygen is added
@@ -465,8 +469,8 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Removes a specified collection of structures from active structures.
      * <p>
-     * The method notifies all listeners if the collection of activeDataItems structures changed as a result of the
-     * call.
+     * The method notifies all listeners if the collection of activeDataItems
+     * structures changed as a result of the call.
      *
      * @param structures the collection of structure to remove
      */
@@ -479,8 +483,8 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Removes a specified structure from active structures.
      * <p>
-     * The method notifies all listeners if the collection of activeDataItems structures changed as a result of the
-     * call.
+     * The method notifies all listeners if the collection of activeDataItems
+     * structures changed as a result of the call.
      *
      * @param structure the structure to remove
      */
@@ -491,7 +495,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * The method is shortcut to {@link #updateStructure(com.caversoft.structure.Structure, false)}.
+     * The method is shortcut to
+     * {@link #updateStructure(com.caversoft.structure.Structure, false)}.
      *
      * @param structure
      */
@@ -500,8 +505,9 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * The method provides API to change the structure data outside the controller and to reflect these changes by
-     * firing a structure change event.
+     * The method provides API to change the structure data outside the
+     * controller and to reflect these changes by firing a structure change
+     * event.
      *
      * @param structure
      * @param secondaryStructure
@@ -556,7 +562,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Closes loaded structure (removes given structure from the structure controller).
+     * Closes loaded structure (removes given structure from the structure
+     * controller).
      *
      * @param structure removed structure
      */
@@ -677,7 +684,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been added.
+     * Lets all the registered event listeners know, that a structure has been
+     * added.
      *
      * @param structure currently added structure
      */
@@ -691,7 +699,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been removed.
+     * Lets all the registered event listeners know, that a structure has been
+     * removed.
      *
      * @param structure currently removed structure
      */
@@ -717,7 +726,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been changed.
+     * Lets all the registered event listeners know, that a structure has been
+     * changed.
      *
      * @param structure currently changed structure
      */
@@ -734,7 +744,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that activeDataItems structure(s) have been added.
+     * Lets all the registered event listeners know, that activeDataItems
+     * structure(s) have been added.
      *
      * @param structures added activeDataItems structure(s)
      */
@@ -749,7 +760,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that activeDataItems structure(s) have been removed.
+     * Lets all the registered event listeners know, that activeDataItems
+     * structure(s) have been removed.
      *
      * @param structures removed activeDataItems structure(s)
      */
@@ -773,9 +785,10 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that structure's elements have been added.
+     * Lets all the registered event listeners know, that structure's elements
+     * have been added.
      *
-     * @param structure     related structure
+     * @param structure related structure
      * @param addedElements removed elements
      */
     private void fireStructureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
@@ -787,9 +800,10 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that structure's elements have been removed.
+     * Lets all the registered event listeners know, that structure's elements
+     * have been removed.
      *
-     * @param structure       related structure
+     * @param structure related structure
      * @param removedElements removed elements
      */
     private void fireStructureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
@@ -798,6 +812,33 @@ public class StructureController extends AbstractDataController<Structure> {
         for (StructureModificationListener listener : structureModificationListeners) {
             listener.structureElementsRemoved(structure, removedElements);
         }
+    }
+
+    /**
+     * Alias for the getActiveDataItemsCount method
+     *
+     * @return
+     */
+    public int getActiveStructureCount() {
+        return getActiveDataItemsCount();
+    }
+
+    /**
+     * Alias for the getFirstActiveDataItem method
+     *
+     * @return
+     */
+    public Structure getFirstActiveStructure() {
+        return getFirstActiveDataItem();
+    }
+
+    /**
+     * Alias for the getActiveDataItems method
+     *
+     * @return
+     */
+    public HashSet<Structure> getActiveStructures() {
+        return getActiveDataItems();
     }
 
 }

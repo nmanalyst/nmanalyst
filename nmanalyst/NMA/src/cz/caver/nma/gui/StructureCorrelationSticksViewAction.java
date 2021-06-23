@@ -7,8 +7,7 @@ import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.StructureRenderingEvent;
-import cz.caver.renderer.StructureRenderingListener;
-import cz.caver.renderer.StructureRenderingType;
+import cz.visitlab.renderer.events.IStructureRenderingListener;
 import java.awt.event.ActionEvent;
 import javax.swing.Action;
 import org.openide.awt.ActionID;
@@ -25,7 +24,7 @@ import org.openide.util.actions.BooleanStateAction;
     @ActionReference(path = "Menu/Visualization", position = 80),
     @ActionReference(path = "Toolbars/Structure Visualization", position = 80)
 })
-public final class StructureCorrelationSticksViewAction extends BooleanStateAction implements StructureRenderingListener, NMACorrelationListener {
+public final class StructureCorrelationSticksViewAction extends BooleanStateAction implements IStructureRenderingListener, NMACorrelationListener {
 
     private RenderManager rm;
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
@@ -38,7 +37,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         setBooleanState(false);
         setEnabled(false);
         rm = Lookup.getDefault().lookup(RenderManager.class);
-        rm.addStructureRenderingListener(this);
+        rm.registerListener(this);
         NMAController.getDefault().registerListener(this);
     }
 
@@ -82,11 +81,11 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         }
     }
 
-    @Override
+    /*@Override
     public void structureRenderingTypesChanged() {
         setBooleanState(false);
-    }
-
+    }*/
+    
     private Boolean verifyEnabled() {
         if (!structureController.getActiveStructures().isEmpty() && nmaController.getSelectedStructure() != null) {
             return nmaController.getIsCorrelationStickGoodStructMap().get(nmaController.getSelectedStructure());
@@ -113,11 +112,6 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     }
 
     @Override
-    public void structureStateChanged(StructureRenderingEvent e) {
-        // no reaction
-    }
-
-    @Override
     public void onCorrelationThresholdChanged() {
 
     }
@@ -127,5 +121,15 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         if (verifyEnabled() != null) {
             setEnabled(verifyEnabled());
         }
+    }
+
+    @Override
+    public void activeStructuresRemoved() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void structureLockStateChanged(StructureRenderingEvent event) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

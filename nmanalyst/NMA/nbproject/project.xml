@@ -115,7 +115,7 @@
                     <build-prerequisite/>
                     <compile-dependency/>
                     <run-dependency>
-                        <specification-version>3.0.0</specification-version>
+                        <implementation-version/>
                     </run-dependency>
                 </dependency>
                 <dependency>
@@ -124,14 +124,6 @@
                     <compile-dependency/>
                     <run-dependency>
                         <specification-version>3.0.0</specification-version>
-                    </run-dependency>
-                </dependency>
-                <dependency>
-                    <code-name-base>cz.caver.visualization.newAPI</code-name-base>
-                    <build-prerequisite/>
-                    <compile-dependency/>
-                    <run-dependency>
-                        <specification-version>1.0</specification-version>
                     </run-dependency>
                 </dependency>
                 <dependency>
@@ -144,6 +136,14 @@
                 </dependency>
                 <dependency>
                     <code-name-base>cz.caver.workspace.api</code-name-base>
+                    <build-prerequisite/>
+                    <compile-dependency/>
+                    <run-dependency>
+                        <specification-version>3.0.0</specification-version>
+                    </run-dependency>
+                </dependency>
+                <dependency>
+                    <code-name-base>cz.visitlab.visualization</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
                     <run-dependency>

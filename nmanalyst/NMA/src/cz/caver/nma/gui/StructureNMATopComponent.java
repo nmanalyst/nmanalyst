@@ -4,12 +4,12 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
-import cz.caver.core.controller.AbstractController;
 import cz.caver.nma.model.NMA;
-import cz.caver.gui.undertesting.AbstractTopComponent;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.visitlab.core.controller.AbstractController;
+import cz.visitlab.gui.AbstractTopComponent;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.event.ListDataEvent;
 import javax.swing.event.ListDataListener;
@@ -92,6 +92,7 @@ public abstract class StructureNMATopComponent<T extends AbstractController> ext
         nmaController.registerListener(this);
 
     }
+
     /**
      * This method is called from within the constructor to initialize the form.
      * WARNING: Do NOT modify this code. The content of this method is always
@@ -250,6 +251,4 @@ public abstract class StructureNMATopComponent<T extends AbstractController> ext
     //////////////// End of StructureListener Interface Implementation ////////////////
 
     //////////////// WorkspaceStateListener Interface Implementation ////////////////
-    
 }
-
