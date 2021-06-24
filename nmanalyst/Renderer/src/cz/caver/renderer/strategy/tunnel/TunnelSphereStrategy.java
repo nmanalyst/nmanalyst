@@ -22,6 +22,7 @@ import cz.caver.renderer.state.RenderState;
 import cz.caver.renderer.tunnel.visualization.TunnelSpheresInterpolation;
 import cz.caver.renderer.util.HighlightManager;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,7 @@ import org.openide.util.Lookup;
  * Strategy for rendering a channel as a set of spheres.
  */
 public class TunnelSphereStrategy extends TunnelRenderingStrategy {
-    
+
     /**
      * Clip plane manager.
      */
@@ -72,7 +73,7 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
         this.divSteps = divSteps;
         this.batchSize = batchSize;
         this.highlightedColorAdd = highlightedColorAdd;
-        
+
         registerColorable(TunnelColoringGroup.SPHERES_AND_CENTERLINE, ColoringGlobalType.TUNNEL);
     }
 
@@ -91,11 +92,11 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
     protected Effect generateEffect(GL2GL3 gl) throws IOException {
         Map<String, String> batchSizeParam = new HashMap<>();
         batchSizeParam.put("batchSize", Integer.toString(batchSize));
-        
+
         Map<String, Map<String, String>> parameters = new HashMap<>();
         parameters.put("SphereProgram", batchSizeParam);
         parameters.put("SpherePatchProgram", batchSizeParam);
-        
+
         return Effect.newEffectFromGLFX(gl, "/resources/effects/tunnelSpheres.glfx", parameters);
     }
 
@@ -110,13 +111,13 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
             // color profile not computed yet
             return;
         }
-        
+
         // get highlight manager lazily
         // FIXME strategy instance is created within constructor of RenderManager
         if (highlightManager == null) {
             highlightManager = Lookup.getDefault().lookup(HighlightManager.class);
         }
-        
+
         // interpolate spheres
         List<List<Vector4f>> interpolated = TunnelSpheresInterpolation.calculateInterpolation(tunnel);
         if (interpolated == null) {
@@ -136,24 +137,24 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
 
         // render all spheres
         renderSpheres(gl, spheres, null, null);
-        
+
         // render sphere patches
         Camera camera = DisplayManager.getDefault().getCamera(DisplayType.DEFAULT);
         RenderableStructure structure = renderableTunnel.getRenderableStructure();
-        
+
         // setup rendering of tunnel sphere patches (intersected spheres)
         prepareRendering(gl, 1);
-        
+
         GLSLProgram program = GLSLUsableProgram.getCurrent();
-        
+
         int cpLoc = program.getUniformLocation("clipPlane");
         int dLoc = program.getUniformLocation("zeroDepth");
         int mLoc = program.getUniformLocation("modelMatrix");
         int vLoc = program.getUniformLocation("viewMatrix");
-        
+
         gl.glUniformMatrix4fv(mLoc, 1, false, MatrixConverter.toFloatArray(structure.getTransformation()), 0);
         gl.glUniformMatrix4fv(vLoc, 1, false, MatrixConverter.toFloatArray(camera.getMatrix()), 0);
-        
+
         Matrix4f modelMatrix = new Matrix4f(structure.getTransformation());
         modelMatrix.transpose(); // TODO remove when MatrixConverter bug fixed
 
@@ -163,7 +164,7 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
         gl.glUniform4fv(cpLoc, 1, nearPlane.getEquation4f(), 0);
         gl.glUniformMatrix4fv(vLoc, 1, false, MatrixConverter.toFloatArray(camera.getMatrix()), 0);
         renderSpheres(gl, spheres, modelMatrix, nearPlane.getEquation());
-        
+
         // render patches on other planes
         List<ClipPlane> clipPlanes = clipPlaneManager.getEnabledClipPlanes(structure.getStructure());
         gl.glUniform1f(dLoc, 1);
@@ -171,23 +172,23 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
             if (!cp.isClipTunnels()) {
                 continue;
             }
-            
+
             rs.setClipDistanceEnabled(gl, cp.getId(), false);
-            
+
             gl.glUniform4fv(cpLoc, 1, cp.getEquation4f(), 0);
             gl.glUniformMatrix4fv(vLoc, 1, false, MatrixConverter.toFloatArray(camera.getMatrix()), 0);
             renderSpheres(gl, spheres, modelMatrix, cp.getEquation());
-            
+
             rs.setClipDistanceEnabled(gl, cp.getId(), true);
         }
-        
+
         geomBuffer.unbind();
     }
 
     private void renderSpheres(GL2GL3 gl, List<Vector4f> spheres, Matrix4f modelMatrix, Vector4f cpEq) {
         Point3f pos = new Point3f();
         boolean highlight = modelMatrix == null;
-        
+
         for (int i = 0; i < spheres.size(); i++) {
             if (sphereBatch.isFull()) {
                 renderBatch(gl);
@@ -195,7 +196,7 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
 
             Vector4f sphere = spheres.get(i);
             Color color = colorProfile.getColor(sphere, tunnel);
-            
+
             // render colliding spheres only when requested
             if (modelMatrix != null && cpEq != null) {
                 pos.set(sphere.x, sphere.y, sphere.z);
@@ -209,21 +210,24 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
                     continue;
                 }
             }
-            
+
             if (highlight && highlightManager.isEnabled()
                     && highlightManager.getHighlightedTunnel() != null
                     && highlightManager.getHighlightedTunnel().equals(tunnel)) {
-                
+
                 int sphereIdx = highlightManager.getHighlightedTunnelSphere();
                 if (sphereIdx == -1) {
                     // the whole tunnel is highlighted
                     sphereBatch.add(sphere, Color.addColor(color, highlightedColorAdd));
                 } else if (sphereIdx == i) {
                     // only one sphere is highlighted
+                    highlightManager.getHighlightedSphereList().add(i); /// TODO
                     sphereBatch.add(sphere, Color.addColor(color, highlightedColorAdd));
                 } else {
                     sphereBatch.add(sphere, color);
                 }
+            } else if (highlightManager.getHighlightedSphereList().contains(i)) {
+                sphereBatch.add(sphere, Color.addColor(color, highlightedColorAdd));
             } else {
                 sphereBatch.add(sphere, color);
             }
@@ -234,7 +238,7 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
             renderBatch(gl);
         }
     }
-    
+
     /**
      * Renders one batch and clears it after rendering.
      *
@@ -244,5 +248,5 @@ public class TunnelSphereStrategy extends TunnelRenderingStrategy {
         sphereBatch.renderBatch(gl);
         sphereBatch.clearBatch();
     }
-    
+
 }

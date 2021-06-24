@@ -6,6 +6,7 @@ import cz.caver.caver2.math.Distance;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -20,17 +21,19 @@ import javax.vecmath.Vector4f;
  * @author Vilém Šustr <author11@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @author Matúš Kotry <author16@nmanalyst.invalid>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @author <a href="author02@nmanalyst.invalid">Pierre Bedoucha</a>
  */
-public class TunnelSnapshot {
+public class TunnelSnapshot implements Comparable<TunnelSnapshot> {
 
     /**
-     * TODO Why do we have two ID?
+     * TODO Why do we have two ID? Snapshot id starting from 1.
      */
-    private final int id;
+    private int id;
     /**
-     * Snapshot number.
+     * Snapshot number starting from 0.
      */
-    private final int snapshotId;
+    private int snapshotId;
     /*
      * Spheres of the snapshot.
      */
@@ -138,6 +141,11 @@ public class TunnelSnapshot {
         return this.filename;
     }
 
+    public void setSnapshotId(int id, int snapshotId) {
+        this.id = id;
+        this.snapshotId = snapshotId;
+    }
+
     /**
      * Add a sphere to the tunnel snapshot. Modifies the bottleneck radius if
      * the sphere being added has smaller radius than current bottleneck radius
@@ -217,6 +225,7 @@ public class TunnelSnapshot {
      * spheres are returned.
      *
      * @param radiusLimit
+     *
      * @return
      */
 //    public List<Vector4f> getSpheres(float radiusLimit) {
@@ -236,6 +245,7 @@ public class TunnelSnapshot {
      * following spheres leading outside the molecule.
      *
      * @param radiusLimit limit value for cutting spheres
+     *
      * @return list of spheres
      */
     public List<Vector4f> getSpheres(float radiusLimit) {
@@ -260,7 +270,6 @@ public class TunnelSnapshot {
         // OS: WTF!!! - removing all spheres from the tunnel???
         //spheres.clear();
         //spheres.addAll(cuttedSpheres);
-
         return cuttedSpheres;
     }
 
@@ -296,6 +305,7 @@ public class TunnelSnapshot {
      *
      * @param firstSphere
      * @param secondSphere
+     *
      * @return true if firstSphere and secondSphere are overlapping or touching,
      * false otherwise
      */
@@ -320,6 +330,7 @@ public class TunnelSnapshot {
      *
      * @param firstSphere
      * @param secondSphere
+     *
      * @return vector representing the filling sphere
      */
     private Vector4f addFillingSphere(Vector4f firstSphere, Vector4f secondSphere) {
@@ -340,6 +351,7 @@ public class TunnelSnapshot {
      *
      * @param allSpheres
      * @param radiusLimit
+     *
      * @return list of spheres without too large ones
      */
     private List<Vector4f> checkSpheresRadii(List<Vector4f> allSpheres, float radiusLimit) {
@@ -368,16 +380,20 @@ public class TunnelSnapshot {
 
         return length;
     }
-    
+
     private float cost = 0f;
-    
+
     // FIXME cost is probably not implemented
     public float getCost() {
         return cost;
     }
-    
+
     public float getThroughput() {
         return (float) Math.pow(Math.E, -cost);
     }
 
+    @Override
+    public int compareTo(TunnelSnapshot o) {
+        return Comparator.comparing(TunnelSnapshot::getSnapshotId).compare(this, o);
+    }
 }

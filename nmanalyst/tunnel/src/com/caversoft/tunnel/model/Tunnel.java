@@ -10,11 +10,13 @@ import cz.caver.caver2.api.Caver2Tunnel;
 import cz.caver.caver2.api.Caver2TunnelSnapshot;
 import cz.visitlab.core.events.IDisposableListenerTarget;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SortedMap;
@@ -130,7 +132,7 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
      */
     public String getTooltipText(int sphereId) {
         Color color = TunnelUtils.getColor(this);
-        
+
         StringBuilder toolTipText = new StringBuilder();
         toolTipText.append("<html>");
         toolTipText.append("<div style='margin-top: 3px; padding: 1px; height: 20px; background-color: rgb(")
@@ -199,7 +201,7 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
      * Returns tunnel priority (or rank) within tunnel's result set or 0 when
      * the tunnel does not possess this information, e.g., a tunnel imported
      * using Import Tunnels menu.
-     * 
+     *
      * @return priority or rank
      */
     public int getPriority() {
@@ -271,16 +273,16 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
 
     /**
      * Returns tunnel snapshots.
-     * 
+     *
      * @return tunnel snapshots
      */
     public List<TunnelSnapshot> getTunnelSnapshots() {
         return snapshots;
     }
-    
+
     /**
      * Returns tunnel snapshot count.
-     * 
+     *
      * @return tunnel snapshot count
      */
     public int getTunnelSnapshotCount() {
@@ -291,7 +293,7 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
      * Retrieves resulting tunnel snapshots for given snapshot index.
      *
      * @param snapshot snapshot index
-     * 
+     *
      * @return snapshots with given index or empty list in case tunnel doesn't
      * exist in given snapshot.
      */
@@ -309,12 +311,13 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
      * Returns the tunnel snapshot by index.
      * <p>
      * <b>Note:</b> Snapshots are kept in ascending order but without any gaps,
-     * if they are present. This means that {@code t.getTunnelSnapshotByIndex(0)}
-     * will return first tunnel snapshot (if any), but this probably won't be a
-     * snapshot for a structure snapshot 0.
+     * if they are present. This means that
+     * {@code t.getTunnelSnapshotByIndex(0)} will return first tunnel snapshot
+     * (if any), but this probably won't be a snapshot for a structure snapshot
+     * 0.
      *
      * @param index the index of the requested snapshot
-     * 
+     *
      * @return the tunnel snapshot
      */
     public TunnelSnapshot getTunnelSnapshotByIndex(int index) {
@@ -329,19 +332,39 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
      * Returns the tunnel snapshot with a given ID.
      *
      * @param snapId the tunnel snapshot id
-     * 
+     *
      * @return the tunnel snapshot
      */
     public TunnelSnapshot getTunnelSnapshotById(int snapId) {
+        sort(snapshots);
+
         int index = Collections.binarySearch(snapshots, snapId,
                 Comparator.comparingInt(o -> {
                     return (o instanceof TunnelSnapshot) ? ((TunnelSnapshot) o).getSnapshotId() : (Integer) o;
                 }));
-        
+
         if (index >= 0) {
             return snapshots.get(index);
         } else {
             return null;
+        }
+    }
+
+    private static void sort(List<TunnelSnapshot> list) {
+        TunnelSnapshot[] a = list.toArray(new TunnelSnapshot[list.size()]);
+        Arrays.sort(a, new SortbyId());
+        ListIterator<TunnelSnapshot> i = list.listIterator();
+        for (int j = 0; j < a.length; j++) {
+            i.next();
+            i.set((TunnelSnapshot) a[j]);
+        }
+    }
+
+    static class SortbyId implements Comparator<TunnelSnapshot> {
+
+        // Used for sorting in ascending order
+        public int compare(TunnelSnapshot a, TunnelSnapshot b) {
+            return a.getSnapshotId() - b.getSnapshotId();
         }
     }
 
@@ -469,5 +492,5 @@ public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Col
         }
         return value;
     }
-    
+
 }

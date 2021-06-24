@@ -1,0 +1,41 @@
+package cz.caver.nma;
+
+import cz.caver.nma.renderer.NMAVectorfieldStrategy;
+import com.caversoft.structure.color.StructureColorController;
+import com.caversoft.tunnel.color.TunnelColorController;
+import cz.caver.controller.selection.color.SelectionColorController;
+import cz.caver.nma.renderer.CorrelationStrategy;
+import cz.caver.nma.renderer.NMAArrowVectorfieldStrategy;
+import cz.caver.renderer.RenderManager;
+import org.openide.modules.ModuleInstall;
+import org.openide.util.Lookup;
+import cz.caver.nma.renderer.NMARenderingType;
+import cz.caver.nma.renderer.TunnelNMAColoringStrategy;
+import cz.caver.nma.renderer.VoronoiStrategy;
+import cz.caver.nma.renderer.VoronoiVerticesStrategy;
+import cz.caver.nma.renderer.WaterArrowsCartoonStrategy;
+import cz.caver.nma.renderer.WaterArrowsRenderingType;
+
+public class Installer extends ModuleInstall {
+
+    @Override
+    public void restored() {
+        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
+        rm.registerRenderingStrategy(NMARenderingType.NMA_VECTORFIELD, new NMAVectorfieldStrategy(5, 20, true));
+        rm.registerRenderingStrategy(NMARenderingType.NMA_ARROW_VECTORFIELD, new NMAArrowVectorfieldStrategy());
+        rm.registerRenderingStrategy(NMARenderingType.NMA_CORRELATION, new CorrelationStrategy(3, 25));
+        rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI, new VoronoiStrategy());
+        rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI_VERTICES, new VoronoiVerticesStrategy(5, 20));
+        rm.registerRenderingStrategy(WaterArrowsRenderingType.WATER_ARROW_3D, new WaterArrowsCartoonStrategy(10));
+
+        StructureColorController structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
+        structureColorController.registerColoringStrategy(new NormalModeColoringStrategy(structureColorController, structureColorController.RESIDUE_COLORING_TYPE, false));
+
+        SelectionColorController selectionColorController = Lookup.getDefault().lookup(SelectionColorController.class);
+        selectionColorController.registerColoringStrategy(new SelectionNMAColoringStrategy(structureColorController, selectionColorController.RESIDUE_COLORING_TYPE, false));
+
+        TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
+        tunnelColorController.registerColoringStrategy(new TunnelNMAColoringStrategy(tunnelColorController, tunnelColorController.GEOMETRIC_COLORING_TYPE, false));
+    }
+
+}

@@ -1,5 +1,6 @@
 package cz.caver.visualization.matrix;
 
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.gui.AbstractVisPlot;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
@@ -11,7 +12,7 @@ import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
-import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import org.jfree.ui.RectangleEdge;
 
 /**
  * The general matrix visualization.
@@ -23,11 +24,21 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
     /**
      * The predefined block width.
      */
-    private double BLOCK_WIDTH;
+    protected double BLOCK_WIDTH;
     /**
      * The predefined block height.
      */
-    private double BLOCK_HEIGHT;
+    protected double BLOCK_HEIGHT;
+    /**
+     * TODO
+     */
+    public float LEFT_AXIS_SIZE = 0;
+    /**
+     * TODO
+     */
+    public float TOP_AXIS_SIZE = 0;
+
+    private boolean isNormalModeView = false;
 
     /**
      * Constructs a new matrix plot.
@@ -41,7 +52,8 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
     /**
      * {@inheritDoc }
      * <p>
-     * In addition it registers this plot as a listener to the aggregated residue datasets for both proteins.
+     * In addition it registers this plot as a listener to the aggregated
+     * residue datasets for both proteins.
      */
     @Override
     public void setDataset(IMatrixDataset dataset) {
@@ -56,11 +68,37 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
         List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
         List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
 
-        float LEFT_AXIS_SIZE = 0;
+/////////////// VERSION WITH VERTICAL LEGEND ON TOP ///////////////
+//        // Various legend settings.
+//        int LEGEND_HEIGHT = 60;
+//        int LEGEND_WIDHT = 200;
+//        int LEGEND_TOP_PADDING = 10;
+//
+//        // Renders the legend.
+//        Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
+//        dataset.getZProperty().drawLegend(g2d, RectangleEdge.TOP, legend, dataset);
+//
+//        // updates the area explucing the legend
+//        area.setFrame(area.getX(), area.getY() + LEGEND_HEIGHT + LEGEND_TOP_PADDING, area.getWidth(), area.getHeight() - LEGEND_HEIGHT - LEGEND_TOP_PADDING);
+/////////////// END OF VERSION WITH VERTICAL LEGEND ON TOP  ///////////////         
+/////////////// VERSION WITH VERTICAL LEGEND ON RIGHT SIDE ///////////////
+        // Various legend settings.
+        int LEGEND_HEIGHT = 200;
+        int LEGEND_WIDHT = 100;
+        int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
+
+        // Renders the legend.
+        Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
+        dataset.getZProperty().drawLegend(g2d, RectangleEdge.LEFT, legend, dataset);
+
+        // updates the area explucing the legend
+        area.setFrame(area.getX(), area.getY(), area.getWidth() - LEGEND_WIDHT, area.getHeight());
+/////////////// END OF VERSION WITH VERTICAL LEGEND ON RIGHT SIDE  ///////////////     
+
         for (PropertyValue_OLD rowKey : rowKeys) {
             LEFT_AXIS_SIZE = Math.max(g2d.getFontMetrics().stringWidth(rowKey.stringValue()), LEFT_AXIS_SIZE);
         }
-        float TOP_AXIS_SIZE = 0;
+
         for (PropertyValue_OLD columnKey : columnKeys) {
             TOP_AXIS_SIZE = Math.max(g2d.getFontMetrics().stringWidth(columnKey.stringValue()), TOP_AXIS_SIZE);
         }
@@ -81,23 +119,46 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
 
             AffineTransform oldTransform = g2d.getTransform();
             g2d.setColor(Color.BLACK);
-            float strX = (float) (area.getX() + i * BLOCK_WIDTH + BLOCK_WIDTH / 2.f);
-            float strY = (float) (area.getY() + TOP_AXIS_SIZE + INNER_AXIS_OFFSET);
-            g2d.rotate(Math.toRadians(-90), strX, strY);
-            g2d.drawString(columnKey.stringValue(), strX, strY);
-            g2d.setTransform(oldTransform);
+
+            if (BLOCK_WIDTH > 10) {
+                float strX = (float) (area.getX() + i * BLOCK_WIDTH + BLOCK_WIDTH / 2.f) + 3;
+                float strY = (float) (area.getY() + TOP_AXIS_SIZE + INNER_AXIS_OFFSET);
+                g2d.rotate(Math.toRadians(-90), strX, strY);
+                if (!isNormalModeView) {
+                    g2d.drawString(columnKey.stringValue(), strX, strY);
+                } else {
+                    g2d.drawString(String.format("%.0f", columnKey.doubleValue() + 1f), strX, strY);
+                }
+
+                g2d.setTransform(oldTransform);
+            }
 
             int j = 0;
             for (PropertyValue_OLD rowKey : rowKeys) {
                 if (i == 0) {
                     g2d.setColor(Color.BLACK);
-                    Rectangle2D rowLabelRectangle = new Rectangle2D.Double(area.getX() + MATRIX_WIDTH, TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET, LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET, BLOCK_HEIGHT - 1);
+                    Rectangle2D rowLabelRectangle = new Rectangle2D.Double(
+                            area.getX() + MATRIX_WIDTH,
+                            TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET, LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET, BLOCK_HEIGHT - 1);
                     SimpleDataItemShape<? extends Shape> rowLabelShape = getRowLabelItemShape(dataset.getRowKeyDataItem(rowKey), rowLabelRectangle);
                     registerDataItemShape(rowLabelShape);
                     rowLabelShape.setRenderingStyle(true, false);
 
                     rowLabelShape.draw(g2d);
-                    g2d.drawString(rowKey.stringValue(), INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET, (float) (LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET + area.getY() + (j + 1) * BLOCK_HEIGHT - BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+
+                    if (BLOCK_HEIGHT > 10) {
+                        if (!isNormalModeView) {
+                            g2d.drawString(rowKey.stringValue(),
+                                    INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET,
+                                    (float) (TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET + BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+                        } else {
+                            g2d.drawString(String.format("%.0f", rowKey.doubleValue()),
+                                    INNER_AXIS_OFFSET + MATRIX_WIDTH + INNER_AXIS_OFFSET,
+                                    (float) (TOP_AXIS_SIZE + area.getY() + j * BLOCK_HEIGHT + 2 * INNER_AXIS_OFFSET + BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1));
+                        }
+                    }
+                    //(float) (LEFT_AXIS_SIZE + 2 * INNER_AXIS_OFFSET + area.getY() + (j + 1) * BLOCK_HEIGHT - BLOCK_HEIGHT / 2 + g2d.getFont().getSize() / 2 - 1
+
                 }
                 //////////////////////////////////////////////////////////////////////////////////
                 IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
@@ -117,6 +178,14 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
         }
     }
 
+    public boolean isIsNormalModeView() {
+        return isNormalModeView;
+    }
+
+    public void setIsNormalModeView(boolean isNormalModeView) {
+        this.isNormalModeView = isNormalModeView;
+    }
+
     /**
      * Returns the shape that will be used to render the row axis labels.
      *
@@ -125,7 +194,7 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      * @return
      */
     protected SimpleDataItemShape<? extends Shape> getRowLabelItemShape(IDataItem_OLD item, Rectangle2D area) {
-        return new RectangularDataItemShape(item, area, new Color(255, 237, 160), true);
+        return new RectangularDataItemShape(item, area, new Color(240, 240, 240), true);
     }
 
     /**
