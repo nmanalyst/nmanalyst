@@ -10,7 +10,6 @@ import com.caversoft.loader.exception.UnknownStructureFormatException;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.color.StructureColorController;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -86,6 +85,7 @@ import javax.swing.text.NumberFormatter;
 import org.openide.DialogDisplayer;
 import org.openide.WizardDescriptor;
 import org.openide.util.Exceptions;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * The normal mode analysis example top component.
@@ -104,7 +104,7 @@ import org.openide.util.Exceptions;
     "HINT_NMATopComponent=Normal Mode Analysis",
     "PACKAGE_NMATopComponent=cz.caver.nma.gui"
 })
-public class NMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, StructureActivityListener, StructureModificationListener,
+public class NMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, IStructureActivityListener, StructureModificationListener,
         WorkspaceStateListener, IStructureRenderingListener, TunnelListener, SelectionListener, DatasetEventListener {
 
     /**

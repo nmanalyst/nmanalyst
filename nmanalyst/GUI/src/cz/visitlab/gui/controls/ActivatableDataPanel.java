@@ -186,7 +186,6 @@ public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
         innerPanel.setBackground(defaultBackgroundColor);
         wrapperPanel.setBorder(BorderFactory.createLineBorder(defaultBorderColor));
         deactivateImpl(rules);
-
     }
 
     /**
@@ -260,5 +259,4 @@ public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
             wrapperPanel.setBorder(BorderFactory.createLineBorder(color));
         }
     }
-
 }

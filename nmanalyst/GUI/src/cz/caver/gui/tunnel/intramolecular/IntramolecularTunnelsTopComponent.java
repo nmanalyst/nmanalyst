@@ -5,7 +5,6 @@ import com.caversoft.color.Color;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -77,6 +76,7 @@ import org.openide.util.TaskListener;
 import org.openide.util.actions.SystemAction;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Top component which displays something.
@@ -97,7 +97,7 @@ import org.openide.windows.WindowManager;
     "HINT_IntramolecularTunnelsTopComponent=This is a Intramolecular tunnels window"
 })
 public final class IntramolecularTunnelsTopComponent extends TopComponent implements StructureListener,
-        GizmoEventListener, StructureActivityListener {
+        GizmoEventListener, IStructureActivityListener {
 
     private StructureController structureController = null;
     private TunnelController tunnelController = null;

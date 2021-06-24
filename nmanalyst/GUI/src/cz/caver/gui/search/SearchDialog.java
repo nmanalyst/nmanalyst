@@ -6,7 +6,6 @@ import com.caversoft.core.utilities.strings.StringUtilities;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.StructureHelper;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -30,6 +29,7 @@ import java.util.stream.Collectors;
 import javax.swing.JOptionPane;
 import one.util.streamex.EntryStream;
 import org.openide.util.Lookup;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Search and remove dialog.
@@ -37,7 +37,7 @@ import org.openide.util.Lookup;
  * @author <a href="mailto:author07@nmanalyst.invalid">Ondřej Strnad</a>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
-public class SearchDialog extends AbstractDialog implements StructureActivityListener,
+public class SearchDialog extends AbstractDialog implements IStructureActivityListener,
         StructureListener, SelectionListener {
     
     private final SelectionController selectionController;

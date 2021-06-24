@@ -19,7 +19,6 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.color.StructureColorController;
 import com.caversoft.structure.controller.StorableStructure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -118,6 +117,7 @@ import org.openide.util.lookup.ServiceProvider;
 import cz.visitlab.renderer.events.ITunnelRenderingListener;
 import cz.visitlab.renderer.events.IStructureRenderingListener;
 import lombok.NonNull;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * The controller that is responsible for rendering all {@link Renderalbe}s in the visualization window. It is listening
@@ -134,7 +134,7 @@ import lombok.NonNull;
     "cz.caver.controller.labeling.CustomLabelingController"
 })
 public class RenderManager extends AbstractController implements StructureListener,
-        StructureActivityListener, StructureModificationListener,
+        IStructureActivityListener, StructureModificationListener,
         SelectionListener, SelectionChangeListener,
         DynamicsListener, TunnelListener, SiteListener, ClipPlaneListener, SettingsListener,
         WorkspaceListener, WorkspaceStateListener, ConfigurationListener, ColorListener {

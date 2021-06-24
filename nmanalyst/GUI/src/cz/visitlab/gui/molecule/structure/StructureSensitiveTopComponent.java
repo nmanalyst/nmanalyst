@@ -2,7 +2,6 @@ package cz.visitlab.gui.molecule.structure;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -12,6 +11,7 @@ import cz.visitlab.gui.AbstractTopComponent;
 import static cz.visitlab.gui.molecule.structure.StructurePropertiesTopComponent.DISPLAY_NAME;
 import java.util.List;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * The abstract top component that defines a common behavior for all top components that are sensitive to the currently
@@ -23,7 +23,7 @@ import org.openide.windows.WindowManager;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class StructureSensitiveTopComponent<T extends AbstractController> extends AbstractTopComponent<T> implements StructureListener, StructureActivityListener, StructureModificationListener {
+public abstract class StructureSensitiveTopComponent<T extends AbstractController> extends AbstractTopComponent<T> implements StructureListener, IStructureActivityListener, StructureModificationListener {
 
 //==============================================================================
 // Variables
@@ -45,7 +45,7 @@ public abstract class StructureSensitiveTopComponent<T extends AbstractControlle
      * Note that the controller has to support the Lookup API.
      * <p>
      * The constructor also registers this top components as
-     * {@link StructureListener}, {@link StructureActivityListener}, and {@link StructureModificationListener}.
+     * {@link StructureListener}, {@link IStructureActivityListener}, and {@link StructureModificationListener}.
      *
      * @param controllerClass  the class of a controller that will be linked to this top component
      * @param name             the name of this top component

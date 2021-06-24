@@ -1,7 +1,6 @@
 package cz.visitlab.renderer.events;
 
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import cz.caver.renderer.RenderingType;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.visitlab.core.events.IGenericEventListener;
@@ -72,7 +71,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * Notifies all listeners registered with a specified broadcaster that a structure rendering type has been
      * activated. The event is fired in the dispatch thread of the system EventQueue.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param structure     the structure relevant to the event (can be {@code null} indicating the exact structure is
@@ -97,7 +96,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
      * Notifies all listeners registered with a specified broadcaster that a structure rendering type has been
      * deactivated.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param structure     the structure relevant to the event (can be {@code null} indicating the exact structure is
@@ -116,7 +115,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that the rendering of a structure has started.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
@@ -131,7 +130,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that the rendering of all structures has finished.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
@@ -146,7 +145,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that some active structures were removed.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
@@ -161,7 +160,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that a structure visibility has changed.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      * @param structure   the corresponding structure
@@ -178,7 +177,7 @@ public interface IStructureRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that a structure has been locked or unlocked.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      * @param structure   the corresponding structure

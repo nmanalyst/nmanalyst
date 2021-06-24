@@ -8,13 +8,13 @@ import com.caversoft.color.gui.DefaultColoringPanel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.color.StructureColorProfile;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureModificationListener;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import java.util.List;
 import org.openide.util.Lookup;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  *
@@ -22,7 +22,7 @@ import org.openide.util.Lookup;
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public final class StructureColoringPanel extends DefaultColoringPanel implements
-        StructureActivityListener, StructureModificationListener, WorkspaceStateListener {
+        IStructureActivityListener, StructureModificationListener, WorkspaceStateListener {
 
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
 

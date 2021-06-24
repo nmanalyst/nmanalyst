@@ -2,7 +2,6 @@ package cz.caver.nma.gui;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -39,6 +38,7 @@ import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * The normal mode analysis example top component.
@@ -57,7 +57,7 @@ import org.openide.windows.WindowManager;
     "HINT_CombineNMATopComponent=Combine Normal Mode Analysis",
     "PACKAGE_CombineNMATopComponent=cz.caver.nma.gui"
 })
-public final class CombineNMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, StructureActivityListener, StructureModificationListener,
+public final class CombineNMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, IStructureActivityListener, StructureModificationListener,
         WorkspaceStateListener, TunnelListener, SelectionListener {
 
     /**

@@ -351,6 +351,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
      * <p>
      * When invoked the corresponding structure (and potentially some other structures) will be activated according to
      * the specified rules.
+     * <p>
+     * TODO: merge into the {@link ActivatableDataPanel}
      */
     @Override
     public void activateImpl(ActivationRules rules) {
@@ -375,6 +377,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
      * <p>
      * When invoked the corresponding structure (and potentially some other structures) will be deactivated according to
      * the specified rules.
+     * <p>
+     * TODO: merge into the {@link ActivatableDataPanel}
      */
     @Override
     public void deactivateImpl(DeactivationRules rules) {

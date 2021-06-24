@@ -29,6 +29,7 @@ import org.netbeans.api.progress.ProgressHandle;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Singleton class for controlling structures and related events.
@@ -36,6 +37,20 @@ import org.openide.util.lookup.ServiceProvider;
 @ServiceProvider(service = StructureController.class)
 public class StructureController extends AbstractDataController<Structure> {
 
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * Log.
+     */
+    private Log log = new Log(getClass().getName());
+
+    /**
+     * Registered listeners for structure activity events.
+     * <p>
+     * JB: This is no longer used, instead we are using the notification system.
+     */
+    //private final List<IStructureActivityListener> structureActivityListeners = new ArrayList<>();
 //==============================================================================
 // Factory
 //==============================================================================
@@ -49,12 +64,172 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
 //==============================================================================
-// NOT CLEANED
+// Aliases (mostly for backwards compatibility)
 //==============================================================================
     /**
-     * Log.
+     * Alias for the {@link #getActiveDataItemsCount} method.
      */
-    private Log log = new Log(getClass().getName());
+    public int getActiveStructureCount() {
+        return getActiveDataItemsCount();
+    }
+
+    /**
+     * Alias for the {@link #getFirstActiveDataItem} method.
+     */
+    public Structure getFirstActiveStructure() {
+        return getFirstActiveDataItem();
+    }
+
+    /**
+     * Alias for the {@link #getActiveDataItems} method.
+     */
+    public HashSet<Structure> getActiveStructures() {
+        return getActiveDataItems();
+    }
+
+    /**
+     * Adds a structure activity event listener to the collection of listeners.
+     *
+     * @param listener the structure activity event listener to be added
+     *
+     * @deprecated use {@link #registerListener} instead
+     */
+    public void addStructureActivityListener(IStructureActivityListener listener) {
+        registerListener(listener);
+    }
+
+    /**
+     * Removes a structure activity event listener.
+     *
+     * @param listener the structure activity event listener to be removed
+     *
+     * @deprecated use {@link #removeListener} instead
+     */
+    public void removeStructureActivityListener(IStructureActivityListener listener) {
+        removeListener(listener);
+    }
+
+//==============================================================================
+// Activity Methods
+//==============================================================================
+    /**
+     * Alias for the {@link #getActiveDataItems} method.
+     */
+    public void setActiveStructure(Structure structure) {
+        setActiveDataItem(structure);
+    }
+
+    /**
+     * Activates a specified structure.
+     * <p>
+     * This is an alias for {@link #addActiveDataItem} that additionally notifies all listeners if the collection of
+     * active structures changed as a result of this call.
+     *
+     * @param structure the structure to activate
+     */
+    public void addActiveStructure(Structure structure) {
+        if (!addActiveDataItem(structure)) {
+            IStructureActivityListener.fireActiveStructureAdded(this, structure);
+        }
+    }
+
+    /**
+     * Activates a specified structures.
+     * <p>
+     * This is an alias for {@link #addActiveDataItems} that additionally notifies all listeners if the collection of
+     * active structures changed as a result of this call.
+     *
+     * @param structures the structures to activate
+     */
+    public void addActiveStructures(List<Structure> structures) {
+        if (addActiveDataItems(structures)) {
+            IStructureActivityListener.fireActiveStructuresAdded(this, structures);
+        }
+    }
+
+    /**
+     * Deactivates a specified collection of data items.
+     * <p>
+     * This is an alias for {@link #removeActiveDataItems} that additionally notifies all listeners if the collection of
+     * active structures changed as a result of this call.
+     *
+     * @param structures the collection of structure to remove
+     */
+    public void removeActiveStructures(List<Structure> structures) {
+        if (removeActiveDataItems(structures)) {
+            IStructureActivityListener.fireActiveStructuresRemoved(this, structures);
+        }
+    }
+
+    /**
+     * Removes a specified structure from active structures.
+     * <p>
+     * This is an alias for {@link #removeActiveDataItem} that additionally notifies all listeners if the collection of
+     * active structures changed as a result of this call.
+     *
+     * @param structure the structure to remove
+     */
+    public void removeActiveStructure(Structure structure) {
+        if (removeActiveDataItem(structure)) {
+            IStructureActivityListener.fireActiveStructureRemoved(this, structure);
+        }
+    }
+
+    /**
+     * Sets all structures as active.
+     */
+    public void setAllStructuresActive() {
+        List<Structure> addedStructures = new ArrayList<>();
+        for (Structure structure : structures) {
+            if (!activeDataItems.contains(structure)) {
+                activeDataItems.add(structure);
+                addedStructures.add(structure);
+            }
+        }
+        if (!addedStructures.isEmpty()) {
+            IStructureActivityListener.fireActiveStructuresAdded(this, addedStructures);
+        }
+    }
+
+    /**
+     * Inverts the current selection of active structures.
+     */
+    public void invertSelection() {
+        List<Structure> notSelectedStructure = new ArrayList<>();
+        List<Structure> selectedStructure = new ArrayList<>();
+        for (Structure structure : structures) {
+            if (!activeDataItems.contains(structure)) {
+                activeDataItems.add(structure);
+                notSelectedStructure.add(structure);
+            } else {
+                activeDataItems.remove(structure);
+                selectedStructure.add(structure);
+            }
+        }
+        if (!notSelectedStructure.isEmpty()) {
+            IStructureActivityListener.fireActiveStructuresAdded(this, notSelectedStructure);
+        }
+        if (!selectedStructure.isEmpty()) {
+            IStructureActivityListener.fireActiveStructuresRemoved(this, selectedStructure);
+        }
+    }
+
+    /**
+     * Clears the list of active structures.
+     * <p>
+     * This is an alias for {@link #clearActiveDataItems} that additionally notifies all listeners if the collection of
+     * active structures changed as a result of this call.
+     */
+    public void clearActiveStructures() {
+        List<Structure> structuresToDeactivate = new ArrayList<>(activeDataItems);
+        if (clearActiveDataItems()) {
+            IStructureActivityListener.fireActiveStructuresRemoved(this, structuresToDeactivate);
+        }
+    }
+
+//==============================================================================
+// NOT CLEANED
+//==============================================================================
     private WorkspaceController workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
     /**
      * Unique ID of currently loaded structure.
@@ -64,10 +239,6 @@ public class StructureController extends AbstractDataController<Structure> {
      * Registered listeners for basic structure events.
      */
     private final List<StructureListener> structureListeners;
-    /**
-     * Registered listeners for structure activity events.
-     */
-    private final List<StructureActivityListener> structureActivityListeners;
     /**
      * Registered listeners for structure change events.
      */
@@ -98,7 +269,6 @@ public class StructureController extends AbstractDataController<Structure> {
     public StructureController() {
         structureIdCounter = 0;
         structureListeners = new ArrayList<>();
-        structureActivityListeners = new ArrayList<>();
         structureModificationListeners = new ArrayList<>();
         structureLockListeners = new ArrayList<>();
         structureOrderListeners = new ArrayList<>();
@@ -123,8 +293,7 @@ public class StructureController extends AbstractDataController<Structure> {
      *
      * @param name name of desired structure
      *
-     * @return structure with given name or null in case of such structure was
-     * not found
+     * @return structure with given name or null in case of such structure was not found
      */
     public Structure getStructure(String name) {
         for (Structure structure : structures) {
@@ -138,11 +307,10 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Rename existing structure.
      *
-     * @param structure loaded structure
+     * @param structure     loaded structure
      * @param structureName desired name of structure
      *
-     * @return true if successful or false if structure with such name (ignoring
-     * case) is present
+     * @return true if successful or false if structure with such name (ignoring case) is present
      */
     public boolean renameStructure(Structure structure, String structureName) {
         for (Structure other : structures) {
@@ -175,9 +343,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Can be used to checked whether the structure really exists. Dependant
-     * controllers (e.g. RenderManager) can be out of sync when a structure is
-     * removed.
+     * Can be used to checked whether the structure really exists. Dependant controllers (e.g. RenderManager) can be out
+     * of sync when a structure is removed.
      *
      * @param structure
      *
@@ -188,11 +355,11 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Adds structure to the structure controller. Structures are added
-     * asynchronously so that the calling thread (EDT) is not blocked.
+     * Adds structure to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
+     * is not blocked.
      *
      * @param structures structures to be added to the application
-     * @param ph progress handle
+     * @param ph         progress handle
      *
      * @return promise which can be used to chain async operations or to wait
      */
@@ -201,11 +368,11 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Adds structures to the structure controller. Structures are added
-     * asynchronously so that the calling thread (EDT) is not blocked.
+     * Adds structures to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
+     * is not blocked.
      *
      * @param structures structures to be added to the application
-     * @param ph progress handle
+     * @param ph         progress handle
      *
      * @return promise which can be used to chain async operations or to wait
      */
@@ -330,7 +497,7 @@ public class StructureController extends AbstractDataController<Structure> {
             log.info("Structure " + s.getName() + " (" + s.getSourceFileName() + ") opened.");
         }
 
-        // sets last structure as activeDataItems
+        // sets last structure as active
         if (!this.structures.isEmpty()) {
             Structure last = this.structures.get(this.structures.size() - 1);
             setActiveStructure(last);
@@ -341,7 +508,7 @@ public class StructureController extends AbstractDataController<Structure> {
      * Performs all postprocessing algorithms on loaded structure.
      *
      * @param structure loaded structure to be postprocessed
-     * @param ph progress handle for custom message displaying
+     * @param ph        progress handle for custom message displaying
      */
     private void postprocessStructure(Structure structure, ProgressHandle ph) {
         // missing C-terminus oxygen is added
@@ -390,113 +557,7 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Sets given structure as the only activeDataItems structure.
-     *
-     * @param strucutre
-     */
-    public void setActiveStructure(Structure strucutre) {
-        if (!activeDataItems.isEmpty()) {
-            List<Structure> structuresToRemove = new ArrayList<>(activeDataItems);
-            for (Structure str : structuresToRemove) {
-                if (strucutre != str) {
-                    removeActiveStructure(str);
-                }
-            }
-        }
-        addActiveStructure(strucutre);
-    }
-
-    /**
-     * Adds given structure to activeDataItems structures.
-     *
-     * @param structure
-     */
-    public void addActiveStructure(Structure structure) {
-        if (!activeDataItems.contains(structure)) {
-            activeDataItems.add(structure);
-            fireActiveStructureAdded(structure);
-        }
-    }
-
-    public void addActiveStructures(List<Structure> structuresToActivate) {
-        for (Structure structure : structuresToActivate) {
-            if (!activeDataItems.contains(structure)) {
-                activeDataItems.add(structure);
-            }
-        }
-        fireActiveStructuresAdded(structuresToActivate);
-    }
-
-    /**
-     * Sets all structures as activeDataItems.
-     */
-    public void setAllStructuresActive() {
-        List<Structure> addedStructures = new ArrayList<>();
-        for (Structure structure : structures) {
-            if (!activeDataItems.contains(structure)) {
-                activeDataItems.add(structure);
-                addedStructures.add(structure);
-            }
-        }
-        if (!addedStructures.isEmpty()) {
-            fireActiveStructuresAdded(addedStructures);
-        }
-    }
-
-    /**
-     * Inverts the current selection.
-     */
-    public void invertSelection() {
-        List<Structure> notSelectedStructure = new ArrayList<>();
-        List<Structure> selectedStructure = new ArrayList<>();
-        for (Structure structure : structures) {
-            if (!activeDataItems.contains(structure)) {
-                activeDataItems.add(structure);
-                notSelectedStructure.add(structure);
-            } else {
-                activeDataItems.remove(structure);
-                selectedStructure.add(structure);
-            }
-        }
-        if (!notSelectedStructure.isEmpty()) {
-            fireActiveStructuresAdded(notSelectedStructure);
-        }
-        if (!selectedStructure.isEmpty()) {
-            fireActiveStructuresRemoved(selectedStructure);
-        }
-    }
-
-    /**
-     * Removes a specified collection of structures from active structures.
-     * <p>
-     * The method notifies all listeners if the collection of activeDataItems
-     * structures changed as a result of the call.
-     *
-     * @param structures the collection of structure to remove
-     */
-    public void removeActiveStructures(List<Structure> structures) {
-        if (activeDataItems.removeAll(structures)) {
-            fireActiveStructuresRemoved(structures);
-        }
-    }
-
-    /**
-     * Removes a specified structure from active structures.
-     * <p>
-     * The method notifies all listeners if the collection of activeDataItems
-     * structures changed as a result of the call.
-     *
-     * @param structure the structure to remove
-     */
-    public void removeActiveStructure(Structure structure) {
-        if (activeDataItems.remove(structure)) {
-            fireActiveStructureRemoved(structure);
-        }
-    }
-
-    /**
-     * The method is shortcut to
-     * {@link #updateStructure(com.caversoft.structure.Structure, false)}.
+     * The method is shortcut to {@link #updateStructure(com.caversoft.structure.Structure, false)}.
      *
      * @param structure
      */
@@ -505,9 +566,8 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * The method provides API to change the structure data outside the
-     * controller and to reflect these changes by firing a structure change
-     * event.
+     * The method provides API to change the structure data outside the controller and to reflect these changes by
+     * firing a structure change event.
      *
      * @param structure
      * @param secondaryStructure
@@ -543,7 +603,7 @@ public class StructureController extends AbstractDataController<Structure> {
         this.structures.removeAll(structures);
         locks.keySet().removeAll(structures);
 
-        // if structure was activeDataItems
+        // if structure was active
         removeActiveStructures(structures);
 
         // close atom positions resource
@@ -562,18 +622,17 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Closes loaded structure (removes given structure from the structure
-     * controller).
+     * Closes loaded structure (removes given structure from the structure controller).
      *
      * @param structure removed structure
      */
     public void removeStructure(Structure structure) {
         structures.remove(structure);
 
-        // if structure was activeDataItems
+        // if structure was active
         if (activeDataItems.contains(structure)) {
             removeActiveStructure(structure);
-            // if no structure is activeDataItems and some structures are left
+            // if no structure is active and some structures are left
             if (activeDataItems.isEmpty() && !structures.isEmpty()) {
                 // first structure is set as activeDataItems
                 setActiveStructure(structures.iterator().next());
@@ -604,15 +663,6 @@ public class StructureController extends AbstractDataController<Structure> {
             fireStructureRemoved(structure);
         }
         workspaceController.setStructuresModified(false);
-    }
-
-    /**
-     * Clears the list of activeDataItems structures.
-     */
-    public void clearActiveStructures() {
-        List<Structure> structuresToDeactivate = new ArrayList<>(activeDataItems);
-        activeDataItems.clear();
-        fireActiveStructuresRemoved(structuresToDeactivate);
     }
 
     public void lockStructureRead(Structure structure) {
@@ -662,19 +712,6 @@ public class StructureController extends AbstractDataController<Structure> {
      *
      * @param listener given structure activity event listener to be added
      */
-    public void addStructureActivityListener(StructureActivityListener listener) {
-        structureActivityListeners.add(listener);
-    }
-
-    public void removeStructureActivityListener(StructureActivityListener listener) {
-        structureActivityListeners.remove(listener);
-    }
-
-    /**
-     * Adds a structure activity event listener to the collection of listeners.
-     *
-     * @param listener given structure activity event listener to be added
-     */
     public void addStructureModificationListener(StructureModificationListener listener) {
         structureModificationListeners.add(listener);
     }
@@ -684,8 +721,7 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been
-     * added.
+     * Lets all the registered event listeners know, that a structure has been added.
      *
      * @param structure currently added structure
      */
@@ -699,8 +735,7 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been
-     * removed.
+     * Lets all the registered event listeners know, that a structure has been removed.
      *
      * @param structure currently removed structure
      */
@@ -726,8 +761,7 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been
-     * changed.
+     * Lets all the registered event listeners know, that a structure has been changed.
      *
      * @param structure currently changed structure
      */
@@ -744,38 +778,6 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that activeDataItems
-     * structure(s) have been added.
-     *
-     * @param structures added activeDataItems structure(s)
-     */
-    private void fireActiveStructuresAdded(List<Structure> structures) {
-        for (StructureActivityListener listener : structureActivityListeners) {
-            listener.activeStructuresAdded(structures);
-        }
-    }
-
-    private void fireActiveStructureAdded(Structure structure) {
-        fireActiveStructuresAdded(Collections.singletonList(structure));
-    }
-
-    /**
-     * Lets all the registered event listeners know, that activeDataItems
-     * structure(s) have been removed.
-     *
-     * @param structures removed activeDataItems structure(s)
-     */
-    private void fireActiveStructuresRemoved(final List<Structure> structures) {
-        for (StructureActivityListener listener : structureActivityListeners) {
-            listener.activeStructuresRemoved(structures);
-        }
-    }
-
-    private void fireActiveStructureRemoved(Structure structure) {
-        fireActiveStructuresRemoved(Collections.singletonList(structure));
-    }
-
-    /**
      * Indicates whether there are any structures loaded.
      *
      * @return true if any structures are loaded, false otherwise
@@ -785,10 +787,9 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that structure's elements
-     * have been added.
+     * Lets all the registered event listeners know, that structure's elements have been added.
      *
-     * @param structure related structure
+     * @param structure     related structure
      * @param addedElements removed elements
      */
     private void fireStructureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
@@ -800,10 +801,9 @@ public class StructureController extends AbstractDataController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that structure's elements
-     * have been removed.
+     * Lets all the registered event listeners know, that structure's elements have been removed.
      *
-     * @param structure related structure
+     * @param structure       related structure
      * @param removedElements removed elements
      */
     private void fireStructureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
@@ -812,33 +812,6 @@ public class StructureController extends AbstractDataController<Structure> {
         for (StructureModificationListener listener : structureModificationListeners) {
             listener.structureElementsRemoved(structure, removedElements);
         }
-    }
-
-    /**
-     * Alias for the getActiveDataItemsCount method
-     *
-     * @return
-     */
-    public int getActiveStructureCount() {
-        return getActiveDataItemsCount();
-    }
-
-    /**
-     * Alias for the getFirstActiveDataItem method
-     *
-     * @return
-     */
-    public Structure getFirstActiveStructure() {
-        return getFirstActiveDataItem();
-    }
-
-    /**
-     * Alias for the getActiveDataItems method
-     *
-     * @return
-     */
-    public HashSet<Structure> getActiveStructures() {
-        return getActiveDataItems();
     }
 
 }

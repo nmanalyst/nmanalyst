@@ -1,6 +1,9 @@
 package cz.visitlab.core.controller;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 
 /**
  * The abstract controller providing common functionality for controlling the data.
@@ -84,4 +87,80 @@ public class AbstractDataController<T> extends AbstractController {
         return activeDataItems.isEmpty() ? null : activeDataItems.iterator().next();
         //return activeDataItems.stream().findFirst().get();
     }
+
+//==============================================================================
+// DataItem Manipulation
+//==============================================================================
+    /**
+     * Sets a specified data item as the only active one.
+     *
+     * @param item the data item to activate
+     */
+    public void setActiveDataItem(T item) {
+        if (!activeDataItems.isEmpty()) {
+            List<T> structuresToRemove = new ArrayList<>(activeDataItems);
+            for (T str : structuresToRemove) {
+                if (item != str) {
+                    removeActiveDataItem(str);
+                }
+            }
+        }
+        addActiveDataItem(item);
+    }
+
+    /**
+     * Activates a specified data item.
+     *
+     * @param item the data item to activate
+     *
+     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
+     */
+    public boolean addActiveDataItem(T item) {
+        return activeDataItems.add(item);
+    }
+
+    /**
+     * Activates a collection of data items.
+     *
+     * @param items the items to activate
+     *
+     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
+     */
+    public boolean addActiveDataItems(Collection<T> items) {
+        return activeDataItems.addAll(items);
+    }
+
+    /**
+     * Deactivates a specified collection of data items.
+     *
+     * @param items the collection of items to deactivate
+     *
+     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
+     */
+    public boolean removeActiveDataItems(Collection<T> items) {
+        return activeDataItems.removeAll(items);
+    }
+
+    /**
+     * Deactivates a specified data item.
+     *
+     * @param item the data item to deactivate
+     *
+     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
+     */
+    public boolean removeActiveDataItem(T item) {
+        return activeDataItems.remove(item);
+    }
+
+    /**
+     * Clears the list of active structures.
+     *
+     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
+     */
+    public boolean clearActiveDataItems() {
+        boolean result = activeDataItems.isEmpty();
+        activeDataItems.clear();
+        return result;
+    }
+
 }

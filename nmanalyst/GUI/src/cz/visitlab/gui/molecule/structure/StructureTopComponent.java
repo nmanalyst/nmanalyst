@@ -1,7 +1,6 @@
 package cz.visitlab.gui.molecule.structure;
 
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -29,6 +28,7 @@ import org.openide.awt.ActionReference;
 import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * The TopComponent managing loaded molecular structures and computed tunnels.
@@ -42,7 +42,7 @@ import org.openide.windows.WindowManager;
 @ActionID(category = "Window", id = StructureTopComponent.UNIQUE_ID)
 @ActionReference(path = "Menu/Structure", position = 10)
 @TopComponent.OpenActionRegistration(displayName = StructureTopComponent.DISPLAY_NAME, preferredID = StructureTopComponent.UNIQUE_ID)
-public final class StructureTopComponent extends AbstractTopComponent<StructureController> implements StructureListener, StructureActivityListener, TunnelListener {
+public final class StructureTopComponent extends AbstractTopComponent<StructureController> implements StructureListener, IStructureActivityListener, TunnelListener {
 
 //==============================================================================
 // Variables

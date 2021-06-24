@@ -2,7 +2,6 @@ package cz.caver.gui.structure.remarks;
 
 import com.caversoft.structure.Remark;
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.gui.utilities.QuestionDialog;
 import java.io.IOException;
@@ -14,6 +13,7 @@ import org.openide.util.Lookup;
 import org.openide.util.NbBundle.Messages;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Top component which displays something.
@@ -29,7 +29,7 @@ import org.openide.windows.WindowManager;
     "CTL_RemarksTopComponent=Structure Remarks",
     "HINT_RemarksTopComponent=Structure remarks window"
 })
-public final class RemarksTopComponent extends TopComponent implements StructureActivityListener {
+public final class RemarksTopComponent extends TopComponent implements IStructureActivityListener {
 
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private Structure currentStructure;

@@ -22,7 +22,6 @@ import com.caversoft.sites.gui.SiteFunctions;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.StructureHelper;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -91,6 +90,7 @@ import org.openide.util.NbBundle.Messages;
 import org.openide.util.actions.SystemAction;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Tunnel computation window.
@@ -104,7 +104,7 @@ import org.openide.windows.WindowManager;
     "HINT_TunnelTopComponent=Controls tunnel computation"
 })
 public final class TunnelTopComponent extends TopComponent implements StructureListener,
-        StructureActivityListener, StructureModificationListener, DynamicsListener, TunnelListener,
+        IStructureActivityListener, StructureModificationListener, DynamicsListener, TunnelListener,
         SiteListener, DirectoryWatcherListener, SelectionListener, WorkspaceStateListener {
 
     /**

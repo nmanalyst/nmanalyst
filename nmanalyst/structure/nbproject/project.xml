@@ -165,6 +165,7 @@
                 <package>com.caversoft.structure.tertiary</package>
                 <package>com.caversoft.structure.utilities</package>
                 <package>cz.visitlab.structure.algorihtm</package>
+                <package>cz.visitlab.structure.controller</package>
                 <package>org.apache.commons.codec</package>
                 <package>org.apache.commons.codec.binary</package>
                 <package>org.apache.commons.codec.digest</package>

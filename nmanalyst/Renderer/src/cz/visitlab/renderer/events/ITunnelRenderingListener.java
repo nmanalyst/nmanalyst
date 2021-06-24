@@ -65,7 +65,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that a tunnel rendering type has been activated.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param tunnels       the tunnels relevant to the event
@@ -82,7 +82,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that a tunnel rendering type has been deactivated.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param tunnels       the tunnels relevant to the event
@@ -99,7 +99,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that a single tunnel rendering type has been set.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster   the relevant broadcaster whose listeners will be notified
      * @param tunnels       the tunnels relevant to the event
@@ -116,7 +116,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that the rendering of a tunnel has started.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
@@ -131,7 +131,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that the rendering of all tunnels has finished.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */
@@ -146,7 +146,7 @@ public interface ITunnelRenderingListener extends IGenericEventListener {
     /**
      * Notifies all listeners registered with a specified broadcaster that the currently active tunnels have changed.
      * <p>
-     * The notification happens only if the {@link #getNotify()} called on the broadcaster returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
      */

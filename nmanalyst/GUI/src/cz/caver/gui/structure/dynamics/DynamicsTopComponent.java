@@ -1,7 +1,6 @@
 package cz.caver.gui.structure.dynamics;
 
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -18,6 +17,7 @@ import org.openide.util.Lookup;
 import org.openide.util.NbBundle.Messages;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Window for structure dynamics/animation control.
@@ -32,7 +32,7 @@ import org.openide.windows.WindowManager;
     "CTL_DynamicsTopComponent=Structure Dynamics",
     "HINT_DynamicsTopComponent=Controls structure dynamics playback"
 })
-public final class DynamicsTopComponent extends AbstractTopComponent<DynamicsController> implements StructureListener, StructureActivityListener, DynamicsListener {
+public final class DynamicsTopComponent extends AbstractTopComponent<DynamicsController> implements StructureListener, IStructureActivityListener, DynamicsListener {
 
     /**
      * The unique name under which this top component is registered in window

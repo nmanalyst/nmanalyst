@@ -20,7 +20,6 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureHelper;
 import com.caversoft.structure.chemistry.Chemistry;
 import com.caversoft.structure.controller.StorableStructure;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -53,6 +52,7 @@ import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Manages currently used binding sites and performs tunnel computation.
@@ -61,7 +61,7 @@ import org.openide.util.lookup.ServiceProvider;
  */
 @ServiceProvider(service = TunnelController.class)
 @WorkspaceMember(uuid = "bc12d7ef-3577-4f99-b307-d9647847162f", dependecies = {"com.caversoft.loader.LoaderController"})
-public class TunnelController extends AbstractDataController<Tunnel> implements StructureListener, StructureActivityListener, SiteListener, WorkspaceListener {
+public class TunnelController extends AbstractDataController<Tunnel> implements StructureListener, IStructureActivityListener, SiteListener, WorkspaceListener {
 
 //==============================================================================
 // Factory

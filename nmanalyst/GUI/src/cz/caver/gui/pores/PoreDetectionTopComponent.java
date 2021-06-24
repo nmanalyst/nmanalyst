@@ -18,7 +18,6 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.boundingbox.StructureBoundingBox;
 import com.caversoft.structure.boundingbox.StructureOOBoundingBox;
 import com.caversoft.structure.boundingbox.StructureOOBoundingBoxController;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -70,7 +69,6 @@ import javax.vecmath.Vector4f;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.netbeans.api.settings.ConvertAsProperties;
-import org.openide.awt.ActionID;
 import org.openide.awt.ActionReferences;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle.Messages;
@@ -78,6 +76,7 @@ import org.openide.util.RequestProcessor;
 import org.openide.util.actions.SystemAction;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Pore computation dialog.
@@ -96,7 +95,7 @@ import org.openide.windows.WindowManager;
     "CTL_PoreDetectionTopComponent=Pore Computation",
     "HINT_PoreDetectionTopComponent=Controls pore computation"
 })
-public final class PoreDetectionTopComponent extends TopComponent implements StructureListener, StructureActivityListener, GizmoEventListener {
+public final class PoreDetectionTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, GizmoEventListener {
 
     private Log log = new Log(PoreDetectionTopComponent.class);
     

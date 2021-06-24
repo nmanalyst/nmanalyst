@@ -5,7 +5,6 @@ import com.caversoft.console.command.CommandHelper;
 import com.caversoft.core.gui.IconUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
-import com.caversoft.structure.controller.StructureActivityListener;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -46,6 +45,7 @@ import org.openide.util.Lookup;
 import org.openide.util.NbBundle.Messages;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
  * Computing mutation dialog.
@@ -63,7 +63,7 @@ import org.openide.windows.WindowManager;
     "HINT_MutagenesisTopComponent=This is a Mutagenesis window"
 })
 public final class MutagenesisTopComponent extends TopComponent implements StructureListener,
-        StructureActivityListener, StructureModificationListener, SelectionListener {
+        IStructureActivityListener, StructureModificationListener, SelectionListener {
 
     private static final String MUTATE_TEXT = "Mutate";
     private static final String RESET_TEXT = "Reset";
