@@ -155,8 +155,6 @@ public class MoleCollarController_v2 extends AbstractDataProvider<MoleCollarArgs
      *
      * @param tunnel the tunnel for which the cross sections should be computed
      * @param slices the tunnel slices for which the contours should be computed
-     *
-     * @return the set of computed tunnel slice data items
      */
     private void computeCrossSections(@NonNull Tunnel tunnel, @NonNull Collection<? extends TunnelSliceDataItem> slices) {
         Map<Integer, File> volumes = getVolumeFiles(tunnel);

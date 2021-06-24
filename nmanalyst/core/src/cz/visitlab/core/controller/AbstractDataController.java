@@ -1,7 +1,6 @@
 package cz.visitlab.core.controller;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 
@@ -12,7 +11,7 @@ import java.util.List;
  *
  * @param <T> the type of the data items whose activity can be controlled by this controller
  */
-public class AbstractDataController<T> extends AbstractController {
+public abstract class AbstractDataController<T> extends AbstractController {
 
 //==============================================================================
 // Variables
@@ -89,7 +88,7 @@ public class AbstractDataController<T> extends AbstractController {
     }
 
 //==============================================================================
-// DataItem Manipulation
+// Data Item Manipulation
 //==============================================================================
     /**
      * Sets a specified data item as the only active one.
@@ -112,55 +111,82 @@ public class AbstractDataController<T> extends AbstractController {
      * Activates a specified data item.
      *
      * @param item the data item to activate
-     *
-     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
      */
-    public boolean addActiveDataItem(T item) {
-        return activeDataItems.add(item);
+    public void addActiveDataItem(T item) {
+        if (activeDataItems.add(item)) {
+            onActiveDataItemAdded(item);
+        }
     }
 
     /**
      * Activates a collection of data items.
      *
      * @param items the items to activate
-     *
-     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
      */
-    public boolean addActiveDataItems(Collection<T> items) {
-        return activeDataItems.addAll(items);
+    public void addActiveDataItems(List<T> items) {
+        if (activeDataItems.addAll(items)) {
+            onActiveDataItemAdded(items);
+        }
     }
 
     /**
      * Deactivates a specified collection of data items.
      *
      * @param items the collection of items to deactivate
-     *
-     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
      */
-    public boolean removeActiveDataItems(Collection<T> items) {
-        return activeDataItems.removeAll(items);
+    public void removeActiveDataItems(List<T> items) {
+        if (activeDataItems.removeAll(items)) {
+            onActiveDataItemRemoved(items);
+        }
     }
 
     /**
      * Deactivates a specified data item.
      *
      * @param item the data item to deactivate
-     *
-     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
      */
-    public boolean removeActiveDataItem(T item) {
-        return activeDataItems.remove(item);
+    public void removeActiveDataItem(T item) {
+        if (activeDataItems.remove(item)) {
+            onActiveDataItemRemoved(item);
+        }
     }
 
     /**
-     * Clears the list of active structures.
-     *
-     * @return {@code true} if the set of active items changed as a result of this call; {@code false} otherwise
+     * Clears the list of active data items.
      */
-    public boolean clearActiveDataItems() {
-        boolean result = activeDataItems.isEmpty();
-        activeDataItems.clear();
-        return result;
+    public void clearActiveDataItems() {
+        if (!activeDataItems.isEmpty()) {
+            List<T> items = new ArrayList<>(activeDataItems);
+            activeDataItems.clear();
+            onActiveDataItemRemoved(items);
+        }
     }
 
+    /**
+     * The callback method allowing to add a custom reaction after activating a data item.
+     *
+     * @param item the data item that was activated
+     */
+    protected abstract void onActiveDataItemAdded(T item);
+
+    /**
+     * The callback method allowing to add a custom reaction after activating a collection of items.
+     *
+     * @param items the data item(s) that was activated
+     */
+    protected abstract void onActiveDataItemAdded(List<T> items);
+
+    /**
+     * The callback method allowing to add a custom reaction after deactivating a data item.
+     *
+     * @param item the data item that was deactivated
+     */
+    protected abstract void onActiveDataItemRemoved(T item);
+
+    /**
+     * The callback method allowing to add a custom reaction after deactivating a collection of items.
+     *
+     * @param items the data item(s) that was deactivated
+     */
+    protected abstract void onActiveDataItemRemoved(List<T> items);
 }

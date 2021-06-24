@@ -76,6 +76,45 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
     }
 
 //==============================================================================
+// AbstractDataController
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Not yet used.
+     */
+    @Override
+    protected void onActiveDataItemAdded(Tunnel item) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Not yet used.
+     */
+    @Override
+    protected void onActiveDataItemAdded(List<Tunnel> items) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Not yet used.
+     */
+    @Override
+    protected void onActiveDataItemRemoved(Tunnel item) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Not yet used.
+     */
+    @Override
+    protected void onActiveDataItemRemoved(List<Tunnel> items) {
+    }
+
+//==============================================================================
 // NOT CLEANED
 //==============================================================================
     private final Log log = new Log(TunnelController.class);

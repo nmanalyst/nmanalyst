@@ -113,7 +113,11 @@ public class StructureController extends AbstractDataController<Structure> {
 // Activity Methods
 //==============================================================================
     /**
+     * Activates only a specified structure and deactivates all others.
+     * <p>
      * Alias for the {@link #getActiveDataItems} method.
+     *
+     * @param structure the structure to activate
      */
     public void setActiveStructure(Structure structure) {
         setActiveDataItem(structure);
@@ -122,57 +126,45 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Activates a specified structure.
      * <p>
-     * This is an alias for {@link #addActiveDataItem} that additionally notifies all listeners if the collection of
-     * active structures changed as a result of this call.
+     * This is an alias for {@link #addActiveDataItems} method for backward compatibility.
      *
      * @param structure the structure to activate
      */
     public void addActiveStructure(Structure structure) {
-        if (!addActiveDataItem(structure)) {
-            IStructureActivityListener.fireActiveStructureAdded(this, structure);
-        }
+        addActiveDataItem(structure);
     }
 
     /**
      * Activates a specified structures.
      * <p>
-     * This is an alias for {@link #addActiveDataItems} that additionally notifies all listeners if the collection of
-     * active structures changed as a result of this call.
+     * This is an alias for {@link #addActiveDataItems} method for backward compatibility.
      *
      * @param structures the structures to activate
      */
     public void addActiveStructures(List<Structure> structures) {
-        if (addActiveDataItems(structures)) {
-            IStructureActivityListener.fireActiveStructuresAdded(this, structures);
-        }
+        addActiveDataItems(structures);
     }
 
     /**
      * Deactivates a specified collection of data items.
      * <p>
-     * This is an alias for {@link #removeActiveDataItems} that additionally notifies all listeners if the collection of
-     * active structures changed as a result of this call.
+     * This is an alias for {@link #removeActiveDataItems} method for backward compatibility.
      *
      * @param structures the collection of structure to remove
      */
     public void removeActiveStructures(List<Structure> structures) {
-        if (removeActiveDataItems(structures)) {
-            IStructureActivityListener.fireActiveStructuresRemoved(this, structures);
-        }
+        removeActiveDataItems(structures);
     }
 
     /**
      * Removes a specified structure from active structures.
      * <p>
-     * This is an alias for {@link #removeActiveDataItem} that additionally notifies all listeners if the collection of
-     * active structures changed as a result of this call.
+     * This is an alias for {@link #removeActiveDataItem} method for backward compatibility.
      *
      * @param structure the structure to remove
      */
     public void removeActiveStructure(Structure structure) {
-        if (removeActiveDataItem(structure)) {
-            IStructureActivityListener.fireActiveStructureRemoved(this, structure);
-        }
+        removeActiveDataItem(structure);
     }
 
     /**
@@ -217,14 +209,53 @@ public class StructureController extends AbstractDataController<Structure> {
     /**
      * Clears the list of active structures.
      * <p>
-     * This is an alias for {@link #clearActiveDataItems} that additionally notifies all listeners if the collection of
-     * active structures changed as a result of this call.
+     * This is an alias for {@link #clearActiveDataItems} method for backward compatibility.
      */
     public void clearActiveStructures() {
-        List<Structure> structuresToDeactivate = new ArrayList<>(activeDataItems);
-        if (clearActiveDataItems()) {
-            IStructureActivityListener.fireActiveStructuresRemoved(this, structuresToDeactivate);
-        }
+        clearActiveDataItems();
+    }
+
+//==============================================================================
+// AbstractDataController
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the {@link IStructureActivityListener}s are notified.
+     */
+    @Override
+    protected void onActiveDataItemAdded(Structure item) {
+        IStructureActivityListener.fireActiveStructureAdded(this, item);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the {@link IStructureActivityListener}s are notified.
+     */
+    @Override
+    protected void onActiveDataItemAdded(List<Structure> items) {
+        IStructureActivityListener.fireActiveStructuresAdded(this, items);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the {@link IStructureActivityListener}s are notified.
+     */
+    @Override
+    protected void onActiveDataItemRemoved(Structure item) {
+        IStructureActivityListener.fireActiveStructureRemoved(this, item);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the {@link IStructureActivityListener}s are notified.
+     */
+    @Override
+    protected void onActiveDataItemRemoved(List<Structure> items) {
+        IStructureActivityListener.fireActiveStructuresRemoved(this, items);
     }
 
 //==============================================================================

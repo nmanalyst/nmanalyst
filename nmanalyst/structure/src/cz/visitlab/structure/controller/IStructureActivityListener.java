@@ -54,7 +54,7 @@ public interface IStructureActivityListener extends IGenericEventListener {
      * The notification happens only if the {@link #canBroadcast()} called on the broadcaster returns {@code true}).
      *
      * @param broadcaster the relevant broadcaster whose listeners will be notified
-     * @param structures  the structures relevant to the event
+     * @param structure  the structures relevant to the event
      */
     public static void fireActiveStructureAdded(@NonNull INotificationBroadcaster broadcaster, @NonNull Structure structure) {
         fireActiveStructuresAdded(broadcaster, Collections.singletonList(structure));
