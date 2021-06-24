@@ -8154,10 +8154,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             clearDataset(NMADataType.COMBINE);
         }
         //clearActiveCombinationNmaList(structure);
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-        if (ntc != null) {
-            ntc.setGUIEnabled(true, false);
-        }
+        // JB: moved to the NMATopComponent to fix a problem with workspace loading
+        //NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        //if (ntc != null) {
+        //    ntc.setGUIEnabled(true, false);
+        //}
         if (getDataset(NMADataType.NMA) != null) {
             getDataset(NMADataType.NMA).repaintJFreeChart();
         }
@@ -8173,10 +8174,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             structure = getSelectedStructure();
         }
         //clearActiveCombinationNmaList(structure);
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-        if (ntc != null) {
-            ntc.setGUIEnabled(false, true);
-        }
+        // JB: moved to the NMATopComponent to fix a problem with workspace loading
+        //NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        //if (ntc != null) {
+        //    ntc.setGUIEnabled(false, true);
+        //}
 
         clearDataset(NMADataType.NMA);
         clearDataset(NMADataType.COMBINE);

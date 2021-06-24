@@ -1785,6 +1785,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
         }
 
+        // JB: moved from controller
+        setGUIEnabled(true, false);
+
         refresh();
         refreshComboBoxes(true);
     }
@@ -1806,6 +1809,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.setPreviousStructure(structures.get(0));
         }
 
+        // JB: moved from controller
+        setGUIEnabled(false, true);
+        
         refresh();
         refreshComboBoxes(true);
     }
