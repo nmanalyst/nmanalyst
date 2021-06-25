@@ -18,7 +18,9 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
@@ -82,6 +84,10 @@ public abstract class AbstractDataPanel<T> extends JPanel {
      * The data item controlled by this panel.
      */
     protected T controlledDataItem;
+    /**
+     * The set of all sub panels per object they represent.
+     */
+    //protected Set<AbstractDataPanel<?>> subPanels = new HashSet<>();
     /**
      * The list of all registered action buttons.
      */
@@ -221,6 +227,31 @@ public abstract class AbstractDataPanel<T> extends JPanel {
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * Registers a new sub panel and adds to to the parent top component.
+     *
+     * @param panel the sub panel to register
+     */
+//    public void addSubPanel(AbstractDataPanel<?> panel) {
+//        //subPanels.put(panel.getControlledDataItem(), panel); // this will not work for residues as their IDs can change
+//        subPanels.add(panel);
+//        add(panel);
+//        revalidate();
+//        repaint();
+//    }
+
+    /**
+     * Removes a specified sub panel.
+     *
+     * @param panel the panel to remove
+     */
+//    public void removeSubPanel(AbstractDataPanel<?> panel) {
+//        subPanels.remove(panel);
+//        remove(panel);
+//        revalidate();
+//        repaint();
+//    }
+
     /**
      * Appends a specified component to the list of controls on the right side of this panel. The component is attached
      * from a specified side.

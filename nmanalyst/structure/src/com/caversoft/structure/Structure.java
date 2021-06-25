@@ -225,7 +225,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     public void ensureMinSnapshotCount(int minSnapshotCount) {
         boolean modified = false;
         while (getSnapshotCount() < minSnapshotCount) {
-            addSnapshot(new ArrayList<Vector3f>(getSnapshot(getSnapshotCount() - 1)));
+            addSnapshot(new ArrayList<>(getSnapshot(getSnapshotCount() - 1)));
+            sources.add(sources.get(sources.size() - 1));
             modified = true;
         }
 

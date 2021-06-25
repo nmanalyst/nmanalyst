@@ -44,7 +44,7 @@ public abstract class FoldableDataPanel<T> extends VisibilityDataPanel<T> {
      */
     public FoldableDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
-
+        
         unfoldSwitch = registerSwitchableActionButton(
                 "", "Collapse", GUIUtils.getIcon("/resources/arrow_down.png"),
                 "", "Expand", GUIUtils.getIcon("/resources/arrow_up.png"),
@@ -56,15 +56,26 @@ public abstract class FoldableDataPanel<T> extends VisibilityDataPanel<T> {
 // Methods
 //==============================================================================
     /**
-     * Registers a new panel that can be folded / unfolded by the {@link #unfoldSwitch} on this panel.
+     * Registers a new panel that can be folded / unfolded by the {@link #unfoldSwitch} button. The panel is also added
      *
      * @param panel the panel to register
      */
     public void registerPanel(AbstractDataPanel<?> panel) {
         panels.add(panel);
+        add(panel);
 
         // Adds the tree bullet icon to the sub panel.
         panel.registerActionButton("", "", GUIUtils.getIcon("/resources/tree.png"), ControlsLocation.LEFT_CONTROLLS_START, EMPTY_ACTION);
+    }
+
+    /**
+     * Unregisters a specified panel.
+     *
+     * @param panel the panel to unregister
+     */
+    public void unregisterPanel(AbstractDataPanel<?> panel) {
+        panels.add(panel);
+        remove(panel);
     }
 
 //==============================================================================
