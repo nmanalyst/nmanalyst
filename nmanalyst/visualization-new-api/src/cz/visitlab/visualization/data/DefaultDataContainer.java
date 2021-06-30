@@ -48,27 +48,27 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * The storage buffer for the data.
      */
-    protected final HashSet<T> data = new HashSet<>(); // CopyOnWriteArrayList<DataItem> data = new CopyOnWriteArrayList<>()
+    protected HashSet<T> data = new HashSet<>(); // CopyOnWriteArrayList<DataItem> data = new CopyOnWriteArrayList<>()
     /**
      * The lookup table allowing to quickly query items according to a property value.
      */
-    private final NestedHashMap<IPropertyID, PropertyValue, HashSet<T>> lookuptable = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, PropertyValue, HashSet<T>> lookuptable = new NestedHashMap<>();
     /**
      * The map caching the previously computed axes.
      */
-    private final NestedHashMap<IPropertyID, Boolean, Axis> axes = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, Boolean, Axis> axes = new NestedHashMap<>();
     /**
      * The map caching the previously computed ordering of the data items according to specific sorting rules.
      */
-    private final Map<SortingRules, List<T>> sorted = new HashMap<>();
+    private Map<SortingRules, List<T>> sorted = new HashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
-    private final NestedHashMap<IPropertyID, SortingRules, List<PropertyValue>> sortedUniqueValues = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, SortingRules, List<PropertyValue>> sortedUniqueValues = new NestedHashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
-    private final NestedHashMap<IPropertyID, SortingRules, HashMap<PropertyValue, Integer>> sortedUniqueValuesIndices = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, SortingRules, HashMap<PropertyValue, Integer>> sortedUniqueValuesIndices = new NestedHashMap<>();
 
 //==============================================================================
 // Methods
@@ -576,27 +576,37 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * TODO: remove this once we solve the multichart layout problem.
      *
      * @param other the other container.
+     * @param copy  if {@code true} the copy of the data will be made; if {@code false} the actual data will be set)
      */
-    public void set(DefaultDataContainer<T> other) {
-        data.clear();
-        data.addAll(other.data);
-        lookuptable.clear();
-        lookuptable.putAll(other.lookuptable);
+    public void set(DefaultDataContainer<T> other, boolean copy) {
+        if (copy) {
+            data.clear();
+            data.addAll(other.data);
+            lookuptable.clear();
+            lookuptable.putAll(other.lookuptable);
 
-        for (IPropertyID property : other.lookuptable.keySet()) {
-            for (PropertyValue value : other.lookuptable.get(property).keySet()) {
-                HashSet set = new HashSet<>(other.lookuptable.get(property).get(value));
-                lookuptable.put(property, value, set);
+            for (IPropertyID property : other.lookuptable.keySet()) {
+                for (PropertyValue value : other.lookuptable.get(property).keySet()) {
+                    HashSet set = new HashSet<>(other.lookuptable.get(property).get(value));
+                    lookuptable.put(property, value, set);
+                }
             }
+            axes.clear();
+            axes.putAll(other.axes);
+            sorted.clear();
+            sorted.putAll(other.sorted);
+            sortedUniqueValues.clear();
+            sortedUniqueValues.putAll(other.sortedUniqueValues);
+            sortedUniqueValuesIndices.clear();
+            sortedUniqueValuesIndices.putAll(other.sortedUniqueValuesIndices);
+        } else {
+            data = other.data;
+            lookuptable = other.lookuptable;
+            axes = other.axes;
+            sorted = other.sorted;
+            sortedUniqueValues = other.sortedUniqueValues;
+            sortedUniqueValuesIndices = other.sortedUniqueValuesIndices;
         }
-        axes.clear();
-        axes.putAll(other.axes);
-        sorted.clear();
-        sorted.putAll(other.sorted);
-        sortedUniqueValues.clear();
-        sortedUniqueValues.putAll(other.sortedUniqueValues);
-        sortedUniqueValuesIndices.clear();
-        sortedUniqueValuesIndices.putAll(other.sortedUniqueValuesIndices);
     }
 
     /**

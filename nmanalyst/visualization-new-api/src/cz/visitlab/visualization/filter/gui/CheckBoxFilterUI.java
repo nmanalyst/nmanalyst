@@ -109,7 +109,7 @@ public class CheckBoxFilterUI extends AbstractFilterUI {
         final Set<PropertyValue> filteredValues = new HashSet<>();
         views.forEach(view -> {
             values.addAll(view.getDataSource().getUniqueValues(property));
-            PropertyValuesFilter filter = (PropertyValuesFilter) view.getPropertyFilter(property);
+            PropertyValuesFilter filter = (PropertyValuesFilter) view.getFilter(property);
             filteredValues.addAll(filter.getValues());
         });
 

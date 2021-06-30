@@ -13,7 +13,7 @@ import cz.visitlab.visualization.dataview.IDataView;
 public interface IDataRenderer<T extends IDataView<? extends IDataItem>> extends IRenderer {
 
     /**
-     * Returns a data view that should be rendered by this renderer at this particular moment.
+     * Returns a data view that is rendered by this renderer.
      *
      * @return the data view to render
      */

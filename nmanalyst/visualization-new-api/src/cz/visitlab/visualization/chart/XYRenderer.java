@@ -87,7 +87,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      */
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
-        if (series.get() == SpecialPropertyID.NONE) {
+        if (series.get() == SpecialPropertyID.NONE || series.get().equals(domain.get())) {
             paintItems(g2d, area, view.getSorted(domain.get(), SortingOrder.ASCENDING), state, cursor);
         } else {
             Collection<PropertyValue> seriesKeys = view.getUniqueValues(series.get());
