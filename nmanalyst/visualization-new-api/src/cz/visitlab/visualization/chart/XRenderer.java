@@ -29,9 +29,14 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      * The property determining the domain axis.
      */
     protected EditableProperty domain = new EditableProperty(SpecialPropertyID.ID, "Domain", this::getAvailableProperties);
-    
-    /** The base name for the renderer. */
+    /**
+     * The base name for the renderer.
+     */
     protected String baseName;
+    /**
+     * The property that will be used when generating the name of this renderer.
+     */
+    protected EditableProperty propertyDefiningName = domain;
 
 //==============================================================================
 // Constructors
@@ -101,8 +106,8 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
     @Override
     public void onVariableValueChanged(IEditableVariable<?> variable) {
         super.onVariableValueChanged(variable);
-        if (variable == domain) {
-            setName(String.format(baseName + "(%s)", domain.get()));
+        if (variable == propertyDefiningName) {
+            setName(String.format(baseName + "(%s)", propertyDefiningName.get()));
         }
     }
 

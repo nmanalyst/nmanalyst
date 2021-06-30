@@ -4,7 +4,6 @@ import cz.visitlab.visualization.editable.variables.CategoricalEditableVariable;
 import cz.visitlab.visualization.editable.variables.EditablePropertyValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.awt.event.ActionEvent;
-import static javafx.scene.input.KeyCode.T;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComboBox;
 import lombok.NonNull;

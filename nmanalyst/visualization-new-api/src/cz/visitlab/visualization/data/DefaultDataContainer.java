@@ -12,7 +12,7 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataitem.IDataItemEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
-import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.DataItemComparator;
 import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -337,7 +337,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                 }
             }
             //getUnsorted().stream().filter(item -> (item.hasProperties(rules.keySet()))).forEach(items::add);
-            sortable.sort(new PropertyValueComparator(rules));
+            sortable.sort(new DataItemComparator(rules));
             //sortable.addAll(unsortable);
             sorted.put(rules, sortable);
         }
@@ -539,7 +539,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                 count++;
             }
         }
-        return sum / count;
+        return count == 0 ? 0 : sum / count;
     }
 
 //==============================================================================
