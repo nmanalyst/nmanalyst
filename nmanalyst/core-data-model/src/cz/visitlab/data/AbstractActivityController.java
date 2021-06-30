@@ -1,5 +1,6 @@
-package cz.visitlab.core.controller;
+package cz.visitlab.data;
 
+import cz.visitlab.core.controller.AbstractController;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -9,9 +10,9 @@ import java.util.List;
  * <p>
  * Note that a proper @ServiceProvider(service = XXX.class) annotation has to be still defined in the extending class.
  *
- * @param <T> the type of the data items whose activity can be controlled by this controller
+ * @param <T> the type of the data whose activity can be controlled by this controller
  */
-public abstract class AbstractDataController<T> extends AbstractController {
+public abstract class AbstractActivityController<T extends IData> extends AbstractController {
 
 //==============================================================================
 // Variables
@@ -25,9 +26,9 @@ public abstract class AbstractDataController<T> extends AbstractController {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link AbstractDataController} with a single asynchronous request allowed to run at a time.
+     * Constructs a new {@link AbstractActivityController} with a single asynchronous request allowed to run at a time.
      */
-    protected AbstractDataController() {
+    protected AbstractActivityController() {
         this(1);
     }
 
@@ -37,7 +38,7 @@ public abstract class AbstractDataController<T> extends AbstractController {
      *
      * @param throughtput the maximal number of asynchronous requests allowed to run in parallel
      */
-    protected AbstractDataController(int throughtput) {
+    protected AbstractActivityController(int throughtput) {
         super(throughtput);
     }
 

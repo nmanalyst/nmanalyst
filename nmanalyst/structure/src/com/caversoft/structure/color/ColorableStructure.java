@@ -6,6 +6,7 @@ import com.caversoft.structure.StructureHelper;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
+import cz.visitlab.data.removable.RemovableData;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -19,7 +20,7 @@ import java.util.Map;
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
-public abstract class ColorableStructure implements Colorable {
+public abstract class ColorableStructure extends RemovableData implements Colorable {
 
     /**
      * All unique atom chemical elements present in the entity.

@@ -203,8 +203,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
         }
 
         // removes all tunnels
-        for (Tunnel t : tunnelsToRemove.values()) {
-            tunnelController.removeTunnel(parentTunnelResultPanel.getStructure(), parentTunnelResultPanel.getControlledDataItem(), t);
+        for (Tunnel tunnel : tunnelsToRemove.values()) {
+            tunnelController.removeTunnel(tunnel);
         }
     }
 
@@ -407,6 +407,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * Check whether the new tunnel belongs to same structure as the ones already in graph and if not a message dialog
      * suggesting to use Freeze is depicted.
+     *
+     * @return {@code true} if the check succeeds; {@code false} otherwise
      */
     private boolean prepareGraph() {
         Structure structure = tunnelGraphController.getCurrentStruture();
@@ -434,7 +436,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * Applies a specified color to the corresponding tunnel.
      *
-     * @param color the color that will be applied
+     * @param color  the color that will be applied
+     * @param tunnel the tunnel to which the color will be applied
      */
     protected void applyColorImpl(Color color, Tunnel tunnel) {
         TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);

@@ -100,14 +100,10 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      * @see #generateChainId()
      */
     private int chainIdCounter;
-    /**
-     * The flag marking this structure as being removed from the Analyst.
-     */
-    private boolean removed = false;
+
 //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
      * Constructs a new empty {@link Structure}.
      */
@@ -391,25 +387,6 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     public void setAtomPositions(@NonNull AtomPositions atomPositions) {
         this.atomPositions = atomPositions;
         lastFrame = atomPositions.getSnapshotCount() - 1;
-    }
-
-//==============================================================================
-// Getters & Setters
-//==============================================================================
-    /**
-     * Checks if the structure is being removed.
-     *
-     * @return {@code true} if the structure is being removed; {@code false} otherwise
-     */
-    public boolean isMarkedAsRemoved() {
-        return removed;
-    }
-
-    /**
-     * Marks the structure as being removed.
-     */
-    public void markedAsRemoved() {
-        this.removed = true;
     }
 
 //==============================================================================

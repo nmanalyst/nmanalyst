@@ -6,6 +6,7 @@ import cz.visitlab.gui.controls.actions.ActionButton;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorController;
 import cz.visitlab.core.function.Action;
+import cz.visitlab.data.IData;
 import cz.visitlab.gui.controls.actions.ColorActionButton;
 import cz.visitlab.gui.controls.actions.ActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
@@ -18,9 +19,7 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
@@ -40,7 +39,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class AbstractDataPanel<T> extends JPanel {
+public abstract class AbstractDataPanel<T extends IData> extends JPanel {
 
 //==============================================================================
 // Enum

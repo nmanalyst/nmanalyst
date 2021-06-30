@@ -1,6 +1,7 @@
 package cz.visitlab.gui.controls;
 
-import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.data.AbstractActivityController;
+import cz.visitlab.data.IData;
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import javax.swing.ImageIcon;
 import lombok.NonNull;
@@ -13,7 +14,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class VisibilityDataPanel<T> extends ActivatableDataPanel<T> {
+public abstract class VisibilityDataPanel<T extends IData> extends ActivatableDataPanel<T> {
 
 //==============================================================================
 // Variables (UI)
@@ -36,7 +37,7 @@ public abstract class VisibilityDataPanel<T> extends ActivatableDataPanel<T> {
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public VisibilityDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public VisibilityDataPanel(@NonNull T item, @NonNull AbstractActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
 
         ImageIcon visibleIcon = new ImageIcon(this.getClass().getResource("/resources/visible.png"));

@@ -1,7 +1,9 @@
 package cz.visitlab.gui.controls;
 
-import cz.visitlab.core.controller.AbstractDataController;
 import static cz.visitlab.core.function.Action.EMPTY_ACTION;
+import cz.visitlab.data.AbstractActivityController;
+import cz.visitlab.data.IData;
+import cz.visitlab.data.removable.RemovableData;
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import cz.visitlab.gui.utilities.GUIUtils;
 import java.awt.Dimension;
@@ -15,7 +17,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class FoldableDataPanel<T> extends VisibilityDataPanel<T> {
+public abstract class FoldableDataPanel<T extends IData> extends VisibilityDataPanel<T> {
 
 //==============================================================================
 // Variables
@@ -42,7 +44,7 @@ public abstract class FoldableDataPanel<T> extends VisibilityDataPanel<T> {
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public FoldableDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public FoldableDataPanel(@NonNull T item, @NonNull AbstractActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, controller, icon, height, showHierarchyBullet);
         
         unfoldSwitch = registerSwitchableActionButton(

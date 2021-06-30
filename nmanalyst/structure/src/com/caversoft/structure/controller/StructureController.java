@@ -9,8 +9,8 @@ import cz.visitlab.structure.algorihtm.BondComputation;
 import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
 import cz.caver.workspace.WorkspaceController;
-import cz.visitlab.core.controller.AbstractDataController;
 import cz.visitlab.core.util.FileUtils;
+import cz.visitlab.data.AbstractActivityController;
 import java.awt.EventQueue;
 import java.io.File;
 import java.util.ArrayList;
@@ -35,7 +35,7 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
  * Singleton class for controlling structures and related events.
  */
 @ServiceProvider(service = StructureController.class)
-public class StructureController extends AbstractDataController<Structure> {
+public class StructureController extends AbstractActivityController<Structure> {
 
 //==============================================================================
 // Variables
