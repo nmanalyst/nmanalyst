@@ -29,6 +29,10 @@ public interface NMAListener extends VisualizationEventListener {
      */
     public void nmaRemoved(NMAEvent e);
 
+    /**
+     *
+     * @param e
+     */
     public void activeNMAsChanged(NMAEvent e);
 
     public void activeNMASetsChanged();

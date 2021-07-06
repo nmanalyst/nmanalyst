@@ -13,6 +13,10 @@ import cz.caver.visualization.controllers.VisualizationEventListener;
  */
 public interface NMACombinationListener extends VisualizationEventListener {
 
+    /**
+     *
+     * @param e
+     */
     public void activeNMACombinationsChanged(NMACombinationEvent e);
 
     public void activeNMACombinationSetsChanged();

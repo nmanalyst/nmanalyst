@@ -24,7 +24,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
@@ -441,10 +440,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
                                 && nmaController.getActiveNmaListSel() != null) {
                             nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSel().indexOf(this));
-                        } else if (nmaController.getNmaListSelIndexMapByStruct().get(struct) == null) {
-                            HashMap<Structure, Set<Integer>> tempMap = new HashMap<>();
-                            tempMap.put(struct, new HashSet<>(Arrays.asList(0)));
-                            nmaController.setNmaListSelIndexMapByStruct(tempMap);
                         }
                         nmaController.addModeInActiveCombination(this.getStructure(), tempList);
                     } else {
@@ -463,7 +458,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(this);
-                    //nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
                     nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                     nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
                 }

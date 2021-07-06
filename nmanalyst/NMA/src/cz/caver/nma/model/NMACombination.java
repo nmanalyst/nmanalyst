@@ -134,7 +134,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                         d.setSelected(false, true);
                     }
                 }
-                nmaController.setActiveCombination(nmaController.getSelectedStructure(), this);
+                nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), this);
                 // stops the animation playback if played?
                 if (structureController.getFirstActiveDataItem().isDynamic()) {
                     DynamicsController.getDefault().stop();
@@ -175,7 +175,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     }
                 }
                 nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-                nmaController.setActiveCombination(nmaController.getSelectedStructure(), null);
+                nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), null);
             }
         }
     }
