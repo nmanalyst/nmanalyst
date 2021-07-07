@@ -131,7 +131,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
     @Override
     public RenderArea getMinimumRequiredArea(@NonNull Graphics2D g2d, @NonNull RenderState state) {
         RenderArea area = super.getMinimumRequiredArea(g2d, state);
-        double size = baseline.get() + tickLineLength.get() + estimateTickSize() + estimateLabelSize();
+        double size = baseline.get() + tickLineLength.get() + estimateTickSize(g2d) + estimateLabelSize();
 
         if (axisType == AxisType.HORIZONTAL) {
             area.ensureHeightAtLeast(size);
@@ -277,7 +277,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         g2d.setColor(color.get().toColor());
 
         TextAnchor anchor = TextAnchor.CENTER;
-        int offset = baseline.get() + tickLineLength.get() + estimateTickSize();
+        int offset = baseline.get() + tickLineLength.get() + estimateTickSize(g2d);
         int labelX = 0, labelY = 0;
         double angle = 0;
         switch (axisType) {
@@ -308,9 +308,14 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
     /**
      * Estimates the tick bounding box size.
      *
+     * @param g2d the graphics device used to paint on the canvas
+     *
      * @return the tick bounding box size
      */
-    private int estimateTickSize() {
+    private int estimateTickSize(@NonNull Graphics2D g2d) {
+
+        double max = view.getMax(property.get());
+        double min = view.getMin(property.get());
 
         switch (axisType) {
             case HORIZONTAL:

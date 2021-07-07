@@ -542,6 +542,36 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         return count == 0 ? 0 : sum / count;
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public double getMax(IPropertyID property) {
+        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+        double max = 0;
+        for (IDataItem item : getUnsorted()) {
+            if (item.hasProperty(property)) {
+                max = Math.max(max, item.getPropertyValue(property).doubleValue());
+            }
+        }
+        return max;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public double getMin(IPropertyID property) {
+        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+        double min = 0;
+        for (IDataItem item : getUnsorted()) {
+            if (item.hasProperty(property)) {
+                min = Math.min(min, item.getPropertyValue(property).doubleValue());
+            }
+        }
+        return min;
+    }
+
 //==============================================================================
 // Methods
 //==============================================================================
