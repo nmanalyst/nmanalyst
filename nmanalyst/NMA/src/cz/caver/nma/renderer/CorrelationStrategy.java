@@ -104,7 +104,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 //                if (Math.abs(correlation) > NMAController.getDefault().getCorrelationThresholdPos()) {
                     if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
                             r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
-                        if ((correlation <= 1.0) && correlation >= 0.) {
+                        if ((correlation > NMAController.getDefault().getCorrelationThresholdPos()) && (correlation <= 1.0)) {
 //                        Vector3f p1 = r1.getAlphaCarbon().getPosition();
 //                        Vector3f p2 = r2.getAlphaCarbon().getPosition();
 //

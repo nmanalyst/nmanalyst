@@ -327,6 +327,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
+    private int modeSliderValueUpper = 0;
+    private int modeSliderValueLower = 0;
     private ModeExploration modeExplorationTest = null;
     private List<String> activeChainList = new ArrayList<>();
     private List<NMA> activeNmaListSel = new ArrayList<>();
@@ -2907,6 +2909,24 @@ public class NMAController extends AbstractVisController implements StructureLis
         return myResultEntry;
     }
 
+    public Promise<Void> activateCorrelationStrategy(RenderManager renderManager) {
+        ListenableRunnable runnable;
+        runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException {
+                enableCorrelationStrategy();
+            }
+        };
+        // TODO replace with runAsyncTask or change result type
+        return computeAsyncTask(
+                "Selecting Mode correlations.", runnable)
+                .thenApply(r -> null);
+    }
+
+    public void enableCorrelationStrategy(){
+        renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+    }
+    
     public Promise<Void> computeCorrelations(@NonNull NMAResult nmaRes, List<String> chains) {
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -7885,6 +7905,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setModeSliderValue(int modeSliderValue) {
         this.modeSliderValue = modeSliderValue;
+    }
+
+    public void setModeRangeSliderValue(int modeSliderValueLower, int modeSliderValueUpper) {
+        this.modeSliderValueUpper = modeSliderValueUpper;
+        this.modeSliderValueLower = modeSliderValueLower;
     }
 
     public List<String> getActiveChainList() {
