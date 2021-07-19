@@ -436,7 +436,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(this);
-                    if (!nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
+                    if (nmaController.getActiveCombinationByStruct(struct) != null
+                            && !nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
                         if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
                                 && nmaController.getActiveNmaListSel() != null) {
                             nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSel().indexOf(this));

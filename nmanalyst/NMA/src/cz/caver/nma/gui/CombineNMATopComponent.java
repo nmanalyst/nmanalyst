@@ -206,7 +206,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
         }
         nmaController.computeCompositionChart_2((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
-                nmaController.getActiveNmaListSel(),
                 tunnelFromComp)
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -257,6 +256,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
         combinedChartComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
+
         compositionButton.setEnabled(nmaController.getActiveTunnel() != null
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
                 && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2);
