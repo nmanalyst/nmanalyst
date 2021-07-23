@@ -429,13 +429,12 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
                     .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
             if (nmaDataset != null) {
+                List<NMA> tempList = new ArrayList<>();
+                tempList.add(this);
                 if (isSelected()) {
                     nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
                         d.setSelected(true, true);
                     });
-                    nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-                    List<NMA> tempList = new ArrayList<>();
-                    tempList.add(this);
                     if (nmaController.getActiveCombinationByStruct(struct) != null
                             && !nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
                         if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
@@ -457,10 +456,16 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         d.setSelected(false, true);
                     });
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-                    List<NMA> tempList = new ArrayList<>();
-                    tempList.add(this);
-                    nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
-                    nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
+                    if (nmaController.getActiveModeByStruct(struct) != null) {
+                        nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
+                    } else {
+                        if (nmaController.getActiveCombinationByStruct(struct) != null
+                                && nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
+                            nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
+                        } else {
+                            nmaController.addModeInActiveCombination(this.getStructure(), tempList);
+                        }
+                    }
                 }
                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                 if (ntc != null) {

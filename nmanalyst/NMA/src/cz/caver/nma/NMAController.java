@@ -146,6 +146,7 @@ import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import one.util.streamex.StreamEx;
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
@@ -6834,6 +6835,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void removeModeInActiveModeStructMap(Structure struct) {
         activeModeStructMap.remove(struct);
+        checkModeSelsForCombinationByStruct(struct);
         // Color change for FLuctuations
         try {
             colorChangedFluctuations(struct);
@@ -7119,10 +7121,22 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param struct
      */
     public void checkModeSelsForCombinationByStruct(Structure struct) {
-        if (activeCombinationStructMap.get(getSelectedStructure()) != null) {
-            for (NMA nmFromComb : activeCombinationStructMap.get(getSelectedStructure()).getNmalist()) {
+        if (getActiveCombinationByStruct(struct) != null) {
+            // Select modes
+            for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
                 if (!nmFromComb.isSelected()) {
                     nmFromComb.setSelected(true, true);
+                }
+            }
+            // Deselect modes
+            if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSel().size()
+                    && !getActiveNmaListSel().isEmpty()
+                    && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
+                List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSel()));
+                for (NMA nmFromComb : list) {
+                    if (nmFromComb.isSelected()) {
+                        nmFromComb.setSelected(false, true);
+                    }
                 }
             }
         }
