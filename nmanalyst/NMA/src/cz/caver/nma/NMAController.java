@@ -332,7 +332,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private int modeSliderValueLower = 0;
     private ModeExploration modeExplorationTest = null;
     private List<String> activeChainList = new ArrayList<>();
-    private List<NMA> activeNmaListSel = new ArrayList<>();
+    private Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
     private boolean isWholeSet = false;
     private boolean isMassWeighted = false;
     private boolean isRawModes = false;
@@ -6901,8 +6901,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             } else {
                 if (getDataset(NMADataType.NMA) != null) {
                     Iterator nmIt = getDataset(NMADataType.NMA).getSelectedItems().iterator();
-                    if (!nmIt.hasNext() && getActiveNmaListSel() != null) {
-                        Iterator nmSelIt = getActiveNmaListSel().listIterator();
+                    if (!nmIt.hasNext() && getActiveNmaListSelMapByStruct(struct) != null) {
+                        Iterator nmSelIt = getActiveNmaListSelMapByStruct(struct).listIterator();
                         while (nmSelIt.hasNext()) {
                             NMA selNM = (NMA) nmSelIt.next();
                             if (selNM != nma) {
@@ -7129,12 +7129,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
             // Deselect modes
-            if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSel().size()
-                    && !getActiveNmaListSel().isEmpty()
+            if (getActiveNmaListSelMapByStruct(struct) != null
+                    && !getActiveNmaListSelMapByStruct(struct).isEmpty()
                     && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
-                List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSel()));
+                List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSelMapByStruct(struct)));
                 for (NMA nmFromComb : list) {
-                    if (nmFromComb.isSelected()) {
+                    if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
+                        nmFromComb.setSelected(true, true);
+                    } else if (getActiveCombinationByStruct(struct).getNmalist().size() <= getActiveNmaListSelMapByStruct(struct).size()) {
                         nmFromComb.setSelected(false, true);
                     }
                 }
@@ -7312,6 +7314,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    /**
+     *
+     * @param struct
+     * @param modeTrajList
+     */
     public void removeModeInActiveModeTrajectory(Structure struct, List<ModeTrajectory> modeTrajList) {
         if (activeModeTrajectoryStructSetMap.get(struct) != null) {
             if (activeModeTrajectoryStructSetMap.get(struct).containsAll(modeTrajList)) {
@@ -7961,12 +7968,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.activeChainList = activeChainList;
     }
 
-    public List<NMA> getActiveNmaListSel() {
-        return activeNmaListSel;
+    public List<NMA> getActiveNmaListSelMapByStruct(Structure struct) {
+        return activeNmaListSelMapByStruct.get(struct);
     }
 
-    public void setActiveNmaListSel(List<NMA> activeNmaListSel) {
-        this.activeNmaListSel = activeNmaListSel;
+    public void setActiveNmaListSelMapByStruct(Structure struct, List<NMA> activeNmaListSel) {
+        this.activeNmaListSelMapByStruct.put(struct, activeNmaListSel);
     }
 
     public boolean isIsWholeSet() {

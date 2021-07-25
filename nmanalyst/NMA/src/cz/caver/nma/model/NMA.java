@@ -25,6 +25,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import javax.swing.DefaultListModel;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
@@ -437,17 +438,17 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     });
                     if (nmaController.getActiveCombinationByStruct(struct) != null
                             && !nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
-                        if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
-                                && nmaController.getActiveNmaListSel() != null) {
-                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSel().indexOf(this));
-                        }
                         nmaController.addModeInActiveCombination(this.getStructure(), tempList);
+                        if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
+                                && nmaController.getActiveNmaListSelMapByStruct(this.getStructure()) != null) {
+                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
+                        }      
                     } else {
                         // TODO The mode is single selected from SNMV
                         if (nmaController.getNmaListSelIndexMapByStruct() != null
-                                && nmaController.getActiveNmaListSel() != null) {
+                                && nmaController.getActiveNmaListSelMapByStruct(this.getStructure()) != null) {
                             nmaController.getNmaListSelIndexMapByStruct().put(struct,
-                                    new HashSet<>(Arrays.asList(nmaController.getActiveNmaListSel().indexOf(this))));
+                                    new HashSet<>(Arrays.asList(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this))));
                         }
                         nmaController.setActiveModeByStruct(struct, this);
                     }
