@@ -114,6 +114,7 @@ public class AtomElementColoringStrategy extends AbstractAtomColoringStrategy {
         
         if (structure
                 && ColorsOptionsPanelController.getColorCarbons()
+                && profile.getActiveScheme() != null
                 && profile.getActiveScheme().isDefault()) {
             Structure s = (Structure) colorable;
             // replace 6 C with 1000 + structure ID
