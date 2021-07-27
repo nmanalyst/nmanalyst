@@ -444,7 +444,7 @@ public final class MacroGridController {
                     if (useThreshold) {
                         if (threshold > (intersection.getVolume() / union) * 100.0) {
                             removed = true;
-                            tunnelController.removeTunnel(tunnel.getStructure(), tunnel.getTunnelResult(), tunnel);
+                            tunnelController.removeTunnel(tunnel);
                         }
                     }
 

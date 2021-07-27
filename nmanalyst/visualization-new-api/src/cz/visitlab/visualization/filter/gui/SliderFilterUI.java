@@ -152,7 +152,7 @@ public class SliderFilterUI extends AbstractFilterUI {
         boolean selectInvertChecbox = false;
         for (IDataView<? extends IDataItem> view : views) {
             ContinuousAxis axis = (ContinuousAxis) view.getDataSource().getAxis(property, false);
-            PropertyRangeFilter filter = (PropertyRangeFilter) view.getPropertyFilter(property);
+            PropertyRangeFilter filter = (PropertyRangeFilter) view.getFilter(property);
 
             min = Math.min(min, axis.getRange().getStart());
             max = Math.max(max, axis.getRange().getEnd());

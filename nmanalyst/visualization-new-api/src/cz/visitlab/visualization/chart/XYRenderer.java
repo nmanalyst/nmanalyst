@@ -12,7 +12,7 @@ import java.awt.Graphics2D;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.Cursor;
-import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.DataItemComparator;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.AbstractDataRenderer;
@@ -87,14 +87,14 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      */
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
-        if (series.get() == SpecialPropertyID.NONE) {
+        if (series.get() == SpecialPropertyID.NONE || series.get().equals(domain.get())) {
             paintItems(g2d, area, view.getSorted(domain.get(), SortingOrder.ASCENDING), state, cursor);
         } else {
             Collection<PropertyValue> seriesKeys = view.getUniqueValues(series.get());
             for (PropertyValue seriesKey : seriesKeys) {
                 ArrayList<IDataItem> items = new ArrayList<>();
                 items.addAll(view.getUnsorted(series.get(), seriesKey));
-                items.sort(new PropertyValueComparator(new SortingRules(domain.get(), SortingOrder.ASCENDING)));
+                items.sort(new DataItemComparator(new SortingRules(domain.get(), SortingOrder.ASCENDING)));
                 paintItems(g2d, area, items, state, cursor);
             }
         }

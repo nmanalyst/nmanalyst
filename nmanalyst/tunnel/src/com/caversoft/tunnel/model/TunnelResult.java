@@ -4,6 +4,7 @@ import com.caversoft.structure.Structure;
 import com.caversoft.sites.Site;
 import com.caversoft.tunnel.controller.TunnelController;
 import cz.visitlab.core.events.IDisposableListenerTarget;
+import cz.visitlab.data.removable.RemovableData;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,7 +31,7 @@ import org.openide.util.Lookup;
  * @author <a href="mailto:author16@nmanalyst.invalid">Matúš Kotry</a>
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult>, IDisposableListenerTarget {
+public class TunnelResult extends RemovableData implements Iterable<Tunnel>, Comparable<TunnelResult>, IDisposableListenerTarget {
 
 //==============================================================================
 // Variables
@@ -57,6 +58,18 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult>,
             }
         }
         return active;
+    }
+
+//==============================================================================
+// Methods (Remove / Add)
+//==============================================================================
+    /**
+     * Removes a specified tunnel.
+     *
+     * @param tunnel tunnel to be removed
+     */
+    public void removeTunnel(Tunnel tunnel) {
+        tunnels.remove(tunnel);
     }
 
 //==============================================================================
@@ -316,15 +329,6 @@ public class TunnelResult implements Iterable<Tunnel>, Comparable<TunnelResult>,
         for (Tunnel tunnel : tunnels) {
             addTunnel(tunnel);
         }
-    }
-
-    /**
-     * Removes tunnel from list.
-     *
-     * @param tunnel tunnel to be removed
-     */
-    public void removeTunnel(Tunnel tunnel) {
-        tunnels.remove(tunnel);
     }
 
     /**

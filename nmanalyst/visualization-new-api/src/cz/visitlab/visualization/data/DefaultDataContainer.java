@@ -12,7 +12,7 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataitem.IDataItemEventListener;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
-import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.DataItemComparator;
 import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -48,27 +48,27 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * The storage buffer for the data.
      */
-    protected final HashSet<T> data = new HashSet<>(); // CopyOnWriteArrayList<DataItem> data = new CopyOnWriteArrayList<>()
+    protected HashSet<T> data = new HashSet<>(); // CopyOnWriteArrayList<DataItem> data = new CopyOnWriteArrayList<>()
     /**
      * The lookup table allowing to quickly query items according to a property value.
      */
-    private final NestedHashMap<IPropertyID, PropertyValue, HashSet<T>> lookuptable = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, PropertyValue, HashSet<T>> lookuptable = new NestedHashMap<>();
     /**
      * The map caching the previously computed axes.
      */
-    private final NestedHashMap<IPropertyID, Boolean, Axis> axes = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, Boolean, Axis> axes = new NestedHashMap<>();
     /**
      * The map caching the previously computed ordering of the data items according to specific sorting rules.
      */
-    private final Map<SortingRules, List<T>> sorted = new HashMap<>();
+    private Map<SortingRules, List<T>> sorted = new HashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
-    private final NestedHashMap<IPropertyID, SortingRules, List<PropertyValue>> sortedUniqueValues = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, SortingRules, List<PropertyValue>> sortedUniqueValues = new NestedHashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
-    private final NestedHashMap<IPropertyID, SortingRules, HashMap<PropertyValue, Integer>> sortedUniqueValuesIndices = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, SortingRules, HashMap<PropertyValue, Integer>> sortedUniqueValuesIndices = new NestedHashMap<>();
 
 //==============================================================================
 // Methods
@@ -337,7 +337,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                 }
             }
             //getUnsorted().stream().filter(item -> (item.hasProperties(rules.keySet()))).forEach(items::add);
-            sortable.sort(new PropertyValueComparator(rules));
+            sortable.sort(new DataItemComparator(rules));
             //sortable.addAll(unsortable);
             sorted.put(rules, sortable);
         }
@@ -539,7 +539,37 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                 count++;
             }
         }
-        return sum / count;
+        return count == 0 ? 0 : sum / count;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public double getMax(IPropertyID property) {
+        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+        double max = 0;
+        for (IDataItem item : getUnsorted()) {
+            if (item.hasProperty(property)) {
+                max = Math.max(max, item.getPropertyValue(property).doubleValue());
+            }
+        }
+        return max;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public double getMin(IPropertyID property) {
+        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+        double min = 0;
+        for (IDataItem item : getUnsorted()) {
+            if (item.hasProperty(property)) {
+                min = Math.min(min, item.getPropertyValue(property).doubleValue());
+            }
+        }
+        return min;
     }
 
 //==============================================================================
@@ -576,27 +606,37 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * TODO: remove this once we solve the multichart layout problem.
      *
      * @param other the other container.
+     * @param copy  if {@code true} the copy of the data will be made; if {@code false} the actual data will be set)
      */
-    public void set(DefaultDataContainer<T> other) {
-        data.clear();
-        data.addAll(other.data);
-        lookuptable.clear();
-        lookuptable.putAll(other.lookuptable);
+    public void set(DefaultDataContainer<T> other, boolean copy) {
+        if (copy) {
+            data.clear();
+            data.addAll(other.data);
+            lookuptable.clear();
+            lookuptable.putAll(other.lookuptable);
 
-        for (IPropertyID property : other.lookuptable.keySet()) {
-            for (PropertyValue value : other.lookuptable.get(property).keySet()) {
-                HashSet set = new HashSet<>(other.lookuptable.get(property).get(value));
-                lookuptable.put(property, value, set);
+            for (IPropertyID property : other.lookuptable.keySet()) {
+                for (PropertyValue value : other.lookuptable.get(property).keySet()) {
+                    HashSet set = new HashSet<>(other.lookuptable.get(property).get(value));
+                    lookuptable.put(property, value, set);
+                }
             }
+            axes.clear();
+            axes.putAll(other.axes);
+            sorted.clear();
+            sorted.putAll(other.sorted);
+            sortedUniqueValues.clear();
+            sortedUniqueValues.putAll(other.sortedUniqueValues);
+            sortedUniqueValuesIndices.clear();
+            sortedUniqueValuesIndices.putAll(other.sortedUniqueValuesIndices);
+        } else {
+            data = other.data;
+            lookuptable = other.lookuptable;
+            axes = other.axes;
+            sorted = other.sorted;
+            sortedUniqueValues = other.sortedUniqueValues;
+            sortedUniqueValuesIndices = other.sortedUniqueValuesIndices;
         }
-        axes.clear();
-        axes.putAll(other.axes);
-        sorted.clear();
-        sorted.putAll(other.sorted);
-        sortedUniqueValues.clear();
-        sortedUniqueValues.putAll(other.sortedUniqueValues);
-        sortedUniqueValuesIndices.clear();
-        sortedUniqueValuesIndices.putAll(other.sortedUniqueValuesIndices);
     }
 
     /**

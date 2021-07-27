@@ -105,10 +105,6 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
      */
     protected final StructureTopComponent structureTopComponent;
     /**
-     * The map of all sub panels per object they represent.
-     */
-    protected Set<AbstractDataPanel<?>> subPanels = new HashSet<>();
-    /**
      * The map of related tunnel result panels.
      */
     protected Map<TunnelResult, TunnelResultPanel> tunnelResultPanels = new HashMap<>();
@@ -418,31 +414,6 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
 //==============================================================================
 // Methods
 //==============================================================================
-    /**
-     * Registers a new sub panel and adds to to the parent top component.
-     *
-     * @param panel the sub panel to register
-     */
-    public void addSubPanel(AbstractDataPanel<?> panel) {
-        //subPanels.put(panel.getControlledDataItem(), panel); // this will not work for residues as their IDs can change
-        subPanels.add(panel);
-        add(panel);
-        revalidate();
-        repaint();
-    }
-
-    /**
-     * Removes a specified sub panel.
-     *
-     * @param panel the panel to remove
-     */
-    public void removeSubPanel(AbstractDataPanel<?> panel) {
-        subPanels.remove(panel);
-        remove(panel);
-        revalidate();
-        repaint();
-    }
-
     /**
      * Refreshes the 'active' state of all tunnel result panels.
      */

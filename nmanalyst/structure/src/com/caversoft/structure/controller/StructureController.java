@@ -9,8 +9,8 @@ import cz.visitlab.structure.algorihtm.BondComputation;
 import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
 import cz.caver.workspace.WorkspaceController;
-import cz.visitlab.core.controller.AbstractDataController;
 import cz.visitlab.core.util.FileUtils;
+import cz.visitlab.data.AbstractActivityController;
 import java.awt.EventQueue;
 import java.io.File;
 import java.util.ArrayList;
@@ -35,7 +35,7 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
  * Singleton class for controlling structures and related events.
  */
 @ServiceProvider(service = StructureController.class)
-public class StructureController extends AbstractDataController<Structure> {
+public class StructureController extends AbstractActivityController<Structure> {
 
 //==============================================================================
 // Variables
@@ -213,6 +213,90 @@ public class StructureController extends AbstractDataController<Structure> {
      */
     public void clearActiveStructures() {
         clearActiveDataItems();
+    }
+
+//==============================================================================
+// Methods (Structure Removal)
+//==============================================================================
+    /**
+     * Removes a specified list of structures.
+     *
+     * @param structures the structures to remove
+     */
+    public void removeStructures(List<Structure> structures) {
+        this.structures.removeAll(structures);
+        locks.keySet().removeAll(structures);
+
+        // mark all structure as removed
+        for (Structure structure : structures) {
+            structure.markedAsRemoved();
+        }
+
+        // if structure was active
+        removeActiveStructures(structures);
+
+        // close atom positions resource
+        for (Structure structure : structures) {
+            closeAtomPositions(structure);
+        }
+
+        if (isEmpty()) {
+            workspaceController.setStructuresModified(false);
+        }
+
+        for (Structure structure : structures) {
+            log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
+            fireStructureRemoved(structure);
+        }
+    }
+
+    /**
+     * Removes a specified structure.
+     *
+     * @param structure the structure to remove
+     */
+    public void removeStructure(Structure structure) {
+        structures.remove(structure);
+        structure.markedAsRemoved();
+
+        // if structure was active
+        if (activeDataItems.contains(structure)) {
+            removeActiveStructure(structure);
+            // if no structure is active and some structures are left
+            if (activeDataItems.isEmpty() && !structures.isEmpty()) {
+                // first structure is set as activeDataItems
+                setActiveStructure(structures.iterator().next());
+            }
+        }
+
+        // close atom positions resource
+        closeAtomPositions(structure);
+
+        if (isEmpty()) {
+            workspaceController.setStructuresModified(false);
+        }
+
+        log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
+        fireStructureRemoved(structure);
+    }
+
+    /**
+     * Removes all currently loaded structures.
+     */
+    public void clearStructures() {
+        clearActiveStructures();
+        List<Structure> structuresToRemove = new ArrayList<>(structures);
+        for (Structure structure : structuresToRemove) {
+            structures.remove(structure);
+            structure.markedAsRemoved();
+
+            // close atom positions resource
+            closeAtomPositions(structure);
+
+            log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
+            fireStructureRemoved(structure);
+        }
+        workspaceController.setStructuresModified(false);
     }
 
 //==============================================================================
@@ -628,72 +712,6 @@ public class StructureController extends AbstractDataController<Structure> {
         } finally {
             unlockStructureRead(structure);
         }
-    }
-
-    public void removeStructures(List<Structure> structures) {
-        this.structures.removeAll(structures);
-        locks.keySet().removeAll(structures);
-
-        // if structure was active
-        removeActiveStructures(structures);
-
-        // close atom positions resource
-        for (Structure structure : structures) {
-            closeAtomPositions(structure);
-        }
-
-        if (isEmpty()) {
-            workspaceController.setStructuresModified(false);
-        }
-
-        for (Structure structure : structures) {
-            log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
-            fireStructureRemoved(structure);
-        }
-    }
-
-    /**
-     * Closes loaded structure (removes given structure from the structure controller).
-     *
-     * @param structure removed structure
-     */
-    public void removeStructure(Structure structure) {
-        structures.remove(structure);
-
-        // if structure was active
-        if (activeDataItems.contains(structure)) {
-            removeActiveStructure(structure);
-            // if no structure is active and some structures are left
-            if (activeDataItems.isEmpty() && !structures.isEmpty()) {
-                // first structure is set as activeDataItems
-                setActiveStructure(structures.iterator().next());
-            }
-        }
-
-        // close atom positions resource
-        closeAtomPositions(structure);
-
-        if (isEmpty()) {
-            workspaceController.setStructuresModified(false);
-        }
-
-        log.info("Structure " + structure.getName() + " (" + structure.getSourceFileName() + ") closed.");
-        fireStructureRemoved(structure);
-    }
-
-    /**
-     * Removes all structures from the structure controller.
-     */
-    public void clearStructures() {
-        clearActiveStructures();
-        List<Structure> structuresToRemove = new ArrayList<>(structures);
-        for (Structure structure : structuresToRemove) {
-            structures.remove(structure);
-            // close atom positions resource
-            closeAtomPositions(structure);
-            fireStructureRemoved(structure);
-        }
-        workspaceController.setStructuresModified(false);
     }
 
     public void lockStructureRead(Structure structure) {

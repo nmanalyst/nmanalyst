@@ -269,9 +269,9 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
      * @param tunnel the tunnel for which a panel will be added
      */
     private void addTunnelPanel(Tunnel tunnel) {
-        TunnelPanel tp = new TunnelPanel(tunnel, this);
+        TunnelPanel tp = new TunnelPanel(tunnel, this); // constructor automaticaly adds the panel component
         tunnelPanels.put(tunnel, tp);
-        add(tp);
+
     }
 
     /**
@@ -283,9 +283,9 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
         TunnelPanel tunnelPanel = tunnelPanels.get(tunnel);
         //tunnelController.removeTunnelEventListener(tunnelPanel);
         if (tunnelPanel != null) {
-            // TODO TODOTODOTODOTODOTODOTODOTODOTODOTODOTODO
+            // TODO
             //renderManager.removeTunnelRenderingListener(tunnelPanel);
-            remove(tunnelPanel);
+            unregisterPanel(tunnelPanel);
             tunnelPanels.remove(tunnel);
             revalidate();
             repaint();

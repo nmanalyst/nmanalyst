@@ -3,7 +3,6 @@ package cz.visitlab.visualization.properties;
 import cz.visitlab.visualization.data.SortingRules;
 import java.util.Comparator;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import java.util.Objects;
 import lombok.NonNull;
 
 /**
@@ -11,7 +10,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class PropertyValueComparator implements Comparator<IDataItem> {
+public class DataItemComparator implements Comparator<IDataItem> {
 
     /**
      * The sorting rules that will be used for sorting the data items.
@@ -24,7 +23,7 @@ public class PropertyValueComparator implements Comparator<IDataItem> {
      *
      * @param rules the sorting rules that will be used by this comparator
      */
-    public PropertyValueComparator(@NonNull SortingRules rules) throws IllegalArgumentException {
+    public DataItemComparator(@NonNull SortingRules rules) throws IllegalArgumentException {
         this.rules = rules;
     }
 

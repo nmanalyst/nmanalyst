@@ -1,7 +1,7 @@
 package cz.visitlab.gui.molecule.tunnel;
 
 import com.caversoft.tunnel.model.TunnelResult;
-import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.data.AbstractActivityController;
 import java.util.List;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
@@ -12,7 +12,7 @@ import org.openide.util.lookup.ServiceProvider;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = TunnelResultActivityController.class)
-public class TunnelResultActivityController extends AbstractDataController<TunnelResult> {
+public class TunnelResultActivityController extends AbstractActivityController<TunnelResult> {
 
     /**
      * Returns a default instance of this controller using the lookup API.

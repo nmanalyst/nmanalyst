@@ -11,4 +11,6 @@ public enum RenderHook implements IRenderHook {
     DATA_AREA,
     DOMAIN_AXIS_AREA,
     RANGE_AXIS_AREA,
+    HORIZONTAL_TITLE_AREA,
+    VERTICAL_TITLE_AREA,
 }

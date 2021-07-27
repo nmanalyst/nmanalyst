@@ -6,6 +6,7 @@ import cz.visitlab.gui.controls.actions.ActionButton;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorController;
 import cz.visitlab.core.function.Action;
+import cz.visitlab.data.IData;
 import cz.visitlab.gui.controls.actions.ColorActionButton;
 import cz.visitlab.gui.controls.actions.ActionMenu;
 import cz.visitlab.gui.utilities.GUIUtils;
@@ -38,7 +39,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class AbstractDataPanel<T> extends JPanel {
+public abstract class AbstractDataPanel<T extends IData> extends JPanel {
 
 //==============================================================================
 // Enum
@@ -82,6 +83,10 @@ public abstract class AbstractDataPanel<T> extends JPanel {
      * The data item controlled by this panel.
      */
     protected T controlledDataItem;
+    /**
+     * The set of all sub panels per object they represent.
+     */
+    //protected Set<AbstractDataPanel<?>> subPanels = new HashSet<>();
     /**
      * The list of all registered action buttons.
      */
@@ -221,6 +226,31 @@ public abstract class AbstractDataPanel<T> extends JPanel {
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * Registers a new sub panel and adds to to the parent top component.
+     *
+     * @param panel the sub panel to register
+     */
+//    public void addSubPanel(AbstractDataPanel<?> panel) {
+//        //subPanels.put(panel.getControlledDataItem(), panel); // this will not work for residues as their IDs can change
+//        subPanels.add(panel);
+//        add(panel);
+//        revalidate();
+//        repaint();
+//    }
+
+    /**
+     * Removes a specified sub panel.
+     *
+     * @param panel the panel to remove
+     */
+//    public void removeSubPanel(AbstractDataPanel<?> panel) {
+//        subPanels.remove(panel);
+//        remove(panel);
+//        revalidate();
+//        repaint();
+//    }
+
     /**
      * Appends a specified component to the list of controls on the right side of this panel. The component is attached
      * from a specified side.

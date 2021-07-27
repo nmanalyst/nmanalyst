@@ -426,14 +426,14 @@ public class DSSP2 {
     /**
      * @param args the command line arguments
      */
-    public static void main(String[] args) {
-        try (InputStream in = new FileInputStream("C:\\Users\\Adam\\caver\\1cqw.pdb")) {
-            try (OutputStream out = new FileOutputStream("out.txt")) {
-                dssp(in, out);
-            }
-        } catch (DSSPException | IOException ex) {
-            ex.printStackTrace(System.err);
-        }
-    }
+//    public static void main(String[] args) {
+//        try (InputStream in = new FileInputStream("C:\\Users\\Adam\\caver\\1cqw.pdb")) {
+//            try (OutputStream out = new FileOutputStream("out.txt")) {
+//                dssp(in, out);
+//            }
+//        } catch (DSSPException | IOException ex) {
+//            ex.printStackTrace(System.err);
+//        }
+//    }
 
 }

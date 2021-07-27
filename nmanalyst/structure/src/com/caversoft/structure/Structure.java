@@ -217,20 +217,63 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      * Ensures that the structure has at lest the specified number of snapshots.
      * <p>
      * In case the current number of snapshots is smaller then the required number, the new snapshots are generated
-     * using the atoms positions from the last available snapshot. In case new snapshots are added the
-     * {@link StructureController} is notified about the fact that the structure was updated.
+     * using the atoms positions from the last available snapshot.
+     * <p>
+     * In case new snapshots are added the {@link StructureController} is notified about the fact that the structure was
+     * updated.
      *
      * @param minSnapshotCount the required minimum number of snapshots
      */
     public void ensureMinSnapshotCount(int minSnapshotCount) {
         boolean modified = false;
         while (getSnapshotCount() < minSnapshotCount) {
-            addSnapshot(new ArrayList<Vector3f>(getSnapshot(getSnapshotCount() - 1)));
+            addSnapshot(new ArrayList<>(getSnapshot(getSnapshotCount() - 1)));
+            sources.add(sources.get(sources.size() - 1));
             modified = true;
         }
 
         if (modified) {
             StructureController.getDefault().updateStructure(this);
+        }
+    }
+
+    /**
+     * Ensures that the structure does not have more then the specified number of snapshots.
+     * <p>
+     * In case the current number of snapshots is larger then the required number, the last snapshots are striped from
+     * the structure.
+     * <p>
+     * In case new snapshots are added the {@link StructureController} is notified about the fact that the structure was
+     * updated.
+     *
+     * @param maxSnapshotCount the required maximum number of snapshots
+     */
+    public void ensureMaxSnapshotCount(int maxSnapshotCount) {
+        boolean modified = false;
+        while (getSnapshotCount() > maxSnapshotCount) {
+            removeSnapshot(getSnapshotCount() - 1);
+            sources.remove(sources.get(sources.size() - 1));
+            modified = true;
+        }
+
+        if (modified) {
+            StructureController.getDefault().updateStructure(this);
+        }
+    }
+
+    /**
+     * Ensures that the structure has exactly the specified number of snapshots.
+     * <p>
+     * This method calls either {@link #ensureMinSnapshotCount} or {@link ensureMaxSnapshotCount} methods depending on
+     * whether the current number of snapshots is smaller or bigger then the required number.
+     *
+     * @param requiredSnapshotCount the required number of snapshots
+     */
+    public void ensureSnapshotCount(int requiredSnapshotCount) {
+        if (getSnapshotCount() < requiredSnapshotCount) {
+            ensureMinSnapshotCount(requiredSnapshotCount);
+        } else if (getSnapshotCount() > requiredSnapshotCount) {
+            ensureMaxSnapshotCount(requiredSnapshotCount);
         }
     }
 

@@ -27,7 +27,7 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
 // Interface Methods
 //==============================================================================
     /**
-     * Returns a current data source.
+     * Returns the data source.
      *
      * @return the data source
      */
@@ -88,7 +88,7 @@ public interface IDataView<T extends IDataItem> extends IDataContainer<T> {
      *
      * @return the property filter associated with the specified property
      */
-    public PropertyFilter getPropertyFilter(IPropertyID property);
+    public PropertyFilter getFilter(IPropertyID property);
 
     /**
      * Removes all property filters.

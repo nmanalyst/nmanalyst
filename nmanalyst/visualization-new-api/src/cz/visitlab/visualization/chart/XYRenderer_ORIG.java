@@ -12,7 +12,7 @@ import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.gui.Cursor;
 import cz.visitlab.visualization.properties.IPropertyID;
-import cz.visitlab.visualization.properties.PropertyValueComparator;
+import cz.visitlab.visualization.properties.DataItemComparator;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.AbstractDataRenderer;
@@ -94,7 +94,7 @@ public class XYRenderer_ORIG extends AbstractDataRenderer<XYDataView> {
             for (PropertyValue seriesKey : seriesKeys) {
                 ArrayList<IDataItem> items = new ArrayList<>();
                 items.addAll(view.getUnsorted(series.get(), seriesKey));
-                items.sort(new PropertyValueComparator(new SortingRules(domain, SortingOrder.ASCENDING)));
+                items.sort(new DataItemComparator(new SortingRules(domain, SortingOrder.ASCENDING)));
 
                 paintItems(g2d, area, range, items, state, cursor);
             }

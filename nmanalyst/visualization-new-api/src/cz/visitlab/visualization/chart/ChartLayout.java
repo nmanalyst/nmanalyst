@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.chart;
 
-import com.caversoft.color.Color;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
 import cz.visitlab.visualization.gui.RenderArea;
@@ -37,16 +36,31 @@ public class ChartLayout extends DefaultCanvasLayout {
     public ChartLayout(@NonNull String name) {
         super(name);
 
+        // Defines the HORIZONTAL_TITLE_AREA hook.
+        registerHook(RenderHook.HORIZONTAL_TITLE_AREA, (g2d, available, state) -> {
+            RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);
+            RenderArea required = getMinimumHookArea(RenderHook.HORIZONTAL_TITLE_AREA, g2d, state);
+
+            RenderArea hookArea = new RenderArea(available, required.height, RenderAreaEdge.TOP);
+            hookArea.shrink(rangeRequired.width, RenderAreaEdge.LEFT);
+            hookArea.ensureAtLeast(required.width, required.height);
+            hookArea.shrink(10, RenderAreaEdge.RIGHT); // padding from right
+
+            return hookArea;
+        });
+
         // Defines the DOMAIN_AXIS_AREA hook.
         registerHook(RenderHook.DOMAIN_AXIS_AREA, (g2d, available, state) -> {
             RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);
             RenderArea domainRequired = getMinimumHookArea(RenderHook.DOMAIN_AXIS_AREA, g2d, state);
+            RenderArea verticalTitle = getMinimumHookArea(RenderHook.VERTICAL_TITLE_AREA, g2d, state);
 
             RenderArea hookArea = new RenderArea(available, domainRequired.height, RenderAreaEdge.BOTTOM);
             hookArea.shrink(rangeRequired.width, RenderAreaEdge.LEFT);
+            hookArea.shrink(verticalTitle.width, RenderAreaEdge.LEFT);
             hookArea.ensureAtLeast(domainRequired.width, domainRequired.height);
-            hookArea.shrink(10, RenderAreaEdge.RIGHT);
-            
+            hookArea.shrink(10, RenderAreaEdge.RIGHT); // padding from right
+
             return hookArea;
         });
 
@@ -54,12 +68,12 @@ public class ChartLayout extends DefaultCanvasLayout {
         registerHook(RenderHook.RANGE_AXIS_AREA, (g2d, available, state) -> {
             RenderArea rangeRequired = getMinimumHookArea(RenderHook.RANGE_AXIS_AREA, g2d, state);
             RenderArea domainRequired = getMinimumHookArea(RenderHook.DOMAIN_AXIS_AREA, g2d, state);
+            RenderArea horizontalTitle = getMinimumHookArea(RenderHook.HORIZONTAL_TITLE_AREA, g2d, state);
 
             RenderArea hookArea = new RenderArea(available, rangeRequired.width, RenderAreaEdge.LEFT);
             hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
+            hookArea.shrink(horizontalTitle.height, RenderAreaEdge.TOP);
             hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
-            hookArea.shrink(10, RenderAreaEdge.TOP);
-            
             return hookArea;
         });
 
@@ -81,6 +95,7 @@ public class ChartLayout extends DefaultCanvasLayout {
 
             return hookArea;
         });
+
     }
 
 //==============================================================================

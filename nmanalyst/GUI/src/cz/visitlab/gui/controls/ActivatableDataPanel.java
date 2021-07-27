@@ -1,7 +1,8 @@
 package cz.visitlab.gui.controls;
 
 import com.caversoft.color.Color;
-import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.data.AbstractActivityController;
+import cz.visitlab.data.IData;
 import cz.visitlab.gui.controls.actions.Activator;
 import java.awt.event.MouseEvent;
 import java.util.Collection;
@@ -19,7 +20,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
+public abstract class ActivatableDataPanel<T extends IData> extends AbstractDataPanel<T> {
 
 //==============================================================================
 // Enums
@@ -49,7 +50,7 @@ public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
     /**
      * The associated controlledDataItem activity controller.
      */
-    protected final AbstractDataController<T> controller;
+    protected final AbstractActivityController<T> controller;
     /**
      * The default background color.
      */
@@ -78,7 +79,7 @@ public abstract class ActivatableDataPanel<T> extends AbstractDataPanel<T> {
      * @param showHierarchyBullet the flag determining if an optional label at the beginning of the panel depicting the
      *                            hierarchy bullet will be added
      */
-    public ActivatableDataPanel(@NonNull T item, @NonNull AbstractDataController<T> controller, String icon, int height, boolean showHierarchyBullet) {
+    public ActivatableDataPanel(@NonNull T item, @NonNull AbstractActivityController<T> controller, String icon, int height, boolean showHierarchyBullet) {
         super(item, icon, height, showHierarchyBullet);
         this.controller = controller;
     }

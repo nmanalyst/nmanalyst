@@ -9,6 +9,7 @@ import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.caver2.api.Caver2Tunnel;
 import cz.caver.caver2.api.Caver2TunnelSnapshot;
 import cz.visitlab.core.events.IDisposableListenerTarget;
+import cz.visitlab.data.removable.RemovableData;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -34,7 +35,7 @@ import javax.vecmath.Vector4f;
  * @author Matúš Kotry <author16@nmanalyst.invalid>
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class Tunnel implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Colorable, IDisposableListenerTarget {
+public class Tunnel extends RemovableData implements Iterable<TunnelSnapshot>, Comparable<Tunnel>, Colorable, IDisposableListenerTarget {
 
     /**
      * public ID.

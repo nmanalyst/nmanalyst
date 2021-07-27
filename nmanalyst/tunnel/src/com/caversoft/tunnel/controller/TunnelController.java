@@ -38,7 +38,7 @@ import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
-import cz.visitlab.core.controller.AbstractDataController;
+import cz.visitlab.data.AbstractActivityController;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.File;
@@ -61,7 +61,7 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
  */
 @ServiceProvider(service = TunnelController.class)
 @WorkspaceMember(uuid = "bc12d7ef-3577-4f99-b307-d9647847162f", dependecies = {"com.caversoft.loader.LoaderController"})
-public class TunnelController extends AbstractDataController<Tunnel> implements StructureListener, IStructureActivityListener, SiteListener, WorkspaceListener {
+public class TunnelController extends AbstractActivityController<Tunnel> implements StructureListener, IStructureActivityListener, SiteListener, WorkspaceListener {
 
 //==============================================================================
 // Factory
@@ -112,6 +112,97 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
      */
     @Override
     protected void onActiveDataItemRemoved(List<Tunnel> items) {
+    }
+
+//==============================================================================
+// Methods (Remove / Add)
+//==============================================================================
+    /**
+     * Removes the specified tunnel.
+     *
+     * @param tunnel the tunnel to remove
+     */
+    public void removeTunnel(Tunnel tunnel) {
+        Structure structure = tunnel.getStructure();
+        TunnelResult result = tunnel.getTunnelResult();
+
+        // removes the tunnel from the tunnel result
+        result.removeTunnel(tunnel);
+        tunnel.markedAsRemoved();
+
+        // removes the tunnel from the active items
+        if (activeDataItems.contains(tunnel)) {
+            removeActiveTunnel(tunnel);
+            if (lastActiveTunnel == tunnel) {
+                lastActiveTunnel = null;
+            }
+        }
+
+        // notifies listeners that the tunnel was removed
+        fireTunnelRemoved(structure, result, tunnel);
+
+        // if the tunnel result is empty, removes the whole tunnel result
+        // TODO: investigate if we need to fire the tunnel removed event above in cases when the result will be removed
+        if (result.getTunnelCount() == 0) {
+            removeTunnelResult(structure, result);
+        }
+    }
+
+    /**
+     * Removes the tunnel result from the specified structure.
+     *
+     * @param structure the structure from which the tunnel result will be removed
+     * @param result    the tunnel result to remove
+     */
+    public void removeTunnelResult(Structure structure, TunnelResult result) {
+        if (tunnelResults.get(structure) != null) {
+            tunnelResults.get(structure).remove(result);
+            result.markedAsRemoved();
+
+            // removes the tunnel result parameters
+            if (resultParams.containsKey(result)) {
+                resultParams.remove(result);
+            }
+
+            for (Tunnel tunnel : result.getTunnels()) {
+                if (activeDataItems.contains(tunnel)) {
+                    removeActiveTunnel(tunnel);
+
+                    if (lastActiveTunnel == tunnel) {
+                        lastActiveTunnel = null;
+                    }
+                }
+            }
+            if (lastActiveTunnelResult == result) {
+                lastActiveTunnelResult = null;
+            }
+            fireTunnelResultRemoved(structure, result, null);
+        }
+    }
+
+    /**
+     * Removes all tunnel results from the specified collection of structures.
+     * <p>
+     * The method internally calls {@link #removeTunnelResults(Structure)}
+     *
+     * @param structures the collection of structures from which all tunnel results will be removed
+     */
+    public void removeTunnelResults(Collection<Structure> structures) {
+        structures.forEach(this::removeTunnelResults);
+    }
+
+    /**
+     * Removes all tunnel results from the specified structure.
+     *
+     * @param structure the structure from which all tunnel results will be removed
+     */
+    public void removeTunnelResults(Structure structure) {
+        if (tunnelResults.get(structure) != null) {
+            new ArrayList<>(tunnelResults.get(structure)) // tunnelResults will be modified
+                    .forEach(tunnelResult -> {
+                        removeTunnelResult(structure, tunnelResult);
+                    });
+        }
     }
 
 //==============================================================================
@@ -641,46 +732,6 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
         return resultParams.get(result);
     }
 
-    public void removeTunnelResult(Structure structure, TunnelResult result) {
-        if (tunnelResults.get(structure) != null) {
-            tunnelResults.get(structure).remove(result);
-            for (Tunnel tunnel : result.getTunnels()) {
-                if (activeDataItems.contains(tunnel)) {
-                    removeActiveTunnel(tunnel);
-                    if (resultParams.containsKey(result)) {
-                        resultParams.remove(result);
-                    }
-                    if (lastActiveTunnel == tunnel) {
-                        lastActiveTunnel = null;
-                    }
-                }
-            }
-            if (lastActiveTunnelResult == result) {
-                lastActiveTunnelResult = null;
-            }
-            fireTunnelResultRemoved(structure, result, null);
-        }
-    }
-
-    public void removeTunnelResults(Collection<Structure> structures) {
-        for (Structure structure : structures) {
-            removeTunnelResults(structure);
-        }
-    }
-
-    public void removeTunnelResults(Structure structure) {
-        if (tunnelResults.get(structure) != null) {
-            List<TunnelResult> resultsToRemove = new ArrayList<>(tunnelResults.get(structure));
-            for (TunnelResult tunnelResult : resultsToRemove) {
-                removeTunnelResult(structure, tunnelResult);
-
-                if (resultParams.containsKey(tunnelResult)) {
-                    resultParams.remove(tunnelResult);
-                }
-            }
-        }
-    }
-
     public Set<TunnelResult> getActiveTunnelResults() {
         return activeTunnelResults;
     }
@@ -718,40 +769,6 @@ public class TunnelController extends AbstractDataController<Tunnel> implements 
             }
         }
         return false;
-    }
-
-    public void removeTunnel(Structure structure, TunnelResult result, Tunnel tunnel) {
-        result.removeTunnel(tunnel);
-        //structure.removeTunnel(result, tunnel);
-        if (activeDataItems.contains(tunnel)) {
-            removeActiveTunnel(tunnel);
-            if (lastActiveTunnel == tunnel) {
-                lastActiveTunnel = null;
-            }
-        }
-        fireTunnelRemoved(structure, result, tunnel);
-
-        if (result.getTunnelCount() == 0) {
-            removeTunnelResult(structure, result);
-        }
-    }
-
-    public void removeTunnel(Tunnel tunnel) {
-        TunnelResult result = tunnel.getTunnelResult();
-        result.removeTunnel(tunnel);
-        //structure.removeTunnel(result, tunnel);
-        if (activeDataItems.contains(tunnel)) {
-            removeActiveTunnel(tunnel);
-            if (lastActiveTunnel == tunnel) {
-                lastActiveTunnel = null;
-            }
-        }
-        Structure structure = tunnel.getStructure();
-        fireTunnelRemoved(structure, result, tunnel);
-
-        if (result.getTunnelCount() == 0) {
-            removeTunnelResult(structure, result);
-        }
     }
 
     /**

@@ -210,4 +210,22 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      */
     public double getAverage(IPropertyID property);
 
+    /**
+     * Returns the maximum value computed from all data items stored in this container.
+     *
+     * @param property the property for which the average is requested
+     *
+     * @return the average value
+     */
+    public double getMax(IPropertyID property);
+
+    /**
+     * Returns the minimum value computed from all data items stored in this container.
+     *
+     * @param property the property for which the average is requested
+     *
+     * @return the average value
+     */
+    public double getMin(IPropertyID property);
+
 }

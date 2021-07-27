@@ -14,6 +14,7 @@ import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
+import cz.visitlab.visualization.renderer.TitleRenderer;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -39,6 +40,10 @@ public class ChartPanel extends CanvasPanel {
      * The domain axes renderers by property.
      */
     protected Map<IPropertyID, AxisRenderer> domainRenderers = new HashMap<>();
+    /**
+     * The title renderer.
+     */
+    protected TitleRenderer titleRenderer = new TitleRenderer();
 
 //==============================================================================
 // Constructors
@@ -74,26 +79,46 @@ public class ChartPanel extends CanvasPanel {
      */
     public ChartPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
         super(source, layout, name);
-        initRenderers();
+
+        // TODO allow layers
+        initiBackRenderers();
+        initPrimaryRenderers();
+        initFrontRenderers();
+
+        setBackground(Color.white);
     }
 
 //==============================================================================
 // Initializers
 //==============================================================================
     /**
-     * Initializes the default renderers. This method was separated from constructor to allow easy changes of renderers
-     * in child classes.
+     * Initializes the background renderers.
+     * <p>
+     * This method was separated from constructor to allow easy changes of renderers in child classes.
      */
-    protected void initRenderers() {
+    protected void initiBackRenderers() {
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
         registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
+        registerRenderer(titleRenderer, RenderHook.HORIZONTAL_TITLE_AREA);
+    }
 
+    /**
+     * Initializes the primary renderers.
+     * <p>
+     * This method was separated from constructor to allow easy changes of renderers in child classes.
+     */
+    protected void initPrimaryRenderers() {
         //addChartRenderers(SpecialPropertyID.NONE, SpecialPropertyID.NONE);
         //registerRenderer(new BarRenderer(view), RenderHook.DATA_AREA);
-        registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA); // cursor renderer should be the last one
+    }
 
-        //linkRenderers();
-        setBackground(Color.white);
+    /**
+     * Initializes the foreground renderers.
+     * <p>
+     * This method was separated from constructor to allow easy changes of renderers in child classes.
+     */
+    protected void initFrontRenderers() {
+        registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA);
     }
 
 //==============================================================================
@@ -143,7 +168,7 @@ public class ChartPanel extends CanvasPanel {
         // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
         rangeRenderers.get(range).getEditableColor().link(xyRenderer.getEditableColor());
         rangeRenderers.get(range).getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
-        
+
         return xyRenderer;
     }
 

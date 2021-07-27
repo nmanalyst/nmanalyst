@@ -271,7 +271,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * {@inheritDoc}
      */
     @Override
-    public PropertyFilter getPropertyFilter(@NonNull IPropertyID property) {
+    public PropertyFilter getFilter(@NonNull IPropertyID property) {
         for (Filter filter : filters) // TODO consider using different sets
         {
             if (filter instanceof PropertyFilter) {
