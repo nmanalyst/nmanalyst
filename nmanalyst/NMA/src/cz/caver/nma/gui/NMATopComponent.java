@@ -413,6 +413,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         org.openide.awt.Mnemonics.setLocalizedText(jLabel10, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel10.text")); // NOI18N
 
         modeRangeSlider.setMinimum(6);
+        modeRangeSlider.setValue(6);
         modeRangeSlider.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
                 modeRangeSliderStateChanged(evt);
@@ -935,6 +936,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             nmaController.loadFile(structure, chooser.getSelectedFile())
                     .whenComplete((r, t) -> {
+                        setNmaListSelWholeModeRange();
+                        List<NMA> stockList = new ArrayList<>();
+                        for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
+                            stockList.add((NMA) o);
+                        }
+                        nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), stockList);
                         // either fnished or failed, re-enable all GUI components
                         if (stp != null) {
                             stp.getStructurePanel(structure).setCloseEnabled(true);
@@ -952,6 +959,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setGUIEnabled(false, false);
         nmaController.computeNormalModes()
                 .whenComplete((r, t) -> {
+                    setNmaListSelWholeModeRange();
+                    List<NMA> stockList = new ArrayList<>();
+                    for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
+                        stockList.add((NMA) o);
+                    }
+                    nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), stockList);
                     // either fnished or failed, re-enable all GUI components
                     WindowManager.getDefault().invokeWhenUIReady(() -> {
                         setGUIEnabled(true, false);
@@ -970,6 +983,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         Structure struct = nmaController.getSelectedStructure();
         // stops the animation playback if played?
         if (struct.isDynamic()) {
+            DynamicsController.getDefault().setStructure(struct);
             DynamicsController.getDefault().stop();
         }
 
@@ -1113,17 +1127,26 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void removeModeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_removeModeButtonActionPerformed
         if (!nmaListSel.getSelectedValuesList().isEmpty()) {
-            List<Integer> tempNmaListSel = new ArrayList();
+            List<NMA> stockList = new ArrayList<>();
+            for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
+                stockList.add((NMA) o);
+            }
             if (nmaListSel.getSelectedValuesList().size() > 1) {
                 nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), nmaListSel.getSelectedValuesList());
             } else {
                 List<NMA> tempList = new ArrayList<>();
                 NMA value = nmaListSelModel.getElementAt(nmaListSel.getSelectedIndex());
                 tempList.add(value);
+                Integer tempInt = stockList.indexOf(value);
+                nmaListSelModel.remove(tempInt);
                 // TODO added removal of single mode before removing it in combination, and in active selected indices map
                 nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
                 nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
-                nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
+                List<NMA> tempStockList = new ArrayList<>();
+                for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
+                    tempStockList.add((NMA) o);
+                }
+                nmaController.addModeInActiveCombination(nmaController.getSelectedStructure(), tempStockList);
             }
         }
         List<NMA> stockList = new ArrayList<>();
@@ -1304,6 +1327,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void modeRangeSliderMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMouseReleased
         nmaController.setModeRangeSliderValue(this.getModeRangeSliderValueLower(), this.getModeRangeSliderValueUpper());
+        nmaListSelModel.removeAllElements();
         setNmaListSelWholeModeRange();
         List<NMA> stockList = new ArrayList<>();
         for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
@@ -1631,7 +1655,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
             correlationsSpinner.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             correlationsSpinnerNeg.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-            vectorfieldRadioButton.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+            vectorfieldRadioButton.setEnabled(
+                    Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+                    && (Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
                     && !nmaListSelModel.isEmpty());
             if (!vectorfieldRadioButton.isEnabled() && vectorfieldRadioButton.isSelected()) {

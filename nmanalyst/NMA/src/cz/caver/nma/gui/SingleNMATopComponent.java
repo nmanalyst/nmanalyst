@@ -574,6 +574,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     public void setSingleModeChartGUIEnabled(boolean enabled) {
 
         computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveModeByStruct(getSelectedStructure()) != null
+                && nmaController.getActiveNmaListSelMapByStruct(getSelectedStructure()) != null
                 && !nmaController.getActiveNmaListSelMapByStruct(getSelectedStructure()).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
 
         computeSuggestButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getDataset(NMADataType.NMA) != null);

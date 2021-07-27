@@ -7171,7 +7171,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<NMA> nmaListForStruct = nmaList.stream().filter(p -> p.getStructure().equals(struct)).collect(Collectors.toList());
         if (!nmaListForStruct.isEmpty()) {
             if (getActiveCombinationByStruct(struct) != null) {
-                getActiveCombinationByStruct(struct).setNmaSet(new LinkedHashSet<>(nmaList));
+                getActiveCombinationByStruct(struct).setNmaSet(new LinkedHashSet<>(nmaListForStruct));
                 checkModeSelsForCombinationByStruct(struct);
                 fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
             } else {
