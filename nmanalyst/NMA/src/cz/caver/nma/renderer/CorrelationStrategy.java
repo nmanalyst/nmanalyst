@@ -10,6 +10,7 @@ import cz.caver.renderer.glsl.GLSLProgramGenerator;
 import java.util.List;
 import com.jogamp.opengl.GL2GL3;
 import cz.caver.nma.NMAController;
+import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.batch.BatchOverflowException;
 import cz.caver.renderer.batch.StickBatch;
 import cz.caver.renderer.buffer.TubeBuffer;
@@ -186,6 +187,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
     public void onCorrelationThresholdChanged() {
         tubeBatchesPos.clear();
         tubeBatchesNeg.clear();
+        RenderingRefresher.requestRefresh();
     }
 
     @Override
