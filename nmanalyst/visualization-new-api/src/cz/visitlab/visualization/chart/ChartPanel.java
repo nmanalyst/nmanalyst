@@ -1,6 +1,8 @@
 package cz.visitlab.visualization.chart;
 
+import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
+import cz.visitlab.visualization.axis.ContinuousAxis;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
@@ -19,7 +21,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * A version of {@link CanvasPanel} that that considers data items to be (X,Y) tuples.
+ * A version of {@link CanvasPanel} that that considers data items to be (X,Y)
+ * tuples.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -49,33 +52,38 @@ public class ChartPanel extends CanvasPanel {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ChartPanel} with a default values. The main purpose of this constructor is to enable
-     * drag&drop of the panel using the NetBeans UI editor.
+     * Constructs a new {@link ChartPanel} with a default values. The main
+     * purpose of this constructor is to enable drag&drop of the panel using the
+     * NetBeans UI editor.
      */
     public ChartPanel() {
         this(new ChartLayout(), "Chart Panel");
     }
 
     /**
-     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
-     * determine position and coloring for the rendered data items. The constructor is using a {@link ChartLayout}
+     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy
+     * properties that will be used to determine position and coloring for the
+     * rendered data items. The constructor is using a {@link ChartLayout}
      * manager.
      *
-     * @param layout the layout manager responsible for organization of individual renderers
-     * @param name   the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of
+     * individual renderers
+     * @param name the name of this canvas that will be depicted in UI
      */
     public ChartPanel(@NonNull ICanvasLayout layout, @NonNull String name) {
         this(new DefaultDataSource<IDataItem>(), layout, name);
     }
 
     /**
-     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
-     * determine position and coloring for the rendered data items. The constructor enables to also set a custom layout
+     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy
+     * properties that will be used to determine position and coloring for the
+     * rendered data items. The constructor enables to also set a custom layout
      * and name for the chart.
      *
      * @param source the data source for this canvas
-     * @param layout the layout manager responsible for organization of individual renderers
-     * @param name   the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of
+     * individual renderers
+     * @param name the name of this canvas that will be depicted in UI
      */
     public ChartPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
         super(source, layout, name);
@@ -94,7 +102,8 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Initializes the background renderers.
      * <p>
-     * This method was separated from constructor to allow easy changes of renderers in child classes.
+     * This method was separated from constructor to allow easy changes of
+     * renderers in child classes.
      */
     protected void initiBackRenderers() {
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
@@ -105,7 +114,8 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Initializes the primary renderers.
      * <p>
-     * This method was separated from constructor to allow easy changes of renderers in child classes.
+     * This method was separated from constructor to allow easy changes of
+     * renderers in child classes.
      */
     protected void initPrimaryRenderers() {
         //addChartRenderers(SpecialPropertyID.NONE, SpecialPropertyID.NONE);
@@ -115,7 +125,8 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Initializes the foreground renderers.
      * <p>
-     * This method was separated from constructor to allow easy changes of renderers in child classes.
+     * This method was separated from constructor to allow easy changes of
+     * renderers in child classes.
      */
     protected void initFrontRenderers() {
         registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA);
@@ -394,4 +405,14 @@ public class ChartPanel extends CanvasPanel {
 //        }
 //        );
 //    }*/
+    @Override
+    protected void handleZoom() {
+        for (IPropertyID property : rangeRenderers.keySet()) {
+            Axis a = view.getAxis(property, false);
+            if (a instanceof ContinuousAxis) {
+                ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(0, 20);
+            }
+        }
+
+    }
 }

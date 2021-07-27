@@ -33,9 +33,13 @@ public class ContinuousAxis extends Axis {
 // Variables
 //==============================================================================
     /**
-     * The axis range.
+     * The curent axis range.
      */
     private AxisRange range;
+    /**
+     * The custom axis range used e.g., for zooming into chart.
+     */
+    private AxisRange customRange;
     /**
      * The axis order.
      */
@@ -113,12 +117,15 @@ public class ContinuousAxis extends Axis {
     @Override
     protected void update() {
         List<? extends IDataItem> items = container.getSorted(property, SortingOrder.ASCENDING);
-        if (items.isEmpty()) {
+        if(customRange != null){
+            range =  new AxisRange(customRange.getStart(), customRange.getEnd());
+        }
+        else if (items.isEmpty()) {
             range = new AxisRange(0, 0);
         } else {
             double min = items.get(0).getPropertyValue(property).doubleValue();
             double max = items.get(items.size() - 1).getPropertyValue(property).doubleValue();
-            range = new AxisRange(min, max);
+            range = new AxisRange(min, max);            
         }
     }
 
@@ -220,6 +227,14 @@ public class ContinuousAxis extends Axis {
     public Color getColor(@NonNull PropertyValue value) {
         return PropertyController.getDefault().getProperty(property).getColorScale().getColor(getNoramlizedValue(value.doubleValue()));
     }
+    
+    /**
+     * Resets the axis range to default range computed from data.
+     */
+    public void resetRangeToDefault(){
+        customRange = null;
+        update();
+    }
 
 //==============================================================================
 // Getters & Setters
@@ -232,4 +247,17 @@ public class ContinuousAxis extends Axis {
     public AxisRange getRange() {
         return this.range;
     }
+    
+    /**
+     * Sets the axis range to given values.
+     * 
+     * @param min   minimal range value
+     * @param max   maximal range value
+     */
+    public void setCustomAxisRange(double min, double max){
+        customRange = new AxisRange(min, max); 
+        update();
+    }
+    
+   
 }

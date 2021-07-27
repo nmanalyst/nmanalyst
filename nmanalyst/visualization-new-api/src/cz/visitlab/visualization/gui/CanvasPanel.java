@@ -698,6 +698,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             if ((modifiers & this.zoomingMask) == this.zoomingMask) {
                 AbstractSelectorShape shape = ShapeProvider.getShape(SelectorShapeID.RECTANGLE, mouseInteractionStartPoint, mouseInteractionEndPoint);
                 viewport.setFrame((Rectangle2D) shape.getShape());
+                handleZoom();
             }
         }
 
@@ -768,6 +769,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
                     //}
                 }
             }
+            
         }
 
         if (repaint) {
@@ -869,4 +871,6 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 // Abstract Methods
 //==============================================================================
     // protected abstract void initRenderers();
+    
+    protected abstract void handleZoom();
 }
