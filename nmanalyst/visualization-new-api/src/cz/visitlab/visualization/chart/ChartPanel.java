@@ -422,27 +422,48 @@ public class ChartPanel extends CanvasPanel {
                 Axis a = view.getAxis(property, false);
                 if (a instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
-                    
-                    double rangeEnd = range.getEnd() - ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (startY - area.getMinX()) + range.getStart();
-                    double rangeStart = range.getEnd() - ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (endY - area.getMinX());
-                    
+
+                    double rangeEnd = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - startY) + range.getStart();
+                    double rangeStart =((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - endY) + range.getStart();
+
                     ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
                 }
             }
-            
+
             //horizontal axis
             for (IPropertyID property : domainRenderers.keySet()) {
                 Axis a = view.getAxis(property, false);
                 if (a instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
-                    
-                    double rangeStart =  ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (startX - area.getMinX()) + range.getStart() ;
-                    double rangeEnd = ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (endX - area.getMinX())  + range.getStart();
-                    
+
+                    double rangeStart = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (startX - area.getMinX()) + range.getStart();
+                    double rangeEnd = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (endX - area.getMinX()) + range.getStart();
+
                     ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
                 }
             }
         }
+
+    }
+
+    @Override
+    protected void onZoomResetmenuItemPressed() {
+        for (IPropertyID property : rangeRenderers.keySet()) {
+            Axis a = view.getAxis(property, false);
+            if (a instanceof ContinuousAxis) {
+                ((ContinuousAxis) view.getAxis(property, false)).resetRangeToDefault();
+
+            }
+        }
+
+        //horizontal axis
+        for (IPropertyID property : domainRenderers.keySet()) {
+            Axis a = view.getAxis(property, false);
+            if (a instanceof ContinuousAxis) {
+                ((ContinuousAxis) view.getAxis(property, false)).resetRangeToDefault();
+            }
+        }
+        this.repaint();
 
     }
 }
