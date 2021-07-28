@@ -1,7 +1,6 @@
 package cz.visitlab.visualization.gui;
 
 import com.caversoft.color.Color;
-import com.caversoft.log.Log;
 import cz.visitlab.core.events.IGenericEventListener;
 import cz.visitlab.visualization.data.IDataContainer;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
@@ -57,6 +56,9 @@ import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.HashSet;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.ComponentListener;
 
 /**
  * A Swing GUI component for displaying a visualization. The final visualization consist of multiple layers each
@@ -65,7 +67,7 @@ import cz.visitlab.visualization.gui.layout.ICanvasLayout;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class CanvasPanel extends JPanel implements IEditableClass, IRendererManager, MouseListener, MouseMotionListener, IEditableEventListener, IDataViewEventListener {
+public abstract class CanvasPanel extends JPanel implements IEditableClass, IRendererManager, MouseListener, MouseMotionListener, IEditableEventListener, IDataViewEventListener, ComponentListener {
 
 //==============================================================================
 // Variables
@@ -174,6 +176,9 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
         addMouseListener(this);
         addMouseMotionListener(this);
 
+        // Adds component listener.
+        addComponentListener(this);
+        
         // Creates a popup menu.
         this.popup = this.createPopupMenu(true);
 
@@ -807,7 +812,50 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             setToolTipText(null);
         }
     }
+    
+//==============================================================================
+// ComponentListener
+//==============================================================================
 
+      /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action map to this event yet.
+     */
+    @Override
+    public void componentResized(ComponentEvent e) {
+        layout.resize();
+    }
+
+      /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action map to this event yet.
+     */
+    @Override
+    public void componentMoved(ComponentEvent e) {
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action map to this event yet.
+     */
+    @Override
+    public void componentShown(ComponentEvent e) {
+    }
+
+     /**
+     * {@inheritDoc}
+     * <p>
+     * There is no action map to this event yet.
+     */
+    @Override
+    public void componentHidden(ComponentEvent e) {
+    }
+
+    
+    
 //==============================================================================
 // Getters & Setters
 //==============================================================================

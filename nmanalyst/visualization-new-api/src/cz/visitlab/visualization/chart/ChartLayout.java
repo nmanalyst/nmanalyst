@@ -18,11 +18,6 @@ import lombok.NonNull;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class ChartLayout extends DefaultCanvasLayout {
-
-    /**
-     * The map of hooks areas corresponding to given hooks.
-     */
-    private HashMap<RenderHook, RenderArea> hookAreas = new HashMap<>();
     
 //==============================================================================
 // Constructors
@@ -52,7 +47,6 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.ensureAtLeast(required.width, required.height);
             hookArea.shrink(10, RenderAreaEdge.RIGHT); // padding from right
 
-            hookAreas.put(RenderHook.HORIZONTAL_TITLE_AREA, hookArea);
             return hookArea;
         });
 
@@ -68,7 +62,6 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.ensureAtLeast(domainRequired.width, domainRequired.height);
             hookArea.shrink(10, RenderAreaEdge.RIGHT); // padding from right
 
-            hookAreas.put(RenderHook.DOMAIN_AXIS_AREA, hookArea);
             return hookArea;
         });
 
@@ -83,7 +76,6 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.shrink(horizontalTitle.height, RenderAreaEdge.TOP);
             hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
             
-            hookAreas.put(RenderHook.RANGE_AXIS_AREA, hookArea);
             return hookArea;
         });
 
@@ -102,7 +94,6 @@ public class ChartLayout extends DefaultCanvasLayout {
                     domainArea.width,
                     rangeArea.height
             );
-            hookAreas.put(RenderHook.DATA_AREA, hookArea);
             return hookArea;
         });
 
