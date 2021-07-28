@@ -274,6 +274,14 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
         filtersJMenuItem.addActionListener(l -> {
             onFilterMenuItemPressed();
         });
+
+
+        JMenuItem zoomReset = new JMenuItem("Reset zoom");
+        menu.add(zoomReset);
+        zoomReset.addActionListener(l -> {
+                onZoomResetmenuItemPressed();
+            });
+
         return menu;
     }
 
@@ -313,6 +321,11 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             hideFilterPanel();
         }
     }
+
+    /**
+     * This method is invoked when a Reset Zoom" menu item is pressed in the popup menu.
+     */
+    protected abstract void onZoomResetmenuItemPressed();
 
     /**
      * Exports the visualization to SVG file.
