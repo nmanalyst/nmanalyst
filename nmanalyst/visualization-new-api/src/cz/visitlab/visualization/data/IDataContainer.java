@@ -101,6 +101,17 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public List<T> getSorted(IPropertyID property, SortingOrder order);
 
     /**
+     * Returns data items sorted according to a specified property that have a specified property value.
+     *
+     * @param property the property that will be used to sort the data items
+     * @param value    the required property value
+     * @param order    the sorting order
+     *
+     * @return the sorted collection of data items
+     */
+    public List<T> getSorted(IPropertyID property, PropertyValue value, SortingOrder order);
+
+    /**
      * Returns a sorted data items according to a specified properties and their sorting orders. The order of keys
      * (i.e., properties) in the provided map determines the order in witch the properties will be used for comparison.
      *
@@ -109,7 +120,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      *
      * @return the sorted data items
      */
-    public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
+   // public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
 
     /**
      * Returns a sorted data items according to a specified sorting rules.
@@ -118,7 +129,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      *
      * @return the sorted data items
      */
-    public List<T> getSorted(SortingRules rules);
+    //public List<T> getSorted(SortingRules rules);
 
     /**
      * Checks if the container is empty.

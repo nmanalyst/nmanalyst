@@ -145,6 +145,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     /**
      * {@inheritDoc}
      */
+    @Override
     public boolean hasProperties(Collection<IPropertyID> properties) {
         for (IPropertyID property : properties) {
             if (!hasProperty(property)) {

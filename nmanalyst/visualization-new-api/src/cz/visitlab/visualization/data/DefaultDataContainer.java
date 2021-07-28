@@ -311,29 +311,46 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * The method internally calls {@link getSorted(SortingRules)}.
      */
     @Override
-    public List<T> getSorted(@NonNull Map<IPropertyID, SortingOrder> properties) {
-        SortingRules rules = new SortingRules(properties);
+    public List<T> getSorted(@NonNull IPropertyID property, @NonNull PropertyValue value, @NonNull SortingOrder order) {
+        SortingRules rules = new SortingRules(property, order);
         return getSorted(rules);
     }
 
     /**
      * {@inheritDoc}
      * <p>
+     * The method internally calls {@link getSorted(SortingRules)}.
+     */
+    //@Override
+    //public List<T> getSorted(@NonNull Map<IPropertyID, SortingOrder> properties) {
+    //    SortingRules rules = new SortingRules(properties);
+    //    return getSorted(rules);
+    //}
+    /**
      * The data items that cannot be sorted using the specified sorting rules will be ignored.
      * <p>
      * Note that the method returns an unmodifiable (i.e., immutable) list to prevent unwanted changes that would make
      * the container inconsistent.
      */
-    @Override
-    public List<T> getSorted(@NonNull SortingRules rules) {
+    //@Override
+    private List<T> getSorted(@NonNull SortingRules rules) {
         if (!sorted.containsKey(rules)) {
             List<T> sortable = new ArrayList<>();
-            List<T> unsortable = new ArrayList<>();
-            for (T item : getUnsorted()) {
-                if (item.hasProperties(rules.keySet())) {
+            //List<T> unsortable = new ArrayList<>();
+            
+            Set<T> items;
+            if(rules.getFilterProperty() != null && rules.getFilterValue() != null){
+                items = getUnsorted(rules.getFilterProperty(), rules.getFilterValue());
+            }else{
+                items = getUnsorted();
+            }
+            
+            for (T item : items) {
+                if (item.hasProperties(rules.getProperties())) {
                     sortable.add(item);
                 } else {
-                    unsortable.add(item);
+                    // silently ignore
+                    //unsortable.add(item);
                 }
             }
             //getUnsorted().stream().filter(item -> (item.hasProperties(rules.keySet()))).forEach(items::add);

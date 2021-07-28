@@ -35,7 +35,7 @@ public interface IDataItem extends INotificationBroadcaster {
     /**
      * Checks if the data item has all the specified properties.
      *
-     * @param property the collection of properties to check
+     * @param properties the collection of properties to check
      *
      * @return {@code true} if the data item contains all specified properties; {@code false} otherwise
      */

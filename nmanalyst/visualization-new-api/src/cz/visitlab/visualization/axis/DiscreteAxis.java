@@ -71,15 +71,24 @@ public class DiscreteAxis extends Axis {
 
         int index = container.getSortedValueIndex(property, rules, value);
 
-        if (type == AxisType.HORIZONTAL) {
-            double step = area.getWidth() / (getValues().size());
-            return area.getMinX() + step * index + step / 2.f;
-        } else if (type == AxisType.VERTICAL) {
-            double step = area.getHeight() / (getValues().size());
-            return area.getMinY() + step * index + step / 2.f;
-        } else if (type == AxisType.CIRCULAR) {
-            double step = Math.PI * 2 / (getValues().size());
-            return step * index + step / 2.f;
+        switch (type) {
+            case HORIZONTAL:
+            {
+                double step = area.getWidth() / (getValues().size());
+                return area.getMinX() + step * index + step / 2.f;
+            }
+            case VERTICAL:
+            {
+                double step = area.getHeight() / (getValues().size());
+                return area.getMinY() + step * index + step / 2.f;
+            }
+            case CIRCULAR:
+            {
+                double step = Math.PI * 2 / (getValues().size());
+                return step * index + step / 2.f;
+            }
+            default:
+                break;
         }
         return 0;
     }
