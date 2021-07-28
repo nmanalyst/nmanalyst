@@ -1,6 +1,7 @@
 package cz.visitlab.visualization.chart;
 
 import cz.visitlab.visualization.axis.Axis;
+import cz.visitlab.visualization.axis.AxisRange;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.axis.ContinuousAxis;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
@@ -9,6 +10,8 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
+import cz.visitlab.visualization.gui.RenderArea;
+import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.renderer.BackgroundRenderer;
@@ -407,10 +410,37 @@ public class ChartPanel extends CanvasPanel {
 //    }*/
     @Override
     protected void handleZoom() {
-        for (IPropertyID property : rangeRenderers.keySet()) {
-            Axis a = view.getAxis(property, false);
-            if (a instanceof ContinuousAxis) {
-                ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(0, 20);
+        double startX = viewport.getMinX();
+        double startY = viewport.getMinY();
+        double endY = viewport.getMaxY();
+        double endX = viewport.getMaxX();
+        if (layout instanceof ChartLayout) {
+            RenderArea area = ((ChartLayout) layout).getHookArea(RenderHook.DATA_AREA);
+
+            //vertical axis
+            for (IPropertyID property : rangeRenderers.keySet()) {
+                Axis a = view.getAxis(property, false);
+                if (a instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
+                    
+                    double rangeEnd = range.getEnd() - ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (startY - area.getMinX()) + range.getStart();
+                    double rangeStart = range.getEnd() - ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (endY - area.getMinX());
+                    
+                    ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
+                }
+            }
+            
+            //horizontal axis
+            for (IPropertyID property : domainRenderers.keySet()) {
+                Axis a = view.getAxis(property, false);
+                if (a instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
+                    
+                    double rangeStart =  ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (startX - area.getMinX()) + range.getStart() ;
+                    double rangeEnd = ((range.getEnd() - range.getStart())/(area.getMaxX() - area.getMinX())) * (endX - area.getMinX())  + range.getStart();
+                    
+                    ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
+                }
             }
         }
 

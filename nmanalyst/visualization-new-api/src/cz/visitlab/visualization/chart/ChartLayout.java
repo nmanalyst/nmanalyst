@@ -8,6 +8,7 @@ import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.layout.IRenderHook;
 import cz.visitlab.visualization.renderer.IRenderer;
 import java.awt.Graphics2D;
+import java.util.HashMap;
 import lombok.NonNull;
 
 /**
@@ -18,6 +19,11 @@ import lombok.NonNull;
  */
 public class ChartLayout extends DefaultCanvasLayout {
 
+    /**
+     * The map of hooks areas corresponding to given hooks.
+     */
+    private HashMap<RenderHook, RenderArea> hookAreas = new HashMap<>();
+    
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -46,6 +52,7 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.ensureAtLeast(required.width, required.height);
             hookArea.shrink(10, RenderAreaEdge.RIGHT); // padding from right
 
+            hookAreas.put(RenderHook.HORIZONTAL_TITLE_AREA, hookArea);
             return hookArea;
         });
 
@@ -61,6 +68,7 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.ensureAtLeast(domainRequired.width, domainRequired.height);
             hookArea.shrink(10, RenderAreaEdge.RIGHT); // padding from right
 
+            hookAreas.put(RenderHook.DOMAIN_AXIS_AREA, hookArea);
             return hookArea;
         });
 
@@ -74,6 +82,8 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
             hookArea.shrink(horizontalTitle.height, RenderAreaEdge.TOP);
             hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
+            
+            hookAreas.put(RenderHook.RANGE_AXIS_AREA, hookArea);
             return hookArea;
         });
 
@@ -92,7 +102,7 @@ public class ChartLayout extends DefaultCanvasLayout {
                     domainArea.width,
                     rangeArea.height
             );
-
+            hookAreas.put(RenderHook.DATA_AREA, hookArea);
             return hookArea;
         });
 
@@ -161,4 +171,14 @@ public class ChartLayout extends DefaultCanvasLayout {
             return super.getRendererArea(renderer, hook, g2d, area, state);
         }
     }
+    
+    /**
+     * Returns the area corresponding to given hook
+     * 
+     * @param hook hook of which area is to be returned
+     * @return hook area of the given hook
+     */
+   public RenderArea getHookArea(RenderHook hook){
+       return hookAreas.get(hook);
+   }
 }
