@@ -5,6 +5,7 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
+import java.util.Collections;
 import java.util.Set;
 import lombok.NonNull;
 import org.apache.commons.lang3.builder.EqualsBuilder;
@@ -29,6 +30,17 @@ public class PropertyValuesFilter extends PropertyFilter {
 //==============================================================================
 // Constructors
 //==============================================================================
+    /**
+     * Constructs a new {@link PropertyValuesFilter} associated to a specific property and a single value.
+     *
+     * @param property  the associated property
+     * @param value     the filter value
+     * @param operation the filter operation type
+     */
+    public PropertyValuesFilter(@NonNull IPropertyID property, @NonNull PropertyValue value, @NonNull FilterOperation operation) {
+        this(property, Collections.singleton(value), operation);
+    }
+
     /**
      * Constructs a new {@link PropertyValuesFilter} associated to a specific property and a set of values.
      *

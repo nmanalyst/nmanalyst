@@ -4,11 +4,11 @@ import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.filter.Filter;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -72,6 +72,15 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public Set<T> getUnsorted();
 
     /**
+     * Returns unsorted data items that pass a specified filter.
+     *
+     * @param filter the filter
+     *
+     * @return the data items
+     */
+    public Set<T> getUnsorted(Filter filter);
+
+    /**
      * Returns unsorted data items that have a specified property.
      *
      * @param property the property that the requested items has to posses
@@ -101,15 +110,15 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public List<T> getSorted(IPropertyID property, SortingOrder order);
 
     /**
-     * Returns data items sorted according to a specified property that have a specified property value.
+     * Returns data items sorted according to a specified property that have passed a specified filter.
      *
      * @param property the property that will be used to sort the data items
-     * @param value    the required property value
      * @param order    the sorting order
+     * @param filter   the filter
      *
      * @return the sorted collection of data items
      */
-    public List<T> getSorted(IPropertyID property, PropertyValue value, SortingOrder order);
+    public List<T> getSorted(IPropertyID property, SortingOrder order, Filter filter);
 
     /**
      * Returns a sorted data items according to a specified properties and their sorting orders. The order of keys
@@ -120,17 +129,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      *
      * @return the sorted data items
      */
-   // public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
-
-    /**
-     * Returns a sorted data items according to a specified sorting rules.
-     *
-     * @param rules the sorting rules that will be used to sort the data items
-     *
-     * @return the sorted data items
-     */
-    //public List<T> getSorted(SortingRules rules);
-
+    // public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
     /**
      * Checks if the container is empty.
      *

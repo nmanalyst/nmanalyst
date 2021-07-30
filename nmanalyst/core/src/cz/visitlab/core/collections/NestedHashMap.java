@@ -1,7 +1,6 @@
 package cz.visitlab.core.collections;
 
 import java.util.HashMap;
-import java.util.Map;
 import lombok.NonNull;
 
 /**

@@ -42,7 +42,7 @@ public class DiscreteAxis extends Axis {
      * Constructs a new {@link DiscreteAxis} from a different axis. Note that this can be also an instance of
      * {@link ScalarAxis} which is useful if we need to express a scalar axis in discrete manner.
      *
-     * @param property the other axis
+     * @param axis the other axis
      */
     public DiscreteAxis(@NonNull Axis axis) {
         super(axis.property, axis.container);

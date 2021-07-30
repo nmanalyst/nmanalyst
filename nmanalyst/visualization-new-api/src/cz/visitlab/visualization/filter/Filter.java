@@ -14,6 +14,30 @@ import org.apache.commons.lang3.builder.HashCodeBuilder;
 public abstract class Filter {
 
 //==============================================================================
+// Default Fitler
+//==============================================================================
+    /**
+     * The default filter that does not affect anything.
+     */
+    public static Filter NO_FILTER = new Filter(FilterType.SYSTEM, FilterOperation.FIX) {
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean affects(IDataItem item) {
+            return false;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean ignore(IDataItem item) {
+            return true;
+        }
+    };
+
+//==============================================================================
 // Variables
 //==============================================================================
     /**

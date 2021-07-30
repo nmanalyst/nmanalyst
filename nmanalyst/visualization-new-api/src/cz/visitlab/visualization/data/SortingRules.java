@@ -2,7 +2,12 @@ package cz.visitlab.visualization.data;
 
 import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.axis.SortingOrder;
+import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.filter.Filter;
+import cz.visitlab.visualization.filter.FilterOperation;
+import cz.visitlab.visualization.filter.FilterType;
 import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,15 +25,16 @@ public class SortingRules {
 
 //==============================================================================
 // Variables
-//==============================================================================
+//==============================================================================   
+    /**
+     * The default sorting rules for unsorted data.
+     */
+    public static SortingRules UNSORTED = new SortingRules(SpecialPropertyID.NONE, SortingOrder.NONE);
+
     /**
      * The map defining the sorting order for each property.
      */
     LinkedHashMap<IPropertyID, SortingOrder> orders = new LinkedHashMap<>();
-    /**
-     * The filter property value that the data item has to take in order to be included in the sorted result.
-     */
-    PropertyValue value = null;
 
 //==============================================================================
 // Constructors
@@ -55,7 +61,6 @@ public class SortingRules {
     public SortingRules(@NonNull IPropertyID property, @NonNull PropertyValue value, @NonNull SortingOrder order) {
         super();
         orders.put(property, order);
-        this.value = value;
     }
 
     /**
@@ -106,52 +111,32 @@ public class SortingRules {
         return orders.get(property);
     }
 
-    /**
-     * Returns the filter property whose value defines what data items will be included in the sorted result.
-     *
-     * @return the property
-     */
-    public IPropertyID getFilterProperty() {
-        return orders.keySet().iterator().next(); // the filter can be set only for a single property for now
-    }
-
-    /**
-     * Returns the filter property value that the data item has to take in order to be included in the sorted result.
-     *
-     * @return the property value, can be {@code null}
-     */
-    public PropertyValue getFilterValue() {
-        return value;
-    }
-
 //==============================================================================
 // Object
 //==============================================================================
     /**
      * {@inheritDoc}
      * <p>
-     * The two data items are considered to be the same if they have the same {@link #orders} and {@link #value}.
+     * The two data items are considered to be the same if they have the same {@link #orders}.
      */
     @Override
     public boolean equals(Object obj) {
         return CodeUtils.equalsBuilder(this, obj, () -> {
             SortingRules rhs = (SortingRules) obj;
             return new EqualsBuilder()
-                    .append(this.orders, rhs.orders)
-                    .append(this.value, rhs.value);
+                    .append(this.orders, rhs.orders);
         });
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The hashcode is computed using the {@link #orders} and {@link #value}.
+     * The hashcode is computed using the {@link #orders}.
      */
     @Override
     public int hashCode() {
         return new HashCodeBuilder()
                 .append(this.orders)
-                .append(value)
                 .toHashCode();
 
     }

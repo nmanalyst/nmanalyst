@@ -493,15 +493,8 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      */
     protected boolean testFilters(IDataItem item) {
         for (Filter filter : filters) {
-            if (!filter.ignore(item)) {
-                // tests standart filters
-                if (filter.affects(item) && filter.getOperation() == FilterOperation.REMOVE) {
-                    return false;
-                }
-                // tests inverted filters
-                if (!filter.affects(item) && filter.getOperation() == FilterOperation.REMOVE_COMPLEMENT) {
-                    return false;
-                }
+            if (!testFilter(item, filter)) {
+                return false;
             }
         }
         return true;

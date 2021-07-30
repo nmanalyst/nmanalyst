@@ -3,24 +3,24 @@ package cz.visitlab.visualization.chart;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.axis.SortingOrder;
-import cz.visitlab.visualization.data.SortingRules;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
+import cz.visitlab.visualization.filter.FilterOperation;
+import cz.visitlab.visualization.filter.PropertyValuesFilter;
 import java.awt.Graphics2D;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.Cursor;
-import cz.visitlab.visualization.properties.DataItemComparator;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.AbstractDataRenderer;
 import cz.visitlab.visualization.renderer.shape.AbstractVisualMark;
 import cz.visitlab.visualization.renderer.shape.ShapeProvider;
 import cz.visitlab.visualization.renderer.shape.basic.DataItemShapeID;
-import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import lombok.NonNull;
 
 /**
@@ -92,9 +92,9 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
         } else {
             Collection<PropertyValue> seriesKeys = view.getUniqueValues(series.get());
             for (PropertyValue seriesKey : seriesKeys) {
-                ArrayList<IDataItem> items = new ArrayList<>();
-                items.addAll(view.getUnsorted(series.get(), seriesKey));
-                items.sort(new DataItemComparator(new SortingRules(domain.get(), SortingOrder.ASCENDING)));
+                
+                PropertyValuesFilter filter = new PropertyValuesFilter(series.get(), seriesKey, FilterOperation.REMOVE);
+                List<? extends IDataItem> items = view.getSorted(domain.get(), SortingOrder.ASCENDING, filter);
                 paintItems(g2d, area, items, state, cursor);
             }
         }

@@ -134,7 +134,8 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * @return the area allocated for the render hook
      */
     protected RenderArea getHookClipArea(@NonNull IRenderHook hook, @NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state) {
-        return getHookArea(hook, g2d, area, state).enlarge(getRequiredInsets(hook));
+        RenderArea result = new RenderArea(getHookArea(hook, g2d, area, state));
+        return result.enlarge(getRequiredInsets(hook));
     }
 
     /**

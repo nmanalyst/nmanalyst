@@ -33,16 +33,15 @@ public class ContinuousAxis extends Axis {
 // Variables
 //==============================================================================
     /**
-     * The curent axis range.
+     * The current axis range.
      */
     private AxisRange range;
     /**
      * The custom axis range used e.g., for zooming into chart.
      */
     private AxisRange customRange;
-
     /**
-     * The panning axis range.
+     * The panning axis range used when computing the panning.
      */
     private AxisRange panningRange;
     /**
