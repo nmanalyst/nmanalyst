@@ -22,8 +22,8 @@ import java.util.Objects;
 import lombok.NonNull;
 
 /**
- * The implementation of {@link Axis} that has an infinite number of possible property values that are considered to be
- * scalars.
+ * The implementation of {@link Axis} that has an infinite number of possible
+ * property values that are considered to be scalars.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -40,6 +40,11 @@ public class ContinuousAxis extends Axis {
      * The custom axis range used e.g., for zooming into chart.
      */
     private AxisRange customRange;
+
+    /**
+     * The panning axis range.
+     */
+    private AxisRange panningRange;
     /**
      * The axis order.
      */
@@ -49,13 +54,15 @@ public class ContinuousAxis extends Axis {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ContinuousAxis} for a custom property and particular data container. This constructors
-     * automatically sets the axis order to AxisOrder.ASCENDING.
+     * Constructs a new {@link ContinuousAxis} for a custom property and
+     * particular data container. This constructors automatically sets the axis
+     * order to AxisOrder.ASCENDING.
      *
-     * @param property  the property associated with the axis
+     * @param property the property associated with the axis
      * @param container the data container storing the actual data items
      *
-     * @throws IllegalArgumentException if the {@code property} is not instance of {@link ScalarProperty}
+     * @throws IllegalArgumentException if the {@code property} is not instance
+     * of {@link ScalarProperty}
      */
     public ContinuousAxis(@NonNull IPropertyID property, @NonNull IDataContainer<? extends IDataItem> container) {
         this(PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class),
@@ -64,14 +71,16 @@ public class ContinuousAxis extends Axis {
     }
 
     /**
-     * Constructs a new {@link ContinuousAxis} for a custom property and particular data container. This constructor
-     * also allows to specify a custom axis order.
+     * Constructs a new {@link ContinuousAxis} for a custom property and
+     * particular data container. This constructor also allows to specify a
+     * custom axis order.
      *
-     * @param property  the property associated with the axis
+     * @param property the property associated with the axis
      * @param container the data container storing the actual data items
-     * @param order     the axis order
+     * @param order the axis order
      *
-     * @throws IllegalArgumentException if the {@code property} is not instance of {@link ScalarProperty}
+     * @throws IllegalArgumentException if the {@code property} is not instance
+     * of {@link ScalarProperty}
      */
     public ContinuousAxis(@NonNull IPropertyID property, @NonNull IDataContainer<? extends IDataItem> container, @NonNull SortingOrder order) {
         super(PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class), container);
@@ -82,8 +91,8 @@ public class ContinuousAxis extends Axis {
 // Methods
 //==============================================================================
     /**
-     * Normalize a given scalar value to a range (0,1) using the {@link #range} to define the minimum and maximum
-     * values.
+     * Normalize a given scalar value to a range (0,1) using the {@link #range}
+     * to define the minimum and maximum values.
      *
      * @param value the value to normalize
      *
@@ -97,8 +106,8 @@ public class ContinuousAxis extends Axis {
     }
 
     /**
-     * Normalize a scalar value obtained from a specified data item to a range (0,1) using the {@link #range} to define
-     * the minimum and maximum values.
+     * Normalize a scalar value obtained from a specified data item to a range
+     * (0,1) using the {@link #range} to define the minimum and maximum values.
      *
      * @param item the data item whose value will be normalized
      *
@@ -117,15 +126,16 @@ public class ContinuousAxis extends Axis {
     @Override
     protected void update() {
         List<? extends IDataItem> items = container.getSorted(property, SortingOrder.ASCENDING);
-        if(customRange != null){
-            range =  new AxisRange(customRange.getStart(), customRange.getEnd());
-        }
-        else if (items.isEmpty()) {
+        if (panningRange != null) {
+            range = new AxisRange(panningRange.getStart(), panningRange.getEnd());
+        } else if (customRange != null) {
+            range = new AxisRange(customRange.getStart(), customRange.getEnd());
+        } else if (items.isEmpty()) {
             range = new AxisRange(0, 0);
         } else {
             double min = items.get(0).getPropertyValue(property).doubleValue();
             double max = items.get(items.size() - 1).getPropertyValue(property).doubleValue();
-            range = new AxisRange(min, max);            
+            range = new AxisRange(min, max);
         }
     }
 
@@ -200,15 +210,17 @@ public class ContinuousAxis extends Axis {
     }
 
     /**
-     * A helper method that generates and returns either {@link AngularAxisTick} or {@link ScalarAxisTick} depending on
-     * the value of {@code isPropertyAngular} parameter.
+     * A helper method that generates and returns either {@link AngularAxisTick}
+     * or {@link ScalarAxisTick} depending on the value of
+     * {@code isPropertyAngular} parameter.
      *
-     * @param value           the tick value
-     * @param area            the area in which the plot should be drawn
-     * @param type            the axis type
-     * @param sortBy          the property used to sort the values along the axis
-     * @param generateAngular the flag that will determine whether an {@link AngularAxisTick} (if {@code true}) or
-     *                        {@link ScalarAxisTick} (if {@code false}) will be returned
+     * @param value the tick value
+     * @param area the area in which the plot should be drawn
+     * @param type the axis type
+     * @param sortBy the property used to sort the values along the axis
+     * @param generateAngular the flag that will determine whether an
+     * {@link AngularAxisTick} (if {@code true}) or {@link ScalarAxisTick} (if
+     * {@code false}) will be returned
      *
      * @return the generated axis tick
      */
@@ -227,11 +239,12 @@ public class ContinuousAxis extends Axis {
     public Color getColor(@NonNull PropertyValue value) {
         return PropertyController.getDefault().getProperty(property).getColorScale().getColor(getNoramlizedValue(value.doubleValue()));
     }
-    
+
     /**
      * Resets the axis range to default range computed from data.
      */
-    public void resetRangeToDefault(){
+    public void resetRangeToDefault() {
+        panningRange = null;
         customRange = null;
         update();
     }
@@ -240,24 +253,62 @@ public class ContinuousAxis extends Axis {
 // Getters & Setters
 //==============================================================================
     /**
-     * Returns the current axis range. It returns [0,0] if the axis was not yet initialized.
+     * Returns the current axis range. It returns [0,0] if the axis was not yet
+     * initialized.
      *
      * @return the axis range
      */
     public AxisRange getRange() {
         return this.range;
     }
-    
+
     /**
-     * Sets the axis range to given values.
-     * 
-     * @param min   minimal range value
-     * @param max   maximal range value
+     * Returns the current custom set axis range. It returns [0,0] if the axis was not yet
+     * initialized and the defult range in no custom range was set.
+     *
+     * @return the custom set axis range
      */
-    public void setCustomAxisRange(double min, double max){
-        customRange = new AxisRange(min, max); 
+    public AxisRange getCustomRange() {
+        if (this.customRange != null) {
+            return this.customRange;
+        }
+        List<? extends IDataItem> items = container.getSorted(property, SortingOrder.ASCENDING);
+        double min = items.get(0).getPropertyValue(property).doubleValue();
+        double max = items.get(items.size() - 1).getPropertyValue(property).doubleValue();
+        return new AxisRange(min, max);
+    }
+
+    /**
+     * Returns the temporary axis range during panning action.
+     *
+     * @return the panning axis range
+     */
+    public AxisRange getPanningRange() {
+        return this.panningRange;
+
+    }
+
+    /**
+     * Sets the axis range to given values and overrides panning and default range.
+     *
+     * @param min minimal range value
+     * @param max maximal range value
+     */
+    public void setCustomAxisRange(double min, double max) {
+        panningRange = null;
+        customRange = new AxisRange(min, max);
         update();
     }
-    
-   
+
+     /**
+     * Sets the temporary axis range during panning action.
+     *
+     * @param min minimal range value
+     * @param max maximal range value
+     */
+    public void setPanningAxisRange(double min, double max) {
+        panningRange = new AxisRange(min, max);
+        update();
+    }
+
 }

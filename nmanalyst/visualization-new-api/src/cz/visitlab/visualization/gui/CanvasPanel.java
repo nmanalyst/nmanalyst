@@ -59,11 +59,13 @@ import cz.visitlab.visualization.gui.layout.ICanvasLayout;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
+import javax.swing.SwingUtilities;
 
 /**
- * A Swing GUI component for displaying a visualization. The final visualization consist of multiple layers each
- * rendered by a specific {@link AbstractRenderer}. The panel is redrawn automatically upon of a notification from any
- * of the renderer.
+ * A Swing GUI component for displaying a visualization. The final visualization
+ * consist of multiple layers each rendered by a specific
+ * {@link AbstractRenderer}. The panel is redrawn automatically upon of a
+ * notification from any of the renderer.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -73,8 +75,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 // Variables
 //==============================================================================
     /**
-     * The adapter providing implementation of {@link IEditableClass} interface. TODO remove if not necessary in the
-     * future.
+     * The adapter providing implementation of {@link IEditableClass} interface.
+     * TODO remove if not necessary in the future.
      */
     protected final EditableClassAdapter editableAdapter;
     /**
@@ -90,7 +92,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
      */
     private JPopupMenu popup;
     /**
-     * The JMenuItem for showing and hiding filters. The reference is needed in order to change its text.
+     * The JMenuItem for showing and hiding filters. The reference is needed in
+     * order to change its text.
      */
     private JMenuItem filtersJMenuItem;
     /**
@@ -130,29 +133,47 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
      */
     private String noDataMessage = "There are no data items to display, please compute some data first.";
     /**
-     * The default dismiss timeout for the tooltip used to restore the original values.
+     * The default dismiss timeout for the tooltip used to restore the original
+     * values.
      */
     private final int defaultDismissTimeout = ToolTipManager.sharedInstance().getDismissDelay();
+    
+    /**
+     * True when zooming is performed.
+     */
+    private boolean isZooming;
+    /**
+     * True when panning is performed.
+     */
+    private boolean isPanning;
+    /**
+     * True when selection is performed.
+     */
+    private boolean isSelecting;
 
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link CanvasPanel} with a custom layout manager and name.
+     * Constructs a new {@link CanvasPanel} with a custom layout manager and
+     * name.
      *
-     * @param layout the layout manager responsible for organization of individual renderers
-     * @param name   the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of
+     * individual renderers
+     * @param name the name of this canvas that will be depicted in UI
      */
     public CanvasPanel(@NonNull ICanvasLayout layout, @NonNull String name) {
         this(new DefaultDataSource<IDataItem>(), layout, name);
     }
 
     /**
-     * Constructs a new {@link CanvasPanel} with a custom layout manager and name for specified data source.
+     * Constructs a new {@link CanvasPanel} with a custom layout manager and
+     * name for specified data source.
      *
      * @param source the data source for this canvas
-     * @param layout the layout manager responsible for organization of individual renderers
-     * @param name   the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of
+     * individual renderers
+     * @param name the name of this canvas that will be depicted in UI
      */
     public CanvasPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
         this.editableAdapter = new EditableClassAdapter(name);
@@ -178,7 +199,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 
         // Adds component listener.
         addComponentListener(this);
-        
+
         // Creates a popup menu.
         this.popup = this.createPopupMenu(true);
 
@@ -190,7 +211,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 // Methods
 //==============================================================================
     /**
-     * Generates a new render state that stores information about the rendering process.
+     * Generates a new render state that stores information about the rendering
+     * process.
      *
      * @return the generated render state
      */
@@ -199,13 +221,13 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     }
 
     /**
-     * Determines whether a selector shape can be rendered. The default implementation only checks if a user is
-     * currently performing a selection.
+     * Determines whether a selector shape can be rendered. The default
+     * implementation only checks if a user is currently performing a selection.
      *
      * @return {@code true if the renderer can render selector at this moment}
      */
-    protected boolean canRenderSelector() {
-        return this.mouseInteractionStartPoint != null && this.mouseInteractionEndPoint != null;
+    protected boolean canRenderSelector() {       
+        return (this.mouseInteractionStartPoint != null && this.mouseInteractionEndPoint != null) && (isZooming || isSelecting);
     }
 
 //==============================================================================
@@ -214,7 +236,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * Draws a message that informs the user that there is no data to plot.
      *
-     * @param g2   the graphics device.
+     * @param g2 the graphics device.
      * @param area the area within which the plot should be drawn.
      */
     protected void drawNoDataMessage(@NonNull Graphics2D g2, @NonNull Rectangle2D area) {
@@ -227,7 +249,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 
         if (message != null) {
             // TODO: for some reason TextUtilities.createTextBlock starts cycling for small regions
-            if (area.getWidth() > 50) { 
+            if (area.getWidth() > 50) {
                 g2.setFont(noDataMessageFont);
                 g2.setPaint(noDataMessageColor.toColor());
                 TextBlock block = TextUtilities.createTextBlock(
@@ -248,7 +270,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * Creates a new popup menu.
      *
-     * @param save if {@code true} a menu item for saving the chart will be included
+     * @param save if {@code true} a menu item for saving the chart will be
+     * included
      *
      * @return the created popup menu
      */
@@ -275,19 +298,18 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             onFilterMenuItemPressed();
         });
 
-
         JMenuItem zoomReset = new JMenuItem("Reset zoom");
         menu.add(zoomReset);
         zoomReset.addActionListener(l -> {
-                onZoomResetmenuItemPressed();
-            });
+            onZoomResetmenuItemPressed();
+        });
 
         return menu;
     }
 
     /**
-     * This method is invoked when a "Properties" menu item is pressed in the popup menu. When invoked the properties
-     * dialog will be shown.
+     * This method is invoked when a "Properties" menu item is pressed in the
+     * popup menu. When invoked the properties dialog will be shown.
      */
     protected void onPropertiesMenuItemPressed() {
         SettingsDialog dialog = new SettingsDialog(JOptionPane.getFrameForComponent(this));
@@ -301,7 +323,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     }
 
     /**
-     * This method is invoked when a "Save as.." menu item is pressed in the popup menu.
+     * This method is invoked when a "Save as.." menu item is pressed in the
+     * popup menu.
      */
     protected void onSaveAsMenuItemPressed() {
         final SaveAsDialog dialog;
@@ -312,7 +335,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     }
 
     /**
-     * This method is invoked when a "Show/Hide Filters" menu item is pressed in the popup menu.
+     * This method is invoked when a "Show/Hide Filters" menu item is pressed in
+     * the popup menu.
      */
     protected void onFilterMenuItemPressed() {
         if (filterPanel == null) {
@@ -323,16 +347,17 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     }
 
     /**
-     * This method is invoked when a Reset Zoom" menu item is pressed in the popup menu.
+     * This method is invoked when a Reset Zoom" menu item is pressed in the
+     * popup menu.
      */
     protected abstract void onZoomResetmenuItemPressed();
 
     /**
      * Exports the visualization to SVG file.
      *
-     * @param width  the width of the exported image
+     * @param width the width of the exported image
      * @param height the height of the exported image
-     * @param file   the file used for the export
+     * @param file the file used for the export
      */
     public void exportSVG(int width, int height, @NonNull File file) {
         SVGGraphics2D g2 = new SVGGraphics2D(width, height);
@@ -403,7 +428,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * {@inheritDoc}
      * <p>
-     * Draws the visualization onto the canvas panel such that it fills the entire panel.
+     * Draws the visualization onto the canvas panel such that it fills the
+     * entire panel.
      *
      * @param g the graphics device for drawing on
      */
@@ -557,7 +583,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * {@inheritDoc}
      * <p>
-     * This method also registers the canvas panel as an event listener to the specified renderer.
+     * This method also registers the canvas panel as an event listener to the
+     * specified renderer.
      */
     @Override
     public void registerRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
@@ -575,7 +602,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * {@inheritDoc}
      * <p>
-     * This method also removes the canvas panel from the event listeners of the specified renderer.
+     * This method also removes the canvas panel from the event listeners of the
+     * specified renderer.
      */
     @Override
     public void removeRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
@@ -593,7 +621,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * {@inheritDoc}
      * <p>
-     * This method also removes the canvas panel from the event listeners of the renderers.
+     * This method also removes the canvas panel from the event listeners of the
+     * renderers.
      */
     @Override
     public void removeRenderers(@NonNull IRenderHook hook) {
@@ -685,7 +714,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 
         // Handles selection & viewpoort manipulation.
         int modifiers = event.getModifiers();
-        if (((modifiers & this.selectionMask) == this.selectionMask) || ((modifiers & this.zoomingMask) == this.zoomingMask)) {
+        if (((modifiers & this.selectionMask) == this.selectionMask) || ((modifiers & this.zoomingMask) == this.zoomingMask) || SwingUtilities.isLeftMouseButton(event)) {
             this.mouseInteractionStartPoint = event.getPoint();
             //    repaint = true;
         }
@@ -702,26 +731,29 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     public void mouseReleased(MouseEvent event) {
         boolean repaint = false; // to avoid rendering if not necessary
 
+        int modifiers = event.getModifiers();
+
         // Handles popup menu.
         if (event.isPopupTrigger()) {
             if (this.popup != null) {
                 this.popup.show(event.getComponent(), event.getX(), event.getY());
             }
-        }
-
-        int modifiers = event.getModifiers();
-
-        // Handles viewport manipulation.
-        if (mouseInteractionStartPoint != null && mouseInteractionEndPoint != null) {
+        } // Handles viewport manipulation.
+        else if (mouseInteractionStartPoint != null && mouseInteractionEndPoint != null) {
             if ((modifiers & this.zoomingMask) == this.zoomingMask) {
                 AbstractSelectorShape shape = ShapeProvider.getShape(SelectorShapeID.RECTANGLE, mouseInteractionStartPoint, mouseInteractionEndPoint);
                 viewport.setFrame((Rectangle2D) shape.getShape());
                 handleZoom();
+                isZooming = false;
+            } else {
+                isPanning = false;
+                releasePan();
             }
         }
 
         if (mouseInteractionStartPoint != null || mouseInteractionEndPoint != null) {
             // Handles selection.
+            isSelecting = false;
             repaint = true;
             this.mouseInteractionEndPoint = null;
             this.mouseInteractionStartPoint = null;
@@ -760,11 +792,16 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
         int modifiers = event.getModifiers();
 
         // Handles selection and viweport manipulation.
-        if (((modifiers & this.selectionMask) == this.selectionMask) || ((modifiers & this.zoomingMask) == this.zoomingMask)) {
+        if (((modifiers & this.selectionMask) == this.selectionMask) || SwingUtilities.isLeftMouseButton(event)) {
+            if (this.mouseInteractionStartPoint == null) {
+                this.mouseInteractionStartPoint = event.getPoint();
+            }
+
             this.mouseInteractionEndPoint = event.getPoint();
             repaint = true;
 
             if ((modifiers & this.selectionMask) == this.selectionMask) {
+                isSelecting = true;
                 if (this.mouseInteractionStartPoint != null && this.mouseInteractionEndPoint != null) {
                     AbstractSelectorShape selector = ShapeProvider.getShape(SelectorShapeID.RECTANGLE, mouseInteractionStartPoint, mouseInteractionEndPoint);
                     //source.disableBroadcast(); // disable notifications to avoid repaiting for every single source item
@@ -786,8 +823,16 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
                     //source.fireOnDataItemsSelectionModified(source, modifiedItems);
                     //}
                 }
+            }else if ((modifiers & this.zoomingMask) == this.zoomingMask) {  
+                isZooming = true;
+            } 
+            else if (SwingUtilities.isLeftMouseButton(event) ) {                
+                if (this.mouseInteractionStartPoint != null && this.mouseInteractionEndPoint != null) {
+                    isPanning = true;
+                    handlePan();
+                }
             }
-            
+
         }
 
         if (repaint) {
@@ -798,7 +843,8 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     /**
      * {@inheritDoc}
      * <p>
-     * The purpose of this method is to primally update the {@link cursor} object.
+     * The purpose of this method is to primally update the {@link cursor}
+     * object.
      */
     @Override
     public void mouseMoved(MouseEvent event) {
@@ -825,12 +871,11 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
             setToolTipText(null);
         }
     }
-    
+
 //==============================================================================
 // ComponentListener
 //==============================================================================
-
-      /**
+    /**
      * {@inheritDoc}
      * <p>
      * There is no action map to this event yet.
@@ -840,7 +885,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
         layout.resize();
     }
 
-      /**
+    /**
      * {@inheritDoc}
      * <p>
      * There is no action map to this event yet.
@@ -858,7 +903,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     public void componentShown(ComponentEvent e) {
     }
 
-     /**
+    /**
      * {@inheritDoc}
      * <p>
      * There is no action map to this event yet.
@@ -867,8 +912,6 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
     public void componentHidden(ComponentEvent e) {
     }
 
-    
-    
 //==============================================================================
 // Getters & Setters
 //==============================================================================
@@ -932,6 +975,16 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
 // Abstract Methods
 //==============================================================================
     // protected abstract void initRenderers();
-    
+    /**
+     * Handles zooming action.
+     */
     protected abstract void handleZoom();
+     /**
+     * Handles panning action.
+     */
+    protected abstract void handlePan();
+    /**
+     * Handles end of panning action.
+     */
+    protected abstract void releasePan();
 }

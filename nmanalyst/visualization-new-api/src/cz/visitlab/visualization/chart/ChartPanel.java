@@ -424,7 +424,7 @@ public class ChartPanel extends CanvasPanel {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
 
                     double rangeEnd = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - startY) + range.getStart();
-                    double rangeStart =((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - endY) + range.getStart();
+                    double rangeStart = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - endY) + range.getStart();
 
                     ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
                 }
@@ -465,5 +465,71 @@ public class ChartPanel extends CanvasPanel {
         }
         this.repaint();
 
+    }
+
+    @Override
+    protected void handlePan() {
+        if (layout instanceof ChartLayout) {
+            RenderArea area = ((ChartLayout) layout).getHookArea(RenderHook.DATA_AREA);
+
+            //vertical axis
+            for (IPropertyID property : rangeRenderers.keySet()) {
+                Axis a = view.getAxis(property, false);
+                if (a instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
+
+                    double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - mouseInteractionEndPoint.getY()) + range.getStart();
+                    double dragStartValue = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - mouseInteractionStartPoint.getY()) + range.getStart();
+                    double diff = dragEndValue - dragStartValue;
+
+                    ((ContinuousAxis) view.getAxis(property, false)).setPanningAxisRange(range.getStart() - diff, range.getEnd() - diff);
+                }
+            }
+
+            //horizontal axis
+            for (IPropertyID property : domainRenderers.keySet()) {
+                Axis a = view.getAxis(property, false);
+                if (a instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
+
+                    double dragStartValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionStartPoint.getX() - area.getMinX()) + range.getStart();
+                    double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionEndPoint.getX() - area.getMinX()) + range.getStart();
+                    double diff = dragEndValue - dragStartValue;
+
+                    ((ContinuousAxis) view.getAxis(property, false)).setPanningAxisRange(range.getStart() - diff, range.getEnd() - diff);
+                }
+            }
+        }
+         this.repaint();
+    }
+
+    @Override
+    protected void releasePan() {
+        if (layout instanceof ChartLayout) {
+            RenderArea area = ((ChartLayout) layout).getHookArea(RenderHook.DATA_AREA);
+
+            //vertical axis
+            for (IPropertyID property : rangeRenderers.keySet()) {
+                Axis a = view.getAxis(property, false);
+                if (a instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
+                    if(range != null){
+                         ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                    }
+                }
+            }
+
+            //horizontal axis
+            for (IPropertyID property : domainRenderers.keySet()) {
+                Axis a = view.getAxis(property, false);
+                if (a instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
+                    if(range != null){
+                         ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                    }
+                }
+            }
+        }
+         this.repaint();
     }
 }
