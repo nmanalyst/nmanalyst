@@ -8,7 +8,6 @@ import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.layout.IRenderHook;
 import cz.visitlab.visualization.renderer.IRenderer;
 import java.awt.Graphics2D;
-import java.util.HashMap;
 import lombok.NonNull;
 
 /**
@@ -162,14 +161,4 @@ public class ChartLayout extends DefaultCanvasLayout {
             return super.getRendererArea(renderer, hook, g2d, area, state);
         }
     }
-    
-    /**
-     * Returns the area corresponding to given hook
-     * 
-     * @param hook hook of which area is to be returned
-     * @return hook area of the given hook
-     */
-   public RenderArea getHookArea(RenderHook hook){
-       return hookAreas.get(hook);
-   }
 }

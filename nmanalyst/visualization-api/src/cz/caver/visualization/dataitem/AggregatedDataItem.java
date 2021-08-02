@@ -6,8 +6,8 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.visitlab.visualization.data.AggregationType;
-import static cz.visitlab.visualization.data.AggregationType.MEAN;
+import cz.visitlab.visualization.data.EAggregationType;
+import static cz.visitlab.visualization.data.EAggregationType.MEAN;
 import cz.visitlab.visualization.properties.PropertyID;
 
 /**
@@ -21,7 +21,7 @@ public class AggregatedDataItem<T extends DefaultDataItem_OLD> extends DatasetDa
     /**
      * The aggregation type for this dataset.
      */
-    AggregationType type = AggregationType.MEAN; // currently only this one is supported
+    EAggregationType type = EAggregationType.MEAN; // currently only this one is supported
     private boolean merged = false;
 
     /**

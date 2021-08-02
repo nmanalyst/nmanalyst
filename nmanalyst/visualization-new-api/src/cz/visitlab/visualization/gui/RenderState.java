@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * The class that records information about the state of a canvas during the drawing process.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class RenderState {
 

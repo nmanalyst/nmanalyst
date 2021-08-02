@@ -5,6 +5,6 @@ package cz.visitlab.visualization.data;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public enum AggregationType {
+public enum EAggregationType {
     MAX, MIN, MEAN, NORMALIZED_SUM
 }

@@ -2,10 +2,6 @@ package cz.visitlab.visualization.data;
 
 import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.axis.SortingOrder;
-import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.filter.Filter;
-import cz.visitlab.visualization.filter.FilterOperation;
-import cz.visitlab.visualization.filter.FilterType;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;

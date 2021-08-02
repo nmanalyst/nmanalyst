@@ -148,7 +148,7 @@ public class ChartPanel extends CanvasPanel {
      *
      * @return the created renderer
      */
-    public XYRenderer addChartRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
+    public XYRenderer addXYRenderer(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
         // Data Renderer
         //XYDataHandler handler = new XYDataHandler(source);
         //XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(view);
@@ -419,8 +419,8 @@ public class ChartPanel extends CanvasPanel {
 
             //vertical axis
             for (IPropertyID property : rangeRenderers.keySet()) {
-                Axis a = view.getAxis(property, false);
-                if (a instanceof ContinuousAxis) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
 
                     double rangeEnd = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - startY) + range.getStart();
@@ -432,8 +432,8 @@ public class ChartPanel extends CanvasPanel {
 
             //horizontal axis
             for (IPropertyID property : domainRenderers.keySet()) {
-                Axis a = view.getAxis(property, false);
-                if (a instanceof ContinuousAxis) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
 
                     double rangeStart = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (startX - area.getMinX()) + range.getStart();
@@ -449,8 +449,8 @@ public class ChartPanel extends CanvasPanel {
     @Override
     protected void onZoomResetmenuItemPressed() {
         for (IPropertyID property : rangeRenderers.keySet()) {
-            Axis a = view.getAxis(property, false);
-            if (a instanceof ContinuousAxis) {
+            Axis axis = view.getAxis(property, false);
+            if (axis instanceof ContinuousAxis) {
                 ((ContinuousAxis) view.getAxis(property, false)).resetRangeToDefault();
 
             }
@@ -458,8 +458,8 @@ public class ChartPanel extends CanvasPanel {
 
         //horizontal axis
         for (IPropertyID property : domainRenderers.keySet()) {
-            Axis a = view.getAxis(property, false);
-            if (a instanceof ContinuousAxis) {
+            Axis axis = view.getAxis(property, false);
+            if (axis instanceof ContinuousAxis) {
                 ((ContinuousAxis) view.getAxis(property, false)).resetRangeToDefault();
             }
         }
@@ -469,13 +469,13 @@ public class ChartPanel extends CanvasPanel {
 
     @Override
     protected void handlePan() {
-        if (layout instanceof ChartLayout) {
-            RenderArea area = ((ChartLayout) layout).getHookArea(RenderHook.DATA_AREA);
+        if (layout instanceof DefaultCanvasLayout) {
+            RenderArea area = ((DefaultCanvasLayout) layout).getHookArea(RenderHook.DATA_AREA);
 
             //vertical axis
             for (IPropertyID property : rangeRenderers.keySet()) {
-                Axis a = view.getAxis(property, false);
-                if (a instanceof ContinuousAxis) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
 
                     double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - mouseInteractionEndPoint.getY()) + range.getStart();
@@ -505,13 +505,13 @@ public class ChartPanel extends CanvasPanel {
 
     @Override
     protected void releasePan() {
-        if (layout instanceof ChartLayout) {
-            RenderArea area = ((ChartLayout) layout).getHookArea(RenderHook.DATA_AREA);
+        if (layout instanceof DefaultCanvasLayout) {
+            //RenderArea area = ((DefaultCanvasLayout) layout).getHookArea(RenderHook.DATA_AREA);
 
             //vertical axis
             for (IPropertyID property : rangeRenderers.keySet()) {
-                Axis a = view.getAxis(property, false);
-                if (a instanceof ContinuousAxis) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
                     if(range != null){
                          ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
@@ -521,8 +521,8 @@ public class ChartPanel extends CanvasPanel {
 
             //horizontal axis
             for (IPropertyID property : domainRenderers.keySet()) {
-                Axis a = view.getAxis(property, false);
-                if (a instanceof ContinuousAxis) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
                     if(range != null){
                          ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());

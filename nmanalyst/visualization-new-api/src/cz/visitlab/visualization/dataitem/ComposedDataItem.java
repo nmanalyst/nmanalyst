@@ -50,7 +50,7 @@ public class ComposedDataItem extends DefaultDataItem {
      */
     public void compose(@NonNull IDataItem item) {
         sources.add(item);  // TODO add listener for the sources?
-//        updateHashCode();
+        hashCode = null;
     }
 
     /**
@@ -283,10 +283,12 @@ public class ComposedDataItem extends DefaultDataItem {
      */
     @Override
     public int hashCode() {
-        return new HashCodeBuilder()
-                .append(this.propertyValues)
-                .append(this.sources) //TODO causing a cycle
-                .toHashCode();
-
+        if (hashCode == null) {
+            hashCode = new HashCodeBuilder()
+                    .append(this.propertyValues)
+                    .append(this.sources) //TODO causing a cycle
+                    .toHashCode();
+        }
+        return hashCode;
     }
 }

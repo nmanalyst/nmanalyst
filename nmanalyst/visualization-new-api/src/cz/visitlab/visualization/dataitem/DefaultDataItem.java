@@ -37,13 +37,11 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      * The set of properties (keys) describing this data item together with their values.
      */
     protected final HashMap<IPropertyID, PropertyValue> propertyValues = new HashMap<>();
-
     /**
-     * The precomputed hash code to speed up the rendering.
-     * <p>
-     * TODO: possibly remove this when we get rid of the data snapshoting in multi-chart layout.
+     * The precomputed hash code to improve performance.
      */
-    //protected int hashCode;
+    protected Integer hashCode = null;
+
     /**
      * The flag that can be used to prevent hash code updates. The primary use case is to prevent multiple hash code
      * updates when adding multiple property values at the same time. Note that when you use this flag you should also
@@ -108,22 +106,10 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     public void bindPropertyValue(IPropertyID property, Supplier<?> value) {
         setPropertyValue(property, new BindablePropertyValue(value));
     }
-
-    /**
-     * Generates a new {@link HashCodeBuilder} builder using the property values.
-     * <p>
-     * TODO: Note that the hash code is updated only if {@link #canUpdateHashCode} is {@code true}.
-     */
-//    protected void updateHashCode() {
-//        HashCodeBuilder builder = new HashCodeBuilder();
-//        for (IPropertyID property : getProperties()) {
-//            builder.append(getPropertyValue(property));
-//        }
-//        this.hashCode = builder.toHashCode();
-//    }
 //==============================================================================
 // IDataItem
 //==============================================================================
+
     /**
      * {@inheritDoc}
      * <p>
@@ -174,7 +160,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     @Override
     public void setPropertyValue(@NonNull IPropertyID property, @NonNull PropertyValue value) {
         propertyValues.put(property, value);
-//        updateHashCode();
+        hashCode = null; // resets the cached hashCode
         IDataItemEventListener.fireDataItemPropertyChanged(this, property);
     }
 
@@ -269,9 +255,11 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      */
     @Override
     public int hashCode() {
-        return new HashCodeBuilder()
-                .append(this.propertyValues)
-                .toHashCode();
-
+        if (hashCode == null) {
+            hashCode = new HashCodeBuilder()
+                    .append(this.propertyValues)
+                    .toHashCode();
+        }
+        return hashCode;
     }
 }

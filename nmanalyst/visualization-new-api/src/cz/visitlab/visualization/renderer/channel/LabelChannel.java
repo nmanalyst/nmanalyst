@@ -58,11 +58,14 @@ public class LabelChannel extends AbstractVisualChannel<String> {
             }
 
         }
-        g2d.setFont(AxisRenderer.DEFAULT_TICK_LABEL_FONT);
-        g2d.setColor(Color.black);
 
-        Point2D location = mark.getLabelLocation();
-        TextUtilities.drawAlignedString(label, g2d, (int) location.getX(), (int) location.getY(), TextAnchor.CENTER);
+        if (!label.isEmpty()) {
+            g2d.setFont(AxisRenderer.DEFAULT_TICK_LABEL_FONT);
+            g2d.setColor(Color.black);
+
+            Point2D location = mark.getLabelLocation();
+            TextUtilities.drawAlignedString(label, g2d, (int) location.getX(), (int) location.getY(), TextAnchor.CENTER);
+        }
     }
 
     /**

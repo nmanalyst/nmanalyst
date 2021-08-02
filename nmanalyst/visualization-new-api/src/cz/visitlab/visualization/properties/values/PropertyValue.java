@@ -21,6 +21,10 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
      */
     protected Object value;
     /**
+     * The string representation of this value to improve performance.
+     */
+    private String string;
+    /**
      * The flag determining if this value is a scalar value.
      */
     protected boolean number;
@@ -43,6 +47,7 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
         } catch (Exception ex) {
             this.number = false;
         }
+        this.string = value.toString();
     }
 
 //==============================================================================
@@ -94,7 +99,7 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
      * @return the property value after conversion to string
      */
     public String stringValue() {
-        return value.toString();
+        return string;
     }
 
     /**

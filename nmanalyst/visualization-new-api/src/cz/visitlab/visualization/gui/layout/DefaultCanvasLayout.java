@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.NonNull;
 import com.caversoft.log.Log;
 import cz.visitlab.core.collections.CollectionUtils;
@@ -45,9 +44,9 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
     /**
      * The map of hooks and corresponding renderers that will be used to render parts of visualization on these places.
      */
-    protected final Map<IRenderHook, ArrayList<IRenderer>> renderers = new HashMap<>();
+    protected final HashMap<IRenderHook, ArrayList<IRenderer>> renderers = new HashMap<>();
     /**
-     * The map of hooks areas corresponding to given hooks.
+     * The map of hook areas corresponding to individual hooks.
      */
     protected final HashMap<IRenderHook, RenderArea> hookAreas = new HashMap<>();
 
@@ -101,6 +100,17 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
             RenderArea hookArea = calculators.get(hook).calculate(g2d, area, state);
             hookAreas.put(hook, hookArea);
         }
+        return hookAreas.get(hook);
+    }
+
+    /**
+     * Returns the area corresponding to given hook
+     *
+     * @param hook hook of which area is to be returned
+     *
+     * @return hook area of the given hook
+     */
+    public RenderArea getHookArea(RenderHook hook) {
         return hookAreas.get(hook);
     }
 
@@ -278,7 +288,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      */
     @Override
     public void onEditableVariablesModified(@NonNull IEditableClass editable,
-                                            @NonNull Collection<IEditableVariable<?>> variables
+            @NonNull Collection<IEditableVariable<?>> variables
     ) {
         // TODO
     }
@@ -313,9 +323,9 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      */
     @Override
     public void paint(@NonNull Graphics2D g2d,
-                      @NonNull RenderArea area,
-                      @NonNull RenderState state,
-                      @NonNull Cursor cursor) {
+            @NonNull RenderArea area,
+            @NonNull RenderState state,
+            @NonNull Cursor cursor) {
         calculators.keySet().stream()
                 .filter(hook -> {
                     return renderers.containsKey(hook);
@@ -343,7 +353,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      */
     @Override
     public void registerRenderer(@NonNull IRenderer renderer,
-                                 @NonNull IRenderHook hook
+            @NonNull IRenderHook hook
     ) {
         if (!calculators.containsKey(hook)) {
             throw new IllegalStateException("The specified hook (" + hook + ") is not supported by this layout.");
@@ -360,7 +370,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      */
     @Override
     public void removeRenderer(@NonNull IRenderer renderer,
-                               @NonNull IRenderHook hook
+            @NonNull IRenderHook hook
     ) {
         if (renderers.containsKey(hook)) {
             renderers.get(hook).remove(renderer);
