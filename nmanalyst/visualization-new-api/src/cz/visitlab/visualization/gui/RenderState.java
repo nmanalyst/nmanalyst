@@ -34,9 +34,9 @@ public class RenderState {
      * Constructs a new {@link RenderState} and fills the state variables with default values.
      */
     public RenderState() {
-        ticks.put(AxisType.VERTICAL, new ArrayList<AxisTick>());
-        ticks.put(AxisType.HORIZONTAL, new ArrayList<AxisTick>());
-        ticks.put(AxisType.CIRCULAR, new ArrayList<AxisTick>());
+        ticks.put(AxisType.VERTICAL, new ArrayList<>());
+        ticks.put(AxisType.HORIZONTAL, new ArrayList<>());
+        ticks.put(AxisType.CIRCULAR, new ArrayList<>());
     }
 
 }

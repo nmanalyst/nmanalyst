@@ -314,8 +314,8 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      */
     private int estimateTickSize(@NonNull Graphics2D g2d) {
 
-        double max = view.getMax(property.get());
-        double min = view.getMin(property.get());
+        //double max = view.getMax(property.get());
+        //double min = view.getMin(property.get());
 
         switch (axisType) {
             case HORIZONTAL:

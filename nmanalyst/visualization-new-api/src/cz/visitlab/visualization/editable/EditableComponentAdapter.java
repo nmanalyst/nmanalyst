@@ -9,16 +9,16 @@ import cz.visitlab.visualization.editable.variables.IEditableVariableEventListen
 import lombok.NonNull;
 
 /**
- * The default implementation of {@link IEditableClass} interface that can be used as a base for all classes that can
- * expose editable variables.
+ * The default implementation of {@link IEditableComponent} interface that can be used as a base for all components that
+ * can expose editable variables.
  * <p>
- * This implementation provides means to define and change the name that will be used for this editable class. It allows
- * to expose (or remove already exposed) variables and register listeners (typically instances of
+ * This implementation provides means to define and change the name that will be used for this editable component. It
+ * allows to expose (or remove already exposed) variables and register listeners (typically instances of
  * {@link IEditableEventListener}) that will be notified when any of the exposed variables is modified.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class EditableClassAdapter extends NotificationBroadcasterAdapter implements IEditableClass, IEditableVariableEventListener {
+public class EditableComponentAdapter extends NotificationBroadcasterAdapter implements IEditableComponent, IEditableVariableEventListener {
 
 //==============================================================================
 // Variables
@@ -41,7 +41,7 @@ public class EditableClassAdapter extends NotificationBroadcasterAdapter impleme
      *
      * @param name the editable name
      */
-    public EditableClassAdapter(@NonNull String name) {
+    public EditableComponentAdapter(@NonNull String name) {
         this.name = name;
     }
 

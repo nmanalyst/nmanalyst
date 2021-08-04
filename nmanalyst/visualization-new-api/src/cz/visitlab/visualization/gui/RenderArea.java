@@ -211,7 +211,7 @@ public class RenderArea extends Rectangle2D.Double {
         }
         return this;
     }
-
+    
     /**
      * Shrinks the area by specified insets.
      *

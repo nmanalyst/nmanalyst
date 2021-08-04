@@ -8,7 +8,7 @@ import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.dataview.IDataViewEventListener;
-import cz.visitlab.visualization.editable.EditableClassAdapter;
+import cz.visitlab.visualization.editable.EditableComponentAdapter;
 import cz.visitlab.visualization.editable.ui.SettingsDialog;
 import java.awt.Graphics;
 import javax.swing.JPanel;
@@ -52,14 +52,13 @@ import org.jfree.text.G2TextMeasurer;
 import org.jfree.text.TextBlock;
 import org.jfree.text.TextBlockAnchor;
 import org.jfree.text.TextUtilities;
-import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.renderer.IDataRenderer;
 import java.util.HashSet;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
-import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.ComponentListener;
 import javax.swing.SwingUtilities;
+import cz.visitlab.visualization.editable.IEditableComponent;
 
 /**
  * A Swing GUI component for displaying a visualization. The final visualization
@@ -69,16 +68,16 @@ import javax.swing.SwingUtilities;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class CanvasPanel extends JPanel implements IEditableClass, IRendererManager, MouseListener, MouseMotionListener, IEditableEventListener, IDataViewEventListener, ComponentListener {
+public abstract class CanvasPanel extends JPanel implements IEditableComponent, IRendererManager, MouseListener, MouseMotionListener, IEditableEventListener, IDataViewEventListener, ComponentListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
     /**
-     * The adapter providing implementation of {@link IEditableClass} interface.
+     * The adapter providing implementation of {@link IEditableComponent} interface.
      * TODO remove if not necessary in the future.
      */
-    protected final EditableClassAdapter editableAdapter;
+    protected final EditableComponentAdapter editableAdapter;
     /**
      * The linked data source.
      */
@@ -176,7 +175,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
      * @param name the name of this canvas that will be depicted in UI
      */
     public CanvasPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
-        this.editableAdapter = new EditableClassAdapter(name);
+        this.editableAdapter = new EditableComponentAdapter(name);
 
         this.layout = layout;
         this.source = source;
@@ -641,7 +640,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableClass, IRen
      * When invoked this panel will be repainted.
      */
     @Override
-    public void onEditableVariablesModified(@NonNull IEditableClass editable, @NonNull Collection<IEditableVariable<?>> variables) {
+    public void onEditableVariablesModified(@NonNull IEditableComponent editable, @NonNull Collection<IEditableVariable<?>> variables) {
         repaint();
     }
 

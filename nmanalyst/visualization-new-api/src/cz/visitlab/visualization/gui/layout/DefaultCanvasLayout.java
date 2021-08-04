@@ -12,22 +12,22 @@ import java.util.List;
 import lombok.NonNull;
 import com.caversoft.log.Log;
 import cz.visitlab.core.collections.CollectionUtils;
-import cz.visitlab.visualization.editable.EditableClassAdapter;
+import cz.visitlab.visualization.editable.EditableComponentAdapter;
 import cz.visitlab.visualization.editable.IEditableEventListener;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.util.Collection;
-import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.Cursor;
 import java.awt.Rectangle;
 import java.util.Set;
+import cz.visitlab.visualization.editable.IEditableComponent;
 
 /**
  * The default implementation of {@link ICanvasLayout} that can be used as a base class for all layout managers.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvasLayout, IEditableEventListener {
+public class DefaultCanvasLayout extends EditableComponentAdapter implements ICanvasLayout, IEditableEventListener {
 
 //==============================================================================
 // Variables
@@ -272,7 +272,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
             renderers.values().forEach(all::addAll);
         }
         all.stream()
-                .filter(r -> (clazz == null || clazz.isInstance(r)) && (!readyOnly || r.isReady()))
+                .filter(r -> (clazz.isInstance(r)) && (!readyOnly || r.isReady()))
                 .forEach(r -> {
                     list.add(clazz.cast(r));
                 });
@@ -287,8 +287,8 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@inheritDoc}
      */
     @Override
-    public void onEditableVariablesModified(@NonNull IEditableClass editable,
-            @NonNull Collection<IEditableVariable<?>> variables
+    public void onEditableVariablesModified(@NonNull IEditableComponent editable,
+                                            @NonNull Collection<IEditableVariable<?>> variables
     ) {
         // TODO
     }
@@ -322,10 +322,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * visualization.
      */
     @Override
-    public void paint(@NonNull Graphics2D g2d,
-            @NonNull RenderArea area,
-            @NonNull RenderState state,
-            @NonNull Cursor cursor) {
+    public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
         calculators.keySet().stream()
                 .filter(hook -> {
                     return renderers.containsKey(hook);
@@ -352,9 +349,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@link CanvasPanel#registerRenderer(IRenderer, IRenderHook)} instead.
      */
     @Override
-    public void registerRenderer(@NonNull IRenderer renderer,
-            @NonNull IRenderHook hook
-    ) {
+    public void registerRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
         if (!calculators.containsKey(hook)) {
             throw new IllegalStateException("The specified hook (" + hook + ") is not supported by this layout.");
         }
@@ -369,9 +364,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@link CanvasPanel#removeRenderer(IRenderer, IRenderHook)} instead.
      */
     @Override
-    public void removeRenderer(@NonNull IRenderer renderer,
-            @NonNull IRenderHook hook
-    ) {
+    public void removeRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
         if (renderers.containsKey(hook)) {
             renderers.get(hook).remove(renderer);
             renderer.removeListener(this);
@@ -384,8 +377,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@link CanvasPanel#removeRenderers()} instead.
      */
     @Override
-    public void removeRenderers(IRenderHook hook
-    ) {
+    public void removeRenderers(IRenderHook hook) {
         if (renderers.containsKey(hook)) {
             for (IRenderer renderer : renderers.get(hook)) {
                 renderer.removeListener(this);

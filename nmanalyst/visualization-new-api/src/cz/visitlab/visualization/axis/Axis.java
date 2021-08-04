@@ -12,6 +12,7 @@ import cz.visitlab.visualization.renderer.axis.AxisTick;
 import java.awt.Graphics2D;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import lombok.NonNull;
 
 /**
@@ -162,8 +163,18 @@ public abstract class Axis implements IDataContainerEventListener {
      *
      * @return the property values
      */
-    public Collection<PropertyValue> getValues() {
+    public Set<PropertyValue> getUnsortedValues() {
         return container.getUniqueValues(property);
+    }
+    
+    /**
+     * Returns all sorted property values along this axis. The values are extracted directly from the associated data
+     * container.
+     *
+     * @return the property values
+     */
+    public List<PropertyValue> getSortedValues() {
+        return container.getSortedUniqueValues(property, SortingOrder.ASCENDING);
     }
 
 //==============================================================================

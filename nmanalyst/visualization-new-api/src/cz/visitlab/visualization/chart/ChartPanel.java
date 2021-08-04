@@ -8,7 +8,6 @@ import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.DefaultDataView;
-import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
@@ -24,8 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * A version of {@link CanvasPanel} that that considers data items to be (X,Y)
- * tuples.
+ * A version of {@link CanvasPanel} that that considers data items to be (X,Y) tuples.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -37,7 +35,7 @@ public class ChartPanel extends CanvasPanel {
     /**
      * The default data view used for the data renderers.
      */
-    protected IDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
+    protected DefaultDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
     /**
      * The range axes renderers by property.
      */
@@ -50,43 +48,42 @@ public class ChartPanel extends CanvasPanel {
      * The title renderer.
      */
     protected TitleRenderer titleRenderer = new TitleRenderer();
+    /**
+     * The grid lines renderer.
+     */
+    protected GridLinesRenderer gridLinesRenderer = new GridLinesRenderer();
 
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ChartPanel} with a default values. The main
-     * purpose of this constructor is to enable drag&drop of the panel using the
-     * NetBeans UI editor.
+     * Constructs a new {@link ChartPanel} with a default values. The main purpose of this constructor is to enable
+     * drag&drop of the panel using the NetBeans UI editor.
      */
     public ChartPanel() {
         this(new ChartLayout(), "Chart Panel");
     }
 
     /**
-     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy
-     * properties that will be used to determine position and coloring for the
-     * rendered data items. The constructor is using a {@link ChartLayout}
+     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
+     * determine position and coloring for the rendered data items. The constructor is using a {@link ChartLayout}
      * manager.
      *
-     * @param layout the layout manager responsible for organization of
-     * individual renderers
-     * @param name the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of individual renderers
+     * @param name   the name of this canvas that will be depicted in UI
      */
     public ChartPanel(@NonNull ICanvasLayout layout, @NonNull String name) {
         this(new DefaultDataSource<IDataItem>(), layout, name);
     }
 
     /**
-     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy
-     * properties that will be used to determine position and coloring for the
-     * rendered data items. The constructor enables to also set a custom layout
+     * Constructs a new {@link ChartPanel} with custom domain, range and colorBy properties that will be used to
+     * determine position and coloring for the rendered data items. The constructor enables to also set a custom layout
      * and name for the chart.
      *
      * @param source the data source for this canvas
-     * @param layout the layout manager responsible for organization of
-     * individual renderers
-     * @param name the name of this canvas that will be depicted in UI
+     * @param layout the layout manager responsible for organization of individual renderers
+     * @param name   the name of this canvas that will be depicted in UI
      */
     public ChartPanel(@NonNull IDataSource<IDataItem> source, @NonNull ICanvasLayout layout, @NonNull String name) {
         super(source, layout, name);
@@ -105,20 +102,18 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Initializes the background renderers.
      * <p>
-     * This method was separated from constructor to allow easy changes of
-     * renderers in child classes.
+     * This method was separated from constructor to allow easy changes of renderers in child classes.
      */
     protected void initiBackRenderers() {
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
-        registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
+        registerRenderer(gridLinesRenderer, RenderHook.DATA_AREA);
         registerRenderer(titleRenderer, RenderHook.HORIZONTAL_TITLE_AREA);
     }
 
     /**
      * Initializes the primary renderers.
      * <p>
-     * This method was separated from constructor to allow easy changes of
-     * renderers in child classes.
+     * This method was separated from constructor to allow easy changes of renderers in child classes.
      */
     protected void initPrimaryRenderers() {
         //addChartRenderers(SpecialPropertyID.NONE, SpecialPropertyID.NONE);
@@ -128,8 +123,7 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Initializes the foreground renderers.
      * <p>
-     * This method was separated from constructor to allow easy changes of
-     * renderers in child classes.
+     * This method was separated from constructor to allow easy changes of renderers in child classes.
      */
     protected void initFrontRenderers() {
         registerRenderer(new CursorRenderer(), RenderHook.DATA_AREA);
@@ -141,49 +135,95 @@ public class ChartPanel extends CanvasPanel {
     /**
      * Adds a new set of renderers for specified properties.
      *
-     * @param domain
-     * @param range
-     * @param colorBy
-     * @param series
+     * @param domain  the domain property
+     * @param range   the range property
+     * @param colorBy the property that will be used to color the data items
+     * @param series  the property defining the series
      *
-     * @return the created renderer
+     * @return the created data renderer
      */
-    public XYRenderer addXYRenderer(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
-        // Data Renderer
-        //XYDataHandler handler = new XYDataHandler(source);
-        //XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(view);
+    protected XYRenderer addXYRenderer(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
+        return addXYRenderer(domain, range, colorBy, series, view);
+    }
+
+    /**
+     * Adds a new set of renderers for specified properties.
+     *
+     * @param domain  the domain property
+     * @param range   the range property
+     * @param colorBy the property that will be used to color the data items
+     * @param series  the property defining the series
+     * @param view    the data view that will be used with the renderer
+     *
+     * @return the created data renderer
+     */
+    protected XYRenderer addXYRenderer(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series, @NonNull DefaultDataView<? extends IDataItem> view) {
+        // Data renderer
         XYRenderer xyRenderer = new XYRenderer(view);
         xyRenderer.getEditableDomainProperty().set(domain);
         xyRenderer.getEditableRangeProperty().set(range);
         xyRenderer.getEditableColorByProperty().set(colorBy);
         xyRenderer.getEditableSeriesProperty().set(series);
-        registerRenderer(xyRenderer, RenderHook.DATA_AREA);
 
-        // Domain Axis
+        // Creates renderer the domain and range axes.
+        createDomainAxisRenderer(domain);
+        createRangeAxisRenderer(range);
+
+        // Links the renderers
+        registerXYRenderer(xyRenderer);
+        return xyRenderer;
+    }
+
+    /**
+     * Adds a new {@link XYRenderer} and links it with the corresponding axis renderers.
+     *
+     * @param renderer the renderer to add
+     */
+    protected void registerXYRenderer(@NonNull XYRenderer renderer) {
+        registerRenderer(renderer, RenderHook.DATA_AREA);
+
+        IPropertyID domain = renderer.getEditableDomainProperty().get();
+        IPropertyID range = renderer.getEditableRangeProperty().get();
+
+        // Links Renderers
+        if (domainRenderers.containsKey(domain)) {
+            domainRenderers.get(domain).getEditableAxisProperty().link(renderer.getEditableDomainProperty());
+        }
+        //domainAxisRender.getEditableColor().link(xyRenderer.getEditableColor()); // we should not link the domain axis
+
+        if (rangeRenderers.containsKey(range)) {
+            rangeRenderers.get(range).getEditableAxisProperty().link(renderer.getEditableRangeProperty());
+            rangeRenderers.get(range).getEditableColor().link(renderer.getEditableColor());
+            rangeRenderers.get(range).getUniformColorFlag().link(renderer.getUniformColorFlag());
+        }
+    }
+
+    /**
+     * Creates a new domain axis for specified property.
+     *
+     * @param domain the domain property
+     */
+    protected void createDomainAxisRenderer(@NonNull IPropertyID domain) {
+        // Domain axis
         if (!domainRenderers.containsKey(domain)) {
             AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
             registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
             domainRenderers.put(domain, domainAxisRender);
         }
+    }
 
-        // Range Axis
+    /**
+     * Creates a new range axis for specified property.
+     *
+     * @param range the domain property
+     */
+    protected void createRangeAxisRenderer(@NonNull IPropertyID range) {
+        // Range axis
         if (!rangeRenderers.containsKey(range)) {
             AxisRenderer rangeAxisRender = new AxisRenderer(view, range, AxisType.VERTICAL);
             registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
             rangeRenderers.put(range, rangeAxisRender);
         }
-
-        // Links Renderers
-        domainRenderers.get(domain).getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
-        //domainAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
-        //domainAxisRender.getEditableColor().link(xyRenderer.getEditableColor()); // we should not link the domain axis
-
-        rangeRenderers.get(range).getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
-        // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
-        rangeRenderers.get(range).getEditableColor().link(xyRenderer.getEditableColor());
-        rangeRenderers.get(range).getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
-
-        return xyRenderer;
     }
 
 //==============================================================================
@@ -500,7 +540,7 @@ public class ChartPanel extends CanvasPanel {
                 }
             }
         }
-         this.repaint();
+        this.repaint();
     }
 
     @Override
@@ -513,8 +553,8 @@ public class ChartPanel extends CanvasPanel {
                 Axis axis = view.getAxis(property, false);
                 if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
-                    if(range != null){
-                         ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                    if (range != null) {
+                        ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
                     }
                 }
             }
@@ -524,12 +564,12 @@ public class ChartPanel extends CanvasPanel {
                 Axis axis = view.getAxis(property, false);
                 if (axis instanceof ContinuousAxis) {
                     AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
-                    if(range != null){
-                         ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                    if (range != null) {
+                        ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
                     }
                 }
             }
         }
-         this.repaint();
+        this.repaint();
     }
 }

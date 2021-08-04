@@ -21,10 +21,10 @@ public class AxisTick {
      * The precomputed location of this tick along the axis in Java2D space.
      */
     double location;
+
 //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
      * Constructs a new {@link AxisTick} with a custom value and location.
      *

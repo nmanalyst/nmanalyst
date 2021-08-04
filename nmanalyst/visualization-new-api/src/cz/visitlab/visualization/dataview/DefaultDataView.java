@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import lombok.NonNull;
 import cz.visitlab.visualization.data.source.IDataSource;
+import java.util.Collections;
 
 /**
  * The default implementation of {@link IDataView} that can be used as a base class for all data views.
@@ -59,6 +60,10 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * The required class for data items stored in this view.
      */
     protected final Class<T> clazz;
+    /**
+     * The collection of properties used to unfold the data.
+     */
+    protected Collection<IPropertyID> properties = Collections.EMPTY_SET;
 
 //==============================================================================
 // Constructors
@@ -316,9 +321,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         Set<T> toRemove = new HashSet<>();
 
         // Gets data from source.
-        Set<IDataItem> data = getDataSource().getUnsorted();
+        Set<IDataItem> items = getDataSource().getUnsorted();
         // Preprocess the data.
-        data = preprocess(data);
+        items = preprocess(items);
 
         // We extract only the required data items.
         //if (clazz != IDataItem.class) {
@@ -330,7 +335,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 //                data = extract(data, ((ClassFilter) filter).getClazz());
 //            }
 //        }
-        for (IDataItem item : data) {
+        for (IDataItem item : items) {
             if (clazz.isInstance(item)) { // ensure the data type
                 boolean visible = testFilters(item);
                 if (!current.contains(item) && visible) {
@@ -361,6 +366,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * @return the preprocessed data
      */
     protected Set<IDataItem> preprocess(Set<IDataItem> data) {
+        if(!properties.isEmpty()){
+            return unfold(data, properties);
+        }
         return data;
     }
 
@@ -372,7 +380,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @return the set of unfolded data items
      */
-    protected Set<IDataItem> unfold(Set<IDataItem> data, Set<IPropertyID> properties) {
+    protected Set<IDataItem> unfold(Set<IDataItem> data, Collection<IPropertyID> properties) {
         // safe-check
         if (properties.isEmpty()) {
             return data;
@@ -407,9 +415,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                 while (!done) {
                     // Builds a key.
                     ValueCombination combination = new ValueCombination();
-                    for (IPropertyID property : properties) {
+                    properties.forEach(property -> {
                         combination.put(property, values.get(property).get(pointers.get(property)));
-                    }
+                    });
 
                     // Checks if the combination is valid.
                     boolean validCombination = true;
@@ -499,4 +507,17 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         }
         return true;
     }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Sets a new collection of properties that will be used to unfold the data.
+     *
+     * @param properties the properties to set
+     */
+    public void setUnfoldProperties(Collection<IPropertyID> properties) {
+        this.properties = properties;
+    }
+
 }

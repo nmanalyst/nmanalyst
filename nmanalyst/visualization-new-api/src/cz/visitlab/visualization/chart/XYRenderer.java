@@ -4,7 +4,7 @@ import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.IDataView;
+import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.editable.variables.EditableProperty;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import cz.visitlab.visualization.filter.FilterOperation;
@@ -13,6 +13,7 @@ import java.awt.Graphics2D;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.Cursor;
+import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.AbstractDataRenderer;
@@ -20,7 +21,10 @@ import cz.visitlab.visualization.renderer.shape.AbstractVisualMark;
 import cz.visitlab.visualization.renderer.shape.ShapeProvider;
 import cz.visitlab.visualization.renderer.shape.basic.DataItemShapeID;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import javax.vecmath.Vector2f;
 import lombok.NonNull;
 
 /**
@@ -31,7 +35,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
+public class XYRenderer extends AbstractDataRenderer<DefaultDataView<? extends IDataItem>> {
 
 //==============================================================================
 // Variables
@@ -51,7 +55,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
     /**
      * The shape that will be used to represent individual data items.
      */
-    protected DataItemShapeID shape = DataItemShapeID.POINT;
+    protected DataItemShapeID shape = DataItemShapeID.NONE;
 
 //==============================================================================
 // Constructors
@@ -61,7 +65,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      *
      * @param view the data view that will be rendered
      */
-    public XYRenderer(@NonNull IDataView<? extends IDataItem> view) {
+    public XYRenderer(@NonNull DefaultDataView<? extends IDataItem> view) {
         this(view, "XYRenderer");
     }
 
@@ -71,9 +75,11 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      * @param view the data view that will be rendered
      * @param name the renderer name
      */
-    public XYRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
+    public XYRenderer(@NonNull DefaultDataView<? extends IDataItem> view, @NonNull String name) {
         super(view, name);
 
+        //view.getEditableDomainProperty().link(domain);
+        // view.getEditableRangeProperty().link(range);
         exposeVariable(domain);
         exposeVariable(range);
         exposeVariable(series);
@@ -90,12 +96,13 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
         if (series.get() == SpecialPropertyID.NONE || series.get().equals(domain.get())) {
             paintItems(g2d, area, view.getSorted(domain.get(), SortingOrder.ASCENDING), state, cursor);
         } else {
-            Collection<PropertyValue> seriesKeys = view.getUniqueValues(series.get());
+            List<PropertyValue> seriesKeys = view.getSortedUniqueValues(series.get(), SortingOrder.ASCENDING);
+            int seriesID = 0;
             for (PropertyValue seriesKey : seriesKeys) {
-                
-                PropertyValuesFilter filter = new PropertyValuesFilter(series.get(), seriesKey, FilterOperation.REMOVE);
+                PropertyValuesFilter filter = new PropertyValuesFilter(series.get(), seriesKey, FilterOperation.REMOVE_COMPLEMENT);
                 List<? extends IDataItem> items = view.getSorted(domain.get(), SortingOrder.ASCENDING, filter);
                 paintItems(g2d, area, items, state, cursor);
+                seriesID++;
             }
         }
     }
@@ -109,7 +116,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      * @param state  the render state where the rendered items will be stored
      * @param cursor the information relevant to the mouse cursor
      */
-    private void paintItems(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull Collection<? extends IDataItem> items, RenderState state, @NonNull Cursor cursor) {
+    protected void paintItems(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull Collection<? extends IDataItem> items, RenderState state, @NonNull Cursor cursor) {
         boolean domainDiscrete = false;
         boolean rangeDiscrete = false;
 
@@ -122,15 +129,18 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
                 double x = domainAxis.valueToJava2D(item.getPropertyValue(domainAxis.getProperty()), area, AxisType.HORIZONTAL, domain.get());
                 double y = rangeAxis.valueToJava2D(item.getPropertyValue(rangeAxis.getProperty()), area, AxisType.VERTICAL, range.get());
 
-                AbstractVisualMark mark = ShapeProvider.getShape(shape, item);
-                mark.translate(x, y);
-                if (!useCustomColor.get() && item.hasProperty(colorBy.get())) {
-                    mark.mapColorTo(colorBy.get());
-                } else {
-                    mark.mapColorTo(color.get());
+                if (!shape.equals(DataItemShapeID.NONE)) {
+                    AbstractVisualMark mark = ShapeProvider.getShape(DataItemShapeID.BLOCK, item);
+                    mark.translate(x, y);
+                    mark.mapSizeTo(new Vector2f(5, 5));
+                    if (!useCustomColor.get() && item.hasProperty(colorBy.get())) {
+                        mark.mapColorTo(colorBy.get());
+                    } else {
+                        mark.mapColorTo(color.get());
+                    }
+                    mark.mapLabelTo(labelBy.get());
+                    mark.paint(g2d, view, area, state, cursor);
                 }
-                mark.mapLabelTo(labelBy.get());
-                mark.paint(g2d, view, area, state, cursor);
 
                 if (series.get() != SpecialPropertyID.NONE) {
                     if (previous != null) {
@@ -142,7 +152,7 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
                         } else {
                             g2d.setColor(color.get().toColor());
                         }
-                        g2d.drawLine((int) px, (int) py, (int) x, (int) y); // todo make shape
+                        g2d.drawLine((int) px, (int) py, (int) x, (int) y); // todo convert to AbstractVisualMark
                     }
                     previous = item;
                 }
@@ -163,6 +173,18 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
         super.onVariableValueChanged(variable);
         if (variable == domain || variable == range) {
             setName(String.format("XYRenderer (%s, %s)", domain.get(), range.get()));
+        }
+
+        // when a variable is updated we need to ensure the view is also updated
+        if (variable == domain || variable == range || variable == series) {
+            Set<IPropertyID> properties = new HashSet<>();
+            properties.add(domain.get());
+            properties.add(range.get());
+            if (series.get() != SpecialPropertyID.NONE) {
+                properties.add(series.get());
+            }
+            view.setUnfoldProperties(properties);
+            view.updateFromSource();
         }
     }
 
@@ -203,6 +225,15 @@ public class XYRenderer extends AbstractDataRenderer<IDataView<? extends IDataIt
      */
     public EditableProperty getEditableSeriesProperty() {
         return series;
+    }
+
+    /**
+     * Sets a new shape that will be used to render the data items.
+     *
+     * @param shape the new shape to set
+     */
+    public void setShape(DataItemShapeID shape) {
+        this.shape = shape;
     }
 
 //==============================================================================

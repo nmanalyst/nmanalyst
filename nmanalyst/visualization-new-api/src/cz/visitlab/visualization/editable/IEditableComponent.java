@@ -9,22 +9,22 @@ import java.util.Collection;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public interface IEditableClass extends INotificationBroadcaster {
+public interface IEditableComponent extends INotificationBroadcaster {
 
 //==============================================================================
 // Interface Methods
 //==============================================================================
     /**
-     * Returns a human readable name of this editable.
+     * Returns a human readable name of this editable component.
      *
-     * @return the name of this editable
+     * @return the name
      */
     public String getName();
 
     /**
-     * Sets a new human readable name of this editable.
+     * Sets a new human readable name for this editable component.
      *
-     * @param name the new name to set
+     * @param name the name to set
      */
     public void setName(String name);
 

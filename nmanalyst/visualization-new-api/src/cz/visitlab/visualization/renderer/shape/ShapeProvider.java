@@ -4,6 +4,7 @@ import cz.visitlab.visualization.renderer.shape.basic.DataItemShapeID;
 import cz.visitlab.visualization.renderer.shape.basic.PointMark;
 import cz.visitlab.visualization.renderer.shape.basic.CrossShape;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.renderer.shape.basic.BlockMark;
 import cz.visitlab.visualization.renderer.shape.selectors.RectangularSelectorShape;
 import cz.visitlab.visualization.renderer.shape.selectors.SelectorShapeID;
 import java.awt.geom.Point2D;
@@ -47,6 +48,7 @@ public class ShapeProvider {
         shapes = new HashMap<>();
         ShapeProvider.registerDataItemShape(DataItemShapeID.POINT, PointMark.class);
         ShapeProvider.registerDataItemShape(DataItemShapeID.CROSS, CrossShape.class);
+        ShapeProvider.registerDataItemShape(DataItemShapeID.BLOCK, BlockMark.class);
 
         selectors = new HashMap<>();
         ShapeProvider.registerSelectorShape(SelectorShapeID.RECTANGLE, RectangularSelectorShape.class);

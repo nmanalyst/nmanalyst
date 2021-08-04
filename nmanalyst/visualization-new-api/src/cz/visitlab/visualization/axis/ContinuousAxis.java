@@ -196,7 +196,7 @@ public class ContinuousAxis extends Axis {
 
         ScalarValue start = new ScalarValue(range.getStart());
         ticks.add(generateAxisTick(start, area, type, sortBy, isPropertyAngular));
-        for (int i = 0; i < tickCount; ++i) {
+        for (int i = 1; i < tickCount; ++i) {
             ScalarValue value = new ScalarValue(range.getStart() + step * i);
             ticks.add(generateAxisTick(value, area, type, sortBy, isPropertyAngular));
         }

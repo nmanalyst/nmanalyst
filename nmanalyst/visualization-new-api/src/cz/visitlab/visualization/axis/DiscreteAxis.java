@@ -74,17 +74,17 @@ public class DiscreteAxis extends Axis {
         switch (type) {
             case HORIZONTAL:
             {
-                double step = area.getWidth() / (getValues().size());
+                double step = area.getWidth() / (getUnsortedValues().size());
                 return area.getMinX() + step * index + step / 2.f;
             }
             case VERTICAL:
             {
-                double step = area.getHeight() / (getValues().size());
+                double step = area.getHeight() / (getUnsortedValues().size());
                 return area.getMinY() + step * index + step / 2.f;
             }
             case CIRCULAR:
             {
-                double step = Math.PI * 2 / (getValues().size());
+                double step = Math.PI * 2 / (getUnsortedValues().size());
                 return step * index + step / 2.f;
             }
             default:
@@ -103,7 +103,7 @@ public class DiscreteAxis extends Axis {
             @NonNull IPropertyID sortBy) {
         List<AxisTick> ticks = new ArrayList<>();
 
-        for (PropertyValue value : getValues()) {
+        for (PropertyValue value : getSortedValues()) {
             ticks.add(new AxisTick(value, valueToJava2D(value, area, type, sortBy)));
         }
         return ticks;

@@ -35,7 +35,7 @@ public class PointMark extends AbstractVisualMark {
      */
     public PointMark(@NonNull IDataItem item) {
         super(item);
-        registerShape(new Ellipse2D.Double((int) (-width / 2.f), (int) (-height / 2.f), width, height), RenderStyle.FILL);
+        registerShape(new Ellipse2D.Double(-0.5, -0.5, 1, 1), RenderStyle.FILL);
         labelLocation.setLocation(0, -10);
     }
 }

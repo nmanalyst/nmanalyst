@@ -183,15 +183,27 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
 
     /**
      * Returns a sorted unique property values that the data items in this container take. The values are sorted
-     * according to a specified sorting rules.
+     * according to a specified sorting order.
      *
      * @param property the property for which the unique values are requested
-     * @param rules    the sorting rules
+     * @param order    the sorting order
      *
      * @return the sorted unique property values
      */
-    public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingRules rules);
+    public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingOrder order);
 
+    /**
+     * Returns an index of a specified property value within the ordered list of unique values sorted according to a
+     * specified sorting order.
+     *
+     * @param property the property
+     * @param rules    the sorting order
+     * @param value    the value for which the index is requested
+     *
+     * @return the index of the sorted value
+     */
+    public int getSortedValueIndex(IPropertyID property, SortingOrder rules, PropertyValue value);
+    
     /**
      * Returns an index of a specified property value within the ordered list of unique values sorted according to a
      * specified sorting rules.

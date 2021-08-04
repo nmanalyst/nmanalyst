@@ -129,5 +129,9 @@
                 <package>cz.visitlab.visualization.renderer.shape.selectors</package>
             </public-packages>
         </data>
+        <spellchecker-wordlist xmlns="http://www.netbeans.org/ns/spellchecker-wordlist/1">
+            <word>programmatically</word>
+            <word>renderers</word>
+        </spellchecker-wordlist>
     </configuration>
 </project>

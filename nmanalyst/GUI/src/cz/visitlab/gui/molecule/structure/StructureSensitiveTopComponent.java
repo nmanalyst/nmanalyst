@@ -8,7 +8,6 @@ import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
 import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.gui.AbstractTopComponent;
-import static cz.visitlab.gui.molecule.structure.StructurePropertiesTopComponent.DISPLAY_NAME;
 import java.util.List;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
@@ -33,6 +32,10 @@ public abstract class StructureSensitiveTopComponent<T extends AbstractControlle
      * component.
      */
     protected Structure structure;
+    /**
+     * The base for the auto generated name of this top component.
+     */
+    protected String nameBase = "";
 
 //==============================================================================
 // Constructors
@@ -54,6 +57,9 @@ public abstract class StructureSensitiveTopComponent<T extends AbstractControlle
      */
     public StructureSensitiveTopComponent(Class<? extends T> controllerClass, String name, String toolTipText, boolean registerListener) {
         super(controllerClass, name, toolTipText, registerListener);
+        nameBase = name;
+        
+        setWindowTitle(); // enforces the auto generated title
 
         StructureController.getDefault().addStructureListener(this);
         StructureController.getDefault().addStructureActivityListener(this);
@@ -83,9 +89,9 @@ public abstract class StructureSensitiveTopComponent<T extends AbstractControlle
             @Override
             public void run() {
                 if (structure == null) {
-                    setName(DISPLAY_NAME + "blab bal");
+                    setName(nameBase);
                 } else {
-                    setName(DISPLAY_NAME + " (" + structure.toString() + ")");
+                    setName(nameBase + " (" + structure.toString() + ")");
                 }
             }
         });

@@ -474,11 +474,25 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * @throws IllegalStateException if the container does not contain items that would posses the specified property
      */
     @Override
-    public List<PropertyValue> getSortedUniqueValues(@NonNull IPropertyID property, @NonNull SortingRules rules) {
+    public int getSortedValueIndex(IPropertyID property, SortingOrder order, PropertyValue value) {
+        return getSortedValueIndex(property, new SortingRules(property, order), value);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
+     *
+     * @throws IllegalStateException if the container does not contain items that would posses the specified property
+     */
+    @Override
+    public List<PropertyValue> getSortedUniqueValues(@NonNull IPropertyID property, @NonNull SortingOrder order) {
         if (!lookuptable.containsKey(property)) {
             throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that would posses the specified property (" + property + ").");
         }
 
+        SortingRules rules = new SortingRules(property, order);
         if (!sortedUniqueValues.containsKey(property) || !sortedUniqueValues.get(property).containsKey(rules)) {
             computeOrdering(property, rules);
         }
@@ -500,7 +514,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain any item that has the specified property value (" + value + ").");
         }
 
-        // computes the ordering if property was not computed or rules were not used
+        // computes the ordering if not yet computed
         if (!sortedUniqueValuesIndices.containsKey(property) || !sortedUniqueValuesIndices.get(property).containsKey(rules)) {
             computeOrdering(property, rules);
         }
@@ -728,7 +742,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         //updateAggregatedProperties(); // TODO consider recomputing only the changed property
         removeFromLookupTable(item);  // TODO consider recomputing only the changed property
         addToLookupTable(item);       // TODO consider recomputing only the changed property
-        cache.clear();                  // TODO consider removing only removed property
+        clearCache();
     }
 
 //==============================================================================
