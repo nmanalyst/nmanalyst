@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import lombok.NonNull;
 import cz.visitlab.visualization.data.source.IDataSource;
+import cz.visitlab.visualization.properties.PropertyID;
 import java.util.Collections;
 
 /**
@@ -366,7 +367,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * @return the preprocessed data
      */
     protected Set<IDataItem> preprocess(Set<IDataItem> data) {
-        if(!properties.isEmpty()){
+        if (!properties.isEmpty()) {
             return unfold(data, properties);
         }
         return data;
@@ -381,6 +382,57 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * @return the set of unfolded data items
      */
     protected Set<IDataItem> unfold(Set<IDataItem> data, Collection<IPropertyID> properties) {
+        // safe-check
+        if (properties.isEmpty()) {
+            return data;
+        }
+
+        Set<IDataItem> unfolded = new HashSet<>();
+        for (IDataItem item : data) {
+            // We process only the data items that pass the filters in the first place. 
+            // The item also has to posses all the required properties.
+            if (testFilters(item) && item.hasProperties(properties)) {
+                if (item instanceof ComposedDataItem) {
+                    // Only composed data items may require unfolding.
+                    ComposedDataItem original = ((ComposedDataItem) item);
+                    boolean itemWasUnfolded = false;
+                    for (IPropertyID property : properties) {
+                        // Checks if we really need to unfold the composed data item.
+                        if (original.isPropertyExposed(property) && !original.isPropertyExposedWithSameValue(property)) {
+                            itemWasUnfolded = true;
+                            ComposedValue composedValue = (ComposedValue) original.getPropertyValue(property);
+                            for (PropertyValue unfoldedValue : composedValue.values()) {
+                                for (IDataItem source : original.getSources(property, unfoldedValue)) {
+                                    ComposedDataItem composed = new ComposedDataItem();
+                                    composed.copy(source); // copy as we want the source to take the priority
+                                    composed.compose(item); // compose to fill in the remaining properties
+                                    unfolded.add(composed);
+                                }
+                            }
+                        }
+                    }
+                    if (!itemWasUnfolded) {
+                        // The composed data item does not have a requried properties exposed with multiple values.
+                        unfolded.add(item);
+                    }
+                } else {
+                    // We can use the non composed items directly.
+                    unfolded.add(item);
+                }
+            }
+        }
+        return unfolded;
+    }
+
+    /**
+     * Unfolds a specified data items along the specified properties.
+     *
+     * @param data       the input set of data items to unfold
+     * @param properties the set of properties
+     *
+     * @return the set of unfolded data items
+     */
+    protected Set<IDataItem> unfold_manual_deprecated(Set<IDataItem> data, Collection<IPropertyID> properties) {
         // safe-check
         if (properties.isEmpty()) {
             return data;
@@ -430,12 +482,13 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                         if (!items.containsKey(combination)) {
                             ComposedDataItem composed = new ComposedDataItem();
                             for (IPropertyID property : properties) {
+                                // set the property values to take priority
                                 composed.setPropertyValue(property, values.get(property).get(pointers.get(property)));
                             }
                             unfolded.add(composed);
                             items.put(combination, composed);
                         }
-                        items.get(combination).compose(item);
+                        items.get(combination).compose(item); // compose to fill in the remaining properties
                     }
 
                     // Updates variables for the next loop.

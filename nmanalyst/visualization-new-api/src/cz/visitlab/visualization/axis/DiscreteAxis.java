@@ -7,6 +7,7 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
+import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.axis.AxisTick;
 import java.awt.Graphics2D;
@@ -69,21 +70,22 @@ public class DiscreteAxis extends Axis {
             rules.put(property, SortingOrder.ASCENDING);
         }
 
+        // TODO this is just a HOTFIX
+        //if (value instanceof ComposedValue) {
+        //    value = ((ComposedValue) value).values().iterator().next();
+        //}
         int index = container.getSortedValueIndex(property, rules, value);
 
         switch (type) {
-            case HORIZONTAL:
-            {
+            case HORIZONTAL: {
                 double step = area.getWidth() / (getUnsortedValues().size());
                 return area.getMinX() + step * index + step / 2.f;
             }
-            case VERTICAL:
-            {
+            case VERTICAL: {
                 double step = area.getHeight() / (getUnsortedValues().size());
                 return area.getMinY() + step * index + step / 2.f;
             }
-            case CIRCULAR:
-            {
+            case CIRCULAR: {
                 double step = Math.PI * 2 / (getUnsortedValues().size());
                 return step * index + step / 2.f;
             }
@@ -104,7 +106,14 @@ public class DiscreteAxis extends Axis {
         List<AxisTick> ticks = new ArrayList<>();
 
         for (PropertyValue value : getSortedValues()) {
+            //if (value instanceof ComposedValue) {
+            //    for(PropertyValue unfolded : ((ComposedValue) value).values()){
+            //        ticks.add(new AxisTick(unfolded, valueToJava2D(unfolded, area, type, sortBy)));
+            //   }
+            //}else{
             ticks.add(new AxisTick(value, valueToJava2D(value, area, type, sortBy)));
+            //}
+
         }
         return ticks;
     }

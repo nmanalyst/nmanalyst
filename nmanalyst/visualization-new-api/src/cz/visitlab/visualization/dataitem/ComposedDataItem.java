@@ -54,8 +54,8 @@ public class ComposedDataItem extends DefaultDataItem {
     }
 
     /**
-     * Copies the properties from a specified data item. Note that the special properties are ignored and that all the
-     * properties have to be not yet defined (unless it is coming from a composite since these will be replaced).
+     * Copies the properties from a specified data item. Note that the special properties are ignored. Moreover the
+     * properties must be undefined (unless they are coming from the composite since these will be replaced).
      *
      * @param item the data item whose properties will be copied
      *
@@ -73,7 +73,7 @@ public class ComposedDataItem extends DefaultDataItem {
     }
 
     /**
-     * Tests if a property is composed from another data item. A property is considered to be exposed if there is some
+     * Tests if a property is exposed from another data item. A property is considered to be exposed if there is some
      * defined source for this property but at the same time the property was not explicitly set in this item.
      *
      * @param property the property to test
@@ -164,7 +164,7 @@ public class ComposedDataItem extends DefaultDataItem {
                 //sources.addAll(getSources(property, combination.get(property)));
             }
         }
-        // The conbination with less then two exposed properties are always valid.
+        // The combination with just one property is always valid.
         if (exposed.size() < 2) {
             return true;
         }

@@ -28,8 +28,9 @@ import org.jfree.ui.TextAnchor;
  * The axis renderer is a type of {@link IRenderer} that can render an axis for a particular property.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
+ * @param <T> the type of data view that can be rendered with this renderer
  */
-public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
+public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends AbstractDataRenderer<T> {
 
 //==============================================================================
 // Variables
@@ -70,7 +71,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
      * @param property the property that will be depicted on the axis
      * @param type     the axis type (i.e., its orientation)
      */
-    public AxisRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull IPropertyID property, @NonNull AxisType type) {
+    public AxisRenderer(@NonNull T view, @NonNull IPropertyID property, @NonNull AxisType type) {
         super(view, "Axis " + type.getName());
         axisType = type;
         this.property.set(property);
@@ -102,6 +103,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
 
         // we do not use labels with axis renderer
         removeVariable(labelBy);
+        removeVariable(colorBy);
     }
 
 //==============================================================================
@@ -115,7 +117,7 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         g2d.setColor(Color.white);
         g2d.fill(area);
         if (!view.isEmpty()) {
-            Axis axis = view.getAxis(property.get(), false);
+            Axis axis = view.getAxis(property.get(), discrete.get());
             // Draws the axis line.
             drawBaseLine(g2d, area);
             // Draws the axis ticks.
@@ -197,73 +199,83 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
         g2d.setColor(color.get().toColor());
 
         state.ticks.put(axisType, axis.computeTicks(g2d, area, axisType, /*settings.getSortByProperty()*/ property.get()));
-        state.ticks.get(axisType).forEach(tick -> {
+        state.ticks.get(axisType).forEach(tick -> drawTick(tick, g2d, axis, area, state));
+    }
 
-            if (!useCustomColor.get()) {
-                g2d.setColor(axis.getColor(tick.value).toColor());
-            }
+    /**
+     * Renders a specified axis tick.
+     *
+     * @param tick  the axis tick to render
+     * @param g2d   the graphics device used to paint on the canvas
+     * @param axis  the axis along witch the tick will be rendered
+     * @param area  the available area for the painting
+     * @param state the render state where the computed axis ticks will be stored
+     */
+    protected void drawTick(@NonNull AxisTick tick, @NonNull Graphics2D g2d, @NonNull Axis axis, @NonNull RenderArea area, @NonNull RenderState state) {
+        if (!useCustomColor.get()) {
+            g2d.setColor(axis.getColor(tick.value).toColor());
+        }
 
-            // Draws the tick lines.
-            int baseX = 0, baseY = 0, endX = 0, endY = 0;
-            switch (axisType) {
-                case HORIZONTAL:
-                    baseX = endX = tick.getLocationInt();
-                    baseY = area.getMinYInt() + baseline.get();
-                    endY = baseY + tickLineLength.get();
-                    break;
-                case VERTICAL:
-                    baseY = endY = tick.getLocationInt();
-                    baseX = area.getMaxXInt() - baseline.get();
-                    endX = baseX - tickLineLength.get();
-                    break;
-                case CIRCULAR:
-                    double angle = tick.getLocation();
-                    double radius = baseline.get();
-                    baseX = (int) (area.getCenterX() + radius * Math.cos(angle));
-                    baseY = (int) (area.getCenterY() + radius * Math.sin(angle));
-                    endX = (int) (area.getCenterX() + (radius + tickLineLength.get()) * Math.cos(angle));
-                    endY = (int) (area.getCenterY() + (radius + tickLineLength.get()) * Math.sin(angle));
-                    break;
-                default:
-                    throw new UnsupportedOperationException("The provided axis type is not supported yet.");
-            }
-            g2d.drawLine(baseX, baseY, endX, endY);
+        // Draws the tick lines.
+        int baseX = 0, baseY = 0, endX = 0, endY = 0;
+        switch (axisType) {
+            case HORIZONTAL:
+                baseX = endX = tick.getLocationInt();
+                baseY = area.getMinYInt() + baseline.get();
+                endY = baseY + tickLineLength.get();
+                break;
+            case VERTICAL:
+                baseY = endY = tick.getLocationInt();
+                baseX = area.getMaxXInt() - baseline.get();
+                endX = baseX - tickLineLength.get();
+                break;
+            case CIRCULAR:
+                double angle = tick.getLocation();
+                double radius = baseline.get();
+                baseX = (int) (area.getCenterX() + radius * Math.cos(angle));
+                baseY = (int) (area.getCenterY() + radius * Math.sin(angle));
+                endX = (int) (area.getCenterX() + (radius + tickLineLength.get()) * Math.cos(angle));
+                endY = (int) (area.getCenterY() + (radius + tickLineLength.get()) * Math.sin(angle));
+                break;
+            default:
+                throw new UnsupportedOperationException("The provided axis type is not supported yet.");
+        }
+        g2d.drawLine(baseX, baseY, endX, endY);
 
-            // Draws the tick labels.
-            int labelX = 0, labelY = 0;
-            TextAnchor anchor = TextAnchor.CENTER;
-            switch (axisType) {
-                case HORIZONTAL:
-                    labelX = tick.getLocationInt();
-                    labelY = endY;
-                    anchor = TextAnchor.TOP_CENTER;
-                    break;
-                case VERTICAL:
-                    labelX = endX;
-                    labelY = tick.getLocationInt();
+        // Draws the tick labels.
+        int labelX = 0, labelY = 0;
+        TextAnchor anchor = TextAnchor.CENTER;
+        switch (axisType) {
+            case HORIZONTAL:
+                labelX = tick.getLocationInt();
+                labelY = endY;
+                anchor = TextAnchor.TOP_CENTER;
+                break;
+            case VERTICAL:
+                labelX = endX;
+                labelY = tick.getLocationInt();
+                anchor = TextAnchor.CENTER_RIGHT;
+                break;
+            case CIRCULAR:
+                double angle = tick.getLocation();
+                double radius = baseline.get() + tickLineLength.get() + 5;
+                labelX = (int) (area.getCenterX() + radius * Math.cos(angle));
+                labelY = (int) (area.getCenterY() + radius * Math.sin(angle));
+
+                if (angle < Math.PI / 2) {
+                    anchor = TextAnchor.CENTER_LEFT;
+                } else if (angle < Math.PI) {
                     anchor = TextAnchor.CENTER_RIGHT;
-                    break;
-                case CIRCULAR:
-                    double angle = tick.getLocation();
-                    double radius = baseline.get() + tickLineLength.get() + 5;
-                    labelX = (int) (area.getCenterX() + radius * Math.cos(angle));
-                    labelY = (int) (area.getCenterY() + radius * Math.sin(angle));
-
-                    if (angle < Math.PI / 2) {
-                        anchor = TextAnchor.CENTER_LEFT;
-                    } else if (angle < Math.PI) {
-                        anchor = TextAnchor.CENTER_RIGHT;
-                    } else if (angle < Math.PI * 3 / 2) {
-                        anchor = TextAnchor.CENTER_RIGHT;
-                    } else {
-                        anchor = TextAnchor.CENTER_LEFT;
-                    }
-                    break;
-                default:
-                    throw new UnsupportedOperationException("The provided axis type is not supported yet.");
-            }
-            TextUtilities.drawAlignedString(tick.getLabel(), g2d, labelX, labelY, anchor);
-        });
+                } else if (angle < Math.PI * 3 / 2) {
+                    anchor = TextAnchor.CENTER_RIGHT;
+                } else {
+                    anchor = TextAnchor.CENTER_LEFT;
+                }
+                break;
+            default:
+                throw new UnsupportedOperationException("The provided axis type is not supported yet.");
+        }
+        TextUtilities.drawAlignedString(tick.getLabel(), g2d, labelX, labelY, anchor);
     }
 
     /**
@@ -316,7 +328,6 @@ public class AxisRenderer extends AbstractDataRenderer<IDataView<? extends IData
 
         //double max = view.getMax(property.get());
         //double min = view.getMin(property.get());
-
         switch (axisType) {
             case HORIZONTAL:
                 break;

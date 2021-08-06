@@ -78,8 +78,6 @@ public class XYRenderer extends AbstractDataRenderer<DefaultDataView<? extends I
     public XYRenderer(@NonNull DefaultDataView<? extends IDataItem> view, @NonNull String name) {
         super(view, name);
 
-        //view.getEditableDomainProperty().link(domain);
-        // view.getEditableRangeProperty().link(range);
         exposeVariable(domain);
         exposeVariable(range);
         exposeVariable(series);
@@ -97,12 +95,10 @@ public class XYRenderer extends AbstractDataRenderer<DefaultDataView<? extends I
             paintItems(g2d, area, view.getSorted(domain.get(), SortingOrder.ASCENDING), state, cursor);
         } else {
             List<PropertyValue> seriesKeys = view.getSortedUniqueValues(series.get(), SortingOrder.ASCENDING);
-            int seriesID = 0;
             for (PropertyValue seriesKey : seriesKeys) {
                 PropertyValuesFilter filter = new PropertyValuesFilter(series.get(), seriesKey, FilterOperation.REMOVE_COMPLEMENT);
                 List<? extends IDataItem> items = view.getSorted(domain.get(), SortingOrder.ASCENDING, filter);
                 paintItems(g2d, area, items, state, cursor);
-                seriesID++;
             }
         }
     }

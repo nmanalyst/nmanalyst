@@ -8,6 +8,7 @@ import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.DefaultDataView;
+import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
@@ -18,6 +19,8 @@ import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
+import cz.visitlab.visualization.gui.layout.IRenderHook;
+import cz.visitlab.visualization.renderer.IRenderer;
 import cz.visitlab.visualization.renderer.TitleRenderer;
 import java.util.HashMap;
 import java.util.Map;
@@ -39,11 +42,11 @@ public class ChartPanel extends CanvasPanel {
     /**
      * The range axes renderers by property.
      */
-    protected Map<IPropertyID, AxisRenderer> rangeRenderers = new HashMap<>();
+    protected Map<IPropertyID, AxisRenderer<? extends IDataView<? extends IDataItem>>> rangeRenderers = new HashMap<>();
     /**
      * The domain axes renderers by property.
      */
-    protected Map<IPropertyID, AxisRenderer> domainRenderers = new HashMap<>();
+    protected Map<IPropertyID, AxisRenderer<? extends IDataView<? extends IDataItem>>> domainRenderers = new HashMap<>();
     /**
      * The title renderer.
      */
@@ -130,6 +133,28 @@ public class ChartPanel extends CanvasPanel {
     }
 
 //==============================================================================
+// CanvasPanel
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Additionally the axis renderers are added to the respective maps for further use.
+     */
+    @Override
+    public void registerRenderer(IRenderer renderer, IRenderHook hook) {
+
+        super.registerRenderer(renderer, hook);
+        if (hook == RenderHook.DOMAIN_AXIS_AREA && renderer instanceof AxisRenderer) {
+            AxisRenderer<IDataView<IDataItem>> axisRenderer = (AxisRenderer<IDataView<IDataItem>>) renderer;
+            domainRenderers.put(axisRenderer.getAxisProperty(), axisRenderer);
+        }
+        if (hook == RenderHook.RANGE_AXIS_AREA && renderer instanceof AxisRenderer) {
+            AxisRenderer<IDataView<IDataItem>> axisRenderer = (AxisRenderer<IDataView<IDataItem>>) renderer;
+            rangeRenderers.put(axisRenderer.getAxisProperty(), axisRenderer);
+        }
+    }
+
+//==============================================================================
 // Methods
 //==============================================================================
     /**
@@ -206,23 +231,21 @@ public class ChartPanel extends CanvasPanel {
     protected void createDomainAxisRenderer(@NonNull IPropertyID domain) {
         // Domain axis
         if (!domainRenderers.containsKey(domain)) {
-            AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
+            AxisRenderer<IDataView<IDataItem>> domainAxisRender = new AxisRenderer<>(view, domain, AxisType.HORIZONTAL);
             registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
-            domainRenderers.put(domain, domainAxisRender);
         }
     }
 
     /**
-     * Creates a new range axis for specified property.
+     * Creates a new range axis for specified property. The axis renderer is created only if there no
      *
      * @param range the domain property
      */
     protected void createRangeAxisRenderer(@NonNull IPropertyID range) {
         // Range axis
         if (!rangeRenderers.containsKey(range)) {
-            AxisRenderer rangeAxisRender = new AxisRenderer(view, range, AxisType.VERTICAL);
+            AxisRenderer<IDataView<IDataItem>> rangeAxisRender = new AxisRenderer<>(view, range, AxisType.VERTICAL);
             registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
-            rangeRenderers.put(range, rangeAxisRender);
         }
     }
 
@@ -528,15 +551,17 @@ public class ChartPanel extends CanvasPanel {
 
             //horizontal axis
             for (IPropertyID property : domainRenderers.keySet()) {
-                Axis a = view.getAxis(property, false);
-                if (a instanceof ContinuousAxis) {
-                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
+                if (view.contains(property)) {
+                    Axis a = view.getAxis(property, false);
+                    if (a instanceof ContinuousAxis) {
+                        AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
 
-                    double dragStartValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionStartPoint.getX() - area.getMinX()) + range.getStart();
-                    double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionEndPoint.getX() - area.getMinX()) + range.getStart();
-                    double diff = dragEndValue - dragStartValue;
+                        double dragStartValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionStartPoint.getX() - area.getMinX()) + range.getStart();
+                        double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionEndPoint.getX() - area.getMinX()) + range.getStart();
+                        double diff = dragEndValue - dragStartValue;
 
-                    ((ContinuousAxis) view.getAxis(property, false)).setPanningAxisRange(range.getStart() - diff, range.getEnd() - diff);
+                        ((ContinuousAxis) view.getAxis(property, false)).setPanningAxisRange(range.getStart() - diff, range.getEnd() - diff);
+                    }
                 }
             }
         }
@@ -561,11 +586,13 @@ public class ChartPanel extends CanvasPanel {
 
             //horizontal axis
             for (IPropertyID property : domainRenderers.keySet()) {
-                Axis axis = view.getAxis(property, false);
-                if (axis instanceof ContinuousAxis) {
-                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
-                    if (range != null) {
-                        ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                if (view.contains(property)) {
+                    Axis axis = view.getAxis(property, false);
+                    if (axis instanceof ContinuousAxis) {
+                        AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
+                        if (range != null) {
+                            ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                        }
                     }
                 }
             }
