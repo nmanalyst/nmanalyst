@@ -7122,22 +7122,43 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     public void checkModeSelsForCombinationByStruct(Structure struct) {
         if (getActiveCombinationByStruct(struct) != null) {
-            // Select modes
-            for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                if (!nmFromComb.isSelected()) {
-                    nmFromComb.setSelected(true, true);
-                }
-            }
             // Deselect modes
             if (getActiveNmaListSelMapByStruct(struct) != null
                     && !getActiveNmaListSelMapByStruct(struct).isEmpty()
                     && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
                 List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSelMapByStruct(struct)));
-                for (NMA nmFromComb : list) {
-                    if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
+                /*if (getLatestActiveModeExplorationByStruct(struct) != null) {
+                NMADataset nmaDataset = tunnelPrecomputedDatasets
+                .get(getTunnelChartResult(getLatestActiveModeExplorationByStruct(struct)));
+                nmaDataset.getDataItems().parallelStream().forEachOrdered((d) -> {
+                    d.setSelected(false, false);
+                });
+            } else {
+                getActiveNmaListSelMapByStruct(struct).parallelStream().forEachOrdered((d) -> {
+                    d.setSelected(false, false);
+                });
+            }*/
+                getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
+                    d.setSelected(false, true);
+                });
+                //list.forEach(nmFromComb -> {
+                //if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
+                //nmFromComb.setSelected(true, true);
+                //} else if (getActiveCombinationByStruct(struct).getNmalist().size() < getActiveNmaListSelMapByStruct(struct).size()) {
+                //    nmFromComb.setSelected(false, true);
+                //}                       
+                //});
+                // Select modes
+                for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
+                    if (!nmFromComb.isSelected()) {
                         nmFromComb.setSelected(true, true);
-                    } else if (getActiveCombinationByStruct(struct).getNmalist().size() <= getActiveNmaListSelMapByStruct(struct).size()) {
-                        nmFromComb.setSelected(false, true);
+                    }
+                }
+            } else {
+                // Select modes
+                for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
+                    if (!nmFromComb.isSelected()) {
+                        nmFromComb.setSelected(true, true);
                     }
                 }
             }
@@ -7836,7 +7857,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public GenericProperty getActiveChart() {
-        return this.activeChart;
+        if (this.activeChart != null) {
+            return this.activeChart;
+        } else {
+            return (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.BOTTLENECK);
+        }
     }
 
     public GenericProperty getActiveCombinedChart() {

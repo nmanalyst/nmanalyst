@@ -1077,6 +1077,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             nmaController.replaceModeListInActiveCombination(struct, tempListNMA);
                         } else if (tempListNMA.isEmpty() && nmaController.getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
                             nmaController.addModeInActiveCombination(struct, stockList);
+                        } else {
+                            nmaController.removeModeInActiveModeStructMap(struct);
+                            nmaController.addModeInActiveCombination(struct, stockList);
                         }
                     } else if ((evt.getModifiers() & ActionEvent.SHIFT_MASK) == ActionEvent.SHIFT_MASK) {
                         System.out.println("TEST");
@@ -1133,21 +1136,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
             if (nmaListSel.getSelectedValuesList().size() > 1) {
                 nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), nmaListSel.getSelectedValuesList());
+                nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
+                for (NMA nm : nmaListSel.getSelectedValuesList()) {
+                    nmaListSelModel.removeElement(nm);
+                }
             } else {
-                List<NMA> tempList = new ArrayList<>();
                 NMA value = nmaListSelModel.getElementAt(nmaListSel.getSelectedIndex());
-                tempList.add(value);
                 Integer tempInt = stockList.indexOf(value);
                 nmaListSelModel.remove(tempInt);
                 // TODO added removal of single mode before removing it in combination, and in active selected indices map
                 nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
                 nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
-                List<NMA> tempStockList = new ArrayList<>();
-                for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
-                    tempStockList.add((NMA) o);
-                }
-                nmaController.addModeInActiveCombination(nmaController.getSelectedStructure(), tempStockList);
             }
+            List<NMA> tempStockList = new ArrayList<>();
+            for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
+                tempStockList.add((NMA) o);
+            }
+            nmaController.addModeInActiveCombination(nmaController.getSelectedStructure(), tempStockList);
         }
         List<NMA> stockList = new ArrayList<>();
         for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
@@ -1657,8 +1662,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             correlationsSpinnerNeg.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             vectorfieldRadioButton.setEnabled(
                     Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-                    && (Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
+                    && (/*Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    || */Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
                     && !nmaListSelModel.isEmpty());
             if (!vectorfieldRadioButton.isEnabled() && vectorfieldRadioButton.isSelected()) {
                 vectorfieldRadioButton.setSelected(false);
@@ -1977,7 +1982,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaListSelModel.addElement(mode);
             }
         }
-        sortNmaListSelContent();
+        if (nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null) {
+            sortNmaListSelContent();
+        }
     }
 
     public void checkNmaListSelContentforSingleMode(Structure struct) {
@@ -1988,11 +1995,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (!nmaListSelModel.contains(activeMode)) {
             nmaListSelModel.addElement(activeMode);
         }
-        sortNmaListSelContent();
+        if (nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null) {
+            sortNmaListSelContent();
+        }
     }
 
     public void sortNmaListSelContent() {
-        Set<Integer> listSel = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
+        //Set<Integer> listSel = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());       
         List<NMA> tempNMAList = Arrays.asList(((DefaultListModel<NMA>) nmaListSelModel).toArray())
                 .stream()
                 .filter(NMA.class::isInstance)
@@ -2000,7 +2009,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .collect(Collectors.toList());
         // get selected mode(s)
         List<NMA> tempNMASelList = new ArrayList<>();
-        for (Integer i : listSel) {
+        for (Integer i : nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure())) {
             tempNMASelList.add(nmaListSelModel.getElementAt(i));
         }
         tempNMAList.sort(Comparator.comparing(NMA::getInternalId));

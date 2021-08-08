@@ -96,7 +96,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         setName(Bundle.CTL_SingleNMATopComponent());
         setToolTipText(Bundle.HINT_SingleNMATopComponent());
 
-        init();
+        init();       
         refreshGUI();
     }
 
@@ -111,6 +111,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
+        
+        refreshComboBoxes(false);
     }
 
     public int getModeSliderValue() {
