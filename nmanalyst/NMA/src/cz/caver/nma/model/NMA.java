@@ -435,24 +435,15 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
                         d.setSelected(true, true);
                     });
-                    /*if (nmaController.getActiveCombinationByStruct(struct) != null
-                            && !nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
-                        nmaController.addModeInActiveCombination(this.getStructure(), tempList);
-                        if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
-                                && nmaController.getActiveNmaListSelMapByStruct(this.getStructure()) != null) {
-                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
-                        }      
-                    } else {
-                        // TODO The mode is single selected from SNMV
-                        if (nmaController.getNmaListSelIndexMapByStruct() != null
-                                && nmaController.getActiveNmaListSelMapByStruct(this.getStructure()) != null) {
-                            nmaController.getNmaListSelIndexMapByStruct().put(struct,
-                                    new HashSet<>(Arrays.asList(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this))));
-                        }
-                        nmaController.setActiveModeByStruct(struct, this);*/
                     if (nmaController.getActiveCombinationByStruct(struct) != null) {
                         if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
                             nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
+                        }
+                        if (nmaController.getActiveModeByStruct(struct) != null) {
+                            List<NMA> tempSingleList = new ArrayList<>();
+                            tempSingleList.add(nmaController.getActiveModeByStruct(struct));
+                            nmaController.addModeInActiveCombination(struct, tempSingleList);
+                            nmaController.removeModeInActiveModeStructMap(struct);
                         }
                         nmaController.addModeInActiveCombination(struct, tempList);
                     } else if (nmaController.getActiveNmaListSelMapByStruct(struct) != null && !nmaController.getActiveNmaListSelMapByStruct(struct).isEmpty()) {
