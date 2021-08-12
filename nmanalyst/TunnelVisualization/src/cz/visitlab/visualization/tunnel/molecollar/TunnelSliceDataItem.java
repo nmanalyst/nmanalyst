@@ -276,4 +276,13 @@ public class TunnelSliceDataItem extends ComposedDataItem {
     public void setDirUp(Vector3f dirUp) {
         this.dirUp = dirUp;
     }
+
+    /**
+     * Returns a set of lining residues around the slice.
+     *
+     * @return the lining residues
+     */
+    public Set<ResidueDataItem> getResidues() {
+        return residues;
+    }
 }

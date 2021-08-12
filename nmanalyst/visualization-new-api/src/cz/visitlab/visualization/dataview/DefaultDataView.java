@@ -30,7 +30,6 @@ import java.util.Map;
 import java.util.Set;
 import lombok.NonNull;
 import cz.visitlab.visualization.data.source.IDataSource;
-import cz.visitlab.visualization.properties.PropertyID;
 import java.util.Collections;
 
 /**
