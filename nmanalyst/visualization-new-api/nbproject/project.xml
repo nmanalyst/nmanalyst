@@ -130,6 +130,7 @@
             </public-packages>
         </data>
         <spellchecker-wordlist xmlns="http://www.netbeans.org/ns/spellchecker-wordlist/1">
+            <word>preprocess</word>
             <word>programmatically</word>
             <word>renderers</word>
         </spellchecker-wordlist>
