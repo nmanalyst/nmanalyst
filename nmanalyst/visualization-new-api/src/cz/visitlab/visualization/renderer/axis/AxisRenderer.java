@@ -27,8 +27,9 @@ import org.jfree.ui.TextAnchor;
 /**
  * The axis renderer is a type of {@link IRenderer} that can render an axis for a particular property.
  *
- * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @param <T> the type of data view that can be rendered with this renderer
+ *
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends AbstractDataRenderer<T> {
 
@@ -38,11 +39,15 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
     /**
      * The property defining an axis rendered by this renderer.
      */
-    protected EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getAvailableProperties);
+    protected final EditableProperty property = new EditableProperty(SpecialPropertyID.ID, "Axis Property", this::getAvailableProperties);
     /**
-     * The flag determining if the axis should be always be considered as {@link CategoricalAxis}.
+     * The flag determining whether the axis should be always be considered as {@link CategoricalAxis}.
      */
-    protected EditableBoolean discrete = new EditableBoolean(false, "Discrete");
+    protected final EditableBoolean discrete = new EditableBoolean(false, "Discrete");
+    /**
+     * The flag determining whether the base line will be rendered or not.
+     */
+    protected final EditableBoolean showBaseLine = new EditableBoolean(true, "Draw Base Line");
     /**
      * The offset of the base line.
      */
@@ -119,7 +124,9 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
         if (!view.isEmpty()) {
             Axis axis = view.getAxis(property.get(), discrete.get());
             // Draws the axis line.
-            drawBaseLine(g2d, area);
+            if (showBaseLine.get()) {
+                drawBaseLine(g2d, area);
+            }
             // Draws the axis ticks.
             drawTicks(g2d, axis, area, state);
             // Draws the axis label.
@@ -213,10 +220,10 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
      */
     protected void drawTick(@NonNull AxisTick tick, @NonNull Graphics2D g2d, @NonNull Axis axis, @NonNull RenderArea area, @NonNull RenderState state) {
         if (!useCustomColor.get()) {
-            g2d.setColor(axis.getColor(tick.value).toColor());
+            g2d.setColor(axis.getColor(tick.getValue()).toColor());
         }
 
-        // Draws the tick lines.
+        // Draws the tick line.
         int baseX = 0, baseY = 0, endX = 0, endY = 0;
         switch (axisType) {
             case HORIZONTAL:
@@ -242,7 +249,7 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
         }
         g2d.drawLine(baseX, baseY, endX, endY);
 
-        // Draws the tick labels.
+        // Draws the tick label.
         int labelX = 0, labelY = 0;
         TextAnchor anchor = TextAnchor.CENTER;
         switch (axisType) {
@@ -385,4 +392,14 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
     public void setAxisProperty(@NonNull IPropertyID property) {
         this.property.set(property);
     }
+
+    /**
+     * Sets a new value for the flag determining whether the base line will be rendered.
+     *
+     * @param value the new value to set
+     */
+    public void setDrawBaseLine(boolean value) {
+        this.showBaseLine.set(value);
+    }
+
 }

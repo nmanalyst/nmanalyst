@@ -1,3 +1,5 @@
+package cz.visitlab.visualization.deprecated;
+
 //package cz.visitlab.visualization.chart;
 //
 //import cz.visitlab.core.util.CodeUtils;
