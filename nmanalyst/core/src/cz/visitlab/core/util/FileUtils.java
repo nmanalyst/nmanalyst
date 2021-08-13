@@ -31,6 +31,7 @@ public class FileUtils {
 
         ArrayList<File> files = new ArrayList<File>();
         for (File file : dir.listFiles()) {
+
             if (FileUtils.getFileExtension(file).equals("pdb")) {
                 files.add(file);
             }
