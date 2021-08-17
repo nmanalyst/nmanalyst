@@ -3,14 +3,10 @@ package cz.visitlab.visualization.chart;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.IDataView;
-import cz.visitlab.visualization.editable.variables.EditableProperty;
-import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.awt.Graphics2D;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
 import cz.visitlab.visualization.gui.Cursor;
-import cz.visitlab.visualization.properties.SpecialPropertyID;
-import cz.visitlab.visualization.renderer.AbstractDataRenderer;
 import java.util.List;
 import lombok.NonNull;
 
@@ -20,23 +16,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends IDataItem>> {
-
-//==============================================================================
-// Variables
-//==============================================================================
-    /**
-     * The property determining the domain axis.
-     */
-    protected EditableProperty domain = new EditableProperty(SpecialPropertyID.ID, "Domain", this::getAvailableProperties);
-    /**
-     * The base name for the renderer.
-     */
-    protected String baseName;
-    /**
-     * The property that will be used when generating the name of this renderer.
-     */
-    protected EditableProperty propertyDefiningName = domain;
+public abstract class XRenderer extends XRendererBase<IDataView<? extends IDataItem>> {
 
 //==============================================================================
 // Constructors
@@ -48,7 +28,6 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      */
     public XRenderer(@NonNull IDataView<? extends IDataItem> view) {
         this(view, "XRenderer");
-        baseName = "XRenderer";
     }
 
     /**
@@ -59,8 +38,6 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      */
     public XRenderer(@NonNull IDataView<? extends IDataItem> view, @NonNull String name) {
         super(view, name);
-        baseName = name;
-        exposeVariable(domain);
     }
 
 //==============================================================================
@@ -95,34 +72,5 @@ public abstract class XRenderer extends AbstractDataRenderer<IDataView<? extends
      */
     protected abstract void paintItem(@NonNull IDataItem item, @NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor, IDataItem previous, IDataItem next);
 
-//==============================================================================
-// IEditableVariableEventListener
-//==============================================================================
-    /**
-     * {@inheritDoc}
-     * <p>
-     * When invoked the name of the renderer will be to changed to reflect the domain and range property changes.
-     */
-    @Override
-    public void onVariableValueChanged(IEditableVariable<?> variable) {
-        super.onVariableValueChanged(variable);
-        if (variable == propertyDefiningName) {
-            setName(String.format(baseName + "(%s)", propertyDefiningName.get()));
-        }
-    }
 
-//==============================================================================
-// Getters & Setters
-//==============================================================================
-    /**
-     * Returns the editable property defining the domain axis.
-     * <p>
-     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
-     * allows linking this variable with other variables from different renderers.
-     *
-     * @return the editable domain property
-     */
-    public EditableProperty getEditableDomainProperty() {
-        return domain;
-    }
 }
