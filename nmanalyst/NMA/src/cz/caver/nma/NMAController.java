@@ -7378,7 +7378,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         ModeExploration modeExpl;
         if (ntc != null) {
-            ntc.setGUIEnabled(true, true);
+            ntc.setGUIEnabled(true, false);
             modeExpl = testModeExploration(isCombine);
         } else if (isCombine) {
             modeExpl = getLatestActiveModeExplorationCombineByStruct(struct);
@@ -7392,7 +7392,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         ModeTrajectory modeTraj;
         if (ntc != null) {
-            ntc.setGUIEnabled(true, true);
+            ntc.setGUIEnabled(true, false);
             modeTraj = ntc.testModeTrajectory();
         } else {
             modeTraj = getLatestActiveModeTrajectoryByStruct(struct);

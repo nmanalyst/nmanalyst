@@ -96,7 +96,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         setName(Bundle.CTL_SingleNMATopComponent());
         setToolTipText(Bundle.HINT_SingleNMATopComponent());
 
-        init();       
+        init();
         refreshGUI();
     }
 
@@ -111,7 +111,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
-        
+
         refreshComboBoxes(false);
     }
 
@@ -628,7 +628,16 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     tunnelBoxItems.add(tunnelComboBoxModel.getElementAt(i));
                 }
                 if (tunnelBoxItems.contains(nmaController.getSelTunnelChartMapByStruct().get(structure))) {
-                    tunnelComboBoxModel.setSelectedItem(nmaController.getSelTunnelChartMapByStruct().get(structure));
+                    Tunnel t = nmaController.getSelTunnelChartMapByStruct().get(structure);
+                    tunnelComboBoxModel.setSelectedItem(t);
+                    nmaController.setActiveTunnel(t);
+                }
+            } else {
+                Tunnel firstTunnel = tunnelComboBoxModel.getElementAt(0);
+                if (firstTunnel != null) {
+                    tunnelComboBoxModel.setSelectedItem(firstTunnel);
+                    nmaController.setActiveTunnel(firstTunnel);
+                    tunnelController.fireActiveTunnelSetsChanged();
                 }
             }
         }

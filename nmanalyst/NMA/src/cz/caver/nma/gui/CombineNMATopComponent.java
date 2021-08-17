@@ -6,6 +6,7 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
+import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
@@ -68,6 +69,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private final NMAController nmaController;
     private final StructureController structureController;
     private final WorkspaceController workspaceController;
+    protected final TunnelController tunnelController;
     /**
      * The default model for Combined Chart combo box.
      */
@@ -79,6 +81,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         nmaController = Lookup.getDefault().lookup(NMAController.class);
         structureController = Lookup.getDefault().lookup(StructureController.class);
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
+        tunnelController = Lookup.getDefault().lookup(TunnelController.class);
 
         setName(Bundle.CTL_CombineNMATopComponent());
         setToolTipText(Bundle.HINT_CombineNMATopComponent());
@@ -93,6 +96,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         structureController.addStructureActivityListener(this);
         structureController.addStructureModificationListener(this);
 //        nmaController.addNMAEventListener(this);
+        tunnelController.addTunnelEventListener(this);
         nmaController.registerListener(this);
         workspaceController.addWorkspaceStateListener(this);
     }

@@ -408,7 +408,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             tunnelsHaveBeenComputed = true;
         }
         // When 1st loop, remove the 0 initialStruct structure 
-        if (ap.getSnapshotCount() == trajRange + 2) {
+        if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
             ap.removeSnapshot(0);
         }
         // Add the snapshots for trajectory oscillation
