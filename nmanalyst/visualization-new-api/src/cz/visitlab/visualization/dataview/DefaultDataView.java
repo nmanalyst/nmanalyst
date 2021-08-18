@@ -57,10 +57,6 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      */
     protected final Set<T> selected = new HashSet<>();
     /**
-     * The required class for data items stored in this view.
-     */
-    protected final Class<T> clazz;
-    /**
      * The collection of properties used to unfold the data.
      */
     protected Collection<IPropertyID> properties = Collections.EMPTY_SET;
@@ -72,10 +68,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * Constructs a new {@link DefaultDataView} for a specified data source.
      *
      * @param source the data source from which this data view will be generated
-     * @param clazz  the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Class<T> clazz) {
-        this(source, new ArrayList<>(), clazz, true);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source) {
+        this(source, new ArrayList<>(), true);
     }
 
     /**
@@ -83,10 +78,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source the data source from which this data view will be generated
      * @param filter the filter to use
-     * @param clazz  the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Filter filter, @NonNull Class<T> clazz) {
-        this(source, Arrays.asList(filter), clazz, false);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Filter filter) {
+        this(source, Arrays.asList(filter), false);
     }
 
     /**
@@ -94,10 +88,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source  the data source from which this data view will be generated
      * @param filters the collection of filters
-     * @param clazz   the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz) {
-        this(source, filters, clazz, false);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters) {
+        this(source, filters, false);
     }
 
     /**
@@ -106,14 +99,12 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source  the data source from which this data view will be generated
      * @param filters the collection of filters
-     * @param clazz   the required class of data items
      * @param update  if {@code true} the data view will be updated from the source
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz, boolean update) {
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, boolean update) {
         this.source = source;
         this.source.registerListener(this);
         this.filters.addAll(filters);
-        this.clazz = clazz;
         if (update) {
             updateFromSource();
         }
@@ -336,16 +327,14 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 //            }
 //        }
         for (IDataItem item : items) {
-            if (clazz.isInstance(item)) { // ensure the data type
-                boolean visible = testFilters(item);
-                if (!current.contains(item) && visible) {
-                    toAdd.add((T) item);
-                }
-                if (current.contains(item) && !visible) {
-                    toRemove.add((T) item);
-                }
-                current.remove(item);
+            boolean visible = testFilters(item);
+            if (!current.contains(item) && visible) {
+                toAdd.add((T) item);
             }
+            if (current.contains(item) && !visible) {
+                toRemove.add((T) item);
+            }
+            current.remove(item);
         }
         // Marks leftovers for removal.
         toRemove.addAll(current);
@@ -514,16 +503,31 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
     }
 
     /**
-     * Extracts a data items of a particular class from a given set. If any of the data items is instance of
+     * Extracts a data items of a particular class from a given set.If any of the data items is instance of
      * {@link ComposedDataItem} also the source data items are considered during the extraction.
      *
+     * @param data  the input set of data items from which the specified data items will be extracted
+     * @param clazz the required clazz of data items to extract
+     *
+     * @return the set of extracted data items
+     */
+    @SuppressWarnings("unchecked")
+    public Set<IDataItem> extract(Set<? extends IDataItem> data, Class<? extends IDataItem> clazz) {
+        Set<IDataItem> processed = new HashSet<>();
+        return extractImpl(data, clazz, processed);
+    }
+
+    /**
+     * The recursive implementation for {@link #extract} method.
+     *
      * @param data      the input set of data items from which the specified data items will be extracted
+     * @param clazz     the required clazz of data items to extract
      * @param processed the set of already processed data items to break up the possible cycles
      *
      * @return the set of extracted data items
      */
     @SuppressWarnings("unchecked")
-    public Set<IDataItem> extract(Set<? extends IDataItem> data, Set<IDataItem> processed) {
+    private Set<IDataItem> extractImpl(Set<? extends IDataItem> data, Class<? extends IDataItem> clazz, Set<IDataItem> processed) {
         Set<IDataItem> extracted = new HashSet<>();
 
         for (IDataItem item : data) {
@@ -535,7 +539,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                         extracted.add((T) item);
                     }
                     if (item instanceof ComposedDataItem) {
-                        extracted.addAll(extract(((ComposedDataItem) item).getSources(), processed));
+                        extracted.addAll(extractImpl(((ComposedDataItem) item).getSources(), clazz, processed));
                     }
                 }
             }

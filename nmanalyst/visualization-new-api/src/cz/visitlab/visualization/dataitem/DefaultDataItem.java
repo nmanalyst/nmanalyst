@@ -3,10 +3,12 @@ package cz.visitlab.visualization.dataitem;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.util.CodeUtils;
+import cz.visitlab.visualization.properties.AxisScale;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.PropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
+import cz.visitlab.visualization.properties.values.AngularValue;
 import cz.visitlab.visualization.properties.values.BindablePropertyValue;
 import cz.visitlab.visualization.properties.values.CategoricalValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -21,7 +23,7 @@ import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
- * The default implementation of {@link IDataItem} that can be used as a base class for all data items.
+ * The default implementation of {@link IDataItem} that can be used as a base class for all data items. O
  *
  * Additionally any class implementing {@link IDataItemEventListener} can register for receiving notification about the
  * data item changes.
@@ -80,7 +82,11 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      * @param value    the new value to be set
      */
     public void setPropertyValue(@NonNull IPropertyID property, double value) {
-        setPropertyValue(property, new ScalarValue(value));
+        if (PropertyController.getDefault().getProperty(property).getAxisScale() == AxisScale.ANGULAR) {
+            setPropertyValue(property, new AngularValue(value));
+        } else {
+            setPropertyValue(property, new ScalarValue(value));
+        }
     }
 
     /**
@@ -174,14 +180,14 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
         getProperties().forEach((property) -> {
 
             int VALUE_LIMIT = 50;
-            String propertyValue = getPropertyValue(property).stringValue();
+            String propertyValue = getPropertyValue(property).toString();
 
             string.append("<i>").append(PropertyController.getDefault().getProperty(property).getName()).append(": ");
 
             if (propertyValue.length() > VALUE_LIMIT) {
                 string.append(propertyValue.substring(0, VALUE_LIMIT)).append("...[update settings to see more]"); // TODO actually put VALUE_LIMIT to settings
             } else {
-                string.append(getPropertyValue(property).stringValue());
+                string.append(propertyValue);
             }
 
             string.append("</i><BR>");

@@ -1,9 +1,11 @@
 package cz.visitlab.visualization.properties.values;
 
+import cz.visitlab.visualization.data.EAggregationType;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import lombok.NonNull;
 
 /**
  * A special property value that is used to aggregate values from several data items.
@@ -18,7 +20,11 @@ public class ComposedValue extends PropertyValue {
     /**
      * A flag determining if this composed value contains another composed values.
      */
-    boolean containsComposedValues = false;
+    protected boolean containsComposedValues = false;
+    /**
+     * The aggregation method.
+     */
+    protected final EAggregationType aggregation;
 
 //==============================================================================
 // Constructors
@@ -28,14 +34,27 @@ public class ComposedValue extends PropertyValue {
      *
      * @param values the collection of values
      */
-    public ComposedValue(Collection<? extends PropertyValue> values) {
+    //public ComposedValue(@NonNull Collection<? extends PropertyValue> values) {
+    ////    this(values, EAggregationType.MEAN);
+    //}
+    /**
+     * Constructs a new {@link ComposedValue} representing a collection of values.
+     *
+     * @param values      the collection of values
+     * @param aggregation the aggregation type
+     */
+    public ComposedValue(@NonNull Collection<? extends PropertyValue> values, EAggregationType aggregation) {
         super(values);
+        this.aggregation = aggregation;
 
         // checks if some of the values are composed
-        for (PropertyValue value : values) {
-            if (value instanceof ComposedValue) {
+        number = true; // we assume the property will be numerical
+        for (PropertyValue val : values) {
+            if (val instanceof ComposedValue) {
                 containsComposedValues = true;
             }
+            // all child values have to be numerical in order for the composed value to be also numerical
+            number &= val.isNumber();
         }
     }
 
@@ -54,11 +73,11 @@ public class ComposedValue extends PropertyValue {
         if (containsComposedValues) {
             // TODO: the following can be quite slow, consider caching the results in constructor
             Set<PropertyValue> unfolded = new HashSet<>();
-            for (PropertyValue value : collection) {
-                if (value instanceof ComposedValue) {
-                    unfolded.addAll(((ComposedValue) value).values());
+            for (PropertyValue val : collection) {
+                if (val instanceof ComposedValue) {
+                    unfolded.addAll(((ComposedValue) val).values());
                 } else {
-                    unfolded.add(value);
+                    unfolded.add(val);
                 }
             }
             return unfolded;
@@ -78,10 +97,45 @@ public class ComposedValue extends PropertyValue {
      */
     @Override
     public double doubleValue() {
-        double sum = 0;
-        for (PropertyValue value : values()) {
-            sum += value.doubleValue();
+        switch (aggregation) {
+            case MEAN:
+                double sum = 0;
+                for (PropertyValue val : values()) {
+                    sum += val.doubleValue();
+                }
+                return sum / values().size();
+            case ANGULAR_MEAN:
+                double sin = 0;
+                double cos = 0;
+                int count = values().size();
+                for (PropertyValue val : values()) {
+                    sin += Math.sin(val.doubleValue());
+                    cos += Math.cos(val.doubleValue());
+                }
+                double mean = Math.atan2(sin / count, cos / count);
+                if (mean < 0) {
+                    mean += 2 * Math.PI;
+                }
+                return mean;
+            default:
+                throw new UnsupportedOperationException("The aggregation method is not yet supported.");
         }
-        return sum / values().size();
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String toString() {
+        if (isNumber()) {
+            double mean = doubleValue();
+            if (aggregation == EAggregationType.ANGULAR_MEAN) // TODO: make this a bit more generic
+            {
+                mean = Math.toDegrees(mean);
+            }
+            return aggregation + " [" + mean + "]";
+        }
+        return super.toString();
+    }
+
 }

@@ -2,7 +2,6 @@ package cz.visitlab.core.util;
 
 import java.util.function.Supplier;
 import org.apache.commons.lang3.builder.EqualsBuilder;
-import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
  * This class consists of static utility methods with various purposes.

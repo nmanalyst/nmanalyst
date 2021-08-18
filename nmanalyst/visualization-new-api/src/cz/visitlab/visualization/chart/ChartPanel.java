@@ -38,7 +38,7 @@ public class ChartPanel extends CanvasPanel {
     /**
      * The default data view used for the data renderers.
      */
-    protected DefaultDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
+    protected DefaultDataView<IDataItem> view = new DefaultDataView<>(source);
     /**
      * The range axes renderers by property.
      */

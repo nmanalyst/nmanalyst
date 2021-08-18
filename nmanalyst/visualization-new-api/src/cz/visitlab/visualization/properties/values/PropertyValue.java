@@ -4,6 +4,7 @@ import cz.visitlab.core.util.CodeUtils;
 import lombok.NonNull;
 import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
+import org.apache.commons.lang3.math.NumberUtils;
 
 /**
  * The base class for all types of property values. Using a common base allows an easy storage of different values for
@@ -21,13 +22,13 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
      */
     protected Object value;
     /**
-     * The string representation of this value to improve performance.
-     */
-    private String string;
-    /**
-     * The flag determining if this value is a scalar value.
+     * The flag determining if the stored value is numerical.
      */
     protected boolean number;
+    /**
+     * The string representation of this value cached to improve performance.
+     */
+    protected String string;
 
 //==============================================================================
 // Constructors
@@ -39,14 +40,7 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
      */
     public PropertyValue(@NonNull Object value) {
         this.value = value;
-
-        // Tests if the value is a number trying to convert it to double and testing if an exception is thrown.        
-        this.number = true;
-        try {
-            doubleValue();
-        } catch (Exception ex) {
-            this.number = false;
-        }
+        this.number = NumberUtils.isNumber(value.toString());
         this.string = value.toString();
     }
 
@@ -84,9 +78,8 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
         if (value instanceof Number) {
             return ((Number) value).doubleValue();
         } else {
-            String string = value.toString();
             try {
-                return Double.parseDouble(string);
+                return Double.parseDouble(value.toString());
             } catch (NumberFormatException ex) {
                 throw new UnsupportedOperationException("The property value does not have a scalar representation.");
             }

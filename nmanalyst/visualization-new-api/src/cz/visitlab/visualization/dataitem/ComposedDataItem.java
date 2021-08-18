@@ -2,8 +2,11 @@ package cz.visitlab.visualization.dataitem;
 
 import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.data.DefaultDataContainer;
+import cz.visitlab.visualization.data.EAggregationType;
 import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.properties.AxisScale;
 import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -81,9 +84,6 @@ public class ComposedDataItem extends DefaultDataItem {
      * @return {@code true} if the property was exposed to this data item from a different item
      */
     public boolean isPropertyExposed(@NonNull IPropertyID property) {
-        if (sources == null) {
-            return false;
-        }
         return sources.contains(property) && !propertyValues.containsKey(property);
     }
 
@@ -96,9 +96,6 @@ public class ComposedDataItem extends DefaultDataItem {
      * @return {@code true} if all source data items has the same property value; {@code false} otherwise
      */
     public boolean isPropertyExposedWithSameValue(@NonNull IPropertyID property) {
-        if (sources == null) {
-            return false;
-        }
         return sources.getUniqueValues(property).size() == 1;
     }
 
@@ -230,7 +227,11 @@ public class ComposedDataItem extends DefaultDataItem {
                 return sources.getUniqueValues(property).iterator().next();
             }
             // If not we have to aggregate.
-            return new ComposedValue(sources.getUniqueValues(property));
+            EAggregationType aggregation = EAggregationType.MEAN;
+            if(PropertyController.getDefault().getProperty(property).getAxisScale() == AxisScale.ANGULAR){
+                aggregation = EAggregationType.ANGULAR_MEAN;
+            }
+            return new ComposedValue(sources.getUniqueValues(property), aggregation);
         }
         return super.getPropertyValue(property);
     }
