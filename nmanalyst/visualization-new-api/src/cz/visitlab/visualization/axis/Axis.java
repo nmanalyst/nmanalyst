@@ -166,7 +166,7 @@ public abstract class Axis implements IDataContainerEventListener {
     public Set<PropertyValue> getUnsortedValues() {
         return container.getUniqueValues(property);
     }
-    
+
     /**
      * Returns all sorted property values along this axis. The values are extracted directly from the associated data
      * container.
@@ -213,7 +213,6 @@ public abstract class Axis implements IDataContainerEventListener {
      * @return the list of axis ticks
      */
     public abstract List<AxisTick> computeTicks(Graphics2D g2d, RenderArea area, AxisType type, IPropertyID sortBy);
-
     /**
      * Returns the color associated with a specified property value.
      * <p>

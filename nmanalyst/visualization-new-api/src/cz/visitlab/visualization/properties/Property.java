@@ -4,6 +4,8 @@ import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.color.IColorScale;
 import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
+import cz.visitlab.visualization.data.aggregation.IAggregator;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import lombok.NonNull;
@@ -30,10 +32,6 @@ public abstract class Property /*implements Comparable<Property>*/ {
      * The human-readable name of the property (can be {@code null}).
      */
     protected String name = null;
-    /**
-     * The axis scale that will be used for property values.
-     */
-    protected AxisScale scale = AxisScale.LINEAR;
 
 //==============================================================================
 // Constructors
@@ -43,12 +41,10 @@ public abstract class Property /*implements Comparable<Property>*/ {
      *
      * @param colorScale the color scale that will be used for this property
      * @param name       the human-readable name of the property (can be {@code null})
-     * @param axisScale  the axis scale that will be used for property values
      */
-    public Property(@NonNull IColorScale colorScale, String name, @NonNull AxisScale axisScale) {
+    public Property(@NonNull IColorScale colorScale, String name) {
         this.colorScale = colorScale;
         this.name = name;
-        this.scale = axisScale;
         this.defaultColor = Color.randomPastel();
     }
 
@@ -94,15 +90,6 @@ public abstract class Property /*implements Comparable<Property>*/ {
         return defaultColor;
     }
 
-    /**
-     * Returns the axis scale that should be used for property values.
-     *
-     * @return the axis scale
-     */
-    public AxisScale getAxisScale() {
-        return scale;
-    }
-
 //==============================================================================
 // Abstract Methods
 //==============================================================================
@@ -123,4 +110,13 @@ public abstract class Property /*implements Comparable<Property>*/ {
      * @return the axis with the aggregated information
      */
     public abstract Axis getAxis(IDataContainer<? extends IDataItem> container, boolean discrete);
+
+    /**
+     * Returns the default aggregator for the specified aggregation method.
+     *
+     * @param method the aggregation method
+     *
+     * @return the aggregator
+     */
+    public abstract IAggregator getAggregator(EAggregationMethod method);
 }

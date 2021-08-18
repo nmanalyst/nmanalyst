@@ -2,9 +2,9 @@ package cz.visitlab.visualization.dataitem;
 
 import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.data.DefaultDataContainer;
-import cz.visitlab.visualization.data.EAggregationType;
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
 import cz.visitlab.visualization.data.IDataContainer;
-import cz.visitlab.visualization.properties.AxisScale;
+import cz.visitlab.visualization.data.aggregation.IAggregator;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
@@ -194,7 +194,6 @@ public class ComposedDataItem extends DefaultDataItem {
         //    return true;
         //}
         return false;
-
     }
 
 //==============================================================================
@@ -227,11 +226,8 @@ public class ComposedDataItem extends DefaultDataItem {
                 return sources.getUniqueValues(property).iterator().next();
             }
             // If not we have to aggregate.
-            EAggregationType aggregation = EAggregationType.MEAN;
-            if(PropertyController.getDefault().getProperty(property).getAxisScale() == AxisScale.ANGULAR){
-                aggregation = EAggregationType.ANGULAR_MEAN;
-            }
-            return new ComposedValue(sources.getUniqueValues(property), aggregation);
+            IAggregator aggregator = PropertyController.getDefault().getProperty(property).getAggregator(EAggregationMethod.MEAN);
+            return new ComposedValue(sources.getUniqueValues(property), aggregator);
         }
         return super.getPropertyValue(property);
     }

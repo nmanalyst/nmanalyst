@@ -28,7 +28,7 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
     /**
      * The string representation of this value cached to improve performance.
      */
-    protected String string;
+    //protected String string;
 
 //==============================================================================
 // Constructors
@@ -41,7 +41,6 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
     public PropertyValue(@NonNull Object value) {
         this.value = value;
         this.number = NumberUtils.isNumber(value.toString());
-        this.string = value.toString();
     }
 
 //==============================================================================
@@ -92,9 +91,9 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
      * @return the property value after conversion to string
      */
     public String stringValue() {
-        return string;
+        return value.toString();
     }
-
+    
     /**
      * Checks if the property is a number.
      *
@@ -154,10 +153,13 @@ public abstract class PropertyValue implements Comparable<PropertyValue> {
      */
     @Override
     public int compareTo(PropertyValue o) {
+        if (o == null) {
+            return 0;
+        }
         if (isNumber() && o.isNumber()) {
-            return o == null ? 0 : Double.compare(doubleValue(), o.doubleValue());
+            return Double.compare(doubleValue(), o.doubleValue());
         } else {
-            return o == null ? 0 : stringValue().compareTo(o.stringValue());
+            return stringValue().compareTo(o.stringValue());
         }
     }
 }

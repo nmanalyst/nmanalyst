@@ -7,9 +7,13 @@ import cz.visitlab.visualization.axis.DiscreteAxis;
 import cz.visitlab.visualization.color.ContinuousColorScale;
 import cz.visitlab.visualization.color.IColorScale;
 import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
+import cz.visitlab.visualization.data.aggregation.IAggregator;
+import cz.visitlab.visualization.data.aggregation.MeanAggregator;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.properties.values.ScalarValue;
+import lombok.NonNull;
 
 /**
  * The base class for all properties that can be measured using scalar values.
@@ -33,8 +37,8 @@ public class ScalarProperty extends Property {
      *
      * @param colorScale the color scale used for this property
      */
-    public ScalarProperty(IColorScale colorScale) {
-        this(colorScale, null, AxisScale.LINEAR);
+    public ScalarProperty(@NonNull IColorScale colorScale) {
+        this(colorScale, null);
     }
 
     /**
@@ -43,29 +47,8 @@ public class ScalarProperty extends Property {
      * @param colorScale the color scale used for this property
      * @param name       human-readable name of the property
      */
-    public ScalarProperty(IColorScale colorScale, String name) {
-        this(colorScale, name, AxisScale.LINEAR);
-    }
-
-    /**
-     * Constructs a new {@link ScalarProperty} with a specified color scale and axis scale.
-     *
-     * @param colorScale the color scale used for this property
-     * @param axisScale  the scale that will be used for property values
-     */
-    public ScalarProperty(IColorScale colorScale, AxisScale axisScale) {
-        this(colorScale, null, axisScale);
-    }
-
-    /**
-     * Constructs a new {@link ScalarProperty} with a specified color scale, name, and axis scale.
-     *
-     * @param colorScale the color scale that will be used for this property
-     * @param name       the human-readable name of the property
-     * @param axisScale  the scale that will be used for property values
-     */
-    public ScalarProperty(IColorScale colorScale, String name, AxisScale axisScale) {
-        super(colorScale, name, axisScale);
+    public ScalarProperty(@NonNull IColorScale colorScale, String name) {
+        super(colorScale, name);
     }
 
 //==============================================================================
@@ -93,6 +76,19 @@ public class ScalarProperty extends Property {
             return new DiscreteAxis(getIdentifier(), container);
         } else {
             return new ContinuousAxis(getIdentifier(), container);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public IAggregator getAggregator(EAggregationMethod method) {
+        switch (method) {
+            case MEAN:
+                return new MeanAggregator();
+            default:
+                throw new UnsupportedOperationException("The aggregation method ('" + method + "') is not yet supported.");
         }
     }
 }

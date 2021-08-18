@@ -3,12 +3,10 @@ package cz.visitlab.visualization.dataitem;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.util.CodeUtils;
-import cz.visitlab.visualization.properties.AxisScale;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.PropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
-import cz.visitlab.visualization.properties.values.AngularValue;
 import cz.visitlab.visualization.properties.values.BindablePropertyValue;
 import cz.visitlab.visualization.properties.values.CategoricalValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -82,11 +80,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      * @param value    the new value to be set
      */
     public void setPropertyValue(@NonNull IPropertyID property, double value) {
-        if (PropertyController.getDefault().getProperty(property).getAxisScale() == AxisScale.ANGULAR) {
-            setPropertyValue(property, new AngularValue(value));
-        } else {
-            setPropertyValue(property, new ScalarValue(value));
-        }
+        setPropertyValue(property, new ScalarValue(value));
     }
 
     /**

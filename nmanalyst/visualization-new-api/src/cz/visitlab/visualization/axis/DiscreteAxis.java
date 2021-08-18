@@ -7,7 +7,6 @@ import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
-import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import cz.visitlab.visualization.renderer.axis.AxisTick;
 import java.awt.Graphics2D;
@@ -30,6 +29,16 @@ public class DiscreteAxis extends Axis {
 // Constructors
 //==============================================================================
     /**
+     * Constructs a new {@link DiscreteAxis} from a different axis. Note that this can be also an instance of
+     * {@link ScalarAxis} which is useful if we need to express a scalar axis in discrete manner.
+     *
+     * @param axis the other axis
+     */
+    public DiscreteAxis(@NonNull Axis axis) {
+        this(axis.property, axis.container);
+    }
+
+    /**
      * Constructs a new {@link DiscreteAxis} associated with a custom property and particular data container.
      *
      * @param property  the property associated with the axis
@@ -37,16 +46,6 @@ public class DiscreteAxis extends Axis {
      */
     public DiscreteAxis(@NonNull IPropertyID property, @NonNull IDataContainer<? extends IDataItem> container) {
         super(property, container);
-    }
-
-    /**
-     * Constructs a new {@link DiscreteAxis} from a different axis. Note that this can be also an instance of
-     * {@link ScalarAxis} which is useful if we need to express a scalar axis in discrete manner.
-     *
-     * @param axis the other axis
-     */
-    public DiscreteAxis(@NonNull Axis axis) {
-        super(axis.property, axis.container);
     }
 
 //==============================================================================
@@ -100,9 +99,9 @@ public class DiscreteAxis extends Axis {
      */
     @Override
     public List<AxisTick> computeTicks(@NonNull Graphics2D g2d,
-            @NonNull RenderArea area,
-            @NonNull AxisType type,
-            @NonNull IPropertyID sortBy) {
+                                       @NonNull RenderArea area,
+                                       @NonNull AxisType type,
+                                       @NonNull IPropertyID sortBy) {
         List<AxisTick> ticks = new ArrayList<>();
 
         for (PropertyValue value : getSortedValues()) {

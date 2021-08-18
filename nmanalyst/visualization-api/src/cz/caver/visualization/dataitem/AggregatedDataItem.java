@@ -6,8 +6,8 @@ import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.visitlab.visualization.data.EAggregationType;
-import static cz.visitlab.visualization.data.EAggregationType.MEAN;
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
+import static cz.visitlab.visualization.data.aggregation.EAggregationMethod.MEAN;
 import cz.visitlab.visualization.properties.PropertyID;
 
 /**
@@ -19,9 +19,9 @@ import cz.visitlab.visualization.properties.PropertyID;
 public class AggregatedDataItem<T extends DefaultDataItem_OLD> extends DatasetDataItem<T> {
 
     /**
-     * The aggregation type for this dataset.
+     * The aggregation method for this dataset.
      */
-    EAggregationType type = EAggregationType.MEAN; // currently only this one is supported
+    EAggregationMethod aggregationMethod = EAggregationMethod.MEAN; // currently only this one is supported
     private boolean merged = false;
 
     /**
@@ -85,7 +85,7 @@ public class AggregatedDataItem<T extends DefaultDataItem_OLD> extends DatasetDa
             return super.getPropertyValue(property);
         }
 
-        switch (this.type) {
+        switch (this.aggregationMethod) {
             case MEAN:
                 double value = 0;
                 for (T item : getDataItems()) {
@@ -107,7 +107,7 @@ public class AggregatedDataItem<T extends DefaultDataItem_OLD> extends DatasetDa
             return super.getPropertyValue(property);
         }
 
-        switch (this.type) {
+        switch (this.aggregationMethod) {
             case MEAN:
                 Map<String, Integer> counts = new HashMap<>();
                 for (T item : getDataItems()) {

@@ -35,7 +35,8 @@ public class AngularValue extends ScalarValue {
      * {@inheritDoc}
      */
     @Override
-    public String toString() {
-        return Math.toDegrees(doubleValue()) + "°";
+    public String stringValue() {
+        double degrees = Math.toDegrees(doubleValue());
+        return String.format("%.2f°", degrees);
     }
 }

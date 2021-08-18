@@ -5,7 +5,7 @@ import cz.visitlab.visualization.color.ContinuousColorScale;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.ScalarProperty;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
-import cz.visitlab.visualization.properties.AxisScale;
+import cz.visitlab.visualization.properties.AngularProperty;
 import org.openide.modules.ModuleInstall;
 
 /**
@@ -22,7 +22,7 @@ public class Installer extends ModuleInstall {
      */
     @Override
     public void restored() {
-        PropertyController.getDefault().registerProperty(AAMPropertyID.RESIDUE_ANGLE, new ScalarProperty(new ContinuousColorScale(Color.RED, Color.GREEN), AxisScale.ANGULAR));
+        PropertyController.getDefault().registerProperty(AAMPropertyID.RESIDUE_ANGLE, new AngularProperty(new ContinuousColorScale(Color.RED, Color.GREEN)));
         PropertyController.getDefault().registerProperty(AAMPropertyID.TUNNEL_SLICE_ID, new ScalarProperty());
 
     }

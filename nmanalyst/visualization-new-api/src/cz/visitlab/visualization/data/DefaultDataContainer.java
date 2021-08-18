@@ -1,5 +1,6 @@
 package cz.visitlab.visualization.data;
 
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
 import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.core.collections.NestedHashMap;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
@@ -64,7 +65,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * The map caching various aggregated values for each property.
      */
-    private NestedHashMap<IPropertyID, EAggregationType, Double> aggregates = new NestedHashMap<>();
+    private NestedHashMap<IPropertyID, EAggregationMethod, Double> aggregates = new NestedHashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
@@ -568,19 +569,20 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     @Override
     public double getMean(IPropertyID property) {
-        if (!aggregates.containsKeys(property, EAggregationType.MEAN)) {
+        if (!aggregates.containsKeys(property, EAggregationMethod.MEAN)) {
             PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
             double sum = 0;
             int count = 0;
+
             for (IDataItem item : getUnsorted()) {
                 if (item.hasProperty(property)) {
                     sum += item.getPropertyValue(property).doubleValue();
                     count++;
                 }
             }
-            aggregates.put(property, EAggregationType.MEAN, count == 0 ? 0 : sum / count);
+            aggregates.put(property, EAggregationMethod.MEAN, count == 0 ? 0 : sum / count);
         }
-        return aggregates.get(property, EAggregationType.MEAN);
+        return aggregates.get(property, EAggregationMethod.MEAN);
     }
 
     /**
@@ -588,7 +590,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     @Override
     public double getMax(IPropertyID property) {
-        if (!aggregates.containsKeys(property, EAggregationType.MAX)) {
+        if (!aggregates.containsKeys(property, EAggregationMethod.MAX)) {
             PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
             double max = 0;
             for (IDataItem item : getUnsorted()) {
@@ -596,9 +598,9 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                     max = Math.max(max, item.getPropertyValue(property).doubleValue());
                 }
             }
-            aggregates.put(property, EAggregationType.MAX, max);
+            aggregates.put(property, EAggregationMethod.MAX, max);
         }
-        return aggregates.get(property, EAggregationType.MAX);
+        return aggregates.get(property, EAggregationMethod.MAX);
     }
 
     /**
@@ -606,7 +608,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     @Override
     public double getMin(IPropertyID property) {
-        if (!aggregates.containsKeys(property, EAggregationType.MIN)) {
+        if (!aggregates.containsKeys(property, EAggregationMethod.MIN)) {
             PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
             double min = 0;
             for (IDataItem item : getUnsorted()) {
@@ -614,9 +616,9 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
                     min = Math.min(min, item.getPropertyValue(property).doubleValue());
                 }
             }
-            aggregates.put(property, EAggregationType.MIN, min);
+            aggregates.put(property, EAggregationMethod.MIN, min);
         }
-        return aggregates.get(property, EAggregationType.MIN);
+        return aggregates.get(property, EAggregationMethod.MIN);
     }
 
 //==============================================================================

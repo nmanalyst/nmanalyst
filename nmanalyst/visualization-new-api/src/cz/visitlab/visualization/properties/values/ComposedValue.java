@@ -1,6 +1,6 @@
 package cz.visitlab.visualization.properties.values;
 
-import cz.visitlab.visualization.data.EAggregationType;
+import cz.visitlab.visualization.data.aggregation.IAggregator;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -22,9 +22,9 @@ public class ComposedValue extends PropertyValue {
      */
     protected boolean containsComposedValues = false;
     /**
-     * The aggregation method.
+     * The aggregator that will be used to aggregate the values.
      */
-    protected final EAggregationType aggregation;
+    protected final IAggregator aggregator;
 
 //==============================================================================
 // Constructors
@@ -40,12 +40,12 @@ public class ComposedValue extends PropertyValue {
     /**
      * Constructs a new {@link ComposedValue} representing a collection of values.
      *
-     * @param values      the collection of values
-     * @param aggregation the aggregation type
+     * @param values     the collection of values
+     * @param aggregator the aggregator that will be used to aggregate the values
      */
-    public ComposedValue(@NonNull Collection<? extends PropertyValue> values, EAggregationType aggregation) {
+    public ComposedValue(@NonNull Collection<? extends PropertyValue> values, IAggregator aggregator) {
         super(values);
-        this.aggregation = aggregation;
+        this.aggregator = aggregator;
 
         // checks if some of the values are composed
         number = true; // we assume the property will be numerical
@@ -97,28 +97,11 @@ public class ComposedValue extends PropertyValue {
      */
     @Override
     public double doubleValue() {
-        switch (aggregation) {
-            case MEAN:
-                double sum = 0;
-                for (PropertyValue val : values()) {
-                    sum += val.doubleValue();
-                }
-                return sum / values().size();
-            case ANGULAR_MEAN:
-                double sin = 0;
-                double cos = 0;
-                int count = values().size();
-                for (PropertyValue val : values()) {
-                    sin += Math.sin(val.doubleValue());
-                    cos += Math.cos(val.doubleValue());
-                }
-                double mean = Math.atan2(sin / count, cos / count);
-                if (mean < 0) {
-                    mean += 2 * Math.PI;
-                }
-                return mean;
-            default:
-                throw new UnsupportedOperationException("The aggregation method is not yet supported.");
+        if (aggregator != null) {
+            PropertyValue aggregated = aggregator.aggregate(values());
+            return aggregated.doubleValue();
+        } else {
+            throw new IllegalStateException("The aggregation of the property values failed.");
         }
     }
 
@@ -129,11 +112,7 @@ public class ComposedValue extends PropertyValue {
     public String toString() {
         if (isNumber()) {
             double mean = doubleValue();
-            if (aggregation == EAggregationType.ANGULAR_MEAN) // TODO: make this a bit more generic
-            {
-                mean = Math.toDegrees(mean);
-            }
-            return aggregation + " [" + mean + "]";
+            return aggregator.getName() + " [" + mean + "]";
         }
         return super.toString();
     }
