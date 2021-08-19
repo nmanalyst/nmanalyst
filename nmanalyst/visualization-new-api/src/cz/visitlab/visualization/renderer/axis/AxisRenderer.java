@@ -4,6 +4,7 @@ import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.editable.variables.EditableBoolean;
 import cz.visitlab.visualization.gui.RenderArea;
@@ -51,7 +52,7 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
     /**
      * The offset of the base line.
      */
-    protected final EditableInteger baseline = new EditableInteger(3, "Base Line Offset");
+    protected final EditableInteger baselineOffset = new EditableInteger(3, "Base Line Offset");
     /**
      * The length of the tick line.
      */
@@ -95,13 +96,13 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
                 setRequiredInsets(new Insets(10, 0, 10, 0));
                 break;
             case CIRCULAR:
-                baseline.set(50);
+                baselineOffset.set(50);
                 break;
             default:
                 break;
         }
 
-        exposeVariable(baseline);
+        exposeVariable(baselineOffset);
         exposeVariable(this.property);
         exposeVariable(discrete);
         exposeVariable(tickLineLength);
@@ -140,7 +141,7 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
     @Override
     public RenderArea getMinimumRequiredArea(@NonNull Graphics2D g2d, @NonNull RenderState state) {
         RenderArea area = super.getMinimumRequiredArea(g2d, state);
-        double size = baseline.get() + tickLineLength.get() + estimateTickSize(g2d) + estimateLabelSize();
+        double size = baselineOffset.get() + tickLineLength.get() + estimateTickSize(g2d) + estimateLabelSize();
 
         if (axisType == AxisType.HORIZONTAL) {
             area.ensureHeightAtLeast(size);
@@ -164,21 +165,19 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
 
         switch (axisType) {
             case HORIZONTAL:
-                g2d.drawLine(
-                        (int) area.getMinX(),
-                        (int) area.getMinY() + baseline.get(),
+                g2d.drawLine((int) area.getMinX(),
+                        (int) area.getMinY() + baselineOffset.get(),
                         (int) area.getMaxX(),
-                        (int) area.getMinY() + baseline.get());
+                        (int) area.getMinY() + baselineOffset.get());
                 break;
             case VERTICAL:
-                g2d.drawLine(
-                        (int) area.getMaxX() - baseline.get(),
+                g2d.drawLine((int) area.getMaxX() - baselineOffset.get(),
                         (int) area.getMinY(),
-                        (int) area.getMaxX() - baseline.get(),
+                        (int) area.getMaxX() - baselineOffset.get(),
                         (int) area.getMaxY());
                 break;
             case CIRCULAR:
-                double size = /*Math.min(area.getWidth(), area.getHeight())*/ baseline.get() * 2 - 1.0; // -1.0 to account for the size of the brush
+                double size = /*Math.min(area.getWidth(), area.getHeight())*/ baselineOffset.get() * 2 - 1.0; // -1.0 to account for the size of the brush
                 double halfSize = Math.floor(size / 2);
 
                 g2d.drawOval(
@@ -228,17 +227,17 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
         switch (axisType) {
             case HORIZONTAL:
                 baseX = endX = tick.getLocationInt();
-                baseY = area.getMinYInt() + baseline.get();
+                baseY = area.getMinYInt() + baselineOffset.get();
                 endY = baseY + tickLineLength.get();
                 break;
             case VERTICAL:
                 baseY = endY = tick.getLocationInt();
-                baseX = area.getMaxXInt() - baseline.get();
+                baseX = area.getMaxXInt() - baselineOffset.get();
                 endX = baseX - tickLineLength.get();
                 break;
             case CIRCULAR:
                 double angle = tick.getLocation();
-                double radius = baseline.get();
+                double radius = baselineOffset.get();
                 baseX = (int) (area.getCenterX() + radius * Math.cos(angle));
                 baseY = (int) (area.getCenterY() + radius * Math.sin(angle));
                 endX = (int) (area.getCenterX() + (radius + tickLineLength.get()) * Math.cos(angle));
@@ -265,7 +264,7 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
                 break;
             case CIRCULAR:
                 double angle = tick.getLocation();
-                double radius = baseline.get() + tickLineLength.get() + 5;
+                double radius = baselineOffset.get() + tickLineLength.get() + 5;
                 labelX = (int) (area.getCenterX() + radius * Math.cos(angle));
                 labelY = (int) (area.getCenterY() + radius * Math.sin(angle));
 
@@ -296,7 +295,7 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
         g2d.setColor(color.get().toColor());
 
         TextAnchor anchor = TextAnchor.CENTER;
-        int offset = baseline.get() + tickLineLength.get() + estimateTickSize(g2d);
+        int offset = baselineOffset.get() + tickLineLength.get() + estimateTickSize(g2d);
         int labelX = 0, labelY = 0;
         double angle = 0;
         switch (axisType) {
@@ -376,12 +375,27 @@ public class AxisRenderer<T extends IDataView<? extends IDataItem>> extends Abst
     }
 
     /**
-     * Returns the editable property defining the axis rendered by this renderer.
+     * Returns the editable property defining axis rendered by this renderer.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
      *
-     * @return the editable axis property
+     * @return the editable property that is defining axis rendered by this renderer
      */
     public EditableProperty getEditableAxisProperty() {
         return property;
+    }
+    
+    /**
+     * Returns the editable flag that defines the baseline offset.
+     * <p>
+     * The primary use case for this method is to enable changing the value programmatically outside the UI. It also
+     * allows linking this variable with other variables from different renderers.
+     *
+     * @return the editable property that is defining axis rendered by this renderer
+     */
+    public EditableInteger getEditableBaselineOffset() {
+        return baselineOffset;
     }
 
     /**
