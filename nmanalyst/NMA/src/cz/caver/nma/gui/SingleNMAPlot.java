@@ -107,9 +107,7 @@ public class SingleNMAPlot extends MatrixPlot {
         rangeAxis.setTickUnit(new NumberTickUnit(0));
 
         if (BLOCK_WIDTH > 0d) {
-            if (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) == null) {
-                propertyModes.drawLegend(g2d, RectangleEdge.TOP, legend, datasetNMA);
-            } else {
+            if (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null) {
                 QuantitativeProperty_OLD<IDataItem_OLD> property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK);
 
                 Range range = new Range(0, 1);

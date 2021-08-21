@@ -477,12 +477,15 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     }*/
                     if (nmaController.getActiveNmaListSelMapByStruct(struct) != null && !nmaController.getActiveNmaListSelMapByStruct(struct).isEmpty()) {
                         if (nmaController.getActiveNmaListSelMapByStruct(struct).size() > 1) {
-                            nmaController.getNmaListSelIndexMapByStruct().get(struct).remove(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this));
+                            if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
+                                nmaController.getNmaListSelIndexMapByStruct().get(struct).remove(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this));
+                            }
                             nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
                         } else {
                             //nmaListSelModel.remove(tempInt);
-
-                            nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
+                            if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
+                                nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
+                            }
                             nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                         }
                         //nmaController.addModeInActiveCombination(nmaController.getSelectedStructure(), nmaController.getActiveNmaListSelMapByStruct(struct));
