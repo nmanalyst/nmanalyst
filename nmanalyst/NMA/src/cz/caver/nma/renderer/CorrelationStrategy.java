@@ -146,7 +146,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                 Residue r2 = residues.get(ri2);
 
                 float correlation = (float) controller.getCorrelation(r1, r2);
-                Color lineColor = Color.interpolate(new Color("#5ab4ac"), new Color("#d8b365"), (correlation + 1.0f) / 2.0f);
+                Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
 
                 if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
                         r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
