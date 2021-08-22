@@ -673,20 +673,22 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj) {
         int snapCountId = structureController.getFirstActiveStructure().getAtomPositions().getSnapshotCount();
-        List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
+
         for (int i = 0; i < snapCountId; i += 1) {
-            if (i == getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())) {
-                continue;
-            } else {
-                Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
-                HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
-                for (Atom atom : getInitialPositionMapByStruct(modeTraj.getStructure(), getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())).get(modeTraj.getStructure()).keySet()) {
-                    snapTunnelMap.put(atom, snap.get(atom));
-                }
+            for (Tunnel currentTunnel : getActiveTunnel().getTunnelResult().getTunnels()) {
+                List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
+                if (i == getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())) {
+                    continue;
+                } else {
+                    Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
+                    HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
+                    for (Atom atom : getInitialPositionMapByStruct(modeTraj.getStructure(), getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())).get(modeTraj.getStructure()).keySet()) {
+                        snapTunnelMap.put(atom, snap.get(atom));
+                    }
 //                                    List<Vector4f> tunnelSpheres = compSphereVec(activeTunnel,
 //                                            tunnelInitialSelection(getCurrentInitialSnapshotId(), activeTunnel), snapTunnelMap);
-                List<Vector4f> tunnelSpheres = compSphereVecLocal(modeTraj.getTunnel(),
-                        tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), modeTraj.getTunnel()), snapTunnelMap, true);
+                    List<Vector4f> tunnelSpheres = compSphereVecLocal(currentTunnel,
+                            tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel), currentTunnel), snapTunnelMap, true);
 //                                    List<Vector4f> tunnelSpheres = null;
 //                                    try {
 //                                        tunnelSpheres = compSphereVecVoronoiSolution6Proj(activeTunnel,
@@ -697,40 +699,42 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                                    } catch (CalculationException ex) {
 //                                        Exceptions.printStackTrace(ex);
 //                                    }
-                if (getActiveTunnel().getTunnelSnapshotCount() <= modeTraj.getTrajRange()) {
-                    TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
-                    newTunSnapTest.setName("testSnaphot_" + i);
-                    for (Vector4f sph : tunnelSpheres) {
-                        if (tunnelSpheres.indexOf(sph) <= 93) {
+                    if (currentTunnel.getTunnelSnapshotCount() <= modeTraj.getTrajRange()) {
+                        TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
+                        newTunSnapTest.setName("testSnaphot_" + i);
+                        for (Vector4f sph : tunnelSpheres) {
+                            //if (tunnelSpheres.indexOf(sph) <= 93) {
                             newTunSnapTest.addSphere(sph);
+                            //}
                         }
-                    }
-                    getActiveTunnel().addTunnelSnapshot(newTunSnapTest);
-                    tunnelSnapshotList.add(newTunSnapTest);
-                    getActiveTunnel().getTunnelResult().getLoadedFrames().add(i);
-                } else if (getActiveTunnel().getTunnelSnapshotCount() > modeTraj.getTrajRange()) {
-                    getActiveTunnel().getTunnelSnapshots().remove(i);
-                    TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
-                    newTunSnapTest.setName("testSnaphot_" + i);
-                    for (Vector4f sph : tunnelSpheres) {
-                        if (tunnelSpheres.indexOf(sph) <= 93) {
+                        currentTunnel.addTunnelSnapshot(newTunSnapTest);
+                        tunnelSnapshotList.add(newTunSnapTest);
+                        currentTunnel.getTunnelResult().getLoadedFrames().add(i);
+                    } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getTrajRange()) {
+                        currentTunnel.getTunnelSnapshots().remove(i);
+                        TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
+                        newTunSnapTest.setName("testSnaphot_" + i);
+                        for (Vector4f sph : tunnelSpheres) {
+                            //if (tunnelSpheres.indexOf(sph) <= 93) {
                             newTunSnapTest.addSphere(sph);
+                            //}
                         }
+                        currentTunnel.addTunnelSnapshot(newTunSnapTest);
+                        tunnelSnapshotList.add(newTunSnapTest);
+                        currentTunnel.getTunnelResult().getLoadedFrames().add(i);
                     }
-                    getActiveTunnel().addTunnelSnapshot(newTunSnapTest);
-                    tunnelSnapshotList.add(newTunSnapTest);
-                    getActiveTunnel().getTunnelResult().getLoadedFrames().add(i);
                 }
+
+                // Add the tunnel snapshots for trajectory oscillation
+                Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
+                for (TunnelSnapshot currentSnap : reverse) {
+                    currentTunnel.addTunnelSnapshot(currentSnap);
+                }
+                setActiveInitialTunnelSnapshotId(currentTunnel);
             }
-        }
-        // Add the tunnel snapshots for trajectory oscillation
-        Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
-        for (TunnelSnapshot currentSnap : reverse) {
-            getActiveTunnel().addTunnelSnapshot(currentSnap);
         }
 
         setActiveInitialStructureSnapshotId(modeTraj.getStructure());
-        setActiveInitialTunnelSnapshotId(getActiveTunnel());
     }
 
     private void computeCombineFromChart(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
@@ -2106,145 +2110,145 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 }
                             }
                             for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres()) {
-                                if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
-                                    // Get the neutral sphere radius (Or not if total scale)
-                                    d.addAndGet(sphere.getW());
-                                    NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
-                                    result.setMode(nma);
+                                //if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
+                                // Get the neutral sphere radius (Or not if total scale)
+                                d.addAndGet(sphere.getW());
+                                NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
+                                result.setMode(nma);
 
-                                    int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres().indexOf(sphere);
-                                    SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
-                                    SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
-                                            - sphere.getW());
-                                    result.setSphereR(inSphereRadius);
-                                    result.setSphereD(inSphereRadiusChange);
-                                    // Set sphere Overlap
-                                    double overlap = 0d;
-                                    double temp_ol = 0d;
-                                    Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
-                                    HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
-                                    for (Atom at : snapMap.keySet()) {
-                                        if (at.getResidue().isAminoAcid()) {
-                                            if (getSphereAtomMap().get(sphere).contains(at)) {
-                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
-                                                sphereOptimalVec.sub(sphereCenter);
-                                                if (!isMassWeighted) {
-                                                    sphereOptimalVec.normalize();
-                                                }
-                                                mapVecSphere.put(at, sphereOptimalVec);
-                                            } else {
-                                                mapVecSphere.put(at, new Vector3f(0.0f, 0.0f, 0.0f));
+                                int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres().indexOf(sphere);
+                                SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
+                                SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
+                                        - sphere.getW());
+                                result.setSphereR(inSphereRadius);
+                                result.setSphereD(inSphereRadiusChange);
+                                // Set sphere Overlap
+                                double overlap = 0d;
+                                double temp_ol = 0d;
+                                Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
+                                HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
+                                for (Atom at : snapMap.keySet()) {
+                                    if (at.getResidue().isAminoAcid()) {
+                                        if (getSphereAtomMap().get(sphere).contains(at)) {
+                                            Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
+                                            sphereOptimalVec.sub(sphereCenter);
+                                            if (!isMassWeighted) {
+                                                sphereOptimalVec.normalize();
                                             }
+                                            mapVecSphere.put(at, sphereOptimalVec);
+                                        } else {
+                                            mapVecSphere.put(at, new Vector3f(0.0f, 0.0f, 0.0f));
                                         }
                                     }
-                                    if (!isWholeVectorSet) {
-                                        for (Atom at : getSphereAtomMap().get(sphere)) {
-                                            if (at.getResidue().isAminoAcid()) {
-                                                Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
-                                                sphereOptimalVec.sub(sphereCenter);
+                                }
+                                if (!isWholeVectorSet) {
+                                    for (Atom at : getSphereAtomMap().get(sphere)) {
+                                        if (at.getResidue().isAminoAcid()) {
+                                            Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
+                                            sphereOptimalVec.sub(sphereCenter);
+                                            if (isMassWeighted) {
+                                                sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
+                                            } else {
+                                                sphereOptimalVec.normalize();
+                                            }
+                                            if (at.isAlphaCarbon()) {
                                                 if (isMassWeighted) {
-                                                    sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
-                                                } else {
-                                                    sphereOptimalVec.normalize();
-                                                }
-                                                if (at.isAlphaCarbon()) {
-                                                    if (isMassWeighted) {
-                                                        if (isRawModes) {
-                                                            temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                                    _mass_weight_normalize_vector(nma, at, nma.getModeArrayList().get(at.getResidue().getId())));
-                                                        } else {
-                                                            temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                                    _mass_weight_normalize_vector(nma, at, nma.getVibrationalArrayList().get(at.getResidue().getId())));
-                                                        }
-                                                    } else {
-                                                        if (isRawModes) {
-                                                            Vector3f displacedVec = new Vector3f(nma.getModeAtomMap().get(at));
-                                                            if (isNmNormalized) {
-                                                                displacedVec.normalize();
-                                                            }
-                                                            temp_ol = sphereOptimalVec.dot(displacedVec);
-                                                        } else {
-                                                            Vector3f displacedVec = new Vector3f(nma.getVibrationalAtomMap().get(at));
-                                                            if (isNmNormalized) {
-                                                                displacedVec.normalize();
-                                                            }
-                                                            temp_ol = sphereOptimalVec.dot(displacedVec);
-                                                        }
-                                                    }
-                                                } else if (!isOnlyCalphas) {
-                                                    Vector3f displacedAtom = snapMap.get(at);
-                                                    Vector3f originalAtom = initialStructurePositions.get(at.getId());
-                                                    if (isMassWeighted) {
+                                                    if (isRawModes) {
                                                         temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                                _mass_weight_normalize_vector(nma, at, new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z)));
+                                                                _mass_weight_normalize_vector(nma, at, nma.getModeArrayList().get(at.getResidue().getId())));
                                                     } else {
-                                                        Vector3f displacedVec = new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z);
+                                                        temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                                _mass_weight_normalize_vector(nma, at, nma.getVibrationalArrayList().get(at.getResidue().getId())));
+                                                    }
+                                                } else {
+                                                    if (isRawModes) {
+                                                        Vector3f displacedVec = new Vector3f(nma.getModeAtomMap().get(at));
+                                                        if (isNmNormalized) {
+                                                            displacedVec.normalize();
+                                                        }
+                                                        temp_ol = sphereOptimalVec.dot(displacedVec);
+                                                    } else {
+                                                        Vector3f displacedVec = new Vector3f(nma.getVibrationalAtomMap().get(at));
                                                         if (isNmNormalized) {
                                                             displacedVec.normalize();
                                                         }
                                                         temp_ol = sphereOptimalVec.dot(displacedVec);
                                                     }
                                                 }
-                                                overlap += temp_ol * temp_ol;
+                                            } else if (!isOnlyCalphas) {
+                                                Vector3f displacedAtom = snapMap.get(at);
+                                                Vector3f originalAtom = initialStructurePositions.get(at.getId());
+                                                if (isMassWeighted) {
+                                                    temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                            _mass_weight_normalize_vector(nma, at, new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z)));
+                                                } else {
+                                                    Vector3f displacedVec = new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z);
+                                                    if (isNmNormalized) {
+                                                        displacedVec.normalize();
+                                                    }
+                                                    temp_ol = sphereOptimalVec.dot(displacedVec);
+                                                }
                                             }
+                                            overlap += temp_ol * temp_ol;
                                         }
+                                    }
+                                } else {
+                                    overlap = 0d;
+                                    temp_ol = 0d;
+                                    if (isMassWeighted) {
+                                        HashMap<Atom, Vector3f> mapVecNMA_sphere = _mass_weight_normalize_vector(nma, mapVecSphere, false);
+                                        HashMap<Atom, Vector3f> mapVecNMA = _mass_weight_normalize_vector(nma, nmaVibrationalMap, true);
+                                        HashMap<Atom, Vector3f> myMap = mapVecNMA.entrySet().stream()
+                                                .filter(e -> e.getKey().isAlphaCarbon() && e.getKey().getSerialNumber() == 2)
+                                                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                        HashMap<Atom, Vector3f> myMap2 = mapVecNMA_sphere.entrySet().stream()
+                                                .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
+                                                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                        overlap = massWeightedDotProduct(nma, mapVecNMA, mapVecNMA_sphere, false);
+                                        overlap = overlap * overlap;
                                     } else {
-                                        overlap = 0d;
-                                        temp_ol = 0d;
-                                        if (isMassWeighted) {
-                                            HashMap<Atom, Vector3f> mapVecNMA_sphere = _mass_weight_normalize_vector(nma, mapVecSphere, false);
-                                            HashMap<Atom, Vector3f> mapVecNMA = _mass_weight_normalize_vector(nma, nmaVibrationalMap, true);
-                                            HashMap<Atom, Vector3f> myMap = mapVecNMA.entrySet().stream()
-                                                    .filter(e -> e.getKey().isAlphaCarbon() && e.getKey().getSerialNumber() == 2)
-                                                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                            HashMap<Atom, Vector3f> myMap2 = mapVecNMA_sphere.entrySet().stream()
-                                                    .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
-                                                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                            overlap = massWeightedDotProduct(nma, mapVecNMA, mapVecNMA_sphere, false);
-                                            overlap = overlap * overlap;
-                                        } else {
 //                                    HashMap<Atom, Vector3f> myMap = mapVecSphere.entrySet().stream()
 //                                            .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
 //                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                            for (Atom allAt : struct.getAllAtoms()) {
-                                                if (allAt.getResidue().isAminoAcid()) {
-                                                    Vector3f nmVec = new Vector3f(nmaVibrationalMap.get(allAt));
-                                                    if (isNmNormalized) {
-                                                        nmVec.normalize();
-                                                    }
-                                                    temp_ol = mapVecSphere.get(allAt).dot(nmVec);
-                                                    overlap += temp_ol * temp_ol;
+                                        for (Atom allAt : struct.getAllAtoms()) {
+                                            if (allAt.getResidue().isAminoAcid()) {
+                                                Vector3f nmVec = new Vector3f(nmaVibrationalMap.get(allAt));
+                                                if (isNmNormalized) {
+                                                    nmVec.normalize();
                                                 }
+                                                temp_ol = mapVecSphere.get(allAt).dot(nmVec);
+                                                overlap += temp_ol * temp_ol;
                                             }
                                         }
                                     }
-                                    // Normalized by Atom sphere number
-                                    overlap = overlap / getSphereAtomMap().get(sphere).size();
-                                    SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
-                                    result.setSphereO(inSphereOverlap);
-                                    // Set sphere Fluctuations
-                                    double fluctSum = 0d;
-                                    if (getFluctMapByStruct(struct).isEmpty()) {
-                                        try {
-                                            compFlucts(nmaRes);
-                                        } catch (IOException ex) {
-                                            Exceptions.printStackTrace(ex);
-                                        }
-                                        for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                            if (res.isAminoAcid()
-                                                    && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
-                                                fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
-                                            }
-                                        }
-                                    }
-
-                                    // Normalized by Residue sphere number
-                                    fluctSum = fluctSum / getSphereResidueMap(struct).get(sphere).size();
-                                    SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
-                                    result.setSphereF(inSphereFluct);
-
-                                    dataItems.add(result);
                                 }
+                                // Normalized by Atom sphere number
+                                overlap = overlap / getSphereAtomMap().get(sphere).size();
+                                SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
+                                result.setSphereO(inSphereOverlap);
+                                // Set sphere Fluctuations
+                                double fluctSum = 0d;
+                                if (getFluctMapByStruct(struct).isEmpty()) {
+                                    try {
+                                        compFlucts(nmaRes);
+                                    } catch (IOException ex) {
+                                        Exceptions.printStackTrace(ex);
+                                    }
+                                    for (Residue res : getSphereResidueMap(struct).get(sphere)) {
+                                        if (res.isAminoAcid()
+                                                && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
+                                            fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
+                                        }
+                                    }
+                                }
+
+                                // Normalized by Residue sphere number
+                                fluctSum = fluctSum / getSphereResidueMap(struct).get(sphere).size();
+                                SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
+                                result.setSphereF(inSphereFluct);
+
+                                dataItems.add(result);
+                                //}
                             }
                         } catch (IOException ex) {
                             Exceptions.printStackTrace(ex);
@@ -2387,144 +2391,144 @@ public class NMAController extends AbstractVisController implements StructureLis
                             }
                         }
                         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-                            if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
-                                // Get the neutral sphere radius (Or not if total scale)
-                                d.addAndGet(sphere.getW());
-                                NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
-                                result.setMode(nma);
+                            //if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
+                            // Get the neutral sphere radius (Or not if total scale)
+                            d.addAndGet(sphere.getW());
+                            NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
+                            result.setMode(nma);
 
-                                int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere);
-                                SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
-                                SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
-                                        - sphere.getW());
-                                result.setSphereR(inSphereRadius);
-                                result.setSphereD(inSphereRadiusChange);
-                                // set sphere Overlap
-                                double overlap = 0d;
-                                double temp_ol = 0d;
-                                Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
-                                HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
-                                for (Atom at : snapMap.keySet()) {
-                                    if (at.getResidue().isAminoAcid()) {
-                                        if (getSphereAtomMap().get(sphere).contains(at)) {
-                                            Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                                            sphereOptimalVec.sub(sphereCenter);
-                                            if (!isMassWeighted) {
-                                                sphereOptimalVec.normalize();
-                                            }
-                                            mapVecSphere.put(at, sphereOptimalVec);
-                                        } else {
-                                            mapVecSphere.put(at, new Vector3f(0.0f, 0.0f, 0.0f));
+                            int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere);
+                            SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
+                            SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
+                                    - sphere.getW());
+                            result.setSphereR(inSphereRadius);
+                            result.setSphereD(inSphereRadiusChange);
+                            // set sphere Overlap
+                            double overlap = 0d;
+                            double temp_ol = 0d;
+                            Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
+                            HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
+                            for (Atom at : snapMap.keySet()) {
+                                if (at.getResidue().isAminoAcid()) {
+                                    if (getSphereAtomMap().get(sphere).contains(at)) {
+                                        Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
+                                        sphereOptimalVec.sub(sphereCenter);
+                                        if (!isMassWeighted) {
+                                            sphereOptimalVec.normalize();
                                         }
+                                        mapVecSphere.put(at, sphereOptimalVec);
+                                    } else {
+                                        mapVecSphere.put(at, new Vector3f(0.0f, 0.0f, 0.0f));
                                     }
                                 }
-                                if (!isWholeVectorSet) {
-                                    for (Atom at : getSphereAtomMap().get(sphere)) {
-                                        if (at.getResidue().isAminoAcid()) {
-                                            Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                                            sphereOptimalVec.sub(sphereCenter);
+                            }
+                            if (!isWholeVectorSet) {
+                                for (Atom at : getSphereAtomMap().get(sphere)) {
+                                    if (at.getResidue().isAminoAcid()) {
+                                        Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
+                                        sphereOptimalVec.sub(sphereCenter);
+                                        if (isMassWeighted) {
+                                            sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
+                                        } else {
+                                            sphereOptimalVec.normalize();
+                                        }
+                                        if (at.isAlphaCarbon()) {
                                             if (isMassWeighted) {
-                                                sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
-                                            } else {
-                                                sphereOptimalVec.normalize();
-                                            }
-                                            if (at.isAlphaCarbon()) {
-                                                if (isMassWeighted) {
-                                                    if (isRawModes) {
-                                                        temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                                _mass_weight_normalize_vector(nma, at, nma.getModeArrayList().get(at.getResidue().getId())));
-                                                    } else {
-                                                        temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                                _mass_weight_normalize_vector(nma, at, nma.getVibrationalArrayList().get(at.getResidue().getId())));
-                                                    }
-                                                } else {
-                                                    if (isRawModes) {
-                                                        Vector3f displacedVec = new Vector3f(nma.getModeAtomMap().get(at));
-                                                        if (isNmNormalized) {
-                                                            displacedVec.normalize();
-                                                        }
-                                                        temp_ol = sphereOptimalVec.dot(displacedVec);
-                                                    } else {
-                                                        Vector3f displacedVec = new Vector3f(nma.getVibrationalAtomMap().get(at));
-                                                        if (isNmNormalized) {
-                                                            displacedVec.normalize();
-                                                        }
-                                                        temp_ol = sphereOptimalVec.dot(displacedVec);
-                                                    }
-                                                }
-                                            } else if (!isOnlyCalphas) {
-                                                Vector3f displacedAtom = snapMap.get(at);
-                                                Vector3f originalAtom = positions.get(at.getId());
-                                                if (isMassWeighted) {
+                                                if (isRawModes) {
                                                     temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                            _mass_weight_normalize_vector(nma, at, new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z)));
+                                                            _mass_weight_normalize_vector(nma, at, nma.getModeArrayList().get(at.getResidue().getId())));
                                                 } else {
-                                                    Vector3f displacedVec = new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z);
+                                                    temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                            _mass_weight_normalize_vector(nma, at, nma.getVibrationalArrayList().get(at.getResidue().getId())));
+                                                }
+                                            } else {
+                                                if (isRawModes) {
+                                                    Vector3f displacedVec = new Vector3f(nma.getModeAtomMap().get(at));
+                                                    if (isNmNormalized) {
+                                                        displacedVec.normalize();
+                                                    }
+                                                    temp_ol = sphereOptimalVec.dot(displacedVec);
+                                                } else {
+                                                    Vector3f displacedVec = new Vector3f(nma.getVibrationalAtomMap().get(at));
                                                     if (isNmNormalized) {
                                                         displacedVec.normalize();
                                                     }
                                                     temp_ol = sphereOptimalVec.dot(displacedVec);
                                                 }
                                             }
-                                            overlap += temp_ol * temp_ol;
+                                        } else if (!isOnlyCalphas) {
+                                            Vector3f displacedAtom = snapMap.get(at);
+                                            Vector3f originalAtom = positions.get(at.getId());
+                                            if (isMassWeighted) {
+                                                temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
+                                                        _mass_weight_normalize_vector(nma, at, new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z)));
+                                            } else {
+                                                Vector3f displacedVec = new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z);
+                                                if (isNmNormalized) {
+                                                    displacedVec.normalize();
+                                                }
+                                                temp_ol = sphereOptimalVec.dot(displacedVec);
+                                            }
                                         }
+                                        overlap += temp_ol * temp_ol;
                                     }
+                                }
+                            } else {
+                                overlap = 0d;
+                                temp_ol = 0d;
+                                if (isMassWeighted) {
+                                    HashMap<Atom, Vector3f> mapVecNMA_sphere = _mass_weight_normalize_vector(nma, mapVecSphere, false);
+                                    HashMap<Atom, Vector3f> mapVecNMA = _mass_weight_normalize_vector(nma, nmaVibrationalMap, true);
+                                    HashMap<Atom, Vector3f> myMap = mapVecNMA.entrySet().stream()
+                                            .filter(e -> e.getKey().isAlphaCarbon() && e.getKey().getSerialNumber() == 2)
+                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                    HashMap<Atom, Vector3f> myMap2 = mapVecNMA_sphere.entrySet().stream()
+                                            .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
+                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
+                                    overlap = massWeightedDotProduct(nma, mapVecNMA, mapVecNMA_sphere, false);
+                                    overlap = overlap * overlap;
                                 } else {
-                                    overlap = 0d;
-                                    temp_ol = 0d;
-                                    if (isMassWeighted) {
-                                        HashMap<Atom, Vector3f> mapVecNMA_sphere = _mass_weight_normalize_vector(nma, mapVecSphere, false);
-                                        HashMap<Atom, Vector3f> mapVecNMA = _mass_weight_normalize_vector(nma, nmaVibrationalMap, true);
-                                        HashMap<Atom, Vector3f> myMap = mapVecNMA.entrySet().stream()
-                                                .filter(e -> e.getKey().isAlphaCarbon() && e.getKey().getSerialNumber() == 2)
-                                                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                        HashMap<Atom, Vector3f> myMap2 = mapVecNMA_sphere.entrySet().stream()
-                                                .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
-                                                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                        overlap = massWeightedDotProduct(nma, mapVecNMA, mapVecNMA_sphere, false);
-                                        overlap = overlap * overlap;
-                                    } else {
 //                                    HashMap<Atom, Vector3f> myMap = mapVecSphere.entrySet().stream()
 //                                            .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
 //                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                        for (Atom allAt : struct.getAllAtoms()) {
-                                            if (allAt.getResidue().isAminoAcid()) {
-                                                Vector3f nmVec = new Vector3f(nmaVibrationalMap.get(allAt));
-                                                if (isNmNormalized) {
-                                                    nmVec.normalize();
-                                                }
-                                                temp_ol = mapVecSphere.get(allAt).dot(nmVec);
-                                                overlap += temp_ol * temp_ol;
+                                    for (Atom allAt : struct.getAllAtoms()) {
+                                        if (allAt.getResidue().isAminoAcid()) {
+                                            Vector3f nmVec = new Vector3f(nmaVibrationalMap.get(allAt));
+                                            if (isNmNormalized) {
+                                                nmVec.normalize();
                                             }
+                                            temp_ol = mapVecSphere.get(allAt).dot(nmVec);
+                                            overlap += temp_ol * temp_ol;
                                         }
                                     }
                                 }
-                                // Normalized by Atom sphere number
-                                overlap = overlap / getSphereAtomMap().get(sphere).size();
-                                SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
-                                result.setSphereO(inSphereOverlap);
-                                // Set sphere Fluctuations
-                                if (getFluctMapByStruct(struct).isEmpty()) {
-                                    try {
-                                        compFlucts(nmaRes);
-                                    } catch (IOException ex) {
-                                        Exceptions.printStackTrace(ex);
-                                    }
-                                }
-                                double fluctSum = 0d;
-                                for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                    if (res.isAminoAcid()
-                                            && chains.contains(res.getChain().getIdentifier())) {
-                                        fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
-                                    }
-                                }
-                                // Normalized by Residue sphere number
-                                fluctSum = fluctSum / getSphereResidueMap(struct).get(sphere).size();
-                                SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
-                                result.setSphereF(inSphereFluct);
-
-                                dataItems.add(result);
                             }
+                            // Normalized by Atom sphere number
+                            overlap = overlap / getSphereAtomMap().get(sphere).size();
+                            SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
+                            result.setSphereO(inSphereOverlap);
+                            // Set sphere Fluctuations
+                            if (getFluctMapByStruct(struct).isEmpty()) {
+                                try {
+                                    compFlucts(nmaRes);
+                                } catch (IOException ex) {
+                                    Exceptions.printStackTrace(ex);
+                                }
+                            }
+                            double fluctSum = 0d;
+                            for (Residue res : getSphereResidueMap(struct).get(sphere)) {
+                                if (res.isAminoAcid()
+                                        && chains.contains(res.getChain().getIdentifier())) {
+                                    fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
+                                }
+                            }
+                            // Normalized by Residue sphere number
+                            fluctSum = fluctSum / getSphereResidueMap(struct).get(sphere).size();
+                            SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
+                            result.setSphereF(inSphereFluct);
+
+                            dataItems.add(result);
+                            //}
                         }
                     });
                     // Set neutral sphere radius value (averaged here)

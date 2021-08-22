@@ -420,7 +420,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(allAtoms, currentSnap));
             ap.addSnapshot(currentSnap);
         }
-        nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
+        for (Tunnel tunnel : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+            nmaController.setActiveInitialTunnelSnapshotId(tunnel);
+        }
         structure.setSources(files);
         nmaController.setActiveInitialStructureSnapshotId(structure);
     }
@@ -539,7 +541,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(atoms, currentSnap));
             ap.addSnapshot(currentSnap);
         }
-        nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
+        for (Tunnel tunnel : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+            nmaController.setActiveInitialTunnelSnapshotId(tunnel);
+        }
         structure.setSources(files);
         nmaController.setActiveInitialStructureSnapshotId(structure);
     }

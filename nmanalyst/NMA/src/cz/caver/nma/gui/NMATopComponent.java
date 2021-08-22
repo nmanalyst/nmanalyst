@@ -942,6 +942,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             stockList.add((NMA) o);
                         }
                         nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), stockList);
+                        setGUIEnabled(true, true);
                         // either fnished or failed, re-enable all GUI components
                         if (stp != null) {
                             stp.getStructurePanel(structure).setCloseEnabled(true);
@@ -1972,6 +1973,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // Color change for FLuctuations
         nmaController.colorChangedFluctuations(nmaController.getSelectedStructure());
+
     }
 
     public void checkNmaListSelContentforCombination(Structure struct) {
