@@ -208,7 +208,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         DoubleStream stream1 = DoubleStream.of(0);
         DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
         AtomPositions ap = structure.getAtomPositions();
-        int mainindex = structure.getSnapshotCount() / 4;
+        int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
         while (ap.getSnapshotCount() > 1) {
             if (ap.getSnapshotCount() == mainindex + 1) {
@@ -309,7 +309,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
                 .getActiveCombinationByStruct(nmaController.getSelectedStructure());
         AtomPositions ap = structure.getAtomPositions();
-        int mainindex = structure.getSnapshotCount() / 2;
+        int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
         while (ap.getSnapshotCount() > 1) {
             if (ap.getSnapshotCount() == mainindex + 1) {
@@ -435,7 +435,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
                 .getActiveCombinationByStruct(nmaController.getSelectedStructure());
         AtomPositions ap = structure.getAtomPositions();
-        int mainindex = structure.getSnapshotCount() / 2;
+        int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
         while (ap.getSnapshotCount() > 1) {
             if (ap.getSnapshotCount() == mainindex + 1) {

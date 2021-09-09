@@ -1783,6 +1783,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                 NMACombinationDataset mergedCombineSphereDataset = new NMACombinationDataset();
                 Structure struct = nmaRes.getStructure();
 
+                // Stop computation for more than 6 modes
+                if (getActiveCombinationByStruct(struct).getNmalist().size() > 6) {
+                    log.error("Loading Normal Modes failed");
+                    Dialogs.showMessageDialog("<html><body>Too many selected normal modes:<br />   - So far, combinations of maximum 6 normal modes are supported<br />Please, try again.</body></html>",
+                            "NMA Computation",
+                            NotifyDescriptor.ERROR_MESSAGE);
+                    return;
+                }
+
                 // Check mass weighting
                 NMAs nma_s = nmaRes.getNMAs();
                 //modeExpl.setChains(chains);

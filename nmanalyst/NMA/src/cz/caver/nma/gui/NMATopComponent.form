@@ -26,7 +26,7 @@
     </DimensionLayout>
     <DimensionLayout dim="1">
       <Group type="103" groupAlignment="0" attributes="0">
-          <Component id="jScrollPane4" alignment="0" pref="800" max="32767" attributes="0"/>
+          <Component id="jScrollPane4" alignment="0" pref="900" max="32767" attributes="0"/>
       </Group>
     </DimensionLayout>
   </Layout>
@@ -69,8 +69,8 @@
                       <EmptySpace max="-2" attributes="0"/>
                       <Component id="nmaSelectionPanel" min="-2" max="-2" attributes="0"/>
                       <EmptySpace type="separate" max="-2" attributes="0"/>
-                      <Component id="nmaNMAPanel" min="-2" pref="306" max="-2" attributes="0"/>
-                      <EmptySpace min="-2" pref="112" max="-2" attributes="0"/>
+                      <Component id="nmaNMAPanel" min="-2" pref="317" max="-2" attributes="0"/>
+                      <EmptySpace pref="101" max="32767" attributes="0"/>
                   </Group>
               </Group>
             </DimensionLayout>
@@ -281,7 +281,6 @@
                                               <Component id="amplitudeLabel" min="-2" max="-2" attributes="0"/>
                                               <EmptySpace max="-2" attributes="0"/>
                                               <Component id="amplitude" min="-2" max="-2" attributes="0"/>
-                                              <EmptySpace min="95" pref="95" max="-2" attributes="0"/>
                                           </Group>
                                           <Group type="102" alignment="0" attributes="0">
                                               <Component id="jLabel5" min="-2" pref="8" max="-2" attributes="0"/>
@@ -481,8 +480,9 @@
                 </Component>
                 <Component class="cz.caver.gui.rangeslider.RangeSlider" name="modeRangeSlider">
                   <Properties>
-                    <Property name="minimum" type="int" value="6"/>
-                    <Property name="value" type="int" value="6"/>
+                    <Property name="minimum" type="int" value="7"/>
+                    <Property name="extent" type="int" value="0"/>
+                    <Property name="lowerValue" type="int" value="7"/>
                   </Properties>
                   <Events>
                     <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="modeRangeSliderStateChanged"/>
@@ -659,10 +659,10 @@
               <Layout>
                 <DimensionLayout dim="0">
                   <Group type="103" groupAlignment="0" attributes="0">
-                      <Group type="102" alignment="0" attributes="0">
+                      <Group type="102" attributes="0">
                           <Group type="103" groupAlignment="0" attributes="0">
-                              <Component id="jPanel1" alignment="0" pref="615" max="32767" attributes="0"/>
-                              <Component id="nmaVisualizationPanel" alignment="1" pref="615" max="32767" attributes="0"/>
+                              <Component id="nmaVisualizationPanel" alignment="0" pref="615" max="32767" attributes="0"/>
+                              <Component id="jPanel1" alignment="1" pref="615" max="32767" attributes="0"/>
                           </Group>
                           <EmptySpace max="-2" attributes="0"/>
                       </Group>
@@ -671,10 +671,11 @@
                 <DimensionLayout dim="1">
                   <Group type="103" groupAlignment="0" attributes="0">
                       <Group type="102" alignment="1" attributes="0">
-                          <EmptySpace min="0" pref="0" max="32767" attributes="0"/>
+                          <EmptySpace min="-2" pref="11" max="-2" attributes="0"/>
                           <Component id="nmaVisualizationPanel" min="-2" pref="101" max="-2" attributes="0"/>
                           <EmptySpace max="-2" attributes="0"/>
-                          <Component id="jPanel1" min="-2" pref="176" max="-2" attributes="0"/>
+                          <Component id="jPanel1" min="-2" pref="169" max="-2" attributes="0"/>
+                          <EmptySpace min="-2" pref="7" max="-2" attributes="0"/>
                       </Group>
                   </Group>
                 </DimensionLayout>
