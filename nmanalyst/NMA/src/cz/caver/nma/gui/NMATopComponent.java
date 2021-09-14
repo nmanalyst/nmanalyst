@@ -123,6 +123,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     protected final DefaultListModel<NMA> nmaListModel = new DefaultListModel<>();
     protected final DefaultListModel<NMA> nmaListSelModel = new DefaultListModel<>();
 
+    protected Set<NMA> nmaListSelCurrentIndicesNMASet = new HashSet<>();
+
     /**
      * The default model for selection combo box *
      */
@@ -436,7 +438,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         org.openide.awt.Mnemonics.setLocalizedText(jLabel10, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel10.text")); // NOI18N
 
         modeRangeSlider.setMinimum(7);
-        modeRangeSlider.setExtent(0);
         modeRangeSlider.setLowerValue(7);
         modeRangeSlider.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
@@ -1289,6 +1290,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void modeRangeSliderMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMouseReleased
         nmaController.setModeRangeSliderValue(this.getModeRangeSliderValueLower() - 1, this.getModeRangeSliderValueUpper());
+        Set<Integer> setSelIndices = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
+        nmaListSelCurrentIndicesNMASet = setSelIndices.stream().map(i -> nmaListSelModel.getElementAt(i)).collect(Collectors.toSet());
         nmaListSelModel.removeAllElements();
         setNmaListSelWholeModeRange();
         List<NMA> stockList = new ArrayList<>();
@@ -1465,6 +1468,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (nmaController.getActiveNMAResultStructSetMap().get(getSelectedStructure()) != null) {
             List<NMA> wholeNMAList = new ArrayList<>(nmaController.getActiveNMAResultStructSetMap().get(getSelectedStructure()).iterator().next()
                     .getNMAs().getNMAList().subList(this.getModeRangeSliderValueLower() - 1, this.getModeRangeSliderValueUpper()));
+            if (nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+                    && !wholeNMAList.containsAll(nmaListSelCurrentIndicesNMASet)) {
+                // Code to obtain the new selection indices. Not propagated down the active mode combination yet.
+                /*Set<NMA> intersection = new HashSet<>(wholeNMAList);
+                intersection.retainAll(nmaListSelCurrentIndicesNMASet);
+                nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>(
+                        intersection.stream().map(i -> wholeNMAList.indexOf(i)).collect(Collectors.toSet())));*/
+                nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>());
+            }
             nmaController.replaceModeListInActiveCombination(getSelectedStructure(), wholeNMAList);
             if (nmaController.getActiveModeByStruct(getSelectedStructure()) != null) {
                 nmaController.removeModeInActiveModeStructMap(getSelectedStructure());

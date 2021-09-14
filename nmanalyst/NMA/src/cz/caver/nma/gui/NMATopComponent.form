@@ -481,7 +481,6 @@
                 <Component class="cz.caver.gui.rangeslider.RangeSlider" name="modeRangeSlider">
                   <Properties>
                     <Property name="minimum" type="int" value="7"/>
-                    <Property name="extent" type="int" value="0"/>
                     <Property name="lowerValue" type="int" value="7"/>
                   </Properties>
                   <Events>
