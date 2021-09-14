@@ -111,6 +111,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
+
+        refreshComboBoxes(false);
     }
 
     public int getModeSliderValue() {
@@ -563,7 +565,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         tunnelComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
         chartComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
 
-        spheresButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+        spheresButton.setEnabled(nmaController.getActiveTunnel() != null && tunnelComboBoxModel.getSize() > 0
+                && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
         nmaSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
@@ -574,6 +577,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     public void setSingleModeChartGUIEnabled(boolean enabled) {
 
         computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveModeByStruct(getSelectedStructure()) != null
+                && nmaController.getActiveNmaListSelMapByStruct(getSelectedStructure()) != null
                 && !nmaController.getActiveNmaListSelMapByStruct(getSelectedStructure()).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
 
         computeSuggestButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getDataset(NMADataType.NMA) != null);
@@ -625,7 +629,16 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     tunnelBoxItems.add(tunnelComboBoxModel.getElementAt(i));
                 }
                 if (tunnelBoxItems.contains(nmaController.getSelTunnelChartMapByStruct().get(structure))) {
-                    tunnelComboBoxModel.setSelectedItem(nmaController.getSelTunnelChartMapByStruct().get(structure));
+                    Tunnel t = nmaController.getSelTunnelChartMapByStruct().get(structure);
+                    tunnelComboBoxModel.setSelectedItem(t);
+                    nmaController.setActiveTunnel(t);
+                }
+            } else {
+                Tunnel firstTunnel = tunnelComboBoxModel.getElementAt(0);
+                if (firstTunnel != null) {
+                    tunnelComboBoxModel.setSelectedItem(firstTunnel);
+                    nmaController.setActiveTunnel(firstTunnel);
+                    tunnelController.fireActiveTunnelSetsChanged();
                 }
             }
         }

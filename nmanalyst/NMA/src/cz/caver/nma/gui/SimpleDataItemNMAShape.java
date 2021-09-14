@@ -1,17 +1,8 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package cz.caver.nma.gui;
 
 import cz.caver.nma.NMAController;
-import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
-import cz.caver.visualization.properties.GenericProperty;
-import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.shapes.RectangularDataItemShape;
-import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.geom.Rectangle2D;

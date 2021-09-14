@@ -1,14 +1,8 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package cz.caver.nma.compnma.api;
 
 import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.core.beans.PropertyChangeSupport;
-//import com.caversoft.sites.Site;
 import java.beans.PropertyChangeListener;
 import java.io.File;
 import java.util.Arrays;
