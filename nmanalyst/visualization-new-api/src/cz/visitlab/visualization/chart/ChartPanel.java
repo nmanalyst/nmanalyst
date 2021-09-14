@@ -219,7 +219,7 @@ public class ChartPanel extends CanvasPanel {
         if (rangeRenderers.containsKey(range)) {
             rangeRenderers.get(range).getEditableAxisProperty().link(renderer.getEditableRangeProperty());
             rangeRenderers.get(range).getEditableColor().link(renderer.getEditableColor());
-            rangeRenderers.get(range).getUniformColorFlag().link(renderer.getUniformColorFlag());
+            rangeRenderers.get(range).getCustomColorFlag().link(renderer.getCustomColorFlag());
         }
     }
 

@@ -140,7 +140,7 @@ public abstract class AbstractDataRenderer<T extends IDataView<? extends IDataIt
      *
      * @return the editable flag determining the type of coloring for data items
      */
-    public EditableBoolean getUniformColorFlag() {
+    public EditableBoolean getCustomColorFlag() {
         return useCustomColor;
     }
 
