@@ -9,7 +9,7 @@ import org.openide.util.lookup.ServiceProvider;
  * Stores computed object oriented bounding boxes for structures.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 @ServiceProvider(service = StructureOOBoundingBoxController.class)
 public class StructureOOBoundingBoxController {

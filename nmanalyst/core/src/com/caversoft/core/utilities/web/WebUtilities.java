@@ -7,7 +7,7 @@ import java.net.URL;
 
 /**
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class WebUtilities {
 

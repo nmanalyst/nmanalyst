@@ -6,7 +6,7 @@ package cz.caver.workspace;
  * Each Controller which intents to get state of loading/saving should implement this
  * interface.
  *
- * @date $Id$
+
  */
 public interface WorkspaceStateListener {
 

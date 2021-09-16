@@ -10,7 +10,7 @@ import javax.vecmath.Vector4f;
  *
  * @author Libor Vaněk <author23@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @date $Id$
+
  */
 public class TunnelCalculatorlUtilities {
 

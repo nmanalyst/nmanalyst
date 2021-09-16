@@ -8,7 +8,7 @@ import java.util.List;
  * Type of graphic chart interpretation.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public enum ChartType {
 

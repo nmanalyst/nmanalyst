@@ -38,7 +38,7 @@ import org.openide.util.Lookup;
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @author Libor Vaněk <author23@nmanalyst.invalid>
  *
- * @date $Id$
+
  */
 public class Tunnel2DGraphPanel extends JPanel implements TunnelDataSetCollectionListener,
         TunnelDataSetListener, TunnelChartCrosshairListener, TunnelGraphSettingsListener, GraphPanel {

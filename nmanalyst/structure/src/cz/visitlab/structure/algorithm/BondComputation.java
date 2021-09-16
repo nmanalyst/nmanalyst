@@ -1,4 +1,4 @@
-package cz.visitlab.structure.algorihtm;
+package cz.visitlab.structure.algorithm;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.Chemistry;

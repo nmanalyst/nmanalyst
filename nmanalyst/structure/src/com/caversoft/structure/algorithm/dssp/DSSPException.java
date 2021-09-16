@@ -7,7 +7,7 @@ import com.caversoft.structure.Structure;
  * reason.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class DSSPException extends Exception {
 

@@ -9,7 +9,7 @@ import org.jfree.chart.plot.PlotOrientation;
 /**
  *
  * @author Libor Vaněk <author23@nmanalyst.invalid>
- * @date $Id$
+
  */
 public class Template {
 

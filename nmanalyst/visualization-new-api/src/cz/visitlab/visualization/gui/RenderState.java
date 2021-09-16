@@ -1,6 +1,7 @@
 package cz.visitlab.visualization.gui;
 
 import cz.visitlab.visualization.axis.AxisType;
+import cz.visitlab.visualization.renderer.IRenderer;
 import cz.visitlab.visualization.renderer.axis.AxisTick;
 import cz.visitlab.visualization.renderer.shape.AbstractVisualMark;
 import java.util.ArrayList;
@@ -26,6 +27,10 @@ public class RenderState {
      * The collection of rendered data item marks.
      */
     public List<AbstractVisualMark> marks = new ArrayList<>();
+    /**
+     * The custom information stored by various renderers.
+     */
+    public Map<Class<? extends IRenderer>, Object> custom = new HashMap<>();
 
 //==============================================================================
 // Constructors

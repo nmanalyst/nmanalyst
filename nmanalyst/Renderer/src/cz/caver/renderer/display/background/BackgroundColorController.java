@@ -22,7 +22,7 @@ import org.openide.windows.WindowManager;
 /**
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 @ServiceProvider(service = BackgroundColorController.class)
 @WorkspaceMember(uuid = "58d1e6a9-05d0-46b4-ab56-4731d269a876", priority = Priority.HIGH)

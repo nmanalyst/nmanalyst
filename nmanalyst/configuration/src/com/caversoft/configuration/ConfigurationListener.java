@@ -5,7 +5,7 @@ package com.caversoft.configuration;
  * application's global configuration changes.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public interface ConfigurationListener {
 

@@ -19,7 +19,7 @@ import org.openide.util.Lookup;
  *
  * @author Libor Vaněk <author23@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @date $Id$
+
  */
 public class InteractionController implements StructureListener {
 

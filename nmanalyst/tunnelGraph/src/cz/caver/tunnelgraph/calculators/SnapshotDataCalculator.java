@@ -10,7 +10,7 @@ import org.jfree.data.xy.XYSeries;
  *
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class SnapshotDataCalculator extends AbstractAxisDataCalculator {
 

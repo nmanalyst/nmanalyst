@@ -4,7 +4,7 @@ package com.caversoft.core.lock;
  * Trown when trying to access data owned by locked entity.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class LockException extends Exception {
 

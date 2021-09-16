@@ -1,6 +1,7 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
 import com.caversoft.structure.StructureHelper;
+import com.caversoft.structure.primary.Residue;
 import cz.visitlab.visualization.dataitem.ComposedDataItem;
 import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
@@ -18,6 +19,18 @@ import javax.vecmath.Vector3f;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class TunnelSliceResidueDataItem extends ComposedDataItem {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    /**
+     * The corresponding residue data item.
+     */
+    protected ResidueDataItem residue;
+    /**
+     * The corresponding tunnel slice.
+     */
+    protected TunnelSliceDataItem slice;
 
 //==============================================================================
 // Constructors
@@ -44,8 +57,11 @@ public class TunnelSliceResidueDataItem extends ComposedDataItem {
      */
     public TunnelSliceResidueDataItem(ResidueDataItem residue, TunnelSliceDataItem slice, float angle) {
         copy(residue); // 'copy' as we want the residue to take priority and replace the combined values defined in the tunnel slice
-        //compose(slice);
+        compose(slice);
         setPropertyValue(AAMPropertyID.RESIDUE_ANGLE, new AngularValue(angle));
+
+        this.slice = slice;
+        this.residue = residue;
     }
 
 //==============================================================================
@@ -77,17 +93,17 @@ public class TunnelSliceResidueDataItem extends ComposedDataItem {
         Matrix3f basis = plane.getBasis(dirUp);
         Vector3f up = new Vector3f();
         Vector3f right = new Vector3f();
-        
+
         basis.getRow(0, right);
         basis.getRow(1, up);
 
         // Computes the position-to-center vector.
         Vector3f centered = new Vector3f(center);
         centered.sub(position);
-        
+
         float x = VecmathUtils.dot(centered, right);
         float y = VecmathUtils.dot(centered, up);
-        
+
         Vector2f transformed = new Vector2f(x, y);
         float angle = transformed.angle(new Vector2f(0, 1));
         if (transformed.x < 0f) {
@@ -95,5 +111,16 @@ public class TunnelSliceResidueDataItem extends ComposedDataItem {
         }
         return angle;
     }
-    
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Returns a corresponding residue data item.
+     *
+     * @return the residue data item
+     */
+    public ResidueDataItem getResidueDataItem() {
+        return residue;
+    }
 }

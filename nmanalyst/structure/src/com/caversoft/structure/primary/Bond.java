@@ -1,55 +1,95 @@
 package com.caversoft.structure.primary;
 
+import lombok.NonNull;
+
 /**
- * Representation of a bond between two atoms.
+ * The representation of a bond between two atoms.
  * <p>
- * TODO make immutable
+ * TODO: make immutable
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
+ * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class Bond {
 
+//==============================================================================
+// Variables
+//==============================================================================    
     /**
-     * First atom in the bond.
+     * The first atom in the bond.
      */
     private Atom firstAtom;
     /**
-     * Second atom in the bond.
+     * The second atom in the bond.
      */
     private Atom secondAtom;
     /**
-     * Arity of the bond.
+     * The arity of the bond.
      * <p>
      * TODO change type to int
      */
     private byte arity;
     /**
-     * Determines wheter the bond was predefined (e.g. was found in the PDB file
-     * on the "CONECT" lines) - true, or additionally detected - false.
+     * The flag determining whether the bond was predefined (e.g. was found in the PDB file on the "CONECT" lines) -
+     * {@code true}, or additionally computed - {@code false}.
      */
     private boolean predefined;
 
+//==============================================================================
+// Constructors
+//==============================================================================
     /**
-     * Creates an empty bond.
+     * Constructs a new empty {@link Bond}.
      */
     public Bond() {
         predefined = false;
         arity = 1;
     }
-    
+
     /**
-     * Creates a bond between given two atoms.
+     * Constructs a new {@link Bond} between two atoms.
      *
-     * @param firstAtom first atom in the bond
-     * @param secondAtom second atom in the bond
+     * @param firstAtom  the first atom in the bond
+     * @param secondAtom the second atom in the bond
      */
-    public Bond(Atom firstAtom, Atom secondAtom) {
+    public Bond(@NonNull Atom firstAtom, @NonNull Atom secondAtom) {
         this.firstAtom = firstAtom;
         this.secondAtom = secondAtom;
         this.predefined = false;
     }
 
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Returns the opposite atom to the given atom.
+     *
+     * @param atom the atom which counterpart is requested
+     *
+     * @return the opposite atom
+     */
+    public Atom getOtherAtom(@NonNull Atom atom) {
+        if (atom.equals(firstAtom)) {
+            return secondAtom;
+        }
+        return firstAtom;
+    }
+
+    /**
+     * Checks if the bond contains a specified atom.
+     *
+     * @param atom the atom to check
+     *
+     * @return {@code true} if the bond contains the atom; {@code false} otherwise
+     */
+    public boolean contains(@NonNull Atom atom) {
+        return atom.equals(firstAtom) || atom.equals(secondAtom);
+    }
+
+//==============================================================================
+// NOT CLEARED
+//==============================================================================
     public Atom getFirstAtom() {
         return firstAtom;
     }
@@ -83,23 +123,11 @@ public class Bond {
     }
 
     /**
-     * Returns oposite atom to the given atom.
-     *
-     * @param atom
-     * @return
-     */
-    public Atom getOtherAtom(Atom atom) {
-        if (atom.equals(firstAtom)) {
-            return secondAtom;
-        }
-        return firstAtom;
-    }
-
-    /**
      * Verifies, if a bond between given two atoms exists.
      *
      * @param fst first atom
      * @param snd second atom
+     *
      * @return true if a bond exists, false otherwise
      */
     public boolean bondExists(Atom fst, Atom snd) {
@@ -113,15 +141,14 @@ public class Bond {
     }
 
     /**
-     * Indicates whether some other object is Bond and equals to this one. Bond
-     * is equal to another if - first atom of first bond equals first atom of
-     * second bond and second atom of first bond equals second atom of second
-     * bond - first atom of first bond equals second atom of second bond and
-     * second atom of first bond equals first atom of second bond
+     * Indicates whether some other object is Bond and equals to this one. Bond is equal to another if - first atom of
+     * first bond equals first atom of second bond and second atom of first bond equals second atom of second bond -
+     * first atom of first bond equals second atom of second bond and second atom of first bond equals first atom of
+     * second bond
      *
      * @param obj the reference object with which to compare
-     * @return true if this bond atoms equals to bond given as parameter, false
-     * otherwise
+     *
+     * @return true if this bond atoms equals to bond given as parameter, false otherwise
      */
     @Override
     public boolean equals(Object obj) {
@@ -145,8 +172,7 @@ public class Bond {
         hash = 59 * hash + (this.getSecondAtom() != null ? this.getSecondAtom().hashCode() : 0);
         return hash;
     }
-    
-    
+
 //    /**
 //     * Returns the length of the bond.
 //     * @return bond length

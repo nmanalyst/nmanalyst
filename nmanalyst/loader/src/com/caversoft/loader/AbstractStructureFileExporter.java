@@ -9,7 +9,7 @@ import java.io.FileOutputStream;
  * Abstract structure exporter.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public abstract class AbstractStructureFileExporter implements StructureExporter {
 

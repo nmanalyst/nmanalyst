@@ -3,7 +3,7 @@ package com.caversoft.graph.axis;
 /**
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public enum AxisType {
 

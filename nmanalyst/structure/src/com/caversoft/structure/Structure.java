@@ -4,7 +4,7 @@ import com.caversoft.color.Color;
 import com.caversoft.color.ColoringType;
 import cz.visitlab.core.math.Interpolation;
 import com.caversoft.core.utilities.strings.StringUtilities;
-import cz.visitlab.structure.algorihtm.BondComputation;
+import cz.visitlab.structure.algorithm.BondComputation;
 import com.caversoft.structure.chemistry.Chemistry;
 import com.caversoft.structure.color.ColorableStructure;
 import com.caversoft.structure.color.StructureColorController;

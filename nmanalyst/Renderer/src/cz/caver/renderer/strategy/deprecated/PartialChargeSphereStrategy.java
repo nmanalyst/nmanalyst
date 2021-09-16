@@ -16,7 +16,7 @@ import org.openide.util.Lookup;
  *
  * @author Júlia Murínová <author19@nmanalyst.invalid>
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  * 
  * @deprecated Not ported to modern GL yet.
  */

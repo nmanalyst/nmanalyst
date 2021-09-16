@@ -7,7 +7,7 @@ import com.caversoft.structure.primary.Atom;
  * the vertices.
  *
  * @author Matúš Kotry <author16@nmanalyst.invalid>
- * @date $Id$
+
  */
 public class TunnelColoringInfo {
 
