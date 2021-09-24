@@ -1908,18 +1908,19 @@ public class NMAController extends AbstractVisController implements StructureLis
                             overlap = overlap / getSphereAtomMap().get(sphere).size();
                             SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
                             result.setSphereO(inSphereOverlap);
-                            // set sphere Fluctuations
+                            // set sphere Fluctuation
+                            double fluctSum = 0d;
                             if (getFluctMapByStruct(struct).isEmpty()) {
 //                                    try {
                                 compFlucts(nmaRes);
 //                                    } catch (IOException ex) {
 //                                        Exceptions.printStackTrace(ex);
 //                                    }
-                            }
-                            double fluctSum = 0d;
+                            }                          
                             for (NMA mode : combMapNMAList) {
                                 for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                    if (res.isAminoAcid()) {
+                                    if (res.isAminoAcid()
+                                                && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
                                         fluctSum += getFluctMapByStruct(struct).get(mode).get(res);
                                     }
                                 }
