@@ -31,7 +31,7 @@ import org.apache.http.impl.client.HttpClientBuilder;
  * This class supports sending an error report to Asana using CAVER web server
  * ({@code www.caver.cz}).
  * 
- * @author <a href="author03@nmanalyst.invalid">Katarina Furmanova</a>
+ * @author <a href="author03@nmanalyst.invalid">Katarína Furmanová</a>
  * @author <a href="author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class SendMail {

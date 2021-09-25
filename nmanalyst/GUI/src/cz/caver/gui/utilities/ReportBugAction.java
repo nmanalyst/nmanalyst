@@ -11,7 +11,7 @@ import org.openide.util.NbBundle.Messages;
  * Enables to report a user-described bug or feature request using <i>Help</i>
  * menu.
  * 
- * @author <a href="author03@nmanalyst.invalid">Katarina Furmanova</a>
+ * @author <a href="author03@nmanalyst.invalid">Katarína Furmanová</a>
  */
 @ActionID(category = "Help", id = "com.caversoft.core.gui.documentation.ReportBugAction")
 @ActionRegistration(displayName = "#CTL_ReportBugAction")

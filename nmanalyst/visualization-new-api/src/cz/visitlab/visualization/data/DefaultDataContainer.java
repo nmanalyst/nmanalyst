@@ -397,6 +397,13 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     /**
      * {@inheritDoc}
      */
+    public boolean contains(IPropertyID property, PropertyValue value) {
+        return lookuptable.containsKey(property) && lookuptable.get(property).containsKey(value);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public int size() {
         return data.size();

@@ -10,7 +10,7 @@ import java.util.logging.Logger;
  * Catches uncaught exception and shows message in a dialog.
  *
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
- * @author Katarina Furmanova <author03@nmanalyst.invalid>
+ * @author Katarína Furmanová <author03@nmanalyst.invalid>
  * 
  * @see http://docs.oracle.com/javase/6/docs/api/java/lang/Thread.UncaughtExceptionHandler.html
  */

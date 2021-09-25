@@ -156,6 +156,17 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public boolean contains(IPropertyID property);
 
     /**
+     * Checks if the container contains any data item with a specified property and value.
+     *
+     * @param property the property to check
+     * @param value    the property value to check
+     *
+     * @return {@code true} if this container contains an item with the specified property and value; {@code false}
+     *         otherwise
+     */
+    public boolean contains(IPropertyID property, PropertyValue value);
+
+    /**
      * Returns a size of the container.
      *
      * @return the number of data items in this container
@@ -203,7 +214,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      * @return the index of the sorted value
      */
     public int getSortedValueIndex(IPropertyID property, SortingOrder rules, PropertyValue value);
-    
+
     /**
      * Returns an index of a specified property value within the ordered list of unique values sorted according to a
      * specified sorting rules.

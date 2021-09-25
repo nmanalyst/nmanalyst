@@ -29,7 +29,7 @@ import javax.swing.JOptionPane;
 /**
  *A class for sending report e-mails.
  * 
- * @author Katarina Furmanova <author03@nmanalyst.invalid>
+ * @author Katarína Furmanová <author03@nmanalyst.invalid>
  */
 public class ErrorReporting {
     /*

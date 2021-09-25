@@ -8,7 +8,7 @@ import org.openide.windows.WindowManager;
 /**
  * A dialog reporting an exception.
  * 
- * @author <a href="author03@nmanalyst.invalid">Katarina Furmanova<a/>
+ * @author <a href="author03@nmanalyst.invalid">Katarína Furmanová<a/>
  * @author <a href="author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class ExceptionDialog extends javax.swing.JDialog {
