@@ -94,9 +94,8 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
         if (!linked.contains(variable)) { // to break the infinite loop
             linked.add(variable);
 
-            // we manually synchronize the values and linek them
-            // we can avoid calling {@link synchronize} as only the other variable could be potentially out of sync
-            variable.set(value);
+            // we manually synchronize the values with the specified variable and link them
+            this.set(variable.get());
             variable.link(this);
         }
     }
