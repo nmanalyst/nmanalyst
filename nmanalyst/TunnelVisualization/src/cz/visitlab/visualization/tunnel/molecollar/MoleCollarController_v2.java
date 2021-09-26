@@ -4,7 +4,7 @@ import com.caversoft.configuration.Configuration;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.visitlab.core.math.geometry.BoundingCone;
-import cz.caver.asymmetric.tools.Tools;
+import com.caversoft.core.utilities.Tools;
 import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
 import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.core.controller.progress.ChunkListener;

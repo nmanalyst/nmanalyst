@@ -86,8 +86,8 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
     /**
      * {@inheritDoc}
      * <p>
-     * Note that when the link is established the variables will be immediately synchronized (using the value from this
-     * variable).
+     * Note that when the link is established the variables will be immediately synchronized (using the value from the
+     * specified variable).
      */
     @Override
     public void link(IEditableVariable<T> variable) {

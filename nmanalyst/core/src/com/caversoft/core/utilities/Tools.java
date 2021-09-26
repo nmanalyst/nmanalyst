@@ -1,4 +1,4 @@
-package cz.caver.asymmetric.tools;
+package com.caversoft.core.utilities;
 
 import com.caversoft.core.vecmath.VecmathUtils;
 import javax.vecmath.*;

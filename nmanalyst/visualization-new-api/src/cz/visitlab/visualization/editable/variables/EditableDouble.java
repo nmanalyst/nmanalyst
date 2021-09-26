@@ -11,11 +11,10 @@ public class EditableDouble extends EditableNumber<Double> {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link EditableDouble} with a custom name that
-     * represents a specific double value.
+     * Constructs a new {@link EditableDouble} with a custom name that represents a specific double value.
      *
      * @param value the double value represented by this variable
-     * @param name the variable name
+     * @param name  the variable name
      */
     public EditableDouble(Double value, String name) {
         super(value, name);
@@ -46,5 +45,17 @@ public class EditableDouble extends EditableNumber<Double> {
     @Override
     public Double step() {
         return 0.1;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected Double getLinkedSum() {
+        double sum = 0;
+        for (IEditableVariable<Double> variable : this.linkedAsSum) {
+            sum += variable.get();
+        }
+        return sum;
     }
 }
