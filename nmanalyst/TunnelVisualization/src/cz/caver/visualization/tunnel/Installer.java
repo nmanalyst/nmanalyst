@@ -24,6 +24,8 @@ public class Installer extends ModuleInstall {
     public void restored() {
         PropertyController.getDefault().registerProperty(AAMPropertyID.RESIDUE_ANGLE, new AngularProperty(new ContinuousColorScale(Color.RED, Color.GREEN)));
         PropertyController.getDefault().registerProperty(AAMPropertyID.TUNNEL_SLICE_ID, new ScalarProperty());
+        PropertyController.getDefault().registerProperty(AAMPropertyID.SLICE_INNER_RADIUS, new ScalarProperty());
+        PropertyController.getDefault().registerProperty(AAMPropertyID.SLICE_OUTER_RADIUS, new ScalarProperty());
 
     }
 

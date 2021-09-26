@@ -148,13 +148,16 @@ public class TunnelSliceDataItem extends ComposedDataItem {
         // Simplifies the polygon.
         GeometryFactory gf = new GeometryFactory();
         LinearRing ring = gf.createLinearRing(coordinates);
-        LinearRing simplified = (LinearRing) DouglasPeuckerSimplifier.simplify(ring, 0.005);
+        //LinearRing simplified = (LinearRing) DouglasPeuckerSimplifier.simplify(ring, 0.005);
 
         points = new ArrayList<>();
-        for (Coordinate c : simplified.getCoordinates()) {
+        for (Coordinate c : ring.getCoordinates()) {
             points.add(new Point2d(c.x, c.y));
         }
         points.remove(points.size() - 1);
+        
+        setPropertyValue(AAMPropertyID.SLICE_INNER_RADIUS, incircleRadius.floatValue());
+        setPropertyValue(AAMPropertyID.SLICE_OUTER_RADIUS, excircleRadius.floatValue());
     }
 
 //==============================================================================
