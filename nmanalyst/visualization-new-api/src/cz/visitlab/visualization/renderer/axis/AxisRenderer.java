@@ -4,7 +4,6 @@ import com.caversoft.color.Color;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
 import cz.visitlab.visualization.dataitem.IDataItem;
-import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.editable.variables.EditableBoolean;
 import cz.visitlab.visualization.gui.RenderArea;

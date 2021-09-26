@@ -599,7 +599,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     public double getMax(IPropertyID property) {
         if (!aggregates.containsKeys(property, EAggregationMethod.MAX)) {
             PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
-            double max = 0;
+            double max = Float.NEGATIVE_INFINITY;
             for (IDataItem item : getUnsorted()) {
                 if (item.hasProperty(property)) {
                     max = Math.max(max, item.getPropertyValue(property).doubleValue());
@@ -617,7 +617,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     public double getMin(IPropertyID property) {
         if (!aggregates.containsKeys(property, EAggregationMethod.MIN)) {
             PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
-            double min = 0;
+            double min = Float.POSITIVE_INFINITY;
             for (IDataItem item : getUnsorted()) {
                 if (item.hasProperty(property)) {
                     min = Math.min(min, item.getPropertyValue(property).doubleValue());

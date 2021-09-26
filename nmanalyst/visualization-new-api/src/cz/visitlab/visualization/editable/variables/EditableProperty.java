@@ -6,6 +6,7 @@ import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.NonNull;
@@ -21,13 +22,17 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 // Variables
 //==============================================================================
     /**
-     * The supplier of available properties used to generate acceptable values.
+     * The supplier of available properties used to generate acceptable values at runtime (can be {@code null}).
      */
-    protected Supplier<Collection<? extends IPropertyID>> properties;
+    protected Supplier<Collection<? extends IPropertyID>> supplier = null;
+    /**
+     * The predefined collection of available properties (can be {@code null}).
+     */
+    protected Collection<IPropertyID> properties = Collections.EMPTY_SET;
     /**
      * Required class of the property values.
      */
-    protected Class<? extends Property> clazz;
+    protected Class<? extends Property> clazz = Property.class;
     /**
      * if {@code true} the variable can be also {@link SpecialPropertyID#NONE}.
      */
@@ -36,6 +41,20 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 //==============================================================================
 // Constructors
 //==============================================================================
+    /**
+     * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. This
+     * constructors explicitly defines the acceptable properties.
+     *
+     * @param value      the property represented by this variable
+     * @param name       the variable name
+     * @param properties the predefined collection of available properties
+     *
+     */
+    public EditableProperty(@NonNull IPropertyID value, @NonNull String name, @NonNull Collection<IPropertyID> properties) {
+        super(value, name);
+        this.properties = properties;
+    }
+
     /**
      * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The acceptable
      * property values are extracted from a provided supplier.
@@ -50,8 +69,8 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 
     /**
      * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The acceptable
-     * property values are extracted from a provided supplier. Additionally, it is possible to specify whether the
-     * variable accepts {@link SpecialPropertyID#NONE} property.
+     * properties are extracted from a provided supplier. Additionally, it is possible to specify whether the variable
+     * accepts {@link SpecialPropertyID#NONE} property.
      *
      * @param value    the property represented by this variable
      * @param name     the variable name
@@ -64,8 +83,8 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
 
     /**
      * Constructs a new {@link EditableProperty} with a custom name that represents a specific property. The acceptable
-     * property values are extracted from a provided supplier. This constructor also allows to specify the type of the
-     * properties that are allowed among the acceptable values. Additionally, it is possible to specify whether the
+     * properties are extracted from a provided supplier at runtime. This constructor also allows to specify the type of
+     * the properties that are allowed among the acceptable values. Additionally, it is possible to specify whether the
      * variable accepts {@link SpecialPropertyID#NONE} property.
      *
      * @param value    the property represented by this variable
@@ -89,7 +108,8 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
         if (!nullable && value == SpecialPropertyID.NONE) {
             throw new IllegalArgumentException("The NONE property is not allowed on non-nullable variables.");
         }
-        this.properties = supplier;
+        this.properties = null;
+        this.supplier = supplier;
         this.clazz = clazz;
         this.nullable = nullable;
     }
@@ -102,16 +122,19 @@ public class EditableProperty extends CategoricalEditableVariable<IPropertyID> {
      */
     @Override
     public Collection<IPropertyID> getAcceptableValues() {
-        List<IPropertyID> values = new ArrayList<>();
-
-        if (nullable) {
-            values.add(SpecialPropertyID.NONE);
-        }
-        for (IPropertyID property : properties.get()) {
-            if (clazz.isInstance(PropertyController.getDefault().getProperty(property))) {
-                values.add(property);
+        if (supplier != null) {
+            List<IPropertyID> values = new ArrayList<>();
+            if (nullable) {
+                values.add(SpecialPropertyID.NONE);
             }
+            for (IPropertyID property : supplier.get()) {
+                if (clazz.isInstance(PropertyController.getDefault().getProperty(property))) {
+                    values.add(property);
+                }
+            }
+            return values;
+        } else {
+            return properties;
         }
-        return values;
     }
 }

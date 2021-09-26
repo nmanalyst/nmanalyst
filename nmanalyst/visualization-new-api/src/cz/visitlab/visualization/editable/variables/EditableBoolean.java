@@ -13,7 +13,7 @@ public class EditableBoolean extends AbstractEditableVariable<Boolean> {
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link ExposableIntegerVariable} with a custom name that represents a specific boolean value.
+     * Constructs a new {@link EditableBoolean} with a custom name that represents a specific boolean value.
      *
      * @param value the boolean value represented by this variable
      * @param name  the variable name
