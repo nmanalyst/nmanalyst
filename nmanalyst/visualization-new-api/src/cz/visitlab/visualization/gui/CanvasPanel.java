@@ -436,7 +436,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableComponent, 
     public void paintComponent(@NonNull Graphics g) {
         super.paintComponent(g);
 
-        Graphics2D g2d = (Graphics2D) g.create();
+        Graphics2D g2d = (Graphics2D) g/*.create()*/;
 
         // Determines the render area.
         Dimension size = getSize();
@@ -466,10 +466,6 @@ public abstract class CanvasPanel extends JPanel implements IEditableComponent, 
         // Stores the current transformation.
         AffineTransform originalTransform = g2d.getTransform();
 
-        // Stores the current clip area and sets a new one based on the canvas size.
-        Rectangle2D originalClip = g2d.getClipBounds();
-        g2d.setClip(area);
-
         if (viewport == null) {
             viewport = new RenderArea(area);
         }
@@ -485,11 +481,9 @@ public abstract class CanvasPanel extends JPanel implements IEditableComponent, 
 
         //g2d.setColor(Color.red);
         //g2d.draw(viewport);
-        // Restores the original clip area.
-        g2d.setClip(originalClip);
-
+        // Restores the original clip area and transformation.
         g2d.setTransform(originalTransform);
-        g2d.dispose();
+        //g2d.dispose();
     }
 
 //==============================================================================

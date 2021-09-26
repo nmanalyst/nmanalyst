@@ -288,7 +288,7 @@ public class DefaultCanvasLayout extends EditableComponentAdapter implements ICa
      */
     @Override
     public void onEditableVariablesModified(@NonNull IEditableComponent editable,
-                                            @NonNull Collection<IEditableVariable<?>> variables
+            @NonNull Collection<IEditableVariable<?>> variables
     ) {
         // TODO
     }
@@ -331,8 +331,11 @@ public class DefaultCanvasLayout extends EditableComponentAdapter implements ICa
                     getReadyRenderers(hook).stream()
                             .forEach(renderer -> {
                                 Rectangle originalClip = g2d.getClipBounds();
-                                g2d.setClip(getHookClipArea(hook, g2d, area, state)); // TODO replace by RendererClipArea?
+                                RenderArea clip = new RenderArea(originalClip);
                                 RenderArea rendererArea = getRendererArea(renderer, hook, g2d, area, state);
+                                clip.intersect(clip);
+                                clip.enlarge(new Insets(0 /*top*/, 1 /*left*/, 1 /*bottom*/, 0 /*right*/));
+                                g2d.setClip(clip); // TODO replace by RendererClipArea?
                                 renderer.paint(g2d, rendererArea, state, cursor);
                                 g2d.setClip(originalClip);
                             });

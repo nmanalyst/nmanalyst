@@ -25,6 +25,15 @@ public class RenderArea extends Rectangle2D.Double {
     }
 
     /**
+     * Constructs a new {@link RenderArea} from a specified rectangle template.
+     *
+     * @param rectangle the rectangle to use as template
+     */
+    public RenderArea(Rectangle2D rectangle) {
+        this(rectangle.getMinX(), rectangle.getMinY(), rectangle.getWidth(), rectangle.getHeight());
+    }
+
+    /**
      * Constructs a new {@link RenderArea} based on another instance.
      *
      * @param other the other render area instance
@@ -46,7 +55,7 @@ public class RenderArea extends Rectangle2D.Double {
     }
 
     /**
-     * Constructs a new {@link RenderArea} on the edge of another area.
+     * Constructs a new {@link RenderArea} on the edge of the other area.
      *
      * @param other the other area
      * @param size  the size (width or height of the area)
@@ -211,7 +220,7 @@ public class RenderArea extends Rectangle2D.Double {
         }
         return this;
     }
-    
+
     /**
      * Shrinks the area by specified insets.
      *
@@ -245,18 +254,42 @@ public class RenderArea extends Rectangle2D.Double {
     }
 
     /**
-     * Ensures that the area has a minimum width and height specified by another area.
+     * Updates the area such that it is a union this area and the other specified area.
      *
-     * @param otherArea the other area
+     * @param other the other area
      *
      * @return this area allowing method chaining
      */
-    public RenderArea ensureAtLeast(RenderArea otherArea) {
-        return ensureAtLeast(otherArea.width, otherArea.height);
+    public RenderArea union(RenderArea other) {
+        Rectangle2D.union(this, other, this);
+        return this;
     }
 
     /**
-     * Ensures that the are has a minimum width and height.
+     * Updates the area such that it is an intersection of this area and the other specified area.
+     *
+     * @param other the other area
+     *
+     * @return this area allowing method chaining
+     */
+    public RenderArea intersect(RenderArea other) {
+        Rectangle2D.intersect(this, other, this);
+        return this;
+    }
+
+    /**
+     * Ensures that the area has a minimum width and height specified by the other area.
+     *
+     * @param other the other area
+     *
+     * @return this area allowing method chaining
+     */
+    public RenderArea ensureAtLeast(RenderArea other) {
+        return ensureAtLeast(other.width, other.height);
+    }
+
+    /**
+     * Ensures that the area has a minimum width and height.
      *
      * @param width  the minimum width
      * @param height the minimum height
@@ -270,7 +303,7 @@ public class RenderArea extends Rectangle2D.Double {
     }
 
     /**
-     * Ensures that the are has a minimum width.
+     * Ensures that the area has a minimum width.
      *
      * @param width the minimum width
      *
@@ -284,7 +317,7 @@ public class RenderArea extends Rectangle2D.Double {
     }
 
     /**
-     * Ensures that the are has a minimum height.
+     * Ensures that the area has a minimum height.
      *
      * @param height the minimum height
      *
