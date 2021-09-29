@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -340,8 +341,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             Map<Atom, Vector3f> currSnapTransMap = null;
             // Get the coeffs from the amplitude
             List<Float> coeffFloatList = new ArrayList<>();
-            for (NMA nm : nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist()) {
-                coeffFloatList.add((float) coeff);
+            double divCpt = 0;
+            HashSet<NMA> nmaList = nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist();
+            for (NMA nm : nmaList) {
+                divCpt = divCpt + (coeff / nmaList.size());
+                coeffFloatList.add((float) divCpt);
             }
             try {
                 currSnapMap = this.computeSnapshot(calphaAtoms, new ArrayList(nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist()), coeffFloatList);
