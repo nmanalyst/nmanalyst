@@ -89,7 +89,7 @@ import org.openide.windows.WindowManager;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@TopComponent.Description(preferredID = NMATopComponent.UNIQUE_NAME, iconBase = "resources/residue_graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+@TopComponent.Description(preferredID = NMATopComponent.UNIQUE_NAME, iconBase = "resources/logo-GEAR-2.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 @TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_NMATopComponent" + "." + NMATopComponent.UNIQUE_NAME)
 @ActionReferences({
@@ -1469,7 +1469,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             List<NMA> wholeNMAList = new ArrayList<>(nmaController.getActiveNMAResultStructSetMap().get(getSelectedStructure()).iterator().next()
                     .getNMAs().getNMAList().subList(this.getModeRangeSliderValueLower() - 1, this.getModeRangeSliderValueUpper()));
             if (nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
-                    && !wholeNMAList.containsAll(nmaListSelCurrentIndicesNMASet)) {
+                    && (!wholeNMAList.containsAll(nmaListSelCurrentIndicesNMASet) || nmaListSelCurrentIndicesNMASet.isEmpty())) {
                 // Code to obtain the new selection indices. Not propagated down the active mode combination yet.
                 /*Set<NMA> intersection = new HashSet<>(wholeNMAList);
                 intersection.retainAll(nmaListSelCurrentIndicesNMASet);
@@ -2082,7 +2082,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // get selected mode(s)
         List<NMA> tempNMASelList = new ArrayList<>();
         for (Integer i : nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure())) {
-            if (i < nmaListSelModel.getSize()) {
+            if (i != -1 && i < nmaListSelModel.getSize()) {
                 tempNMASelList.add(nmaListSelModel.getElementAt(i));
             }
         }

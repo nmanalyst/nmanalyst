@@ -142,6 +142,12 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
     public void setMode() {
         NMAController nmaCont = Lookup.getDefault().lookup(NMAController.class);
         mode = nmaCont.getActiveModeByStruct(structure);
+        if (mode == null) {
+            if (nmaCont.getActiveCombinationByStruct(structure) != null
+                    && !nmaCont.getActiveCombinationByStruct(structure).getNmalist().isEmpty()) {
+                mode = nmaCont.getActiveCombinationByStruct(structure).getNmalist().iterator().next();
+            }
+        }
     }
 
     public NMAs getNMAsFromMode() {

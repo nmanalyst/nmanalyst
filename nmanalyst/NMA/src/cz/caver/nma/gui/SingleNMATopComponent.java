@@ -48,12 +48,12 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@TopComponent.Description(preferredID = SingleNMATopComponent.UNIQUE_NAME, iconBase = "resources/residue_graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+@TopComponent.Description(preferredID = SingleNMATopComponent.UNIQUE_NAME, iconBase = "resources/logo-NMA.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 @TopComponent.Registration(mode = "controller", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_SingleNMATopComponent" + "." + SingleNMATopComponent.UNIQUE_NAME)
 @ActionReferences({
     @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6),
-    @ActionReference(path = "Toolbars/Computation", position = 5)})
+    @ActionReference(path = "Toolbars/Computation", position = 6)})
 @TopComponent.OpenActionRegistration(displayName = "#CTL_SingleNMATopComponent", preferredID = SingleNMATopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
     "CTL_SingleNMATopComponent=Single Normal Mode Analysis",
@@ -594,12 +594,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (refreshNma) {
             chartComboBoxModel.removeAllElements();
             nmaController.getSelPropChartMapByStruct().put(getSelectedStructure(), (GenericProperty) chartComboBoxModel.getSelectedItem());
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.BOTTLENECK));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.STRUCTURE_RMSD));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.TUNNEL_RMSD));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.TUNNEL_RADIUS_SUM));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));           
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
 
@@ -638,7 +634,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 if (firstTunnel != null) {
                     tunnelComboBoxModel.setSelectedItem(firstTunnel);
                     nmaController.setActiveTunnel(firstTunnel);
-                    tunnelController.fireActiveTunnelSetsChanged();
+                    //tunnelController.fireActiveTunnelSetsChanged();
                 }
             }
         }
