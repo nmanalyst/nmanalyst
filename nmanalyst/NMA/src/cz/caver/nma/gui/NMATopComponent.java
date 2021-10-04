@@ -154,10 +154,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         setName(Bundle.CTL_NMATopComponent());
         setToolTipText(Bundle.HINT_NMATopComponent());
-//        putClientProperty(TopComponent.PROP_DRAGGING_DISABLED, Boolean.TRUE);
-//        putClientProperty(TopComponent.PROP_MAXIMIZATION_DISABLED, Boolean.TRUE);
-//        putClientProperty(TopComponent.PROP_SLIDING_DISABLED, Boolean.TRUE);
-//        putClientProperty(TopComponent.PROP_UNDOCKING_DISABLED, Boolean.TRUE);
         putClientProperty(TopComponent.PROP_KEEP_PREFERRED_SIZE_WHEN_SLIDED_IN, Boolean.TRUE);
 
         structureController = Lookup.getDefault().lookup(StructureController.class);
@@ -1483,6 +1479,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
             nmaController.replaceModeListInActiveCombination(getSelectedStructure(), wholeNMAList);
             if (nmaController.getActiveModeByStruct(getSelectedStructure()) != null) {
+                if (nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null) {
+                    nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure())
+                            .remove(nmaListSelModel.indexOf(nmaController.getActiveModeByStruct(getSelectedStructure())));
+                }
                 nmaController.removeModeInActiveModeStructMap(getSelectedStructure());
             }
         }
@@ -1558,7 +1558,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             nmaListSel.setSelectedIndices(alreadySelectedIndex.stream()
                                     .mapToInt(Integer::intValue)
                                     .toArray());
-                            //NMA value = nmaListSelModel.getElementAt(alreadySelectedIndex.iterator().next());
                             List<NMA> stockList = new ArrayList<>();
                             for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
                                 stockList.add((NMA) o);
@@ -1952,10 +1951,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void activeNMAsChanged(NMAEvent e) {
         nmaListSel.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 
-        /*List<NMA> stockList = new ArrayList<>();
-        for (Object o : ((DefaultListModel<NMA>) nmaListSelModel).toArray()) {
-            stockList.add((NMA) o);
-        }*/
         checkNmaListSelContentforSingleMode(getSelectedStructure());
 
         // select the activated single normal mode in nmaListSel
@@ -2002,8 +1997,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setActiveCombinationChart((GenericProperty) nmaController.getActiveCombinedChart());
         List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
         if (nmaController.getActiveCombinationByStruct(struct) != null
-                /*&& nmaController.getActiveCombination().getNmalist().size() > 1*/
-                && nmaController.getNmaListSelIndexMapByStruct().get(struct) != null /* && nmaController.getNmaListSelIndexMapByStruct().get(struct).size() < nmaListSelModel.getSize() */) {
+                && nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
             // TODO check if some Modes are added to the combination
             LinkedHashSet<NMA> tempActiveNMAList = nmaController.getActiveCombinationByStruct(struct).getNmalist();
             if (tempActiveNMAList.size() > nmaListSelContent.size()) {
@@ -2030,7 +2024,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // Color change for FLuctuations
         nmaController.colorChangedFluctuations(nmaController.getSelectedStructure());
-
     }
 
     public void checkNmaListSelContentforCombination(Structure struct) {
@@ -2077,7 +2070,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     public void sortNmaListSelContent() {
-        //Set<Integer> listSel = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());       
         List<NMA> tempNMAList = Arrays.asList(((DefaultListModel<NMA>) nmaListSelModel).toArray())
                 .stream()
                 .filter(NMA.class::isInstance)

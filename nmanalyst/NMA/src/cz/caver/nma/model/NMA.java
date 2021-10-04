@@ -437,6 +437,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         if (nmaController.getActiveModeByStruct(struct) != null) {
                             List<NMA> tempSingleList = new ArrayList<>();
                             tempSingleList.add(nmaController.getActiveModeByStruct(struct));
+                            tempSingleList.add(this);
                             nmaController.addModeInActiveCombination(struct, tempSingleList);
                             nmaController.removeModeInActiveModeStructMap(struct);
                         } else if (nmaController.getActiveModeByStruct(struct) == null
@@ -465,20 +466,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         nmaController.setActiveModeByStruct(struct, this);
                     }
                 } else {
-                    //nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
-                    //    d.setSelected(false, true);
-                    //});
-                    //nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-                    /*if (nmaController.getActiveModeByStruct(struct) != null) {
-                        nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
-                    } else {
-                        if (nmaController.getActiveCombinationByStruct(struct) != null
-                                && nmaController.getActiveCombinationByStruct(struct).getNmalist().contains(this)) {
-                            nmaController.removeModeInActiveCombination(this.getStructure(), tempList);
-                        } else {
-                            nmaController.addModeInActiveCombination(this.getStructure(), tempList);
-                        }
-                    }*/
                     if (nmaController.getActiveNmaListSelMapByStruct(struct) != null && !nmaController.getActiveNmaListSelMapByStruct(struct).isEmpty()) {
                         if (nmaController.getActiveNmaListSelMapByStruct(struct).size() > 1) {
                             if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
@@ -486,13 +473,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                             }
                             nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
                         } else {
-                            //nmaListSelModel.remove(tempInt);
                             if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
                                 nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
                             }
                             nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                         }
-                        //nmaController.addModeInActiveCombination(nmaController.getSelectedStructure(), nmaController.getActiveNmaListSelMapByStruct(struct));
                     }
                 }
             }
