@@ -8,5 +8,6 @@ import cz.caver.visualization.IDataType;
  */
 public enum NMADataType implements IDataType {
     NMA,
-    COMBINE
+    COMBINE,
+    FLUCTUATION
 }
