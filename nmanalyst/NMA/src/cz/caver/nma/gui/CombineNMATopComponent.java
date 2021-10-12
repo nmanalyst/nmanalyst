@@ -46,12 +46,12 @@ import org.openide.windows.WindowManager;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@TopComponent.Description(preferredID = CombineNMATopComponent.UNIQUE_NAME, iconBase = "resources/residue_graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+@TopComponent.Description(preferredID = CombineNMATopComponent.UNIQUE_NAME, iconBase = "resources/logo-COMB.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 @TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_CombineNMATopComponent" + "." + CombineNMATopComponent.UNIQUE_NAME)
 @ActionReferences({
     @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6),
-    @ActionReference(path = "Toolbars/Computation", position = 5)})
+    @ActionReference(path = "Toolbars/Computation", position = 7)})
 @TopComponent.OpenActionRegistration(displayName = "#CTL_CombineNMATopComponent", preferredID = CombineNMATopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
     "CTL_CombineNMATopComponent=Combine Normal Mode Analysis",
@@ -232,12 +232,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             // get selected genericproperty           
             nmaController.getSelPropChartCombinedMapByStruct().put(getSelectedStructure(), (GenericProperty) combinedChartComboBoxModel.getSelectedItem());
             combinedChartComboBoxModel.removeAllElements();
-            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.BOTTLENECK));
-            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.STRUCTURE_RMSD));
-            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.TUNNEL_RMSD));
-            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.TUNNEL_RADIUS_SUM));
-            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+            combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
 
@@ -260,11 +256,12 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     }
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
-        combinedChartComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
-
-        compositionButton.setEnabled(nmaController.getActiveTunnel() != null
+        Boolean combBool = nmaController.getActiveTunnel() != null
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-                && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2);
+                && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2;
+        combinedChartComboBox.setEnabled(combBool);
+
+        compositionButton.setEnabled(combBool);
     }
 
     public CombineNMAPanel getCombineNMAPanel1() {

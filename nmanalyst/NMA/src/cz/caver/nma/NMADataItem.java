@@ -35,8 +35,8 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     private final NMAController nmaController;
 
     public NMADataItem(double rmsd, HashMap<Tunnel, Double> rmsdSel, double amplitude, Vector4f sphere, HashMap<Tunnel, Double> br, HashMap<Tunnel, Double> tr, IPropertyID... propertyIDs) {
-        super(NMAPropertyID.MODE, NMAPropertyID.PHASE, NMAPropertyID.AMPLITUDE, NMAPropertyID.SPHERE_ID, NMAPropertyID.BOTTLENECK, NMAPropertyID.STRUCTURE_RMSD, NMAPropertyID.TUNNEL_RMSD, NMAPropertyID.TUNNEL_RADIUS_SUM,
-                NMAPropertyID.SPHERE_RADIUS, NMAPropertyID.SPHERE_OVERLAP, NMAPropertyID.SPHERE_RADIUS_CHANGE, NMAPropertyID.SPHERE_FLUCTUATION, NMAPropertyID.NMA_RANK);
+        super(NMAPropertyID.MODE, NMAPropertyID.PHASE, NMAPropertyID.AMPLITUDE, NMAPropertyID.SPHERE_ID, NMAPropertyID.SPHERE_OVERLAP,
+                NMAPropertyID.SPHERE_RADIUS, NMAPropertyID.SPHERE_RADIUS_CHANGE, NMAPropertyID.SPHERE_FLUCTUATION, NMAPropertyID.NMA_RANK);
         this.rmsd = rmsd;
         this.rmsdSel = rmsdSel;
         this.amplitude = amplitude;

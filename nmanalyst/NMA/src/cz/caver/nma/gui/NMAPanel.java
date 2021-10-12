@@ -79,7 +79,7 @@ public class NMAPanel extends AbstractVisPanel<NMADataset, NMAController> implem
             if ((QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getActiveChart() != null) {
                 property = (QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getActiveChart();
             } else {
-                property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.BOTTLENECK);
+                property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
             }
             NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
             Paint color = Color.WHITE;

@@ -65,7 +65,6 @@ import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.nma.model.TunnelChartResult;
 import cz.caver.nma.properties.AmplitudeProperty;
-import cz.caver.nma.properties.BottleneckRadiusProperty;
 import cz.caver.nma.properties.ModePhaseProperty;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.properties.NormalModeProperty;
@@ -75,9 +74,6 @@ import cz.caver.nma.properties.SphereIdProperty;
 import cz.caver.nma.properties.SphereOverlapProperty;
 import cz.caver.nma.properties.SphereRadiusChangeProperty;
 import cz.caver.nma.properties.SphereRadiusProperty;
-import cz.caver.nma.properties.StructureRMSDProperty;
-import cz.caver.nma.properties.TunnelRMSDProperty;
-import cz.caver.nma.properties.TunnelRadiusProperty;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.nma.renderer.NMAVoronoiListener;
@@ -359,12 +355,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         propertyController.registerProperty(NMAPropertyID.AMPLITUDE, new AmplitudeProperty());
         propertyController.registerProperty(NMAPropertyID.PHASE, new ModePhaseProperty());
         propertyController.registerProperty(NMAPropertyID.SPHERE_ID, new SphereIdProperty());
-        propertyController.registerProperty(NMAPropertyID.BOTTLENECK, new BottleneckRadiusProperty());
-        propertyController.registerProperty(NMAPropertyID.STRUCTURE_RMSD, new StructureRMSDProperty());
-        propertyController.registerProperty(NMAPropertyID.TUNNEL_RMSD, new TunnelRMSDProperty());
-        propertyController.registerProperty(NMAPropertyID.TUNNEL_RADIUS_SUM, new TunnelRadiusProperty());
-        propertyController.registerProperty(NMAPropertyID.SPHERE_RADIUS, new SphereRadiusProperty());
         propertyController.registerProperty(NMAPropertyID.SPHERE_OVERLAP, new SphereOverlapProperty());
+        propertyController.registerProperty(NMAPropertyID.SPHERE_RADIUS, new SphereRadiusProperty());
         propertyController.registerProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE, new SphereRadiusChangeProperty());
         propertyController.registerProperty(NMAPropertyID.SPHERE_FLUCTUATION, new SphereFluctuationProperty());
         propertyController.registerProperty(NMAPropertyID.NMA_RANK, new NormalModeRankProperty());
@@ -1908,7 +1900,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                             overlap = overlap / getSphereAtomMap().get(sphere).size();
                             SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
                             result.setSphereO(inSphereOverlap);
-                            // set sphere Fluctuations
+                            // set sphere Fluctuation
+                            double fluctSum = 0d;
                             if (getFluctMapByStruct(struct).isEmpty()) {
 //                                    try {
                                 compFlucts(nmaRes);
@@ -1916,10 +1909,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                                        Exceptions.printStackTrace(ex);
 //                                    }
                             }
-                            double fluctSum = 0d;
                             for (NMA mode : combMapNMAList) {
                                 for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                    if (res.isAminoAcid()) {
+                                    if (res.isAminoAcid()
+                                            && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
                                         fluctSum += getFluctMapByStruct(struct).get(mode).get(res);
                                     }
                                 }
@@ -2252,11 +2245,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     } catch (IOException ex) {
                                         Exceptions.printStackTrace(ex);
                                     }
-                                    for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                        if (res.isAminoAcid()
-                                                && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
-                                            fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
-                                        }
+                                }
+                                for (Residue res : getSphereResidueMap(struct).get(sphere)) {
+                                    if (res.isAminoAcid()
+                                            && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
+                                        fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
                                     }
                                 }
 
@@ -2934,7 +2927,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             SimpleEntry<Tunnel, Double> inTR = new SimpleEntry(tunnel, (double) sphereRadiusSum);
                             NMADataItem dataItem = dataSet.getDataItem(listNMA, amp);
                             dataItem.setRmsdSel(inRmsd);
-                            dataItem.setBottleR(inBR);
+                            //dataItem.setBottleR(inBR);
                             dataItem.setTunnelR(inTR);
 //                        });
                         }
@@ -7171,27 +7164,38 @@ public class NMAController extends AbstractVisController implements StructureLis
                     d.setSelected(false, false);
                 });
             }*/
-                getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
+ /*getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
                     d.setSelected(false, true);
-                });
-                //list.forEach(nmFromComb -> {
-                //if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
-                //nmFromComb.setSelected(true, true);
-                //} else if (getActiveCombinationByStruct(struct).getNmalist().size() < getActiveNmaListSelMapByStruct(struct).size()) {
-                //    nmFromComb.setSelected(false, true);
-                //}                       
-                //});
+                });*/
+
                 // Select modes
-                for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                    if (!nmFromComb.isSelected()) {
-                        nmFromComb.setSelected(true, true);
+                if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()
+                        && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
+                    for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
+                        if (!nmFromComb.isSelected()) {
+                            nmFromComb.setSelected(true, true);
+                        }
                     }
+                    list.forEach(nmFromComb -> {
+                        if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
+                            nmFromComb.setSelected(true, true);
+                        } else if (getActiveCombinationByStruct(struct).getNmalist().size() < getActiveNmaListSelMapByStruct(struct).size()) {
+                            nmFromComb.setSelected(false, true);
+                        }
+                    });
+                } else {
+                    getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
+                        d.setSelected(false, true);
+                    });
                 }
-            } else {
+            } else if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
                 // Select modes
-                for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                    if (!nmFromComb.isSelected()) {
-                        nmFromComb.setSelected(true, true);
+                if (getActiveNmaListSelMapByStruct(struct) != null
+                        && getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()) {
+                    for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
+                        if (!nmFromComb.isSelected()) {
+                            nmFromComb.setSelected(true, true);
+                        }
                     }
                 }
             }
@@ -7849,12 +7853,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Get the tunnel bootleneck
             if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel)) != null) {
                 double bottleneck = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel)).getBottleneckRadius();
-                PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.BOTTLENECK).setNeutralValue(bottleneck);
+                //PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.BOTTLENECK).setNeutralValue(bottleneck);
                 // Test setting neutral value for tunnel sphere radius sum
                 TunnelSnapshot tunsnap = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
                 float sphereRadiusSum = 0f;
                 sphereRadiusSum = tunsnap.getSpheres().stream().map((sph) -> sph.getZ()).reduce(sphereRadiusSum, (accumulator, _item) -> accumulator + _item);
-                PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.TUNNEL_RADIUS_SUM).setNeutralValue(sphereRadiusSum);
+                //PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.TUNNEL_RADIUS_SUM).setNeutralValue(sphereRadiusSum);
             }
 //        setDataset(TunnelVisType.AAM, precomputedDatasets.get(tunnel));
 //        MoleCollarController.getInstance().clearDataset(TunnelVisType.MC);
@@ -7893,7 +7897,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (this.activeChart != null) {
             return this.activeChart;
         } else {
-            return (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.BOTTLENECK);
+            return (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
         }
     }
 
