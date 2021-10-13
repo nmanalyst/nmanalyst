@@ -4,11 +4,11 @@ import cz.visitlab.core.events.INotificationBroadcaster;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.filter.Filter;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -72,6 +72,15 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public Set<T> getUnsorted();
 
     /**
+     * Returns unsorted data items that pass a specified filter.
+     *
+     * @param filter the filter
+     *
+     * @return the data items
+     */
+    public Set<T> getUnsorted(Filter filter);
+
+    /**
      * Returns unsorted data items that have a specified property.
      *
      * @param property the property that the requested items has to posses
@@ -101,6 +110,17 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
     public List<T> getSorted(IPropertyID property, SortingOrder order);
 
     /**
+     * Returns data items sorted according to a specified property that have passed a specified filter.
+     *
+     * @param property the property that will be used to sort the data items
+     * @param order    the sorting order
+     * @param filter   the filter
+     *
+     * @return the sorted collection of data items
+     */
+    public List<T> getSorted(IPropertyID property, SortingOrder order, Filter filter);
+
+    /**
      * Returns a sorted data items according to a specified properties and their sorting orders. The order of keys
      * (i.e., properties) in the provided map determines the order in witch the properties will be used for comparison.
      *
@@ -109,17 +129,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      *
      * @return the sorted data items
      */
-    public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
-
-    /**
-     * Returns a sorted data items according to a specified sorting rules.
-     *
-     * @param rules the sorting rules that will be used to sort the data items
-     *
-     * @return the sorted data items
-     */
-    public List<T> getSorted(SortingRules rules);
-
+    // public List<T> getSorted(Map<IPropertyID, SortingOrder> properties);
     /**
      * Checks if the container is empty.
      *
@@ -144,6 +154,17 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      * @return {@code true} if this container contains an item with the specified property; {@code false} otherwise
      */
     public boolean contains(IPropertyID property);
+
+    /**
+     * Checks if the container contains any data item with a specified property and value.
+     *
+     * @param property the property to check
+     * @param value    the property value to check
+     *
+     * @return {@code true} if this container contains an item with the specified property and value; {@code false}
+     *         otherwise
+     */
+    public boolean contains(IPropertyID property, PropertyValue value);
 
     /**
      * Returns a size of the container.
@@ -173,14 +194,26 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
 
     /**
      * Returns a sorted unique property values that the data items in this container take. The values are sorted
-     * according to a specified sorting rules.
+     * according to a specified sorting order.
      *
      * @param property the property for which the unique values are requested
-     * @param rules    the sorting rules
+     * @param order    the sorting order
      *
      * @return the sorted unique property values
      */
-    public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingRules rules);
+    public List<PropertyValue> getSortedUniqueValues(IPropertyID property, SortingOrder order);
+
+    /**
+     * Returns an index of a specified property value within the ordered list of unique values sorted according to a
+     * specified sorting order.
+     *
+     * @param property the property
+     * @param rules    the sorting order
+     * @param value    the value for which the index is requested
+     *
+     * @return the index of the sorted value
+     */
+    public int getSortedValueIndex(IPropertyID property, SortingOrder rules, PropertyValue value);
 
     /**
      * Returns an index of a specified property value within the ordered list of unique values sorted according to a
@@ -208,7 +241,7 @@ public interface IDataContainer<T extends IDataItem> extends INotificationBroadc
      *
      * @return the average value
      */
-    public double getAverage(IPropertyID property);
+    public double getMean(IPropertyID property);
 
     /**
      * Returns the maximum value computed from all data items stored in this container.

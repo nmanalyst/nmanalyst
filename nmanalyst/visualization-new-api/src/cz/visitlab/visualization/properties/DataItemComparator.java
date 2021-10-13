@@ -53,7 +53,7 @@ public class DataItemComparator implements Comparator<IDataItem> {
 
         // Checks if the items are comparable according to the sortings rules.
         boolean comparable = false;
-        for (IPropertyID property : rules.keySet()) {
+        for (IPropertyID property : rules.getProperties()) {
             if (first.hasProperty(property) && second.hasProperty(property)) {
                 comparable = true;
                 break;
@@ -61,7 +61,7 @@ public class DataItemComparator implements Comparator<IDataItem> {
         }
 
         if (comparable) {
-            for (IPropertyID property : rules.keySet()) {
+            for (IPropertyID property : rules.getProperties()) {
                 if (!first.hasProperty(property) || !second.hasProperty(property)) {
                     // skip thouse propertis that are not present in both items
                     continue;

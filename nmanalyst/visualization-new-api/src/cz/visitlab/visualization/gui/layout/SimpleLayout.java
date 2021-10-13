@@ -1,6 +1,5 @@
 package cz.visitlab.visualization.gui.layout;
 
-import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.RenderArea;
 
 /**

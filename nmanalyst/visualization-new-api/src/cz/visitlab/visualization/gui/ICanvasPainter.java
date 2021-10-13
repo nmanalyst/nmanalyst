@@ -1,7 +1,7 @@
 package cz.visitlab.visualization.gui;
 
 import java.awt.Graphics2D;
-import cz.visitlab.visualization.editable.IEditableClass;
+import cz.visitlab.visualization.editable.IEditableComponent;
 
 /**
  * The common interface for all classes that can render something on a canvas. The canvas painter can have editable
@@ -9,7 +9,7 @@ import cz.visitlab.visualization.editable.IEditableClass;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public interface ICanvasPainter extends IEditableClass {
+public interface ICanvasPainter extends IEditableComponent {
 
 //==============================================================================
 // Interface Methods

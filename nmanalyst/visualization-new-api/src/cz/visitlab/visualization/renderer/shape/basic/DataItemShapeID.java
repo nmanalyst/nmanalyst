@@ -11,6 +11,7 @@ import cz.visitlab.visualization.renderer.shape.IDataItemShapeID;
  */
 @WorkspaceType(uuid = "4ceb938a-602f-42f5-9708-89ab5a88b733")
 public enum DataItemShapeID implements IDataItemShapeID {
+    @XStreamAlias("NONE")   NONE,
     @XStreamAlias("POINT")   POINT,
     @XStreamAlias("CROSS")   CROSS,
     @XStreamAlias("BLOCK")   BLOCK

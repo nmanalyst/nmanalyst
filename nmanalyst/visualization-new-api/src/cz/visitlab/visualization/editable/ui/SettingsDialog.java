@@ -6,7 +6,7 @@ import java.awt.Toolkit;
 import javax.swing.JDialog;
 import javax.swing.JTabbedPane;
 import lombok.NonNull;
-import cz.visitlab.visualization.editable.IEditableClass;
+import cz.visitlab.visualization.editable.IEditableComponent;
 
 /**
  * The default user interface for modifying properties of a visualization. The UI is build such that each renderer has a
@@ -59,7 +59,7 @@ public class SettingsDialog extends JDialog {
      *
      * @param editable the editable for which a new tab should be generated
      */
-    public void addTab(@NonNull IEditableClass editable) {
+    public void addTab(@NonNull IEditableComponent editable) {
         if (!editable.getExposedVariables().isEmpty()) {
             this.tabbedPane1.addTab(editable.getName(), new SettingsTab(editable));
         }

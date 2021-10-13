@@ -16,15 +16,15 @@ public class AxisTick {
     /**
      * The property value associated with this tick.
      */
-    PropertyValue value;
+    protected PropertyValue value;
     /**
      * The precomputed location of this tick along the axis in Java2D space.
      */
-    double location;
+    protected double location;
+
 //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
      * Constructs a new {@link AxisTick} with a custom value and location.
      *
@@ -39,6 +39,15 @@ public class AxisTick {
 //==============================================================================
 // Getters & Setters
 //==============================================================================
+    /**
+     * Returns the tick value.
+     *
+     * @return the tick value
+     */
+    public PropertyValue getValue() {
+        return value;
+    }
+
     /**
      * Returns a location of the tick along the axis in Java2D space.
      *
@@ -65,4 +74,5 @@ public class AxisTick {
     public String getLabel() {
         return value.toString();
     }
+
 }

@@ -75,4 +75,17 @@ public class NestedHashMap<K1, K2, V> extends HashMap<K1, HashMap<K2, V>> {
             });
         });
     }
+
+    /**
+     * Copies all of the mappings from a specified Map to this map. These mappings will replace any mappings that this
+     * map had for any of the keys currently in the specified map.
+     *
+     * @param key1  the first key
+     * @param other mappings to be stored in this map
+     */
+    public void putAll(@NonNull K1 key1, @NonNull Map<K2, V> other) {
+        other.keySet().forEach(key2 -> {
+            put(key1, key2, other.get(key2));
+        });
+    }
 }

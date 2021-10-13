@@ -2,9 +2,9 @@ package cz.visitlab.visualization.chart.barchart;
 
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.AxisType;
-import cz.visitlab.visualization.chart.XYDataView;
-import cz.visitlab.visualization.chart.XYRenderer_ORIG;
+import cz.visitlab.visualization.chart.XYRenderer;
 import cz.visitlab.visualization.dataitem.IDataItem;
+import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.gui.Cursor;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
@@ -17,11 +17,11 @@ import javax.vecmath.Vector2f;
 import lombok.NonNull;
 
 /**
- * An {@link XYRenderer_ORIG} that draws individual data items as bars.
+ * An {@link XYRenderer} that draws individual data items as bars.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class BarRenderer extends XYRenderer_ORIG {
+public class BarRenderer extends XYRenderer {
 
 //==============================================================================
 // Constructors
@@ -31,7 +31,7 @@ public class BarRenderer extends XYRenderer_ORIG {
      *
      * @param view the data view that will be rendered
      */
-    public BarRenderer(@NonNull XYDataView view) {
+    public BarRenderer(@NonNull DefaultDataView<? extends IDataItem> view) {
         super(view, "Bar Renderer");
         deactivate();
     }
@@ -44,24 +44,21 @@ public class BarRenderer extends XYRenderer_ORIG {
      */
     @Override
     public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
-        IPropertyID domain = view.getEditableDomainProperty().get();
-        IPropertyID range = view.getEditableRangeProperty().get();
+        IPropertyID domainSortByProperty = domain.get();
+        IPropertyID rangeSortByProperty = range.get();
 
-        IPropertyID domainSortByProperty = domain;
-        IPropertyID rangeSortByProperty = range;
-
-        Axis domainAxis = view.getAxis(domain, false);
-        Axis rangeAxis = view.getAxis(range, false);
+        Axis domainAxis = view.getAxis(domain.get(), false);
+        Axis rangeAxis = view.getAxis(range.get(), false);
 
         for (IDataItem item : view.getUnsorted()) {
 
-            if (item.hasProperty(domain) && item.hasProperty(range)) {
+            if (item.hasProperty(domain.get()) && item.hasProperty(range.get())) {
 
-                Collection<PropertyValue> domainValues = view.getUniqueValues(domain);
-                Collection<PropertyValue> rangeValues = view.getUniqueValues(range);
+                Collection<PropertyValue> domainValues = view.getUniqueValues(domain.get());
+                Collection<PropertyValue> rangeValues = view.getUniqueValues(range.get());
 
-                double x = domainAxis.valueToJava2D(item.getPropertyValue(domain), area, AxisType.HORIZONTAL, domainSortByProperty);
-                double y = rangeAxis.valueToJava2D(item.getPropertyValue(range), area, AxisType.VERTICAL, rangeSortByProperty);
+                double x = domainAxis.valueToJava2D(item.getPropertyValue(domain.get()), area, AxisType.HORIZONTAL, domainSortByProperty);
+                double y = rangeAxis.valueToJava2D(item.getPropertyValue(range.get()), area, AxisType.VERTICAL, rangeSortByProperty);
 
                 int width = (int) Math.ceil(area.getWidth() / domainValues.size());
                 int height = (int) (area.getHeight() - y); // we need to flip the value as Y is measured from top

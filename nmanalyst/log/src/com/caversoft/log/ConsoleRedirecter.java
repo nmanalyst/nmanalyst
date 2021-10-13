@@ -9,7 +9,7 @@ import java.io.PrintStream;
 
 /**
  * @author Martin Bezděka <author15@nmanalyst.invalid>
- * @date $Id$
+
  */
 public class ConsoleRedirecter implements Runnable {
 

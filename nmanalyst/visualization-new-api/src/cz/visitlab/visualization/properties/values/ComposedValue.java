@@ -1,9 +1,11 @@
 package cz.visitlab.visualization.properties.values;
 
+import cz.visitlab.visualization.data.aggregation.IAggregator;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import lombok.NonNull;
 
 /**
  * A special property value that is used to aggregate values from several data items.
@@ -18,7 +20,11 @@ public class ComposedValue extends PropertyValue {
     /**
      * A flag determining if this composed value contains another composed values.
      */
-    boolean containsComposedValues = false;
+    protected boolean containsComposedValues = false;
+    /**
+     * The aggregator that will be used to aggregate the values.
+     */
+    protected final IAggregator aggregator;
 
 //==============================================================================
 // Constructors
@@ -28,14 +34,27 @@ public class ComposedValue extends PropertyValue {
      *
      * @param values the collection of values
      */
-    public ComposedValue(Collection<? extends PropertyValue> values) {
+    //public ComposedValue(@NonNull Collection<? extends PropertyValue> values) {
+    ////    this(values, EAggregationType.MEAN);
+    //}
+    /**
+     * Constructs a new {@link ComposedValue} representing a collection of values.
+     *
+     * @param values     the collection of values
+     * @param aggregator the aggregator that will be used to aggregate the values
+     */
+    public ComposedValue(@NonNull Collection<? extends PropertyValue> values, IAggregator aggregator) {
         super(values);
+        this.aggregator = aggregator;
 
         // checks if some of the values are composed
-        for (PropertyValue value : values) {
-            if (value instanceof ComposedValue) {
+        number = true; // we assume the property will be numerical
+        for (PropertyValue val : values) {
+            if (val instanceof ComposedValue) {
                 containsComposedValues = true;
             }
+            // all child values have to be numerical in order for the composed value to be also numerical
+            number &= val.isNumber();
         }
     }
 
@@ -54,11 +73,11 @@ public class ComposedValue extends PropertyValue {
         if (containsComposedValues) {
             // TODO: the following can be quite slow, consider caching the results in constructor
             Set<PropertyValue> unfolded = new HashSet<>();
-            for (PropertyValue value : collection) {
-                if (value instanceof ComposedValue) {
-                    unfolded.addAll(((ComposedValue) value).values());
+            for (PropertyValue val : collection) {
+                if (val instanceof ComposedValue) {
+                    unfolded.addAll(((ComposedValue) val).values());
                 } else {
-                    unfolded.add(value);
+                    unfolded.add(val);
                 }
             }
             return unfolded;
@@ -78,10 +97,24 @@ public class ComposedValue extends PropertyValue {
      */
     @Override
     public double doubleValue() {
-        double sum = 0;
-        for (PropertyValue value : values()) {
-            sum += value.doubleValue();
+        if (aggregator != null) {
+            PropertyValue aggregated = aggregator.aggregate(values());
+            return aggregated.doubleValue();
+        } else {
+            throw new IllegalStateException("The aggregation of the property values failed.");
         }
-        return sum / values().size();
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String toString() {
+        if (isNumber()) {
+            double mean = doubleValue();
+            return aggregator.getName() + " [" + mean + "]";
+        }
+        return super.toString();
+    }
+
 }

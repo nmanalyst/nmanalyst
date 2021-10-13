@@ -5,7 +5,7 @@ import java.awt.Paint;
 /**
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class SnapshotBarChartRenderer extends BarChartRenderer {
 

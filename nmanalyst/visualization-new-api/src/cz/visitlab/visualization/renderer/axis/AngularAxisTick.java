@@ -45,7 +45,6 @@ public class AngularAxisTick extends ScalarAxisTick {
     @Override
     public String getLabel() {
         double degrees = Math.toDegrees(value.doubleValue());
-
         if (precision == 0) {
             return String.valueOf((int) Math.round(degrees));
         }

@@ -1,17 +1,14 @@
 package cz.visitlab.visualization.tunnel.molecollar;
 
-import com.caversoft.structure.StructureHelper;
 import com.vividsolutions.jts.geom.Coordinate;
 import com.vividsolutions.jts.geom.GeometryFactory;
 import com.vividsolutions.jts.geom.LinearRing;
 import com.vividsolutions.jts.simplify.DouglasPeuckerSimplifier;
-import cz.visitlab.visualization.dataitem.ComposedDataItem;
-import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import cz.visitlab.visualization.properties.PropertyID;
 import cz.caver.visualization.tunnel.properties.AAMPropertyID;
 import cz.visitlab.asymmetric.crosssection.Volume;
-import cz.visitlab.core.math.VecmathUtils;
-import cz.visitlab.core.math.geometry.Plane3f;
+import cz.visitlab.visualization.dataitem.ComposedDataItem;
+import cz.visitlab.visualization.dataitem.molecule.ResidueDataItem;
 import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.util.ArrayList;
@@ -19,11 +16,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import javax.vecmath.Matrix3f;
 import javax.vecmath.Point2d;
 import javax.vecmath.Point3f;
-import javax.vecmath.Tuple3f;
-import javax.vecmath.Vector2f;
 import javax.vecmath.Vector3f;
 import lombok.NonNull;
 import org.apache.commons.lang3.mutable.MutableFloat;
@@ -67,7 +61,7 @@ public class TunnelSliceDataItem extends ComposedDataItem {
     /**
      * The set of lining residues around the slice.
      */
-    private Set<ResidueDataItem> residues = new HashSet<>();
+    private Set<TunnelSliceResidueDataItem> residues = new HashSet<>();
 
 //==============================================================================
 // Constructors
@@ -106,11 +100,8 @@ public class TunnelSliceDataItem extends ComposedDataItem {
         setPropertyValue(PropertyID.TIME, snapshot);
 
         for (ResidueDataItem residue : residues) {
-            TunnelSliceResidueDataItem sliceResidue = new TunnelSliceResidueDataItem(
-                    residue,
-                    this,
-                    computeResidueAngle(residue, 0, new Plane3f(normal, position), dirUp, position));
-            this.residues.add(residue);
+            TunnelSliceResidueDataItem sliceResidue = new TunnelSliceResidueDataItem(residue, this);
+            this.residues.add(sliceResidue);
             compose(sliceResidue);
         }
     }
@@ -157,58 +148,16 @@ public class TunnelSliceDataItem extends ComposedDataItem {
         // Simplifies the polygon.
         GeometryFactory gf = new GeometryFactory();
         LinearRing ring = gf.createLinearRing(coordinates);
-        LinearRing simplified = (LinearRing) DouglasPeuckerSimplifier.simplify(ring, 0.005);
+        //LinearRing simplified = (LinearRing) DouglasPeuckerSimplifier.simplify(ring, 0.005);
 
         points = new ArrayList<>();
-        for (Coordinate c : simplified.getCoordinates()) {
+        for (Coordinate c : ring.getCoordinates()) {
             points.add(new Point2d(c.x, c.y));
         }
         points.remove(points.size() - 1);
-    }
-
-    /**
-     * Evaluates an angle (i.e., a position around a tunnel) for a specified residue in a specified snapshot.
-     *
-     * @param residue  the residue to evaluate
-     * @param snapshot the snapshot in witch we need to compute the residues
-     * @param plane    the cutting plane
-     * @param dirUp    the up vector for the cutting plane
-     * @param position the position of a cutting plane
-     *
-     * @return the given residues with computed angles
-     */
-    private float computeResidueAngle(ResidueDataItem residue, int snapshot, Plane3f plane, Vector3f dirUp, Tuple3f position) {
-        // Projects a center point on the plane.
-        // q_proj = q - dot(q - p, n) * n where q = center; p = s1
-        Vector3f center = StructureHelper.getCenterOfAtoms(residue.getResidue().getAtoms(), snapshot);
-        Vector3f tmp = new Vector3f(center);
-        tmp.sub(position);
-        float dot = tmp.dot(plane.n);
-        tmp.set(plane.n);
-        tmp.scale(dot);
-        center.sub(tmp);
-
-        // Expresses the projected point in the plane basis.
-        Matrix3f basis = plane.getBasis(dirUp);
-        Vector3f up = new Vector3f();
-        Vector3f right = new Vector3f();
-
-        basis.getRow(0, right);
-        basis.getRow(1, up);
-
-        // Computes the position-to-center vector.
-        Vector3f centered = new Vector3f(center);
-        centered.sub(position);
-
-        float x = VecmathUtils.dot(centered, right);
-        float y = VecmathUtils.dot(centered, up);
-
-        Vector2f transformed = new Vector2f(x, y);
-        float angle = transformed.angle(new Vector2f(0, 1));
-        if (transformed.x < 0f) {
-            angle = (float) (2 * Math.PI) - angle;
-        }
-        return angle;
+        
+        setPropertyValue(AAMPropertyID.SLICE_INNER_RADIUS, incircleRadius.floatValue());
+        setPropertyValue(AAMPropertyID.SLICE_OUTER_RADIUS, excircleRadius.floatValue());
     }
 
 //==============================================================================
@@ -275,5 +224,14 @@ public class TunnelSliceDataItem extends ComposedDataItem {
      */
     public void setDirUp(Vector3f dirUp) {
         this.dirUp = dirUp;
+    }
+
+    /**
+     * Returns a set of lining residues around the slice.
+     *
+     * @return the lining residues
+     */
+    public Set<TunnelSliceResidueDataItem> getResidues() {
+        return residues;
     }
 }

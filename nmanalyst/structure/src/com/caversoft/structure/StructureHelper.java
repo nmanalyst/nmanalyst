@@ -1,6 +1,6 @@
 package com.caversoft.structure;
 
-import cz.visitlab.structure.algorihtm.BondComputation;
+import cz.visitlab.structure.algorithm.BondComputation;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Bond;

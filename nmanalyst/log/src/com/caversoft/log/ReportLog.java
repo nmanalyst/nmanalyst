@@ -3,7 +3,7 @@ package com.caversoft.log;
 /**
  * Application log kept for reporting after errors.
  *
- * @author Katarina Furmanova <author03@nmanalyst.invalid>
+ * @author Katarína Furmanová <author03@nmanalyst.invalid>
  */
 public class ReportLog implements LogListener {
 

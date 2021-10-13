@@ -8,7 +8,7 @@ import java.io.File;
  * Exports structure to a file/files of specific format. <<interface>>
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public interface StructureExporter {
 

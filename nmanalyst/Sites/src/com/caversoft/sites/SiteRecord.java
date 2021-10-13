@@ -7,7 +7,7 @@ import java.util.List;
  * Stores information about a site of interest inside a structure.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class SiteRecord {
 

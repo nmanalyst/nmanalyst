@@ -46,4 +46,17 @@ public class EditableInteger extends EditableNumber<Integer> {
     public Integer step() {
         return 1;
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    protected Integer getLinkedSum() {
+        int sum = 0;
+        for (IEditableVariable<Integer> variable : this.linkedAsSum) {
+            sum += variable.get();
+        }
+        return sum;
+    }
+
 }

@@ -8,7 +8,7 @@ import javax.swing.text.PlainDocument;
  * Utility to limit text filed maximum acepted characters.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class JTextFieldLimit extends PlainDocument {
 

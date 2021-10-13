@@ -23,7 +23,7 @@ public class BindablePropertyValue extends PropertyValue {
      * @param supplier that will be used to obtain the actual value
      */
     public BindablePropertyValue(Supplier<?> supplier) {
-        super(supplier);
+        super(supplier.get());
     }
 
 //==============================================================================
@@ -37,20 +37,21 @@ public class BindablePropertyValue extends PropertyValue {
      */
     @Override
     public double doubleValue() {
-        Object supplied = ((Supplier<?>) value).get();
+        return super.doubleValue();
+        /*Object supplied = ((Supplier<?>) value).get();
 
         if (supplied instanceof PropertyValue) { // Checks if the supplied object is already a property value.
             return ((PropertyValue) supplied).doubleValue();
         } else if (supplied instanceof Number) { // Checks if the supplied object is a number.
             return ((Number) supplied).doubleValue();
-        } else {                                 // Attempts to cast a string representation of the value to double.
+        } else { // Attempts to cast a string representation of the value to double.
             String string = supplied.toString();
             try {
                 return Double.parseDouble(string);
             } catch (NumberFormatException ex) {
                 throw new UnsupportedOperationException("The property value does not have a scalar representation.");
             }
-        }
+        }*/
     }
 
     /**
@@ -61,8 +62,9 @@ public class BindablePropertyValue extends PropertyValue {
      */
     @Override
     public String stringValue() {
-        Object supplied = ((Supplier<?>) value).get();
-        return supplied.toString(); // calls stringValue() method for instances of PropertyValue
+        /*Object supplied = ((Supplier<?>) value).get();
+        return supplied.toString(); // calls stringValue() method for instances of PropertyValue*/
+        return super.stringValue();
     }
 
 //==============================================================================
@@ -75,11 +77,12 @@ public class BindablePropertyValue extends PropertyValue {
      */
     @Override
     public boolean equals(Object obj) {
-        return CodeUtils.equalsBuilder(this, obj, () -> {
+        return super.equals(obj);
+        /*return CodeUtils.equalsBuilder(this, obj, () -> {
             PropertyValue rhs = (PropertyValue) obj;
             return new EqualsBuilder()
                     .append(this.stringValue(), rhs.stringValue());
-        });
+        });*/
     }
 
     /**
@@ -89,9 +92,10 @@ public class BindablePropertyValue extends PropertyValue {
      */
     @Override
     public int hashCode() {
-        return new HashCodeBuilder()
+        return super.hashCode();
+        /*return new HashCodeBuilder()
                 .append(this.stringValue())
-                .toHashCode();
+                .toHashCode();*/
 
     }
 

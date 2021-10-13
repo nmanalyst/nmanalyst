@@ -5,6 +5,10 @@ import cz.visitlab.visualization.axis.DiscreteAxis;
 import cz.visitlab.visualization.color.DiscreteColorScale;
 import cz.visitlab.visualization.color.IColorScale;
 import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.data.aggregation.AngularMeanAggregator;
+import cz.visitlab.visualization.data.aggregation.DefaultCategoricalAggregator;
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
+import cz.visitlab.visualization.data.aggregation.IAggregator;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.properties.values.CategoricalValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -33,7 +37,7 @@ public class CategoricalProperty extends Property {
      * @param colorScale the color scale used for this property
      */
     public CategoricalProperty(@NonNull DiscreteColorScale colorScale) {
-        super(colorScale, null, AxisScale.LINEAR);
+        super(colorScale, null);
     }
 
     /**
@@ -43,28 +47,7 @@ public class CategoricalProperty extends Property {
      * @param name       human-readable name of the property
      */
     public CategoricalProperty(IColorScale colorScale, String name) {
-        this(colorScale, name, AxisScale.LINEAR);
-    }
-
-    /**
-     * Constructs a new {@link CategoricalProperty} with a specified color scale and axis scale.
-     *
-     * @param colorScale the color scale used for this property
-     * @param axisScale  the scale that will be used for property values
-     */
-    public CategoricalProperty(IColorScale colorScale, AxisScale axisScale) {
-        this(colorScale, null, axisScale);
-    }
-
-    /**
-     * Constructs a new {@link CategoricalProperty} with a specified color scale, name, and axis scale.
-     *
-     * @param colorScale the color scale that will be used for this property
-     * @param name       the human-readable name of the property
-     * @param axisScale  the scale that will be used for property values
-     */
-    public CategoricalProperty(IColorScale colorScale, String name, AxisScale axisScale) {
-        super(colorScale, name, axisScale);
+        super(colorScale, name);
     }
 
 //==============================================================================
@@ -86,5 +69,16 @@ public class CategoricalProperty extends Property {
     @Override
     public Axis getAxis(IDataContainer<? extends IDataItem> container, boolean discrete) {
         return new DiscreteAxis(getIdentifier(), container);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public IAggregator getAggregator(EAggregationMethod method) {
+        switch (method) {
+            default:
+                return new DefaultCategoricalAggregator();
+        }
     }
 }

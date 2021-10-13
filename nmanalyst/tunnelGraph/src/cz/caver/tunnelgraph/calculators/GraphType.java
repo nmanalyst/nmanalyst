@@ -3,7 +3,7 @@ package cz.caver.tunnelgraph.calculators;
 /**
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  *
- * @date $Id$
+
  */
 public class GraphType {
 

@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import lombok.NonNull;
 import cz.visitlab.visualization.data.source.IDataSource;
+import java.util.Collections;
 
 /**
  * The default implementation of {@link IDataView} that can be used as a base class for all data views.
@@ -56,9 +57,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      */
     protected final Set<T> selected = new HashSet<>();
     /**
-     * The required class for data items stored in this view.
+     * The collection of properties used to unfold the data.
      */
-    protected final Class<T> clazz;
+    protected Collection<IPropertyID> properties = Collections.EMPTY_SET;
 
 //==============================================================================
 // Constructors
@@ -67,10 +68,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * Constructs a new {@link DefaultDataView} for a specified data source.
      *
      * @param source the data source from which this data view will be generated
-     * @param clazz  the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Class<T> clazz) {
-        this(source, new ArrayList<>(), clazz, true);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source) {
+        this(source, new ArrayList<>(), true);
     }
 
     /**
@@ -78,10 +78,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source the data source from which this data view will be generated
      * @param filter the filter to use
-     * @param clazz  the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Filter filter, @NonNull Class<T> clazz) {
-        this(source, Arrays.asList(filter), clazz, false);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Filter filter) {
+        this(source, Arrays.asList(filter), false);
     }
 
     /**
@@ -89,10 +88,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source  the data source from which this data view will be generated
      * @param filters the collection of filters
-     * @param clazz   the required class of data items
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz) {
-        this(source, filters, clazz, false);
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters) {
+        this(source, filters, false);
     }
 
     /**
@@ -101,14 +99,12 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @param source  the data source from which this data view will be generated
      * @param filters the collection of filters
-     * @param clazz   the required class of data items
      * @param update  if {@code true} the data view will be updated from the source
      */
-    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, @NonNull Class<T> clazz, boolean update) {
+    public DefaultDataView(@NonNull IDataSource<IDataItem> source, @NonNull Collection<Filter> filters, boolean update) {
         this.source = source;
         this.source.registerListener(this);
         this.filters.addAll(filters);
-        this.clazz = clazz;
         if (update) {
             updateFromSource();
         }
@@ -316,9 +312,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
         Set<T> toRemove = new HashSet<>();
 
         // Gets data from source.
-        Set<IDataItem> data = getDataSource().getUnsorted();
+        Set<IDataItem> items = getDataSource().getUnsorted();
         // Preprocess the data.
-        data = preprocess(data);
+        items = preprocess(items);
 
         // We extract only the required data items.
         //if (clazz != IDataItem.class) {
@@ -330,17 +326,15 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
 //                data = extract(data, ((ClassFilter) filter).getClazz());
 //            }
 //        }
-        for (IDataItem item : data) {
-            if (clazz.isInstance(item)) { // ensure the data type
-                boolean visible = testFilters(item);
-                if (!current.contains(item) && visible) {
-                    toAdd.add((T) item);
-                }
-                if (current.contains(item) && !visible) {
-                    toRemove.add((T) item);
-                }
-                current.remove(item);
+        for (IDataItem item : items) {
+            boolean visible = testFilters(item);
+            if (!current.contains(item) && visible) {
+                toAdd.add((T) item);
             }
+            if (current.contains(item) && !visible) {
+                toRemove.add((T) item);
+            }
+            current.remove(item);
         }
         // Marks leftovers for removal.
         toRemove.addAll(current);
@@ -361,6 +355,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      * @return the preprocessed data
      */
     protected Set<IDataItem> preprocess(Set<IDataItem> data) {
+        if (!properties.isEmpty()) {
+            return unfold(data, properties);
+        }
         return data;
     }
 
@@ -372,7 +369,58 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      *
      * @return the set of unfolded data items
      */
-    protected Set<IDataItem> unfold(Set<IDataItem> data, Set<IPropertyID> properties) {
+    protected Set<IDataItem> unfold(Set<IDataItem> data, Collection<IPropertyID> properties) {
+        // safe-check
+        if (properties.isEmpty()) {
+            return data;
+        }
+
+        Set<IDataItem> unfolded = new HashSet<>();
+        for (IDataItem item : data) {
+            // We process only the data items that pass the filters in the first place. 
+            // The item also has to posses all the required properties.
+            if (testFilters(item) && item.hasProperties(properties)) {
+                if (item instanceof ComposedDataItem) {
+                    // Only composed data items may require unfolding.
+                    ComposedDataItem original = ((ComposedDataItem) item);
+                    boolean itemWasUnfolded = false;
+                    for (IPropertyID property : properties) {
+                        // Checks if we really need to unfold the composed data item.
+                        if (original.isPropertyExposed(property) && !original.isPropertyExposedWithSameValue(property)) {
+                            itemWasUnfolded = true;
+                            ComposedValue composedValue = (ComposedValue) original.getPropertyValue(property);
+                            for (PropertyValue unfoldedValue : composedValue.values()) {
+                                for (IDataItem source : original.getSources(property, unfoldedValue)) {
+                                    ComposedDataItem composed = new ComposedDataItem();
+                                    composed.copy(source); // copy as we want the source to take the priority
+                                    composed.compose(item); // compose to fill in the remaining properties
+                                    unfolded.add(composed);
+                                }
+                            }
+                        }
+                    }
+                    if (!itemWasUnfolded) {
+                        // The composed data item does not have a requried properties exposed with multiple values.
+                        unfolded.add(item);
+                    }
+                } else {
+                    // We can use the non composed items directly.
+                    unfolded.add(item);
+                }
+            }
+        }
+        return unfolded;
+    }
+
+    /**
+     * Unfolds a specified data items along the specified properties.
+     *
+     * @param data       the input set of data items to unfold
+     * @param properties the set of properties
+     *
+     * @return the set of unfolded data items
+     */
+    protected Set<IDataItem> unfold_manual_deprecated(Set<IDataItem> data, Collection<IPropertyID> properties) {
         // safe-check
         if (properties.isEmpty()) {
             return data;
@@ -407,9 +455,9 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                 while (!done) {
                     // Builds a key.
                     ValueCombination combination = new ValueCombination();
-                    for (IPropertyID property : properties) {
+                    properties.forEach(property -> {
                         combination.put(property, values.get(property).get(pointers.get(property)));
-                    }
+                    });
 
                     // Checks if the combination is valid.
                     boolean validCombination = true;
@@ -422,12 +470,13 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                         if (!items.containsKey(combination)) {
                             ComposedDataItem composed = new ComposedDataItem();
                             for (IPropertyID property : properties) {
+                                // set the property values to take priority
                                 composed.setPropertyValue(property, values.get(property).get(pointers.get(property)));
                             }
                             unfolded.add(composed);
                             items.put(combination, composed);
                         }
-                        items.get(combination).compose(item);
+                        items.get(combination).compose(item); // compose to fill in the remaining properties
                     }
 
                     // Updates variables for the next loop.
@@ -454,16 +503,31 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
     }
 
     /**
-     * Extracts a data items of a particular class from a given set. If any of the data items is instance of
+     * Extracts a data items of a particular class from a given set.If any of the data items is instance of
      * {@link ComposedDataItem} also the source data items are considered during the extraction.
      *
+     * @param data  the input set of data items from which the specified data items will be extracted
+     * @param clazz the required clazz of data items to extract
+     *
+     * @return the set of extracted data items
+     */
+    @SuppressWarnings("unchecked")
+    public Set<IDataItem> extract(Set<? extends IDataItem> data, Class<? extends IDataItem> clazz) {
+        Set<IDataItem> processed = new HashSet<>();
+        return extractImpl(data, clazz, processed);
+    }
+
+    /**
+     * The recursive implementation for {@link #extract} method.
+     *
      * @param data      the input set of data items from which the specified data items will be extracted
+     * @param clazz     the required clazz of data items to extract
      * @param processed the set of already processed data items to break up the possible cycles
      *
      * @return the set of extracted data items
      */
     @SuppressWarnings("unchecked")
-    public Set<IDataItem> extract(Set<? extends IDataItem> data, Set<IDataItem> processed) {
+    private Set<IDataItem> extractImpl(Set<? extends IDataItem> data, Class<? extends IDataItem> clazz, Set<IDataItem> processed) {
         Set<IDataItem> extracted = new HashSet<>();
 
         for (IDataItem item : data) {
@@ -475,7 +539,7 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
                         extracted.add((T) item);
                     }
                     if (item instanceof ComposedDataItem) {
-                        extracted.addAll(extract(((ComposedDataItem) item).getSources(), processed));
+                        extracted.addAll(extractImpl(((ComposedDataItem) item).getSources(), clazz, processed));
                     }
                 }
             }
@@ -493,17 +557,23 @@ public class DefaultDataView<T extends IDataItem> extends DefaultDataContainer<T
      */
     protected boolean testFilters(IDataItem item) {
         for (Filter filter : filters) {
-            if (!filter.ignore(item)) {
-                // tests standart filters
-                if (filter.affects(item) && filter.getOperation() == FilterOperation.REMOVE) {
-                    return false;
-                }
-                // tests inverted filters
-                if (!filter.affects(item) && filter.getOperation() == FilterOperation.REMOVE_COMPLEMENT) {
-                    return false;
-                }
+            if (!testFilter(item, filter)) {
+                return false;
             }
         }
         return true;
     }
+
+//==============================================================================
+// Getters & Setters
+//==============================================================================
+    /**
+     * Sets a new collection of properties that will be used to unfold the data.
+     *
+     * @param properties the properties to set
+     */
+    public void setUnfoldProperties(Collection<IPropertyID> properties) {
+        this.properties = properties;
+    }
+
 }

@@ -13,7 +13,7 @@ import org.openide.util.lookup.ServiceProvider;
  * @author Libor Vaněk <author23@nmanalyst.invalid>
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  *
- * @date $Id$
+
  */
 @ServiceProvider(service = TunnelGraphSettingsController.class)
 public class TunnelGraphSettingsController {

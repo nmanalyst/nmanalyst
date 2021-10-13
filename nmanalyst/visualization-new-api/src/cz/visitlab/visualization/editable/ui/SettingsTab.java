@@ -4,7 +4,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JPanel;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import lombok.NonNull;
-import cz.visitlab.visualization.editable.IEditableClass;
+import cz.visitlab.visualization.editable.IEditableComponent;
 
 /**
  * The panel allowing modification of exposed variables. The panel is auto
@@ -22,7 +22,7 @@ public class SettingsTab extends JPanel {
      *
      * @param editable the editable controlled by this panel
      */
-    public SettingsTab(@NonNull IEditableClass editable) {
+    public SettingsTab(@NonNull IEditableComponent editable) {
         JPanel inner = new JPanel();
         inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS));
         add(inner);

@@ -14,7 +14,7 @@ import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.asymmetric.labeling.Labeling;
 import cz.caver.asymmetric.search.LiningResidues;
 import cz.caver.asymmetric.search.SearchResult;
-import cz.caver.asymmetric.tools.Tools;
+import com.caversoft.core.utilities.Tools;
 import cz.caver.controller.algorithm.lsms.BitMatrix3D;
 import cz.caver.controller.algorithm.lsms.LevelSetSurface;
 import cz.caver.controller.algorithm.lsms.LevelSetSurfaceMode;

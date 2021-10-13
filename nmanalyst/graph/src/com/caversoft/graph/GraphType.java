@@ -3,7 +3,7 @@ package com.caversoft.graph;
 /**
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  *
- * @date $Id$
+
  */
 public enum GraphType {
 

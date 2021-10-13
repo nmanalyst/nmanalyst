@@ -17,7 +17,7 @@ import lombok.NonNull;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class ChartLayout extends DefaultCanvasLayout {
-
+    
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -74,6 +74,7 @@ public class ChartLayout extends DefaultCanvasLayout {
             hookArea.shrink(domainRequired.height, RenderAreaEdge.BOTTOM);
             hookArea.shrink(horizontalTitle.height, RenderAreaEdge.TOP);
             hookArea.ensureAtLeast(rangeRequired.width, rangeRequired.height);
+            
             return hookArea;
         });
 
@@ -92,7 +93,6 @@ public class ChartLayout extends DefaultCanvasLayout {
                     domainArea.width,
                     rangeArea.height
             );
-
             return hookArea;
         });
 

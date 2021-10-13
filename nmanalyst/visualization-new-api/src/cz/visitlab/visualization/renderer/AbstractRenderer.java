@@ -4,7 +4,7 @@ import com.caversoft.color.Color;
 import com.caversoft.log.Log;
 import cz.visitlab.visualization.gui.RenderArea;
 import cz.visitlab.visualization.gui.RenderState;
-import cz.visitlab.visualization.editable.EditableClassAdapter;
+import cz.visitlab.visualization.editable.EditableComponentAdapter;
 import cz.visitlab.visualization.editable.variables.EditableBoolean;
 import cz.visitlab.visualization.editable.variables.EditableColor;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
@@ -19,7 +19,7 @@ import lombok.NonNull;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public abstract class AbstractRenderer extends EditableClassAdapter implements IRenderer, IEditableVariableEventListener {
+public abstract class AbstractRenderer extends EditableComponentAdapter implements IRenderer, IEditableVariableEventListener {
 
 //==============================================================================
 // Variables

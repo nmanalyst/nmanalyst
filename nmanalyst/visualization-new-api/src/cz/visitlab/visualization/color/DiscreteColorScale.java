@@ -18,7 +18,7 @@ public class DiscreteColorScale implements IColorScale {
     /**
      * The list of categorical values and their colors.
      */
-    HashMap<PropertyValue, Color> colors = new HashMap<>();
+    protected HashMap<PropertyValue, Color> colors = new HashMap<>();
 
 //==============================================================================
 // Constructors
@@ -54,18 +54,8 @@ public class DiscreteColorScale implements IColorScale {
      */
     @Override
     public Color getColor(PropertyValue value) {
-        if(value.stringValue().contains("Bound")){
-            int a=0;
-        }
-        
         if (!colors.containsKey(value)) {
-            if (colors.size() == 0) { // TODO remove later or use some kind of lookup table
-                colors.put(value, Color.ORANGE);
-            } else if (colors.size() == 1) { // TODO remove later or use some kind of lookup table
-                colors.put(value, Color.BLACK);
-            } else {
-                colors.put(value, Color.randomBright());
-            }
+            colors.put(value, generateColor(value));
         }
         return colors.get(value);
     }
@@ -78,6 +68,17 @@ public class DiscreteColorScale implements IColorScale {
     @Override
     public Color getColor(double value) {
         return getColor(new ScalarValue(value));
+    }
+
+    /**
+     * Generates a new color for the provided value.
+     *
+     * @param value the value for which a new color is requested.
+     *
+     * @return the generated color
+     */
+    protected Color generateColor(PropertyValue value) {
+        return Color.randomBright();
     }
 
 }

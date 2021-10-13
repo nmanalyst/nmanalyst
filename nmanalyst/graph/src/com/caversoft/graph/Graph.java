@@ -16,7 +16,7 @@ import org.openide.util.Lookup;
  * Containts settings and data for single graph (one panel).
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class Graph /*implements LegendItemSource*/ {
 

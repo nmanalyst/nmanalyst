@@ -3,7 +3,7 @@ package cz.caver.gui.devel;
 import com.caversoft.core.utilities.DebugUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.algorithm.HydrogenBondsComputation;
+import cz.visitlab.structure.algorithm.HydrogenBondsComputation;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;

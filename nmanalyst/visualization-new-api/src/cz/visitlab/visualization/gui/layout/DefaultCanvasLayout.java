@@ -9,26 +9,25 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.NonNull;
 import com.caversoft.log.Log;
 import cz.visitlab.core.collections.CollectionUtils;
-import cz.visitlab.visualization.editable.EditableClassAdapter;
+import cz.visitlab.visualization.editable.EditableComponentAdapter;
 import cz.visitlab.visualization.editable.IEditableEventListener;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
 import java.util.Collection;
-import cz.visitlab.visualization.editable.IEditableClass;
 import cz.visitlab.visualization.gui.CanvasPanel;
 import cz.visitlab.visualization.gui.Cursor;
 import java.awt.Rectangle;
 import java.util.Set;
+import cz.visitlab.visualization.editable.IEditableComponent;
 
 /**
  * The default implementation of {@link ICanvasLayout} that can be used as a base class for all layout managers.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvasLayout, IEditableEventListener {
+public class DefaultCanvasLayout extends EditableComponentAdapter implements ICanvasLayout, IEditableEventListener {
 
 //==============================================================================
 // Variables
@@ -41,11 +40,15 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * The map of hooks and their corresponding area calculators. The order of the keys (i.e., hooks) will be preserved
      * during rendering.
      */
-    protected final LinkedHashMap<IRenderHook, IHookAreaCalculator> hooks = new LinkedHashMap<>();
+    protected final LinkedHashMap<IRenderHook, IHookAreaCalculator> calculators = new LinkedHashMap<>();
     /**
      * The map of hooks and corresponding renderers that will be used to render parts of visualization on these places.
      */
-    protected final Map<IRenderHook, ArrayList<IRenderer>> renderers = new HashMap<>();
+    protected final HashMap<IRenderHook, ArrayList<IRenderer>> renderers = new HashMap<>();
+    /**
+     * The map of hook areas corresponding to individual hooks.
+     */
+    protected final HashMap<IRenderHook, RenderArea> hookAreas = new HashMap<>();
 
 //==============================================================================
 // Constructors
@@ -63,13 +66,21 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
 //==============================================================================s
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void resize() {
+        hookAreas.clear();
+    }
+
+    /**
      * Registers a new render hook with a specific calculator. Note that the existing calculators are replaced.
      *
      * @param hook       the hook to register
      * @param calculator the are calculator
      */
     protected void registerHook(@NonNull IRenderHook hook, @NonNull IHookAreaCalculator calculator) {
-        this.hooks.put(hook, calculator);
+        this.calculators.put(hook, calculator);
     }
 
     /**
@@ -84,7 +95,23 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * @return the area allocated for the render hook
      */
     protected RenderArea getHookArea(@NonNull IRenderHook hook, @NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state) {
-        return hooks.get(hook).calculate(g2d, area, state);
+        if (!hookAreas.containsKey(hook)) {
+            // computes area if not available
+            RenderArea hookArea = calculators.get(hook).calculate(g2d, area, state);
+            hookAreas.put(hook, hookArea);
+        }
+        return hookAreas.get(hook);
+    }
+
+    /**
+     * Returns the area corresponding to given hook
+     *
+     * @param hook hook of which area is to be returned
+     *
+     * @return hook area of the given hook
+     */
+    public RenderArea getHookArea(RenderHook hook) {
+        return hookAreas.get(hook);
     }
 
     /**
@@ -117,7 +144,8 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * @return the area allocated for the render hook
      */
     protected RenderArea getHookClipArea(@NonNull IRenderHook hook, @NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state) {
-        return getHookArea(hook, g2d, area, state).enlarge(getRequiredInsets(hook));
+        RenderArea result = new RenderArea(getHookArea(hook, g2d, area, state));
+        return result.enlarge(getRequiredInsets(hook));
     }
 
     /**
@@ -174,7 +202,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      */
     @Override
     public Set<IRenderHook> getHooks() {
-        return hooks.keySet();
+        return calculators.keySet();
     }
 
     /**
@@ -244,7 +272,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
             renderers.values().forEach(all::addAll);
         }
         all.stream()
-                .filter(r -> (clazz == null || clazz.isInstance(r)) && (!readyOnly || r.isReady()))
+                .filter(r -> (clazz.isInstance(r)) && (!readyOnly || r.isReady()))
                 .forEach(r -> {
                     list.add(clazz.cast(r));
                 });
@@ -259,7 +287,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@inheritDoc}
      */
     @Override
-    public void onEditableVariablesModified(@NonNull IEditableClass editable,
+    public void onEditableVariablesModified(@NonNull IEditableComponent editable,
             @NonNull Collection<IEditableVariable<?>> variables
     ) {
         // TODO
@@ -294,11 +322,8 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * visualization.
      */
     @Override
-    public void paint(@NonNull Graphics2D g2d,
-            @NonNull RenderArea area,
-            @NonNull RenderState state,
-            @NonNull Cursor cursor) {
-        hooks.keySet().stream()
+    public void paint(@NonNull Graphics2D g2d, @NonNull RenderArea area, @NonNull RenderState state, @NonNull Cursor cursor) {
+        calculators.keySet().stream()
                 .filter(hook -> {
                     return renderers.containsKey(hook);
                 })
@@ -306,8 +331,11 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
                     getReadyRenderers(hook).stream()
                             .forEach(renderer -> {
                                 Rectangle originalClip = g2d.getClipBounds();
-                                g2d.setClip(getHookClipArea(hook, g2d, area, state)); // TODO replace by RendererClipArea?
+                                RenderArea clip = new RenderArea(originalClip);
                                 RenderArea rendererArea = getRendererArea(renderer, hook, g2d, area, state);
+                                clip.intersect(clip);
+                                clip.enlarge(new Insets(0 /*top*/, 1 /*left*/, 1 /*bottom*/, 0 /*right*/));
+                                g2d.setClip(clip); // TODO replace by RendererClipArea?
                                 renderer.paint(g2d, rendererArea, state, cursor);
                                 g2d.setClip(originalClip);
                             });
@@ -324,10 +352,8 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@link CanvasPanel#registerRenderer(IRenderer, IRenderHook)} instead.
      */
     @Override
-    public void registerRenderer(@NonNull IRenderer renderer,
-            @NonNull IRenderHook hook
-    ) {
-        if (!hooks.containsKey(hook)) {
+    public void registerRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
+        if (!calculators.containsKey(hook)) {
             throw new IllegalStateException("The specified hook (" + hook + ") is not supported by this layout.");
         }
         CollectionUtils.addToMapOfArrayLists(renderers, hook, renderer);
@@ -341,9 +367,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@link CanvasPanel#removeRenderer(IRenderer, IRenderHook)} instead.
      */
     @Override
-    public void removeRenderer(@NonNull IRenderer renderer,
-            @NonNull IRenderHook hook
-    ) {
+    public void removeRenderer(@NonNull IRenderer renderer, @NonNull IRenderHook hook) {
         if (renderers.containsKey(hook)) {
             renderers.get(hook).remove(renderer);
             renderer.removeListener(this);
@@ -356,8 +380,7 @@ public class DefaultCanvasLayout extends EditableClassAdapter implements ICanvas
      * {@link CanvasPanel#removeRenderers()} instead.
      */
     @Override
-    public void removeRenderers(IRenderHook hook
-    ) {
+    public void removeRenderers(IRenderHook hook) {
         if (renderers.containsKey(hook)) {
             for (IRenderer renderer : renderers.get(hook)) {
                 renderer.removeListener(this);

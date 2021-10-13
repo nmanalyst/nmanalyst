@@ -7,9 +7,21 @@ package cz.visitlab.visualization.filter;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public enum FilterOperation {
+    /**
+     * The filter operation that will remove items satisfying a filter.
+     */
     REMOVE("Remove"),
+    /**
+     * The filter operation that will remove items NOT satisfying a filter.
+     */
     REMOVE_COMPLEMENT("Remove complement"),
+    /**
+     * The filter operation that will add items satisfying a filter.
+     */
     ADD("Add"),
+    /**
+     * The filter operation that will prevent items satisfying a filter from removing.
+     */
     FIX("Fix");
 
 //==============================================================================

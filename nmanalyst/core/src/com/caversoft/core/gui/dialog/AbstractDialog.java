@@ -14,7 +14,7 @@ import org.openide.windows.WindowManager;
  * Abstract dialog.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public abstract class AbstractDialog extends javax.swing.JDialog {
 

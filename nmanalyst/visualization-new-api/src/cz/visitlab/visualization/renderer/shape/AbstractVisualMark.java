@@ -120,9 +120,7 @@ public abstract class AbstractVisualMark {
         sizeBy.apply(this, view, g2d);
 
         // Renders the mark.
-        for (RenderableShape shape : shapes) {
-            shape.paint(g2d, transformation);
-        }
+        renderShapes(g2d);
 
         // Reverts the mark scalling.
         sizeBy.revert(this, view, g2d);
@@ -139,6 +137,15 @@ public abstract class AbstractVisualMark {
 
         // Registers the mark.
         state.marks.add(this);
+    }
+
+    /**
+     * @param g2d the graphics context in which the mark should be rendered
+     */
+    protected void renderShapes(@NonNull Graphics2D g2d) {
+        for (RenderableShape shape : shapes) {
+            shape.paint(g2d, transformation);
+        }
     }
 
     /**

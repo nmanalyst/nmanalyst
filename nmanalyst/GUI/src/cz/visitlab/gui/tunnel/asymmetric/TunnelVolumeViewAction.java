@@ -1,6 +1,5 @@
 package cz.visitlab.gui.tunnel.asymmetric;
 
-import cz.*;
 import cz.caver.asymmetric.renderer.AsymmetricRenderingType;
 import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
 

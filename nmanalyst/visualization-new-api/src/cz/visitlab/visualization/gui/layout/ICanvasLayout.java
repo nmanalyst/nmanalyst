@@ -18,6 +18,11 @@ public interface ICanvasLayout extends IRendererManager, ICanvasPainter {
 // Interface Methods
 //==============================================================================
     /**
+     * This method should be invoked when the canvas panel changes its size. The method clears the cached hook areas.
+     */
+    public void resize();
+
+    /**
      * Returns all available hooks.
      *
      * @return the available hooks

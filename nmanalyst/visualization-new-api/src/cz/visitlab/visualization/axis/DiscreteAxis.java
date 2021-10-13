@@ -29,6 +29,16 @@ public class DiscreteAxis extends Axis {
 // Constructors
 //==============================================================================
     /**
+     * Constructs a new {@link DiscreteAxis} from a different axis. Note that this can be also an instance of
+     * {@link ScalarAxis} which is useful if we need to express a scalar axis in discrete manner.
+     *
+     * @param axis the other axis
+     */
+    public DiscreteAxis(@NonNull Axis axis) {
+        this(axis.property, axis.container);
+    }
+
+    /**
      * Constructs a new {@link DiscreteAxis} associated with a custom property and particular data container.
      *
      * @param property  the property associated with the axis
@@ -36,16 +46,6 @@ public class DiscreteAxis extends Axis {
      */
     public DiscreteAxis(@NonNull IPropertyID property, @NonNull IDataContainer<? extends IDataItem> container) {
         super(property, container);
-    }
-
-    /**
-     * Constructs a new {@link DiscreteAxis} from a different axis. Note that this can be also an instance of
-     * {@link ScalarAxis} which is useful if we need to express a scalar axis in discrete manner.
-     *
-     * @param property the other axis
-     */
-    public DiscreteAxis(@NonNull Axis axis) {
-        super(axis.property, axis.container);
     }
 
 //==============================================================================
@@ -69,17 +69,27 @@ public class DiscreteAxis extends Axis {
             rules.put(property, SortingOrder.ASCENDING);
         }
 
+        // TODO this is just a HOTFIX
+        //if (value instanceof ComposedValue) {
+        //    value = ((ComposedValue) value).values().iterator().next();
+        //}
         int index = container.getSortedValueIndex(property, rules, value);
 
-        if (type == AxisType.HORIZONTAL) {
-            double step = area.getWidth() / (getValues().size());
-            return area.getMinX() + step * index + step / 2.f;
-        } else if (type == AxisType.VERTICAL) {
-            double step = area.getHeight() / (getValues().size());
-            return area.getMinY() + step * index + step / 2.f;
-        } else if (type == AxisType.CIRCULAR) {
-            double step = Math.PI * 2 / (getValues().size());
-            return step * index + step / 2.f;
+        switch (type) {
+            case HORIZONTAL: {
+                double step = area.getWidth() / (getUnsortedValues().size());
+                return area.getMinX() + step * index + step / 2.f;
+            }
+            case VERTICAL: {
+                double step = area.getHeight() / (getUnsortedValues().size());
+                return area.getMinY() + step * index + step / 2.f;
+            }
+            case CIRCULAR: {
+                double step = Math.PI * 2 / (getUnsortedValues().size());
+                return step * index + step / 2.f;
+            }
+            default:
+                break;
         }
         return 0;
     }
@@ -89,13 +99,20 @@ public class DiscreteAxis extends Axis {
      */
     @Override
     public List<AxisTick> computeTicks(@NonNull Graphics2D g2d,
-            @NonNull RenderArea area,
-            @NonNull AxisType type,
-            @NonNull IPropertyID sortBy) {
+                                       @NonNull RenderArea area,
+                                       @NonNull AxisType type,
+                                       @NonNull IPropertyID sortBy) {
         List<AxisTick> ticks = new ArrayList<>();
 
-        for (PropertyValue value : getValues()) {
+        for (PropertyValue value : getSortedValues()) {
+            //if (value instanceof ComposedValue) {
+            //    for(PropertyValue unfolded : ((ComposedValue) value).values()){
+            //        ticks.add(new AxisTick(unfolded, valueToJava2D(unfolded, area, type, sortBy)));
+            //   }
+            //}else{
             ticks.add(new AxisTick(value, valueToJava2D(value, area, type, sortBy)));
+            //}
+
         }
         return ticks;
     }

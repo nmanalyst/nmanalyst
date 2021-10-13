@@ -6,7 +6,7 @@ import cz.visitlab.data.removable.RemovableData;
  * Abstract element of a molecular structure.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public abstract class AbstractStructureElement extends RemovableData implements StructureElement {
 

@@ -13,7 +13,7 @@ import java.util.Map;
 /**
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class SecondaryStructureColoringStrategy extends AbstractAtomColoringStrategy {
 

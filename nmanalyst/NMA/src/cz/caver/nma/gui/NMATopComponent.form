@@ -26,7 +26,7 @@
     </DimensionLayout>
     <DimensionLayout dim="1">
       <Group type="103" groupAlignment="0" attributes="0">
-          <Component id="jScrollPane4" alignment="0" pref="800" max="32767" attributes="0"/>
+          <Component id="jScrollPane4" alignment="0" pref="684" max="32767" attributes="0"/>
       </Group>
     </DimensionLayout>
   </Layout>
@@ -301,7 +301,7 @@
                                       <Component id="trajToAllTunnelsCheckBox" min="-2" max="-2" attributes="0"/>
                                   </Group>
                               </Group>
-                              <EmptySpace pref="49" max="32767" attributes="0"/>
+                              <EmptySpace pref="25" max="32767" attributes="0"/>
                           </Group>
                       </Group>
                     </DimensionLayout>
@@ -889,7 +889,7 @@
                                           <Component id="isNmVecNormalizedRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>
                                           <Component id="isAChainFilterRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>
                                       </Group>
-                                      <EmptySpace max="32767" attributes="0"/>
+                                      <EmptySpace pref="78" max="32767" attributes="0"/>
                                       <Group type="103" groupAlignment="0" attributes="0">
                                           <Component id="isOnlyCalphasRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>
                                           <Component id="isWholeSetRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>

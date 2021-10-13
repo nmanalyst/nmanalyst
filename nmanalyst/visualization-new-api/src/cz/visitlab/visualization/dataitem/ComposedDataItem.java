@@ -2,8 +2,11 @@ package cz.visitlab.visualization.dataitem;
 
 import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.data.DefaultDataContainer;
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
 import cz.visitlab.visualization.data.IDataContainer;
+import cz.visitlab.visualization.data.aggregation.IAggregator;
 import cz.visitlab.visualization.properties.IPropertyID;
+import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 import cz.visitlab.visualization.properties.values.ComposedValue;
 import cz.visitlab.visualization.properties.values.PropertyValue;
@@ -50,12 +53,12 @@ public class ComposedDataItem extends DefaultDataItem {
      */
     public void compose(@NonNull IDataItem item) {
         sources.add(item);  // TODO add listener for the sources?
-//        updateHashCode();
+        hashCode = null;
     }
 
     /**
-     * Copies the properties from a specified data item. Note that the special properties are ignored and that all the
-     * properties have to be not yet defined (unless it is coming from a composite since these will be replaced).
+     * Copies the properties from a specified data item. Note that the special properties are ignored. Moreover the
+     * properties must be undefined (unless they are coming from the composite since these will be replaced).
      *
      * @param item the data item whose properties will be copied
      *
@@ -73,7 +76,7 @@ public class ComposedDataItem extends DefaultDataItem {
     }
 
     /**
-     * Tests if a property is composed from another data item. A property is considered to be exposed if there is some
+     * Tests if a property is exposed from another data item. A property is considered to be exposed if there is some
      * defined source for this property but at the same time the property was not explicitly set in this item.
      *
      * @param property the property to test
@@ -81,9 +84,6 @@ public class ComposedDataItem extends DefaultDataItem {
      * @return {@code true} if the property was exposed to this data item from a different item
      */
     public boolean isPropertyExposed(@NonNull IPropertyID property) {
-        if (sources == null) {
-            return false;
-        }
         return sources.contains(property) && !propertyValues.containsKey(property);
     }
 
@@ -96,9 +96,6 @@ public class ComposedDataItem extends DefaultDataItem {
      * @return {@code true} if all source data items has the same property value; {@code false} otherwise
      */
     public boolean isPropertyExposedWithSameValue(@NonNull IPropertyID property) {
-        if (sources == null) {
-            return false;
-        }
         return sources.getUniqueValues(property).size() == 1;
     }
 
@@ -164,7 +161,7 @@ public class ComposedDataItem extends DefaultDataItem {
                 //sources.addAll(getSources(property, combination.get(property)));
             }
         }
-        // The conbination with less then two exposed properties are always valid.
+        // The combination with just one property is always valid.
         if (exposed.size() < 2) {
             return true;
         }
@@ -197,7 +194,6 @@ public class ComposedDataItem extends DefaultDataItem {
         //    return true;
         //}
         return false;
-
     }
 
 //==============================================================================
@@ -230,7 +226,8 @@ public class ComposedDataItem extends DefaultDataItem {
                 return sources.getUniqueValues(property).iterator().next();
             }
             // If not we have to aggregate.
-            return new ComposedValue(sources.getUniqueValues(property));
+            IAggregator aggregator = PropertyController.getDefault().getProperty(property).getAggregator(EAggregationMethod.MEAN);
+            return new ComposedValue(sources.getUniqueValues(property), aggregator);
         }
         return super.getPropertyValue(property);
     }
@@ -283,10 +280,12 @@ public class ComposedDataItem extends DefaultDataItem {
      */
     @Override
     public int hashCode() {
-        return new HashCodeBuilder()
-                .append(this.propertyValues)
-                .append(this.sources) //TODO causing a cycle
-                .toHashCode();
-
+        if (hashCode == null) {
+            hashCode = new HashCodeBuilder()
+                    .append(this.propertyValues)
+                    .append(this.sources) //TODO causing a cycle
+                    .toHashCode();
+        }
+        return hashCode;
     }
 }

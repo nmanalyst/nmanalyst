@@ -9,7 +9,7 @@ import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.asymmetric.macrogrid.MacroGridController;
-import cz.caver.asymmetric.tools.Tools;
+import com.caversoft.core.utilities.Tools;
 import cz.caver.controller.algorithm.lsms.LevelSetSurface;
 import cz.visitlab.core.math.geometry.Intersection;
 import cz.visitlab.core.math.geometry.Plane3f;

@@ -21,7 +21,7 @@ import org.openide.windows.TopComponent;
 /**
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 @ConvertAsProperties(dtd = "-//com.caversoft.graph.gui//Graph//EN", autostore = false)
 @TopComponent.Description(preferredID = GraphTopComponent.ID, iconBase = "resources/graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)

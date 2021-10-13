@@ -1,15 +1,16 @@
 package cz.visitlab.visualization.data;
 
+import cz.visitlab.visualization.data.aggregation.EAggregationMethod;
 import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.core.collections.NestedHashMap;
-import cz.visitlab.core.collections.TwoKeyMap;
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
 import cz.visitlab.core.util.CodeUtils;
 import cz.visitlab.visualization.axis.Axis;
 import cz.visitlab.visualization.axis.SortingOrder;
-import cz.visitlab.visualization.dataitem.DefaultDataItem;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataitem.IDataItemEventListener;
+import cz.visitlab.visualization.filter.Filter;
+import cz.visitlab.visualization.filter.FilterOperation;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyController;
 import cz.visitlab.visualization.properties.DataItemComparator;
@@ -58,9 +59,13 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     private NestedHashMap<IPropertyID, Boolean, Axis> axes = new NestedHashMap<>();
     /**
-     * The map caching the previously computed ordering of the data items according to specific sorting rules.
+     * The map caching the previously requested data items according to specific sorting rules and filters.
      */
-    private Map<SortingRules, List<T>> sorted = new HashMap<>();
+    private NestedHashMap<SortingRules, Filter, Collection<T>> cache = new NestedHashMap<>();
+    /**
+     * The map caching various aggregated values for each property.
+     */
+    private NestedHashMap<IPropertyID, EAggregationMethod, Double> aggregates = new NestedHashMap<>();
     /**
      * The map caching the previously computed unique property values sorted according to specific sorting rules.
      */
@@ -140,11 +145,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     public boolean add(@NonNull T item) {
         boolean modified = data.add(item);
         if (modified) {
-            //updateAggregatedProperties();
             addToLookupTable(item);
-            sorted.clear();
-            sortedUniqueValues.clear();
-            sortedUniqueValuesIndices.clear();
+            clearCache();
             IDataContainerEventListener.fireDataContainerModified(this, Arrays.asList(item), Collections.emptySet());
         }
         return modified;
@@ -171,10 +173,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         });
 
         if (modified.get()) {
-            //updateAggregatedProperties();
-            sorted.clear();
-            sortedUniqueValues.clear();
-            sortedUniqueValuesIndices.clear();
+            clearCache();
             IDataContainerEventListener.fireDataContainerModified(this, items, Collections.emptySet());
         }
 
@@ -194,9 +193,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         if (modified) {
             //updateAggregatedProperties();
             removeFromLookupTable(item);
-            sorted.clear();
-            sortedUniqueValues.clear();
-            sortedUniqueValuesIndices.clear();
+            clearCache();
             IDataContainerEventListener.fireDataContainerModified(this, Collections.emptySet(), Arrays.asList(item));
         }
         return modified;
@@ -221,9 +218,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         });
 
         if (modified.get()) {
-            sorted.clear();
-            sortedUniqueValues.clear();
-            sortedUniqueValuesIndices.clear();
+            clearCache();
             IDataContainerEventListener.fireDataContainerModified(this, Collections.emptySet(), items);
         }
         return modified.get();
@@ -242,9 +237,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             HashSet<T> copy = new HashSet<>(data);
             data.clear();
             lookuptable.clear();
-            sorted.clear();
-            sortedUniqueValues.clear();
-            sortedUniqueValuesIndices.clear();
+            clearCache();
             IDataContainerEventListener.fireDataContainerModified(this, Collections.emptySet(), copy);
         }
     }
@@ -258,6 +251,27 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     @Override
     public Set<T> getUnsorted() {
         return Collections.unmodifiableSet(this.data);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
+     */
+    @Override
+    public Set<T> getUnsorted(Filter filter) {
+        SortingRules rules = SortingRules.UNSORTED;
+        if (!cache.containsKeys(rules, filter)) {
+            HashSet<T> set = new HashSet<>();
+            for (T item : getUnsorted()) {
+                if (testFilter(item, filter)) {
+                    set.add(item);
+                }
+            }
+            cache.put(rules, filter, set);
+        }
+        return Collections.unmodifiableSet((Set<T>) cache.get(rules, filter));
     }
 
     /**
@@ -302,7 +316,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     @Override
     public List<T> getSorted(@NonNull IPropertyID property, @NonNull SortingOrder order) {
         SortingRules rules = new SortingRules(property, order);
-        return getSorted(rules);
+        return getSorted(rules, Filter.NO_FILTER);
     }
 
     /**
@@ -311,37 +325,49 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * The method internally calls {@link getSorted(SortingRules)}.
      */
     @Override
-    public List<T> getSorted(@NonNull Map<IPropertyID, SortingOrder> properties) {
-        SortingRules rules = new SortingRules(properties);
-        return getSorted(rules);
+    public List<T> getSorted(@NonNull IPropertyID property, @NonNull SortingOrder order, @NonNull Filter filter) {
+        SortingRules rules = new SortingRules(property, order);
+        return getSorted(rules, filter);
     }
 
     /**
-     * {@inheritDoc}
-     * <p>
-     * The data items that cannot be sorted using the specified sorting rules will be ignored.
-     * <p>
+     * Returns data items sorted according to a specified property that have passed a specified filter. The data items
+     * that cannot be sorted using the specified sorting rules will be ignored.<p>
      * Note that the method returns an unmodifiable (i.e., immutable) list to prevent unwanted changes that would make
      * the container inconsistent.
+     *
+     * @param rules  the sorting rules
+     * @param filter the filter applied to the data items
+     *
+     * @return the sorted and filtered data items
      */
-    @Override
-    public List<T> getSorted(@NonNull SortingRules rules) {
-        if (!sorted.containsKey(rules)) {
+    //@Override
+    private List<T> getSorted(@NonNull SortingRules rules, @NonNull Filter filter) {
+        if (!cache.containsKeys(rules, filter)) {
             List<T> sortable = new ArrayList<>();
-            List<T> unsortable = new ArrayList<>();
-            for (T item : getUnsorted()) {
-                if (item.hasProperties(rules.keySet())) {
+            //List<T> unsortable = new ArrayList<>();
+
+            Set<T> items;
+            if (filter != Filter.NO_FILTER) {
+                items = getUnsorted(filter);
+            } else {
+                items = getUnsorted();
+            }
+
+            for (T item : items) {
+                if (item.hasProperties(rules.getProperties())) {
                     sortable.add(item);
                 } else {
-                    unsortable.add(item);
+                    // silently ignore
+                    //unsortable.add(item);
                 }
             }
             //getUnsorted().stream().filter(item -> (item.hasProperties(rules.keySet()))).forEach(items::add);
             sortable.sort(new DataItemComparator(rules));
             //sortable.addAll(unsortable);
-            sorted.put(rules, sortable);
+            cache.put(rules, filter, sortable);
         }
-        return Collections.unmodifiableList(sorted.get(rules));
+        return Collections.unmodifiableList((List<T>) cache.get(rules, filter));
     }
 
     /**
@@ -366,6 +392,13 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
     @Override
     public boolean contains(@NonNull IPropertyID property) {
         return lookuptable.containsKey(property);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public boolean contains(IPropertyID property, PropertyValue value) {
+        return lookuptable.containsKey(property) && lookuptable.get(property).containsKey(value);
     }
 
     /**
@@ -448,11 +481,25 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * @throws IllegalStateException if the container does not contain items that would posses the specified property
      */
     @Override
-    public List<PropertyValue> getSortedUniqueValues(@NonNull IPropertyID property, @NonNull SortingRules rules) {
+    public int getSortedValueIndex(IPropertyID property, SortingOrder order, PropertyValue value) {
+        return getSortedValueIndex(property, new SortingRules(property, order), value);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Note that the method returns an unmodifiable (i.e., immutable) set to prevent unwanted changes that would make
+     * the container inconsistent.
+     *
+     * @throws IllegalStateException if the container does not contain items that would posses the specified property
+     */
+    @Override
+    public List<PropertyValue> getSortedUniqueValues(@NonNull IPropertyID property, @NonNull SortingOrder order) {
         if (!lookuptable.containsKey(property)) {
             throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain items that would posses the specified property (" + property + ").");
         }
 
+        SortingRules rules = new SortingRules(property, order);
         if (!sortedUniqueValues.containsKey(property) || !sortedUniqueValues.get(property).containsKey(rules)) {
             computeOrdering(property, rules);
         }
@@ -474,7 +521,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             throw new IllegalStateException("The data container (" + getClass().getSimpleName() + ") does not contain any item that has the specified property value (" + value + ").");
         }
 
-        // computes the ordering if property was not computed or rules were not used
+        // computes the ordering if not yet computed
         if (!sortedUniqueValuesIndices.containsKey(property) || !sortedUniqueValuesIndices.get(property).containsKey(rules)) {
             computeOrdering(property, rules);
         }
@@ -499,7 +546,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         List<PropertyValue> values = new ArrayList<>();
 
         int index = 0;
-        for (IDataItem item : getSorted(rules)) {
+        for (IDataItem item : getSorted(rules, Filter.NO_FILTER)) {
             if (item.hasProperty(property)) {
                 PropertyValue value = item.getPropertyValue(property);
                 if (!indices.containsKey(value)) {
@@ -528,18 +575,21 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      * {@inheritDoc}
      */
     @Override
-    public double getAverage(IPropertyID property) {
-        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+    public double getMean(IPropertyID property) {
+        if (!aggregates.containsKeys(property, EAggregationMethod.MEAN)) {
+            PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+            double sum = 0;
+            int count = 0;
 
-        double sum = 0;
-        int count = 0;
-        for (IDataItem item : getUnsorted()) {
-            if (item.hasProperty(property)) {
-                sum += item.getPropertyValue(property).doubleValue();
-                count++;
+            for (IDataItem item : getUnsorted()) {
+                if (item.hasProperty(property)) {
+                    sum += item.getPropertyValue(property).doubleValue();
+                    count++;
+                }
             }
+            aggregates.put(property, EAggregationMethod.MEAN, count == 0 ? 0 : sum / count);
         }
-        return count == 0 ? 0 : sum / count;
+        return aggregates.get(property, EAggregationMethod.MEAN);
     }
 
     /**
@@ -547,14 +597,17 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     @Override
     public double getMax(IPropertyID property) {
-        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
-        double max = 0;
-        for (IDataItem item : getUnsorted()) {
-            if (item.hasProperty(property)) {
-                max = Math.max(max, item.getPropertyValue(property).doubleValue());
+        if (!aggregates.containsKeys(property, EAggregationMethod.MAX)) {
+            PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+            double max = Float.NEGATIVE_INFINITY;
+            for (IDataItem item : getUnsorted()) {
+                if (item.hasProperty(property)) {
+                    max = Math.max(max, item.getPropertyValue(property).doubleValue());
+                }
             }
+            aggregates.put(property, EAggregationMethod.MAX, max);
         }
-        return max;
+        return aggregates.get(property, EAggregationMethod.MAX);
     }
 
     /**
@@ -562,19 +615,32 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
      */
     @Override
     public double getMin(IPropertyID property) {
-        PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
-        double min = 0;
-        for (IDataItem item : getUnsorted()) {
-            if (item.hasProperty(property)) {
-                min = Math.min(min, item.getPropertyValue(property).doubleValue());
+        if (!aggregates.containsKeys(property, EAggregationMethod.MIN)) {
+            PropertyController.getDefault().requireSpecificProperty(property, ScalarProperty.class);
+            double min = Float.POSITIVE_INFINITY;
+            for (IDataItem item : getUnsorted()) {
+                if (item.hasProperty(property)) {
+                    min = Math.min(min, item.getPropertyValue(property).doubleValue());
+                }
             }
+            aggregates.put(property, EAggregationMethod.MIN, min);
         }
-        return min;
+        return aggregates.get(property, EAggregationMethod.MIN);
     }
 
 //==============================================================================
 // Methods
 //==============================================================================
+    /**
+     * Removes the cached data.
+     */
+    protected void clearCache() {
+        cache.clear();
+        aggregates.clear();
+        sortedUniqueValues.clear();
+        sortedUniqueValuesIndices.clear();
+    }
+
     /**
      * Creates a copy of this data container.
      * <p>
@@ -594,7 +660,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         }
         // we should probably make deep copy for other variables as well but currenly we do not modify these variables after storing them
         container.axes.putAll(axes);
-        container.sorted.putAll(sorted);
+        container.cache.putAll(cache);
         container.sortedUniqueValues.putAll(sortedUniqueValues);
         container.sortedUniqueValuesIndices.putAll(sortedUniqueValuesIndices);
         return container;
@@ -623,8 +689,8 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             }
             axes.clear();
             axes.putAll(other.axes);
-            sorted.clear();
-            sorted.putAll(other.sorted);
+            cache.clear();
+            cache.putAll(other.cache);
             sortedUniqueValues.clear();
             sortedUniqueValues.putAll(other.sortedUniqueValues);
             sortedUniqueValuesIndices.clear();
@@ -633,10 +699,32 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
             data = other.data;
             lookuptable = other.lookuptable;
             axes = other.axes;
-            sorted = other.sorted;
+            cache = other.cache;
             sortedUniqueValues = other.sortedUniqueValues;
             sortedUniqueValuesIndices = other.sortedUniqueValuesIndices;
         }
+    }
+
+    /**
+     * Tests if a data item passes a specified filter.
+     *
+     * @param item   the item to test
+     * @param filter the filter to test the data items against
+     *
+     * @return {@code true} if the data item passed the filter; {@code false} otherwise
+     */
+    protected boolean testFilter(IDataItem item, Filter filter) {
+        if (!filter.ignore(item)) {
+            // tests standart filter
+            if (filter.affects(item) && filter.getOperation() == FilterOperation.REMOVE) {
+                return false;
+            }
+            // tests inverted filter
+            if (!filter.affects(item) && filter.getOperation() == FilterOperation.REMOVE_COMPLEMENT) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -662,7 +750,7 @@ public class DefaultDataContainer<T extends IDataItem> extends NotificationBroad
         //updateAggregatedProperties(); // TODO consider recomputing only the changed property
         removeFromLookupTable(item);  // TODO consider recomputing only the changed property
         addToLookupTable(item);       // TODO consider recomputing only the changed property
-        sorted.remove(property);
+        clearCache();
     }
 
 //==============================================================================

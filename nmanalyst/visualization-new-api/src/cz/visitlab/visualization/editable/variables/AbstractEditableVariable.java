@@ -1,7 +1,6 @@
 package cz.visitlab.visualization.editable.variables;
 
 import cz.visitlab.core.events.NotificationBroadcasterAdapter;
-import cz.visitlab.visualization.editable.ui.AbstractVariableUI;
 import java.util.HashSet;
 import lombok.NonNull;
 
@@ -87,17 +86,16 @@ public abstract class AbstractEditableVariable<T> extends NotificationBroadcaste
     /**
      * {@inheritDoc}
      * <p>
-     * Note that when the link is established the variables will be immediately synchronized (using the value from this
-     * variable).
+     * Note that when the link is established the variables will be immediately synchronized (using the value from the
+     * specified variable).
      */
     @Override
     public void link(IEditableVariable<T> variable) {
         if (!linked.contains(variable)) { // to break the infinite loop
             linked.add(variable);
 
-            // we manually synchronize the values and linek them
-            // we can avoid calling {@link synchronize} as only the other variable could be potentially out of sync
-            variable.set(value);
+            // we manually synchronize the values with the specified variable and link them
+            this.set(variable.get());
             variable.link(this);
         }
     }

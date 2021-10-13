@@ -1,12 +1,17 @@
 package cz.visitlab.visualization.chart;
 
+import cz.visitlab.visualization.axis.Axis;
+import cz.visitlab.visualization.axis.AxisRange;
 import cz.visitlab.visualization.axis.AxisType;
+import cz.visitlab.visualization.axis.ContinuousAxis;
 import cz.visitlab.visualization.data.source.DefaultDataSource;
 import cz.visitlab.visualization.data.source.IDataSource;
 import cz.visitlab.visualization.dataitem.IDataItem;
 import cz.visitlab.visualization.dataview.DefaultDataView;
 import cz.visitlab.visualization.dataview.IDataView;
 import cz.visitlab.visualization.gui.CanvasPanel;
+import cz.visitlab.visualization.gui.RenderArea;
+import cz.visitlab.visualization.gui.layout.DefaultCanvasLayout;
 import cz.visitlab.visualization.gui.layout.RenderHook;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.renderer.BackgroundRenderer;
@@ -14,6 +19,8 @@ import cz.visitlab.visualization.renderer.axis.AxisRenderer;
 import java.awt.Color;
 import lombok.NonNull;
 import cz.visitlab.visualization.gui.layout.ICanvasLayout;
+import cz.visitlab.visualization.gui.layout.IRenderHook;
+import cz.visitlab.visualization.renderer.IRenderer;
 import cz.visitlab.visualization.renderer.TitleRenderer;
 import java.util.HashMap;
 import java.util.Map;
@@ -31,19 +38,23 @@ public class ChartPanel extends CanvasPanel {
     /**
      * The default data view used for the data renderers.
      */
-    protected IDataView<IDataItem> view = new DefaultDataView<>(source, IDataItem.class);
+    protected DefaultDataView<IDataItem> view = new DefaultDataView<>(source);
     /**
      * The range axes renderers by property.
      */
-    protected Map<IPropertyID, AxisRenderer> rangeRenderers = new HashMap<>();
+    protected Map<IPropertyID, AxisRenderer<? extends IDataView<? extends IDataItem>>> rangeRenderers = new HashMap<>();
     /**
      * The domain axes renderers by property.
      */
-    protected Map<IPropertyID, AxisRenderer> domainRenderers = new HashMap<>();
+    protected Map<IPropertyID, AxisRenderer<? extends IDataView<? extends IDataItem>>> domainRenderers = new HashMap<>();
     /**
      * The title renderer.
      */
     protected TitleRenderer titleRenderer = new TitleRenderer();
+    /**
+     * The grid lines renderer.
+     */
+    protected GridLinesRenderer gridLinesRenderer = new GridLinesRenderer();
 
 //==============================================================================
 // Constructors
@@ -98,7 +109,7 @@ public class ChartPanel extends CanvasPanel {
      */
     protected void initiBackRenderers() {
         registerRenderer(new BackgroundRenderer(), RenderHook.DATA_AREA); // the background renderer should be the first
-        registerRenderer(new GridLinesRenderer(), RenderHook.DATA_AREA);
+        registerRenderer(gridLinesRenderer, RenderHook.DATA_AREA);
         registerRenderer(titleRenderer, RenderHook.HORIZONTAL_TITLE_AREA);
     }
 
@@ -122,54 +133,120 @@ public class ChartPanel extends CanvasPanel {
     }
 
 //==============================================================================
+// CanvasPanel
+//==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Additionally the axis renderers are added to the respective maps for further use.
+     */
+    @Override
+    public void registerRenderer(IRenderer renderer, IRenderHook hook) {
+
+        super.registerRenderer(renderer, hook);
+        if (hook == RenderHook.DOMAIN_AXIS_AREA && renderer instanceof AxisRenderer) {
+            AxisRenderer<IDataView<IDataItem>> axisRenderer = (AxisRenderer<IDataView<IDataItem>>) renderer;
+            domainRenderers.put(axisRenderer.getAxisProperty(), axisRenderer);
+        }
+        if (hook == RenderHook.RANGE_AXIS_AREA && renderer instanceof AxisRenderer) {
+            AxisRenderer<IDataView<IDataItem>> axisRenderer = (AxisRenderer<IDataView<IDataItem>>) renderer;
+            rangeRenderers.put(axisRenderer.getAxisProperty(), axisRenderer);
+        }
+    }
+
+//==============================================================================
 // Methods
 //==============================================================================
     /**
      * Adds a new set of renderers for specified properties.
      *
-     * @param domain
-     * @param range
-     * @param colorBy
-     * @param series
+     * @param domain  the domain property
+     * @param range   the range property
+     * @param colorBy the property that will be used to color the data items
+     * @param series  the property defining the series
      *
-     * @return the created renderer
+     * @return the created data renderer
      */
-    public XYRenderer addChartRenderers(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
-        // Data Renderer
-        //XYDataHandler handler = new XYDataHandler(source);
-        //XYRenderer_HANDLER xyRenderer = new XYRenderer_HANDLER(view);
+    protected XYRenderer addXYRenderer(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series) {
+        return addXYRenderer(domain, range, colorBy, series, view);
+    }
+
+    /**
+     * Adds a new set of renderers for specified properties.
+     *
+     * @param domain  the domain property
+     * @param range   the range property
+     * @param colorBy the property that will be used to color the data items
+     * @param series  the property defining the series
+     * @param view    the data view that will be used with the renderer
+     *
+     * @return the created data renderer
+     */
+    protected XYRenderer addXYRenderer(@NonNull IPropertyID domain, @NonNull IPropertyID range, @NonNull IPropertyID colorBy, @NonNull IPropertyID series, @NonNull DefaultDataView<? extends IDataItem> view) {
+        // Data renderer
         XYRenderer xyRenderer = new XYRenderer(view);
         xyRenderer.getEditableDomainProperty().set(domain);
         xyRenderer.getEditableRangeProperty().set(range);
         xyRenderer.getEditableColorByProperty().set(colorBy);
         xyRenderer.getEditableSeriesProperty().set(series);
-        registerRenderer(xyRenderer, RenderHook.DATA_AREA);
 
-        // Domain Axis
-        if (!domainRenderers.containsKey(domain)) {
-            AxisRenderer domainAxisRender = new AxisRenderer(view, domain, AxisType.HORIZONTAL);
-            registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
-            domainRenderers.put(domain, domainAxisRender);
-        }
+        // Creates renderer the domain and range axes.
+        createDomainAxisRenderer(domain);
+        createRangeAxisRenderer(range);
 
-        // Range Axis
-        if (!rangeRenderers.containsKey(range)) {
-            AxisRenderer rangeAxisRender = new AxisRenderer(view, range, AxisType.VERTICAL);
-            registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
-            rangeRenderers.put(range, rangeAxisRender);
-        }
+        // Links the renderers
+        registerXYRenderer(xyRenderer);
+        return xyRenderer;
+    }
+
+    /**
+     * Adds a new {@link XYRenderer} and links it with the corresponding axis renderers.
+     *
+     * @param renderer the renderer to add
+     */
+    protected void registerXYRenderer(@NonNull XYRenderer renderer) {
+        registerRenderer(renderer, RenderHook.DATA_AREA);
+
+        IPropertyID domain = renderer.getEditableDomainProperty().get();
+        IPropertyID range = renderer.getEditableRangeProperty().get();
 
         // Links Renderers
-        domainRenderers.get(domain).getEditableAxisProperty().link(xyRenderer.getEditableDomainProperty());
-        //domainAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
+        if (domainRenderers.containsKey(domain)) {
+            domainRenderers.get(domain).getEditableAxisProperty().link(renderer.getEditableDomainProperty());
+        }
         //domainAxisRender.getEditableColor().link(xyRenderer.getEditableColor()); // we should not link the domain axis
 
-        rangeRenderers.get(range).getEditableAxisProperty().link(xyRenderer.getEditableRangeProperty());
-        // rangeAxisRender.getEditableActiveFlag().link(xyRenderer.getEditableActiveFlag());
-        rangeRenderers.get(range).getEditableColor().link(xyRenderer.getEditableColor());
-        rangeRenderers.get(range).getUniformColorFlag().link(xyRenderer.getUniformColorFlag());
+        if (rangeRenderers.containsKey(range)) {
+            rangeRenderers.get(range).getEditableAxisProperty().link(renderer.getEditableRangeProperty());
+            rangeRenderers.get(range).getEditableColor().link(renderer.getEditableColor());
+            rangeRenderers.get(range).getCustomColorFlag().link(renderer.getCustomColorFlag());
+        }
+    }
 
-        return xyRenderer;
+    /**
+     * Creates a new domain axis for specified property.
+     *
+     * @param domain the domain property
+     */
+    protected void createDomainAxisRenderer(@NonNull IPropertyID domain) {
+        // Domain axis
+        if (!domainRenderers.containsKey(domain)) {
+            AxisRenderer<IDataView<IDataItem>> domainAxisRender = new AxisRenderer<>(view, domain, AxisType.HORIZONTAL);
+            registerRenderer(domainAxisRender, RenderHook.DOMAIN_AXIS_AREA);
+        }
+    }
+
+    /**
+     * Creates a new range axis for specified property. The axis renderer is created only if there no
+     *
+     * @param range the domain property
+     */
+    protected void createRangeAxisRenderer(@NonNull IPropertyID range) {
+        // Range axis
+        if (!rangeRenderers.containsKey(range)) {
+            AxisRenderer<IDataView<IDataItem>> rangeAxisRender = new AxisRenderer<>(view, range, AxisType.VERTICAL);
+            registerRenderer(rangeAxisRender, RenderHook.RANGE_AXIS_AREA);
+        }
     }
 
 //==============================================================================
@@ -394,4 +471,132 @@ public class ChartPanel extends CanvasPanel {
 //        }
 //        );
 //    }*/
+    @Override
+    protected void handleZoom() {
+        double startX = viewport.getMinX();
+        double startY = viewport.getMinY();
+        double endY = viewport.getMaxY();
+        double endX = viewport.getMaxX();
+        if (layout instanceof ChartLayout) {
+            RenderArea area = ((ChartLayout) layout).getHookArea(RenderHook.DATA_AREA);
+
+            //vertical axis
+            for (IPropertyID property : rangeRenderers.keySet()) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
+
+                    double rangeEnd = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - startY) + range.getStart();
+                    double rangeStart = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - endY) + range.getStart();
+
+                    ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
+                }
+            }
+
+            //horizontal axis
+            for (IPropertyID property : domainRenderers.keySet()) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getRange();
+
+                    double rangeStart = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (startX - area.getMinX()) + range.getStart();
+                    double rangeEnd = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (endX - area.getMinX()) + range.getStart();
+
+                    ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(rangeStart, rangeEnd);
+                }
+            }
+        }
+
+    }
+
+    @Override
+    protected void onZoomResetmenuItemPressed() {
+        for (IPropertyID property : rangeRenderers.keySet()) {
+            Axis axis = view.getAxis(property, false);
+            if (axis instanceof ContinuousAxis) {
+                ((ContinuousAxis) view.getAxis(property, false)).resetRangeToDefault();
+
+            }
+        }
+
+        //horizontal axis
+        for (IPropertyID property : domainRenderers.keySet()) {
+            Axis axis = view.getAxis(property, false);
+            if (axis instanceof ContinuousAxis) {
+                ((ContinuousAxis) view.getAxis(property, false)).resetRangeToDefault();
+            }
+        }
+        this.repaint();
+
+    }
+
+    @Override
+    protected void handlePan() {
+        if (layout instanceof DefaultCanvasLayout) {
+            RenderArea area = ((DefaultCanvasLayout) layout).getHookArea(RenderHook.DATA_AREA);
+
+            //vertical axis
+            for (IPropertyID property : rangeRenderers.keySet()) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
+
+                    double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - mouseInteractionEndPoint.getY()) + range.getStart();
+                    double dragStartValue = ((range.getEnd() - range.getStart()) / (area.getMaxY() - area.getMinY())) * (area.getMaxY() - mouseInteractionStartPoint.getY()) + range.getStart();
+                    double diff = dragEndValue - dragStartValue;
+
+                    ((ContinuousAxis) view.getAxis(property, false)).setPanningAxisRange(range.getStart() - diff, range.getEnd() - diff);
+                }
+            }
+
+            //horizontal axis
+            for (IPropertyID property : domainRenderers.keySet()) {
+                if (view.contains(property)) {
+                    Axis a = view.getAxis(property, false);
+                    if (a instanceof ContinuousAxis) {
+                        AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getCustomRange();
+
+                        double dragStartValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionStartPoint.getX() - area.getMinX()) + range.getStart();
+                        double dragEndValue = ((range.getEnd() - range.getStart()) / (area.getMaxX() - area.getMinX())) * (mouseInteractionEndPoint.getX() - area.getMinX()) + range.getStart();
+                        double diff = dragEndValue - dragStartValue;
+
+                        ((ContinuousAxis) view.getAxis(property, false)).setPanningAxisRange(range.getStart() - diff, range.getEnd() - diff);
+                    }
+                }
+            }
+        }
+        this.repaint();
+    }
+
+    @Override
+    protected void releasePan() {
+        if (layout instanceof DefaultCanvasLayout) {
+            //RenderArea area = ((DefaultCanvasLayout) layout).getHookArea(RenderHook.DATA_AREA);
+
+            //vertical axis
+            for (IPropertyID property : rangeRenderers.keySet()) {
+                Axis axis = view.getAxis(property, false);
+                if (axis instanceof ContinuousAxis) {
+                    AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
+                    if (range != null) {
+                        ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                    }
+                }
+            }
+
+            //horizontal axis
+            for (IPropertyID property : domainRenderers.keySet()) {
+                if (view.contains(property)) {
+                    Axis axis = view.getAxis(property, false);
+                    if (axis instanceof ContinuousAxis) {
+                        AxisRange range = ((ContinuousAxis) view.getAxis(property, false)).getPanningRange();
+                        if (range != null) {
+                            ((ContinuousAxis) view.getAxis(property, false)).setCustomAxisRange(range.getStart(), range.getEnd());
+                        }
+                    }
+                }
+            }
+        }
+        this.repaint();
+    }
 }

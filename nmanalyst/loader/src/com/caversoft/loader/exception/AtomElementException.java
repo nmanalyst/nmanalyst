@@ -5,7 +5,7 @@ package com.caversoft.loader.exception;
  * structure file.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class AtomElementException extends Exception {
 

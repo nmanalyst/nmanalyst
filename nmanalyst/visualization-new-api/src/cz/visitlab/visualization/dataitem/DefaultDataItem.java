@@ -21,7 +21,7 @@ import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
- * The default implementation of {@link IDataItem} that can be used as a base class for all data items.
+ * The default implementation of {@link IDataItem} that can be used as a base class for all data items. O
  *
  * Additionally any class implementing {@link IDataItemEventListener} can register for receiving notification about the
  * data item changes.
@@ -37,13 +37,11 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      * The set of properties (keys) describing this data item together with their values.
      */
     protected final HashMap<IPropertyID, PropertyValue> propertyValues = new HashMap<>();
-
     /**
-     * The precomputed hash code to speed up the rendering.
-     * <p>
-     * TODO: possibly remove this when we get rid of the data snapshoting in multi-chart layout.
+     * The precomputed hash code to improve performance.
      */
-    //protected int hashCode;
+    protected Integer hashCode = null;
+
     /**
      * The flag that can be used to prevent hash code updates. The primary use case is to prevent multiple hash code
      * updates when adding multiple property values at the same time. Note that when you use this flag you should also
@@ -108,22 +106,10 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     public void bindPropertyValue(IPropertyID property, Supplier<?> value) {
         setPropertyValue(property, new BindablePropertyValue(value));
     }
-
-    /**
-     * Generates a new {@link HashCodeBuilder} builder using the property values.
-     * <p>
-     * TODO: Note that the hash code is updated only if {@link #canUpdateHashCode} is {@code true}.
-     */
-//    protected void updateHashCode() {
-//        HashCodeBuilder builder = new HashCodeBuilder();
-//        for (IPropertyID property : getProperties()) {
-//            builder.append(getPropertyValue(property));
-//        }
-//        this.hashCode = builder.toHashCode();
-//    }
 //==============================================================================
 // IDataItem
 //==============================================================================
+
     /**
      * {@inheritDoc}
      * <p>
@@ -145,6 +131,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     /**
      * {@inheritDoc}
      */
+    @Override
     public boolean hasProperties(Collection<IPropertyID> properties) {
         for (IPropertyID property : properties) {
             if (!hasProperty(property)) {
@@ -173,7 +160,7 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
     @Override
     public void setPropertyValue(@NonNull IPropertyID property, @NonNull PropertyValue value) {
         propertyValues.put(property, value);
-//        updateHashCode();
+        hashCode = null; // resets the cached hashCode
         IDataItemEventListener.fireDataItemPropertyChanged(this, property);
     }
 
@@ -187,14 +174,14 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
         getProperties().forEach((property) -> {
 
             int VALUE_LIMIT = 50;
-            String propertyValue = getPropertyValue(property).stringValue();
+            String propertyValue = getPropertyValue(property).toString();
 
             string.append("<i>").append(PropertyController.getDefault().getProperty(property).getName()).append(": ");
 
             if (propertyValue.length() > VALUE_LIMIT) {
                 string.append(propertyValue.substring(0, VALUE_LIMIT)).append("...[update settings to see more]"); // TODO actually put VALUE_LIMIT to settings
             } else {
-                string.append(getPropertyValue(property).stringValue());
+                string.append(propertyValue);
             }
 
             string.append("</i><BR>");
@@ -268,9 +255,11 @@ public class DefaultDataItem extends NotificationBroadcasterAdapter implements I
      */
     @Override
     public int hashCode() {
-        return new HashCodeBuilder()
-                .append(this.propertyValues)
-                .toHashCode();
-
+        if (hashCode == null) {
+            hashCode = new HashCodeBuilder()
+                    .append(this.propertyValues)
+                    .toHashCode();
+        }
+        return hashCode;
     }
 }

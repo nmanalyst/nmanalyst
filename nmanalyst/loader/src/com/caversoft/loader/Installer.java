@@ -7,7 +7,7 @@ import org.openide.util.Lookup;
  * Initialization of the loader module.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class Installer extends ModuleInstall {
 

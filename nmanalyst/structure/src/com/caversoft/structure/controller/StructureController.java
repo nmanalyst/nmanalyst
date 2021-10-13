@@ -5,7 +5,7 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.symmetry.SymmetryController;
-import cz.visitlab.structure.algorihtm.BondComputation;
+import cz.visitlab.structure.algorithm.BondComputation;
 import com.caversoft.structure.algorithm.HydrogenComputation;
 import com.caversoft.structure.algorithm.PartialChargeComputation;
 import cz.caver.workspace.WorkspaceController;
@@ -297,6 +297,86 @@ public class StructureController extends AbstractActivityController<Structure> {
             fireStructureRemoved(structure);
         }
         workspaceController.setStructuresModified(false);
+    }
+
+//==============================================================================
+// Methods (Locks)
+//==============================================================================
+    /**
+     * Locks the structure for reading.
+     * <p>
+     * Note that if the controller does not contains the structure, the method does nothing.
+     *
+     * @param structure the structure to lock
+     */
+    public void lockStructureRead(Structure structure) {
+        if (locks.containsKey(structure)) {
+            locks.get(structure).readLock().lock();
+        } else {
+            // fails silently
+        }
+    }
+
+    /**
+     * Locks the structure for writing.
+     * <p>
+     * Note that if the controller does not contains the structure, the method does nothing.
+     *
+     * @param structure the structure to lock
+     */
+    public void lockStructureWrite(Structure structure) {
+        if (locks.containsKey(structure)) {
+            locks.get(structure).writeLock().lock();
+        } else {
+            // fails silently
+        }
+    }
+
+    /**
+     * Locks the structure for reading (if possible).
+     * <p>
+     * Note that if the controller does not contains the structure, the method does nothing.
+     *
+     * @param structure the structure to lock
+     *
+     * @return {@code true} if the structure was locked; {@code false otherwise}
+     */
+    public boolean tryLockStructureRead(Structure structure) {
+        if (locks.containsKey(structure)) {
+            return locks.get(structure).readLock().tryLock();
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * Unlocks the structure for reading.
+     * <p>
+     * Note that if the controller does not contains the structure, the method does nothing.
+     *
+     * @param structure the structure to unlock
+     */
+    public void unlockStructureRead(Structure structure) {
+        if (locks.containsKey(structure)) {
+            locks.get(structure).readLock().unlock();
+        } else {
+            // fails silently
+        }
+    }
+
+    /**
+     * Unlocks the structure for writing.
+     * <p>
+     * Note that if the controller does not contains the structure, the method does nothing.
+     *
+     * @param structure the structure to unlock
+     */
+    public void unlockStructureWrite(Structure structure) {
+        if (locks.containsKey(structure)) {
+            locks.get(structure).writeLock().unlock();
+        } else {
+            // fails silently
+        }
     }
 
 //==============================================================================
@@ -712,26 +792,6 @@ public class StructureController extends AbstractActivityController<Structure> {
         } finally {
             unlockStructureRead(structure);
         }
-    }
-
-    public void lockStructureRead(Structure structure) {
-        locks.get(structure).readLock().lock();
-    }
-
-    public void lockStructureWrite(Structure structure) {
-        locks.get(structure).writeLock().lock();
-    }
-
-    public boolean tryLockStructureRead(Structure structure) {
-        return locks.get(structure).readLock().tryLock();
-    }
-
-    public void unlockStructureRead(Structure structure) {
-        locks.get(structure).readLock().unlock();
-    }
-
-    public void unlockStructureWrite(Structure structure) {
-        locks.get(structure).writeLock().unlock();
     }
 
     private void closeAtomPositions(Structure structure) {

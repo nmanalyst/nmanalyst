@@ -14,7 +14,7 @@ import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import com.caversoft.tunnel.util.TunnelUtils;
 import cz.visitlab.core.math.geometry.BoundingCone;
-import cz.caver.asymmetric.tools.Tools;
+import com.caversoft.core.utilities.Tools;
 import cz.caver.controller.algorithm.marchingcubes.CubeConfiguration;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;

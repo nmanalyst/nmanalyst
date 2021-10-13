@@ -15,7 +15,7 @@ import org.openide.windows.WindowManager;
 /**
  * A dialog for reporting a bug.
  *
- * @author <a href="author03@nmanalyst.invalid">Katarina Furmanova</a>
+ * @author <a href="author03@nmanalyst.invalid">Katarína Furmanová</a>
  * @author <a href="author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class ReportDialog extends javax.swing.JDialog {

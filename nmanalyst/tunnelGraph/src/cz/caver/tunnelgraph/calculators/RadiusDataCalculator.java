@@ -9,7 +9,7 @@ import java.util.List;
  *
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @date $Id$
+
  */
 public class RadiusDataCalculator extends AbstractAxisDataCalculator {
 
