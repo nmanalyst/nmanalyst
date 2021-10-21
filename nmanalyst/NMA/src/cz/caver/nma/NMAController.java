@@ -348,7 +348,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Structure previousStructure;
 
     /**
-     * Constructs a new controller with one asynchronous request allowed to run in parallel.
+     * Constructs a new controller with one asynchronous request allowed to run
+     * in parallel.
      */
     public NMAController() {
 //        super(1);
@@ -414,7 +415,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * load a normal mode file for a structure.
      *
      * @param structure the structure object?
-     * @param file      getSelectedFile from JFileChooser
+     * @param file getSelectedFile from JFileChooser
      */
     public Promise<Void> loadFile(@NonNull Structure structure, @NonNull File file) {
         System.err.println("\n\n ======= FILE LOADED ========");
@@ -626,7 +627,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 if (stts[1].equals("0.0") || stts[1].equals("0")) {
                                     tsList.add(ts);
                                 }
-                            } else if (stts.length == 1) {
+                            } else if (stts[0] == null ? getSelectedStructure().getName() == null : stts[0].equals(getSelectedStructure().getName())) {
                                 tsList.add(ts);
                             }
                         }
@@ -665,10 +666,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
-    public void updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, int i) {
-        List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
+    public TunnelSnapshot updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, int i) {
+        TunnelSnapshot newTunSnapTest = null;
         if (i == getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())) {
-            return;
+            currentTunnel.getTunnelResult().getLoadedFrames().add(i);
+            return currentTunnel.getTunnelSnapshotById(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure()));
         } else {
             Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
             HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
@@ -690,7 +692,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                                        Exceptions.printStackTrace(ex);
 //                                    }
             if (currentTunnel.getTunnelSnapshotCount() <= modeTraj.getTrajRange()) {
-                TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
+                newTunSnapTest = new TunnelSnapshot(i + 1, i);
                 newTunSnapTest.setName("testSnaphot_" + i);
                 for (Vector4f sph : tunnelSpheres) {
                     //if (tunnelSpheres.indexOf(sph) <= 93) {
@@ -698,11 +700,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                     //}
                 }
                 currentTunnel.addTunnelSnapshot(newTunSnapTest);
-                tunnelSnapshotList.add(newTunSnapTest);
                 currentTunnel.getTunnelResult().getLoadedFrames().add(i);
             } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getTrajRange()) {
                 currentTunnel.getTunnelSnapshots().remove(i);
-                TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
+                /*TunnelSnapshot newTunSnapTest = new TunnelSnapshot(i + 1, i);
                 newTunSnapTest.setName("testSnaphot_" + i);
                 for (Vector4f sph : tunnelSpheres) {
                     //if (tunnelSpheres.indexOf(sph) <= 93) {
@@ -711,30 +712,55 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 currentTunnel.addTunnelSnapshot(newTunSnapTest);
                 tunnelSnapshotList.add(newTunSnapTest);
-                currentTunnel.getTunnelResult().getLoadedFrames().add(i);
+                currentTunnel.getTunnelResult().getLoadedFrames().add(i);*/
             }
         }
 
-        // Add the tunnel snapshots for trajectory oscillation
-        Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
-        for (TunnelSnapshot currentSnap : reverse) {
-            currentTunnel.addTunnelSnapshot(currentSnap);
-        }
-        setActiveInitialTunnelSnapshotId(currentTunnel);
+        return newTunSnapTest;
     }
 
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj) {
-        int snapCountId = structureController.getFirstActiveStructure().getAtomPositions().getSnapshotCount();
+        int snapCountId = modeTraj.getTrajRangeNegPos();
+        //structureController.getFirstAmodeTraj.getTrajRange()ctiveStructure().getAtomPositions().getSnapshotCount();
 
-        for (int i = 0; i < snapCountId; i += 1) {
-            if (isTrajToAllTunnels()) {
-                for (Tunnel currentTunnel : getActiveTunnel().getTunnelResult().getTunnels()) {
-                    updateTunnelTrajectory(modeTraj, currentTunnel, i);
+        List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
+        int counter = 0;
+
+        if (isTrajToAllTunnels()) {
+            for (Tunnel currentTunnel : getActiveTunnel().getTunnelResult().getTunnels()) {
+                for (int i = 0; i <= snapCountId; i += 1) {
+                    TunnelSnapshot ts = updateTunnelTrajectory(modeTraj, currentTunnel, i);
+                    if (ts != null) {
+                        tunnelSnapshotList.add(ts);
+                    }
+                }
+                tunnelSnapshotList.remove(tunnelSnapshotList.size() - 1);              
+                Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
+                for (TunnelSnapshot currentSnap : reverse) {
+                    TunnelSnapshot newTunSnapTest = new TunnelSnapshot(tunnelSnapshotList.size() + counter, tunnelSnapshotList.size() - 1 + counter);
+                    newTunSnapTest.setName("testSnaphot_" + String.valueOf(tunnelSnapshotList.size() - 1 + counter));
+                    for (Vector4f sph : currentSnap.getSpheres()) {
+                        //if (tunnelSpheres.indexOf(sph) <= 93) {
+                        newTunSnapTest.addSphere(new Vector4f(sph.x,sph.y,sph.z,sph.w));
+                        //}
+                    }
+                    currentTunnel.addTunnelSnapshot(newTunSnapTest);
+                    currentTunnel.getTunnelResult().getLoadedFrames().add(tunnelSnapshotList.size() + counter);
+                }
+                setActiveInitialTunnelSnapshotId(currentTunnel);
+            }
+        } else {
+            for (int i = 0; i < snapCountId; i += 1) {
+                TunnelSnapshot ts = updateTunnelTrajectory(modeTraj, getActiveTunnel(), i);
+                if (ts != null) {
+                    tunnelSnapshotList.add(ts);
                 }
             }
-            //else {
-            //    updateTunnelTrajectory(modeTraj, getActiveTunnel(), i);
-            //}
+            Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
+            for (TunnelSnapshot currentSnap : reverse) {
+                getActiveTunnel().addTunnelSnapshot(currentSnap);
+            }
+            setActiveInitialTunnelSnapshotId(getActiveTunnel());
         }
 
         setActiveInitialStructureSnapshotId(modeTraj.getStructure());
@@ -1002,7 +1028,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public void computeSuggestOverlap2(List<NMA> nma1, List<Atom> calphaTunnelAtomList, List<Float> floatList, ModeTrajectory modeTraj,
-                                       Tunnel tunnel) throws IOException {
+            Tunnel tunnel) throws IOException {
 //        List<Vector3f> caSnap = modeExpl.computeSnapshot(calphaTunnelAtomList, nma1, floatList);
 //        Map<Atom, Vector3f> caDispMap = IntStream.range(0, calphaTunnelAtomList.size())
 //            .boxed()
@@ -1041,7 +1067,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public void computeSuggestOverlap(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj,
-                                      HashMap<Atom, Vector3f> posInitTunnel, Tunnel tunnel) throws IOException {
+            HashMap<Atom, Vector3f> posInitTunnel, Tunnel tunnel) throws IOException {
         HashMap<Atom, Vector3f> testSnapMap = new HashMap<>();
         Map<Atom, Vector3f> caSnapMap = modeTraj.computeSnapshot(calphaAtoms, nma1, floatList);
         Map<Atom, Vector3f> allAtomSnapMap = modeTraj.testRebuildSC(caSnapMap, calphaAtoms);
@@ -1088,7 +1114,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public void iterate_combinations_2(List<NMA> nma1, NMA[] elems, List<Atom> calphaAtoms, Float[] coeffList, ModeTrajectory modeTraj,
-                                       Tunnel tunnel) throws IOException {
+            Tunnel tunnel) throws IOException {
         int n = elems.length;
         for (int num = 0; num < (1 << n); num++) {
             List<NMA> combination = new ArrayList<>();
@@ -1139,7 +1165,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void iterate_combinations(List<NMA> nma1, NMA[] elems, List<Atom> calphaAtoms, Float[] coeffList, ModeTrajectory modeTraj,
-                                     Tunnel tunnel) throws IOException {
+            Tunnel tunnel) throws IOException {
         int n = elems.length;
 //        for (int num = 0; num < (1 << n); num++) {
         BigInteger b1 = new BigInteger("2");
@@ -2009,7 +2035,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Promise<Void> computeLocalSpheresChart(@NonNull NMAResult nmaRes, @NonNull Tunnel tunnel, Boolean isWholeVectorSet,
-                                                  Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
+            Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
         ModeExploration modeExpl = getTopCompModeExploration(nmaRes.getStructure(), false);
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -2293,7 +2319,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public Promise<Void> computeSpheresChart(@NonNull NMAResult nmaRes, List<String> chains, @NonNull Tunnel tunnel, Boolean isWholeVectorSet,
-                                             Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
+            Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
         ModeExploration modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -2586,7 +2612,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public List<Vector3f> tunnelAtomsJittering(ModeTrajectory modeTraj, AtomPositions ap,
-                                               List<Vector3f> snap, HashMap<Atom, Vector3f> posInitTunnel) {
+            List<Vector3f> snap, HashMap<Atom, Vector3f> posInitTunnel) {
         float jitterMin = 0.3f;
         float jitterMax = 0.8f;
         Random rand = new Random();
@@ -2612,7 +2638,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void addTunnelForSnapWithCompSphereLocal(Structure struct, AtomicInteger i, AtomicInteger snapId1, float amplitude,
-                                                    ModeTrajectory modeTraj, NMAs nma_s, Tunnel tunnel, List<Vector3f> positions, HashMap<Atom, Vector3f> posInitMap, HashMap<Atom, Vector3f> posInitTunnel) throws IncompleteDataException {
+            ModeTrajectory modeTraj, NMAs nma_s, Tunnel tunnel, List<Vector3f> positions, HashMap<Atom, Vector3f> posInitMap, HashMap<Atom, Vector3f> posInitTunnel) throws IncompleteDataException {
         // Add TunnelSnapshot at amplitude 0 for mode 7
         List<Vector3f> snapTest = new ArrayList<>();
         Map<Atom, Vector3f> posAtomMap = new HashMap<>();
@@ -3042,8 +3068,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Standardization rescales the data to have a mean(mu) of 0 and standard deviation(omega) of 1 (unit variance). See
-     * Cauchy-Schwartz inequality for correlations and sqrt of variances product relationship
+     * Standardization rescales the data to have a mean(mu) of 0 and standard
+     * deviation(omega) of 1 (unit variance). See Cauchy-Schwartz inequality for
+     * correlations and sqrt of variances product relationship
      *
      * @param correlations
      *
@@ -3214,11 +3241,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             double norm = 100d * displ.getValue() * displ.getValue() / sumAll;
             getFluctMapAllByStruct(nmaRes.getStructure()).replace(displ.getKey(), norm);
         }
-        
+
         // Stores the new dataset for 2D chart.
         for (Entry<Residue, Double> displ : getFluctMapAllByStruct(nmaRes.getStructure()).entrySet()) {
-           FluctuationDataItem item = new FluctuationDataItem(displ.getKey(), displ.getValue());
-           fluctuationDataset.addDataItem(item, false);
+            FluctuationDataItem item = new FluctuationDataItem(displ.getKey(), displ.getValue());
+            fluctuationDataset.addDataItem(item, false);
         }
 
         return fluctuationDataset;
@@ -3562,7 +3589,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     // Function select an element base on index and return 
     // an element 
     public ArrayList<Atom> getRandomElement(ArrayList<Atom> list,
-                                            int totalItems) {
+            int totalItems) {
         Random rand = new Random();
         // create a temporary list for storing 
         // selected element 
@@ -3698,7 +3725,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ArrayList<Vector4f> compSphereVecVoronoiSolution5(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
-                                                             Structure struct) {
+            Structure struct) {
         HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // Iterating over temp tunnelSnap and corresponding initial position tunnel
         HashMap<Atom, Vector3f> displMap = new HashMap<>();
@@ -4224,7 +4251,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Vector3f getVecBetweenSelectedVdvert(Structure structure, Vector3f sphereBeforeNewCenter, Vector3f sphereAfterNewCenter,
-                                                Vector3f newSphereCenterToProject) {
+            Vector3f newSphereCenterToProject) {
         int snapId = structure.getAtomPositions().getSnapshotCount() - 1;
         List<Vector4f> spheres = getVoronoiSpheresSnapMap().get(snapId).get(structure);
         List<Integer> selectedNodeIndices = getSelectedActualNodeListMap().get(snapId);
@@ -4270,7 +4297,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Vector3f getVdSelectedVdLines(Structure struct, Vector3f sphereBeforeNewCenter, Vector3f sphereAfterNewCenter,
-                                         Vector3f newSphereCenterToProject) {
+            Vector3f newSphereCenterToProject) {
         int snapId = struct.getAtomPositions().getSnapshotCount() - 1;
         List<List<Vector3f>> lineList = new ArrayList<>();
         VoronoiDiagram voronoiDiagram = getVoronoiDiagramMap().get(snapId);
@@ -4279,7 +4306,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         Point beforeNewPoint = new Point(sphereBeforeNewCenter.x, sphereBeforeNewCenter.y, sphereBeforeNewCenter.z);
         Point afterNewPoint = new Point(sphereAfterNewCenter.x, sphereAfterNewCenter.y, sphereAfterNewCenter.z);
         /**
-         * Number of node in voronoi diagram is a key. Value is vector computed from actual node and his parent
+         * Number of node in voronoi diagram is a key. Value is vector computed
+         * from actual node and his parent
          */
         Map<Integer, Vector3f> vectorMap = new HashMap<>();
 
@@ -4439,7 +4467,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ArrayList<Vector4f> compSphereVecVoronoiSolution6Proj(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
-                                                                 Structure struct) throws IOException, CalculationException {
+            Structure struct) throws IOException, CalculationException {
         HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // Iterating over temp tunnelSnap and corresponding initial position tunnel
         HashMap<Atom, Vector3f> displMap = new HashMap<>();
@@ -4767,7 +4795,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ArrayList<Vector4f> compSphereVecVoronoiSolution4(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
-                                                             Structure struct) {
+            Structure struct) {
         HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // Iterating over temp tunnelSnap and corresponding initial position tunnel
         HashMap<Atom, Vector3f> displMap = new HashMap<>();
@@ -4885,7 +4913,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ArrayList<Vector4f> compSphereVecVoronoiSolution3(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
-                                                             Structure struct) {
+            Structure struct) {
         // Get 3 closest atomsto the initial sphere
         // Iterating over temp tunnelSnap and corresponding initial position tunnel
         HashMap<Atom, Vector3f> displMap = new HashMap<>();
@@ -5033,7 +5061,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ArrayList<Vector4f> compSphereVecVoronoiSolution2(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
-                                                             Structure struct) {
+            Structure struct) {
         HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // Iterating over temp tunnelSnap and corresponding initial position tunnel
         HashMap<Atom, Vector3f> displMap = new HashMap<>();
@@ -5160,7 +5188,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ArrayList<Vector4f> compSphereVecVoronoi(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
-                                                    Structure struct) {
+            Structure struct) {
         HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // Iterating over temp tunnelSnap and corresponding initial position tunnel
         HashMap<Atom, Vector3f> displMap = new HashMap<>();
@@ -5370,7 +5398,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             Map<Integer, List<PoreLinePoint>> radiusMap = new HashMap<>();
             List<Sphere> spheres = new ArrayList<>();
             /**
-             * Number of node in voronoi diagram is a key. Value is vector computed from actual node and his parent
+             * Number of node in voronoi diagram is a key. Value is vector
+             * computed from actual node and his parent
              */
             Map<Integer, Vector3f> vectorMap = new HashMap<>();
             Set<Integer> visited = new HashSet<>();
@@ -6539,7 +6568,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public RealMatrix combineSubmatrices(RealMatrix matToCombine1, RealMatrix matToCombine2,
-                                         RealMatrix matToCombine3, RealMatrix matToCombine4) {
+            RealMatrix matToCombine3, RealMatrix matToCombine4) {
         double leftSuperiorQuadrant[][] = matToCombine1.getData();
         double rightSuperiorQuadrant[][] = matToCombine2.getData();
         double leftInferiorQuadrant[][] = matToCombine3.getData();
@@ -6659,7 +6688,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Double compTunnelRMSD(ModeTrajectory m, NMA nma, double amp, HashMap<Atom, Vector3f> snapMap,
-                                 HashMap<Atom, Vector3f> posInitTunnel) {
+            HashMap<Atom, Vector3f> posInitTunnel) {
         Set<String> set = new HashSet(m.getChains());
         HashMap<Atom, Vector3f> mapPosChain = new HashMap<>();
         HashMap<Atom, Vector3f> mapPosTunnel = new HashMap<>();
@@ -6689,7 +6718,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public SimpleEntry<Double, Double> compFeaturesFromAtoms(ModeTrajectory m, NMA nma, double amp, HashMap<Atom, Vector3f> posInit, HashMap<Atom, Vector3f> snapMap,
-                                                             HashMap<Atom, Vector3f> posInitTunnel) {
+            HashMap<Atom, Vector3f> posInitTunnel) {
         Set<String> set = new HashSet(m.getChains());
         HashMap<Atom, Vector3f> inPosChain = new HashMap<>();
         HashMap<Atom, Vector3f> mapPosChain = new HashMap<>();
@@ -7019,6 +7048,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (modeTraj != null) {
                 if (getActiveTunnel() != null && getActiveTunnel() == tunnel) {
                     if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1
+                            // What if the tunnel has been found in only few snapshots?
                             && modeTraj.getStructure().getSnapshotCount() == getActiveTunnel().getTunnelSnapshotCount()) {
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
                     } else if (getActiveTunnel().getTunnelSnapshotCount() == 1) {
@@ -7030,9 +7060,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 if (stts[1].equals("0.0")) {
                                     activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId() - 1);
                                 }
-                            } else {
+                            } else if (stts[0] == null ? getSelectedStructure().getName() == null : stts[0].equals(getSelectedStructure().getName())) {
                                 activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId());
                             }
+                            /*else {
+                                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, ts.getSnapshotId());
+                            }*/
                         });
                     } else {
                         activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, 0);
@@ -7734,7 +7767,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Lets all the registered listeners know, that tunnels have been computed or recomputed.
+     * Lets all the registered listeners know, that tunnels have been computed
+     * or recomputed.
      *
      * @param structure structure for which the computation has been performed
      * @param result

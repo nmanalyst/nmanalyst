@@ -1445,6 +1445,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return trajRange;
     }
 
+    public int getTrajRangeNegPos() {
+        return trajRangeNegPos;
+    }
+    
     public Tunnel getTunnel() {
         return tunnel;
     }
