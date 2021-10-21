@@ -51,6 +51,7 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -106,7 +107,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         WorkspaceStateListener, IStructureRenderingListener, TunnelListener, SelectionListener, DatasetEventListener {
 
     /**
-     * The unique name under which this top component is registered in the window manager.
+     * The unique name under which this top component is registered in the
+     * window manager.
      */
     public final static String UNIQUE_NAME = "NMATopComponent";
     private final StructureController structureController;
@@ -397,7 +399,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(computeTrajButton)
                         .addGap(35, 35, 35)
                         .addComponent(trajToAllTunnelsCheckBox)))
-                .addContainerGap(25, Short.MAX_VALUE))
+                .addContainerGap(49, Short.MAX_VALUE))
         );
         nmaTrajectoryPanelLayout.setVerticalGroup(
             nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -528,6 +530,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaListSel.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mousePressed(java.awt.event.MouseEvent evt) {
                 nmaListSelMousePressed(evt);
+            }
+        });
+        nmaListSel.addKeyListener(new java.awt.event.KeyAdapter() {
+            public void keyReleased(java.awt.event.KeyEvent evt) {
+                nmaListSelKeyReleased(evt);
             }
         });
         jScrollPane3.setViewportView(nmaListSel);
@@ -1379,6 +1386,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setTrajToAllTunnels(trajToAllTunnelsCheckBox.isSelected());
     }//GEN-LAST:event_trajToAllTunnelsCheckBoxActionPerformed
 
+    private void nmaListSelKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_nmaListSelKeyReleased
+        if (evt.isControlDown() && evt.getKeyCode() == KeyEvent.VK_A) {
+            Structure struct = nmaController.getSelectedStructure();
+            Set<Integer> listSel = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
+            addModeSubSelToCombination(struct, listSel);
+        }
+    }//GEN-LAST:event_nmaListSelKeyReleased
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
     private javax.swing.JButton VoronoiButton;
@@ -1515,8 +1530,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     /**
      * Brings GUI up to date with the recent changes in the Analyst.
      *
-     * @param refreshStructures if {@code true} the structure combo box will be refreshed
-     * @param refreshComboBoxes if {@code true} the GUI will we be activated/deactivated
+     * @param refreshStructures if {@code true} the structure combo box will be
+     * refreshed
+     * @param refreshComboBoxes if {@code true} the GUI will we be
+     * activated/deactivated
      */
     public void refreshComboBoxes(boolean refreshNma) {
         Structure structure = getSelectedStructure();
@@ -2271,7 +2288,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items,
-                                  boolean removed
+            boolean removed
     ) {
 
     }
