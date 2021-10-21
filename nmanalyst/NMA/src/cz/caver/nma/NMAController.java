@@ -734,14 +734,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                         tunnelSnapshotList.add(ts);
                     }
                 }
-                tunnelSnapshotList.remove(tunnelSnapshotList.size() - 1);              
+                tunnelSnapshotList.remove(tunnelSnapshotList.size() - 1);
                 Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
                 for (TunnelSnapshot currentSnap : reverse) {
                     TunnelSnapshot newTunSnapTest = new TunnelSnapshot(tunnelSnapshotList.size() + counter, tunnelSnapshotList.size() - 1 + counter);
                     newTunSnapTest.setName("testSnaphot_" + String.valueOf(tunnelSnapshotList.size() - 1 + counter));
                     for (Vector4f sph : currentSnap.getSpheres()) {
                         //if (tunnelSpheres.indexOf(sph) <= 93) {
-                        newTunSnapTest.addSphere(new Vector4f(sph.x,sph.y,sph.z,sph.w));
+                        newTunSnapTest.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
                         //}
                     }
                     currentTunnel.addTunnelSnapshot(newTunSnapTest);
@@ -7210,6 +7210,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 // Select modes
                 if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()
+                        && getNmaListSelIndexMapByStruct().get(struct) != null
                         && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
                     for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
                         if (!nmFromComb.isSelected()) {
