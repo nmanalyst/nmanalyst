@@ -67,7 +67,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                 if (combination.getActiveModeCombinationCount() > 0) {
                     // last clicked?
                     NMA nma = (NMA) combination.getNmalist().toArray()[combination.getNmalist().size() - 1];
-                    NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.toString()));
+                    NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.getNumber()));
                     if (item != null) {
                         return item.getColor(nmaController.getActiveChart(), dataset.getPropertyValuesRange(PropertyController_OLD.getDefault().getIdentifier(nmaController.getActiveChart()), false));
                     }
