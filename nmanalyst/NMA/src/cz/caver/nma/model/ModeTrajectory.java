@@ -8,6 +8,7 @@ import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import com.caversoft.structure.tertiary.AtomPositions;
+import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.controller.algorithm.alignment.CombinatorialExtensions;
@@ -54,6 +55,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private final int trajRangeNegPos = 8;
     private static final Log log = new Log(Functions.class);
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+    private static final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
     private static NMACombination tunnelsComputedForModeComp;
     private static final NMA tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
             .getActiveModeByStruct(nmaController.getSelectedStructure());
@@ -499,23 +501,25 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
             this.computeRMSD(posi, positions);
         });
-        if (nmaController.getActiveTunnel() != null) {
+        if (nmaController.getActiveTunnel() != null || nmaController.isTrajToAllTunnels()) {
             if (!tunnelsHaveBeenComputed) {
                 int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
                     Iterator snapIt = tun.getTunnelSnapshots().iterator();
                     while (snapIt.hasNext()) {
                         TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
                         if (tun.getTunnelSnapshotCount() == 1) {
                             ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                        } else if (ts.getSnapshotId() != currentMidTrajId && !tun.equals(nmaController.getActiveTunnel())) {
+                        } else if (ts.getSnapshotId() != currentMidTrajId
+                                && (!tun.equals(nmaController.getActiveTunnel())
+                                || nmaController.isTrajToAllTunnels())) {
                             snapIt.remove();
                         }
                     }
                 }
             } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
                 int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
                     Iterator snapIt = tun.getTunnelSnapshots().iterator();
                     while (snapIt.hasNext()) {
                         TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
@@ -542,8 +546,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(atoms, currentSnap));
             ap.addSnapshot(currentSnap);
         }
-        if (nmaController.getActiveTunnel() != null) {
-            for (Tunnel tunnel : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
+        if (nmaController.getActiveTunnel() != null || nmaController.isTrajToAllTunnels()) {
+            for (Tunnel tunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
                 nmaController.setActiveInitialTunnelSnapshotId(tunnel);
             }
         }
@@ -1443,6 +1447,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     public int getTrajRange() {
         return trajRange;
+    }
+
+    public int getTrajRangeNegPos() {
+        return trajRangeNegPos;
     }
 
     public Tunnel getTunnel() {
