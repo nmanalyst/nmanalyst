@@ -101,6 +101,11 @@ public class SelectionColorCache implements SelectionListener, SelectionChangeLi
         selection.getStructureSelections().values().forEach(atomColors::remove);
     }
     
+     @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
+    
     @Override
     public void colorableAdded(Colorable colorable) {
         // nothing

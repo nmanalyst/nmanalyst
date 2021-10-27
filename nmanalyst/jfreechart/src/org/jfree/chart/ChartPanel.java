@@ -493,8 +493,9 @@ public class ChartPanel extends JPanel implements ChartChangeListener,
 
     /**
      * The zoom rectangle (selected by the user with the mouse).
+     * JB: I made this variable protected since it make it easier to take over zoom rectangle and use it for selection.
      */
-    private transient Rectangle2D zoomRectangle = null;
+    protected transient Rectangle2D zoomRectangle = null;
 
     /**
      * Controls if the zoom rectangle is drawn as an outline or filled.

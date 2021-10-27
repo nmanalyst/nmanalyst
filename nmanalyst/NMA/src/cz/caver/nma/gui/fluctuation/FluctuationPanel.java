@@ -1,9 +1,15 @@
 package cz.caver.nma.gui.fluctuation;
 
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionController;
+import cz.caver.controller.selection.StructureSelection;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.visualization.gui.AbstractVisPanel;
 import java.awt.Color;
+import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import org.jfree.chart.JFreeChart;
@@ -20,7 +26,14 @@ import org.jfree.data.xy.XYSeriesCollection;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMAController> implements IFluctuationEventListener {
+public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMAController> {
+
+//==============================================================================
+// Variables
+//==============================================================================
+    GlobalSelection globalSelection;
+    StructureSelection selection;
+    SelectionController sc = SelectionController.getDefault();
 
 //==============================================================================
 // Constructors
@@ -87,6 +100,9 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
         plot.setDomainGridlinePaint(Color.lightGray);
         plot.setRangeGridlinePaint(Color.lightGray);
 
+        plot.setDomainPannable(false);
+        plot.setRangePannable(false);
+
         return plot;
     }
 
@@ -104,16 +120,92 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
      * {@inheritDoc}
      */
     @Override
-    public void mouseClicked(MouseEvent event) {
-        super.mouseClicked(event);
-        Point2D point = getPointInXYPlot(event.getX(), event.getY());
+    public void mouseReleased(MouseEvent event) {
+        if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
+            setMouseZoomable(false);
+        }
+
+        super.mouseReleased(event);
+
+        if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
+            setMouseZoomable(true);
+        }
     }
 
-//==============================================================================
-// IGenericEventListener
-//==============================================================================
+    /**
+     * {@inheritDoc}
+     */
     @Override
-    public void onFluctuationComputed() {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    public void mousePressed(MouseEvent event) {
+        if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
+            setZoomFillPaint(new Color(0, 255, 0, 63));
+
+            Structure structure = NMAController.getDefault().getSelectedStructure();
+            globalSelection = new GlobalSelection(sc.generateSelectionId(), "NMA Selection");
+            selection = new StructureSelection(structure, globalSelection);
+            globalSelection.addStructureSelection(structure, selection);
+
+            sc.addSelection("Fluctuation between", globalSelection);
+        } else {
+            setZoomFillPaint(new Color(0, 0, 255, 63));
+        }
+
+        super.mousePressed(event);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void mouseMoved(MouseEvent e) {
+        super.mouseMoved(e);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void mouseClicked(MouseEvent event) {
+        super.mouseClicked(event);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void mouseDragged(MouseEvent event) {
+        super.mouseDragged(event);
+
+        if (this.selectionStartPoint != null && this.selectionEndPoint != null) {
+            
+            int minX = (int)Math.min(selectionStartPoint.getX(), selectionEndPoint.getX());
+            int minY = (int)Math.min(selectionStartPoint.getY(), selectionEndPoint.getY());
+            int maxX = (int)Math.max(selectionStartPoint.getX(), selectionEndPoint.getX());
+            int maxY = (int)Math.max(selectionStartPoint.getY(), selectionEndPoint.getY());
+            
+            this.zoomRectangle = new Rectangle(minX,minY, maxX-minX, maxY-minY);
+            
+            Point2D start = getPointInXYPlot((int) selectionStartPoint.getX(), (int) selectionStartPoint.getY());
+            Point2D end = getPointInXYPlot((int) selectionEndPoint.getX(), (int) selectionEndPoint.getY());
+
+            Structure structure = NMAController.getDefault().getSelectedStructure();
+
+            double minFluct = Math.min(start.getY(), end.getY());
+            double maxFluct = Math.max(start.getY(), end.getY());
+
+            selection.clear();
+            for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
+                Residue residue = structure.findResidue(String.valueOf(sequence));
+                if (residue != null) {
+                    double fluctuation = controller.getFluctuationByStruct(structure, residue);
+                    if(fluctuation > minFluct && fluctuation < maxFluct){
+                         selection.select(residue);
+                    }
+                }
+            }
+            sc.fireSelectionChanged(globalSelection);
+
+            globalSelection.setName("Fluctuation: " + String.format("%.2f", minFluct) + " - " + String.format("%.2f", maxFluct));
+        }
     }
 }

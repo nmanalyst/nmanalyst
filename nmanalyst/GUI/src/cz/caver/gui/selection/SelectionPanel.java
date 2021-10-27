@@ -383,7 +383,6 @@ public final class SelectionPanel extends javax.swing.JPanel implements Colorabl
         dialog.setVisible(true);
         if (dialog.getReturnStatus() == 1) {
             selection.setName(dialog.getText());
-            resetName();
         }
     }
 
@@ -797,5 +796,12 @@ public final class SelectionPanel extends javax.swing.JPanel implements Colorabl
             setZoomButtonEnabled(zoomEnabled);
         }
     }
+
+    @Override
+    public void selectionNameChanged(GlobalSelection gs) {
+        resetName();
+    }
+    
+    
     
 }

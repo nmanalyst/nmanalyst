@@ -4,8 +4,7 @@ import com.caversoft.structure.StructureElement;
 import java.util.Collection;
 
 /**
- * Interface representing a component which is able to listen and react to
- * selection inner changes.
+ * Interface representing a component which is able to listen and react to selection inner changes.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
@@ -26,9 +25,14 @@ public interface SelectionChangeListener {
     public void selectionElementsRemoved(GlobalSelection selection, Collection<StructureElement> elements);
 
     /**
-     * Implements reaction on selection's element(s) mixed change, e.g. removal
-     * and addition at one time (selection invert).
+     * Implements reaction on selection's element(s) mixed change - removal and addition at the same time (i.e.,
+     * selection invert).
      */
     public void selectionChanged(GlobalSelection selection);
-    
+
+    /**
+     * Implements reaction on selection's name changed.
+     */
+    public void selectionNameChanged(GlobalSelection selection);
+
 }

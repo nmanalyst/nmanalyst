@@ -92,6 +92,11 @@ public class SelectionPartialChargeColoringWarningManager implements ColorListen
             structureWarningManager.warnIfHydrogensMissing(getStructures(selection));
         }
     }
+    
+     @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
 
     private Set<Structure> getStructures(GlobalSelection gs) {
         return gs.getStructureSelections().values().stream()

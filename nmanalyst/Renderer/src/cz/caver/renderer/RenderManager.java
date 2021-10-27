@@ -1678,6 +1678,11 @@ public class RenderManager extends AbstractController implements StructureListen
     public void selectionChanged(GlobalSelection selection) {
         RenderingRefresher.requestRefresh();
     }
+    
+    @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
 
     @Override
     public void onDynamicsStateChanged(Structure structure) {

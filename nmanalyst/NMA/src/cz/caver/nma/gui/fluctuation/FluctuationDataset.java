@@ -22,45 +22,41 @@ public class FluctuationDataset extends DefaultDataset<FluctuationDataItem> impl
 //==============================================================================
 // Variables
 //==============================================================================
-    
     NMAController controller = NMAController.getDefault();
 
 //==============================================================================
 // Constructors
 //==============================================================================
-    
     public FluctuationDataset() {
         controller.registerListener(this);
     }
-    
-    
+
 //==============================================================================
 // NMAListener
 //==============================================================================
-    
     @Override
     public void onExampleColorChangedEvent(Color color) {
-         // do nothing
+        // do nothing
     }
 
     @Override
     public void nmaResultAdded(NMAEvent e) {
-         // do nothing
+        // do nothing
     }
 
     @Override
     public void nmaResultRemoved(NMAEvent e) {
-         // do nothing
+        // do nothing
     }
 
     @Override
     public void nmaRemoved(NMAEvent e) {
-         // do nothing
+        // do nothing
     }
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-         recomputeDataset();
+        recomputeDataset();
     }
 
     @Override
@@ -69,7 +65,7 @@ public class FluctuationDataset extends DefaultDataset<FluctuationDataItem> impl
 
     @Override
     public void refreshNMAResultEvent(NMAEvent e) {
-         // do nothing
+        // do nothing
     }
 
     @Override
@@ -81,8 +77,25 @@ public class FluctuationDataset extends DefaultDataset<FluctuationDataItem> impl
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
         // do nothing
     }
-    
-    private void recomputeDataset(){
+
+    private void recomputeDataset() {
+
+// We cannot easily update the dataset becase the JFreeChart is linekd to it very tightly and it would require a lot of code to refres it.        
+//        disableBroadcast();
+//        this.removeDataItems();
+//
+//        Structure structure = controller.getSelectedStructure();
+//        for (Residue residue : structure.getResidues()) {
+//            if (residue.isAminoAcid()) {
+//                double value = controller.getFluctuationByStruct(structure, residue);
+//                FluctuationDataItem item = new FluctuationDataItem(residue, value);
+//                addDataItem(item, false);
+//            }
+//        }
+//
+//        restoreBroadcast();
+//        fireDatasetModifiedEvent(getDataItems(), false); // TODO add one more call for removed items?
+
         FluctuationDataset previous = controller.getDataset(NMADataType.FLUCTUATION);
          if(previous != null){
              controller.removeListener(previous);
@@ -97,24 +110,20 @@ public class FluctuationDataset extends DefaultDataset<FluctuationDataItem> impl
                dataset.addDataItem(item, false);
              }
          }
-        
          controller.setDataset(NMADataType.FLUCTUATION, dataset);
     }
-    
+
 //==============================================================================
 // NMACombinationListener
 //==============================================================================
-
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
-         recomputeDataset();
+        recomputeDataset();
     }
 
     @Override
     public void activeNMACombinationSetsChanged() {
         // do nothing
     }
-    
-    
-    
+
 }

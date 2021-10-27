@@ -105,6 +105,11 @@ public class SelectionColoringPanel extends DefaultColoringPanel implements
     public void selectionChanged(GlobalSelection selection) {
         refresh();
     }
+    
+     @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
 
     @Override
     public void colorableRemoved(Colorable colorable) {

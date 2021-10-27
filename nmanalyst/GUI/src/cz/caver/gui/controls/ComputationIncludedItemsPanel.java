@@ -39,15 +39,15 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
 
     private final static String AA = "AA";
     private final static String HOH = "HOH";
-    
+
     private final StructureController structureController;
     private final SelectionController selectionController;
     private final TunnelController tunnelController;
     private final Caver3Params caverParams;
-    
+
     private boolean forceDetailedList = false;
     private boolean forceExcludedAtoms = false;
-    
+
     /**
      * Creates new form ComputationIncludedItemsPanel
      */
@@ -57,7 +57,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
         structureController = Lookup.getDefault().lookup(StructureController.class);
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
         tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-        
+
         // this checks are here due to NetBeans designer when designing TunnelTopComponent
         if (selectionController != null) {
             selectionController.addSelectionChangeListener(this);
@@ -76,8 +76,8 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
     }
 
     /**
-     * Determines, which residue types are included into channel computation and
-     * refreshes them in the global CAVER 3 parameters.
+     * Determines, which residue types are included into channel computation and refreshes them in the global CAVER 3
+     * parameters.
      */
     public void updateIncludedExcludedResidues() {
         if (detailedListCheckBox.isSelected()) {
@@ -102,7 +102,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             }
         }
     }
-    
+
     /**
      *
      * @param enabled
@@ -134,6 +134,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
      * Checks, if residue type with given label is already present.
      *
      * @param label
+     *
      * @return
      */
     private ResidueTypePanel getResidueTypePanel(String label) {
@@ -157,7 +158,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
         }
         return structureController.getFirstActiveDataItem();
     }
-    
+
     /**
      * Gets selected residue type names.
      *
@@ -182,20 +183,20 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
 
     /**
      * Sets selected residue type names.
-     * 
-     * @param residueTypes 
+     *
+     * @param residueTypes
      */
     public void setIncludedResidueTypes(Set<String> residueTypes) {
         if (forceDetailedList) {
             return;
         }
-        
+
         // switch to not detailed selection
         if (detailedListCheckBox.isSelected()) {
             detailedListCheckBox.setSelected(false);
             switchResidueTypeItems();
         }
-        
+
         // select included residue types, deselect others
         for (Component component : includedResidueTypesPanel.getComponents()) {
             ResidueTypePanel rtp = ((ResidueTypePanel) component);
@@ -203,14 +204,14 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             rtp.setSelected(selected);
         }
     }
-    
+
     public Set<String> getExcludedResidueTypes() {
         return getExcludedResiduesImpl().residueTypes;
     }
 
     public void setExcludedResidueTypes(Set<String> residueTypeIdefs) {
         Structure structure = getSelectedStructure();
-        
+
         if (!detailedListCheckBox.isSelected()) {
             // non-detailed selection
             for (Component component : includedResidueTypesPanel.getComponents()) {
@@ -220,11 +221,11 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             }
             return;
         }
-        
+
         // get already excluded residues
         Set<String> excludedResidues = getExcludedResidues();
         Set<String> residues = new HashSet<>();
-        
+
         // exclude residues by type
         for (Residue r : structure.getResidues()) {
             String type = getResidueType(r);
@@ -232,41 +233,41 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                 residues.add(r.getChainSequenceIdef());
             }
         }
-        
+
         // exclude residues by identifier
         residues.addAll(excludedResidues);
-        
+
         // select included, deselect exluded
         for (Component component : includedResidueTypesPanel.getComponents()) {
             ResidueTypePanel rtp = ((ResidueTypePanel) component);
             boolean selected = !residues.contains(rtp.getIdef());
             rtp.setSelected(selected);
         }
-        
+
         // switch back to non-detailed selection if there are no excluded residues
 //        if (excludedResidues.isEmpty() && detailedListCheckBox.isSelected()) {
 //            detailedListCheckBox.setSelected(false);
 //            refreshResidueTypeItems();
 //        }
     }
-    
+
     public Set<String> getExcludedResidues() {
         return getExcludedResiduesImpl().residues;
     }
-    
+
     public void setExcludedResidues(Set<String> residueIdefs) {
         // switch to detailed selection
         if (!residueIdefs.isEmpty() && !detailedListCheckBox.isSelected()) {
             detailedListCheckBox.setSelected(true);
             switchResidueTypeItems();
         }
-        
+
         Structure structure = getSelectedStructure();
-        
+
         // get already excluded residue types
         Set<String> excludedTypes = getExcludedResidueTypes();
         Set<String> residues = new HashSet<>();
-        
+
         // exclude residues by type
         for (Residue r : structure.getResidues()) {
             String type = getResidueType(r);
@@ -274,7 +275,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                 residues.add(r.getChainSequenceIdef());
             }
         }
-        
+
         // exclude residues by identifier
         for (String idef : residueIdefs) {
             Set<Residue> found = structure.findResidues(idef);
@@ -282,14 +283,14 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                 residues.add(f.getChainSequenceIdef());
             }
         }
-        
+
         // select included, deselect exluded
         for (Component component : includedResidueTypesPanel.getComponents()) {
             ResidueTypePanel rtp = ((ResidueTypePanel) component);
             boolean selected = !residues.contains(rtp.getIdef());
             rtp.setSelected(selected);
         }
-        
+
         // switch back to non-detailed selection if there are no excluded residues
         Set<String> excludedResidues = getExcludedResidues();
         if (excludedResidues.isEmpty() && detailedListCheckBox.isSelected()) {
@@ -320,17 +321,17 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             excludeSelectionCheckBox.setSelected(forceExcludedAtoms);
             return;
         }
-        
+
         Set<String> prevAtomIdefs = getExcludedAtoms().stream()
                 .map(i -> i.toString()).collect(Collectors.toSet());
         if (atomIdefs.equals(prevAtomIdefs)) {
             // the GUI should not change
             return;
         }
-        
+
         // enable exclusion using active selections
         excludeSelectionCheckBox.setSelected(true);
-        
+
         // find atoms
         Structure structure = getSelectedStructure();
         Set<Atom> atoms = new HashSet<>();
@@ -338,24 +339,24 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             Set<Atom> found = structure.findAtoms(idef);
             atoms.addAll(found);
         }
-        
+
         // add selection and activate it        
         GlobalSelection gs = selectionController.addSelection("Excluded atoms (" + structure.getName() + ")");
         gs.select(atoms);
-        
+
         selectionController.updateSelection(gs);
         selectionController.clearActiveSelections();
         selectionController.activateSelection(gs);
     }
-    
+
     /**
      * Refreshes residue items included in tunnel computation.
      */
     public void refreshResidueTypeItems() {
         boolean reload = includedResidueTypesPanel.getComponentCount() == 0;
-        
+
         refreshResidueTypeItems(false);
-        
+
         if (reload) {
             // reload included residue types from global CAVER 3 parameters
             if (caverParams.getExcludedResidues().isEmpty()) {
@@ -373,16 +374,16 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             updateIncludedExcludedResidues();
         }
     }
-    
+
     private void switchResidueTypeItems() {
         refreshResidueTypeItems(true);
     }
-    
+
     /**
      * Determines residue items included into channel computation.
-     * 
-     * @param considerPrevious whether to consider previously checked items. Use
-     * when switching residue type mode to residue mode
+     *
+     * @param considerPrevious whether to consider previously checked items. Use when switching residue type mode to
+     *                         residue mode
      */
     public void refreshResidueTypeItems(boolean considerPrevious) {
         Set<String> previouslyCheckedItems = new HashSet<>();
@@ -409,7 +410,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             for (Residue r : getSelectedStructure().getResidues()) {
                 String idef = Caver3.getResidueUILabel(r);
                 String type = getResidueType(r);
-                
+
                 boolean selected = previouslyCheckedItems.contains(type);
 
                 includedResidueTypesPanel.add(new ResidueTypePanel(this, idef, selected, r.getChainSequenceIdef(), r.getIdentifier()));
@@ -436,7 +437,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             if (getSelectedStructure().getAminoAcidResidueCount() > 0) {
                 // detailed specification of residues
                 selected = caverParams.getIncludedResidueTypes().contains(AA);
-                
+
                 if (!previouslyCheckedItems.isEmpty()) {
                     selected = true;
                     for (Residue r : getSelectedStructure().getResidues()) {
@@ -448,14 +449,14 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                         }
                     }
                 }
-                
+
                 includedResidueTypesPanel.add(new ResidueTypePanel(this, AA, selected, AA, null));
 
                 // find all non-standard residues (from ALL_SHORT_NAMES - SHORT_NAMES)
                 for (Residue r : getSelectedStructure().getResidues()) {
                     String label = r.getIdentifier().toUpperCase();
                     if (/*CalculationSettings.ALL_SHORT_NAMES.contains(label) // xjurc: FIXME FIXME FIXME
-                            &&*/ !CalculationSettings.SHORT_NAMES.contains(label)
+                            &&*/!CalculationSettings.SHORT_NAMES.contains(label)
                             && getResidueTypePanel(label) == null) {
                         selected = previouslyCheckedItems.contains(label);
                         includedResidueTypesPanel.add(new ResidueTypePanel(this, label, selected, label, r.getIdentifier()));
@@ -471,7 +472,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                     if (((r.isLigand()) || (!Chemistry.verifyResidue(r.getIdentifier())))) {
                         selected = caverParams.getIncludedResidueTypes().contains(r.getIdentifier());
                         if (!previouslyCheckedItems.isEmpty()) {
-                            selected= true;
+                            selected = true;
                             if (!previouslyCheckedItems.contains(Caver3.getResidueUILabel(r))) {
                                 selected = false;
                             }
@@ -495,7 +496,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
         includedResidueTypesPanel.revalidate();
         includedResidueTypesPanel.repaint();
     }
-    
+
     private String getResidueType(Residue r) {
         String idef = r.getIdentifier().toUpperCase();
         if (r.isSolvent()) {
@@ -504,7 +505,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             return idef;
         } else if (r.isAminoAcid()) {
             if (/*CalculationSettings.ALL_SHORT_NAMES.contains(idef) // xjurc: FIXME FIXME FIXME
-                    &&*/ !CalculationSettings.SHORT_NAMES.contains(idef)) {
+                    &&*/!CalculationSettings.SHORT_NAMES.contains(idef)) {
                 // special AA
                 return idef;
             } else {
@@ -513,7 +514,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
         }
         return idef;
     }
-    
+
     private ExcludedResidues getExcludedResiduesImpl() {
         if (!detailedListCheckBox.isSelected()) {
             // excluded by types only
@@ -526,9 +527,9 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             }
             return new ExcludedResidues(types, Collections.emptySet());
         }
-        
+
         Structure structure = getSelectedStructure();
-        
+
         // count all residues by their types
         Map<String, Integer> residueTypeCounts = new HashMap<>();
         for (Residue r : structure.getResidues()) {
@@ -536,7 +537,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             int count = residueTypeCounts.getOrDefault(type, 0);
             residueTypeCounts.put(type, ++count);
         }
-        
+
         // count excluded residues by types
         List<Residue> excludedResidues = new ArrayList<>();
         Map<String, Integer> excludedResidueTypeCounts = new HashMap<>();
@@ -551,7 +552,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                 excludedResidueTypeCounts.put(type, ++count);
             }
         }
-        
+
         // determine excluded types
         Set<String> types = new LinkedHashSet<>();
         for (Map.Entry<String, Integer> rtc : residueTypeCounts.entrySet()) {
@@ -561,7 +562,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                 types.add(rtc.getKey());
             }
         }
-        
+
         // determine remaining excluded residues
         Set<String> residues = new LinkedHashSet<>();
         for (Residue r : excludedResidues) {
@@ -570,12 +571,12 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
                 residues.add(r.getChainSequenceIdef());
             }
         }
-        
+
         return new ExcludedResidues(types, residues);
     }
-    
+
     private static class ExcludedResidues {
-        
+
         Set<String> residueTypes;
         Set<String> residues;
 
@@ -583,7 +584,7 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             this.residueTypes = residueTypes;
             this.residues = residues;
         }
-        
+
     }
 
     @Override
@@ -606,7 +607,12 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             updateExcludedAtoms();
         }
     }
-    
+
+    @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
+
     @Override
     public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
         if (isGUIEnabled() && excludeSelectionCheckBox.isSelected()) {
@@ -620,21 +626,20 @@ public class ComputationIncludedItemsPanel extends javax.swing.JPanel implements
             updateExcludedAtoms();
         }
     }
-    
+
     private boolean isGUIEnabled() {
         return getSelectedStructure() != null;
     }
-    
+
     private void updateExcludedAtoms() {
         forceExcludedAtoms = true;
         caverParams.setExcludedAtoms(getExcludedAtoms());
         forceExcludedAtoms = false;
     }
-            
+
     /**
-     * This method is called from within the constructor to initialize the form.
-     * WARNING: Do NOT modify this code. The content of this method is always
-     * regenerated by the Form Editor.
+     * This method is called from within the constructor to initialize the form. WARNING: Do NOT modify this code. The
+     * content of this method is always regenerated by the Form Editor.
      */
     @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents

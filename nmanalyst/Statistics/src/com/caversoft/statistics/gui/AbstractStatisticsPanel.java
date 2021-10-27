@@ -438,4 +438,9 @@ public abstract class AbstractStatisticsPanel extends JPanel implements CheckCom
         updateDataTableSelection();
     }
     
+     @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
+    
 }

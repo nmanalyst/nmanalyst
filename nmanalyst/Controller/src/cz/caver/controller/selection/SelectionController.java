@@ -1296,6 +1296,15 @@ public final class SelectionController implements StructureListener, StructureMo
     private void fireSelectionElementRemoved(GlobalSelection selection, StructureElement element) {
         fireSelectionElementsRemoved(selection, Collections.singletonList(element));
     }
+    
+     /**
+     * Lets all the registered selection change event listeners know, that a selection name changed.
+     */
+    public void fireSelectionNameChanged(GlobalSelection selection) {
+        for (SelectionChangeListener listener : selectionChangeListeners) {
+            listener.selectionNameChanged(selection);
+        }
+    }
 
     /**
      * Lets all the registered selection event listeners know, that a selection's parameters have been changed.
@@ -1307,12 +1316,14 @@ public final class SelectionController implements StructureListener, StructureMo
             listener.selectionPropertiesChanged(selection);
         }
     }
+    
+  
 
     /**
      * Lets all the registered selection change event listeners know, that selection elements have been added and/or
      * removed (e.g. invert).
      */
-    private void fireSelectionChanged(GlobalSelection selection) {
+    public void fireSelectionChanged(GlobalSelection selection) {
         for (SelectionChangeListener listener : selectionChangeListeners) {
             listener.selectionChanged(selection);
         }

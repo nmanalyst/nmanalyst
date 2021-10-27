@@ -165,6 +165,11 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
     public void selectionChanged(GlobalSelection selection) {
     }
 
+    @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
+    
     /**
      * {@inheritDoc}
      */

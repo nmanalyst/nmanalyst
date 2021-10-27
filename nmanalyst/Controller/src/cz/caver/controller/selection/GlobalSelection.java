@@ -98,6 +98,7 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
 
     public void setName(String name) {
         this.name = name;
+        selectionController.fireSelectionNameChanged(this);
     }
 
     public boolean isVisible() {

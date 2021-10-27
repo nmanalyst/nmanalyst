@@ -383,6 +383,11 @@ public final class SequenceTopComponent extends TopComponent implements Structur
     public void selectionChanged(GlobalSelection selection) {
         refreshSelection();
     }
+    
+    @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+        // nothing
+    }
 
     @Override
     public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
