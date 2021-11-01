@@ -1,17 +1,33 @@
 package cz.caver.nma.gui.fluctuation;
 
+import com.caversoft.color.Color;
+import com.caversoft.color.ColorProfile;
+import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
+import cz.caver.controller.selection.SelectionListener;
 import cz.caver.controller.selection.StructureSelection;
+import cz.caver.controller.selection.color.SelectionColorController;
+import cz.caver.controller.selection.color.SelectionColoringGroup;
+import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
+import cz.caver.nma.NMACombinationEvent;
+import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMAEvent;
+import cz.caver.nma.NMAListener;
+import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
+import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.gui.AbstractVisPanel;
-import java.awt.Color;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
@@ -20,20 +36,27 @@ import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.data.xy.XYSeries;
 import org.jfree.data.xy.XYSeriesCollection;
+import org.jfree.util.ShapeUtilities;
+import org.openide.util.Lookup;
 
 /**
  * The visualization fluctuation per residue.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMAController> {
+public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener, SelectionActivityListener, NMAListener, NMACombinationListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
     GlobalSelection globalSelection;
-    StructureSelection selection;
     SelectionController sc = SelectionController.getDefault();
+    NMAController controller = NMAController.getDefault();
+
+    XYSeriesCollection mainCollection;
+    XYSeriesCollection selectedCollection;
+
+    SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
 
 //==============================================================================
 // Constructors
@@ -44,6 +67,13 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
     public FluctuationPanel() {
         super(NMADataType.FLUCTUATION, NMAController.class);
         initComponents();
+        if (sc != null) {
+            sc.addSelectionListener(this);
+            sc.addSelectionActivityListener(this);
+        }
+        if (controller != null) {
+            controller.registerListener(this);
+        }
     }
 
     /**
@@ -59,7 +89,69 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
     }// </editor-fold>                        
 
     // Variables declaration - do not modify                     
-    // End of variables declaration                   
+    // End of variables declaration     
+//==============================================================================
+// Methods
+//==============================================================================
+    public void createSelection() {
+        if (globalSelection == null) {
+            Structure structure = NMAController.getDefault().getSelectedStructure();
+            globalSelection = new GlobalSelection(sc.generateSelectionId(), "NMA Global Selection #" + sc.generateSelectionId());
+            StructureSelection selection = new StructureSelection(structure, globalSelection);
+            globalSelection.addStructureSelection(structure, selection);
+            sc.addSelection(globalSelection.getName(), globalSelection);
+        }
+    }
+
+    private void recomputeDataset() {
+        Structure structure = controller.getSelectedStructure();
+
+        // Removes the old data.
+        if (mainCollection.getSeriesCount() > 0) {
+            mainCollection.removeAllSeries();
+        }
+
+        // Creates a new data.
+        int mainSeriesID = 0;
+        XYSeries series = new XYSeries(mainSeriesID);
+        for (Residue residue : structure.getResidues()) {
+            if (residue.isAminoAcid()) {
+                double value = controller.getFluctuationByStruct(structure, residue);
+                series.add(residue.getSequenceNumber(), value);
+            }
+        }
+        mainCollection.addSeries(series);
+
+        recomputeSelections();
+    }
+
+    private void recomputeSelections() {
+        if (selectedCollection.getSeriesCount() > 0) {
+            selectedCollection.removeAllSeries();
+        }
+
+        XYPlot plot = (XYPlot) getChart().getPlot();
+        XYLineAndShapeRenderer selectionRenderer = (XYLineAndShapeRenderer) plot.getRenderer(1);
+
+        // Creates a new series for selections.
+        int selectionSeriesID = 0;
+        for (GlobalSelection selection : sc.getActiveSelections()) {
+            XYSeries series = new XYSeries(selectionSeriesID);
+            for (Residue residue : selection.getResidues()) {
+                double fluctuation = controller.getFluctuationByStruct(residue.getStructure(), residue);
+                series.add(residue.getSequenceNumber(), fluctuation);
+            }
+            selectedCollection.addSeries(series);
+
+            ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+            ColorProfile profile = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection);
+            Color color = uniform.getColor(selection.getId(), profile);
+            selectionRenderer.setSeriesPaint(selectionSeriesID, color.toColor());
+            selectionRenderer.setSeriesShape(selectionSeriesID, ShapeUtilities.createDiamond(3f));
+            selectionSeriesID++;
+        }
+    }
+
 //==============================================================================
 // AbstractVisPanel
 //==============================================================================
@@ -67,41 +159,30 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
      * {@inheritDoc}
      */
     @Override
-    protected Plot generatePlot(FluctuationDataset dataset) {
+    protected Plot generatePlot(DefaultDataset<DefaultDataItem_OLD> dataset) {
         NumberAxis xAxis = new NumberAxis("Residue ID");
         NumberAxis yAxis = new NumberAxis("Fluctuation");
 
-        XYSeriesCollection collection = new XYSeriesCollection();
+        mainCollection = new XYSeriesCollection();
+        selectedCollection = new XYSeriesCollection();
 
-        String[] coloursHex = new String[]{"#8dd3c7", "#ffffb3", "#bebada", "#fb8072", "#80b1d3", "#fdb462", "#b3de69", "#fccde5", "#d9d9d9", "#bc80bd", "#ccebc5", "#ffed6f"};
-
-        XYLineAndShapeRenderer renderer = new XYLineAndShapeRenderer(true, false);
-
-        Color[] colors = new Color[12];
-        for (int i = 0; i < 12; i++) {
-            colors[i] = Color.decode(coloursHex[i]);
-        }
-
-        if (dataset != null && !dataset.isEmpty()) {
-            int sereisID = 0;
-            XYSeries series = new XYSeries(sereisID);
-            collection.addSeries(series);
-            renderer.setSeriesPaint(collection.getSeriesCount() - 1, colors[sereisID % 12]);
-
-            dataset.getDataItems().forEach((item) -> {
-                series.add(item.getSequenceNumber(), item.getFluctuation());
-            });
-        }
-
-        XYPlot plot = new XYPlot(collection, xAxis, yAxis, renderer);
+        // Main renderer for the fluctuation line.
+        XYLineAndShapeRenderer mainRenderer = new XYLineAndShapeRenderer(true, false);
+        XYPlot plot = new XYPlot(mainCollection, xAxis, yAxis, mainRenderer);
+        mainRenderer.setSeriesPaint(0, Color.black);
 
         plot.setOrientation(PlotOrientation.VERTICAL);
         plot.setBackgroundPaint(Color.white);
-        plot.setDomainGridlinePaint(Color.lightGray);
-        plot.setRangeGridlinePaint(Color.lightGray);
+        plot.setDomainGridlinePaint(Color.gray);
+        plot.setRangeGridlinePaint(Color.gray);
 
         plot.setDomainPannable(false);
         plot.setRangePannable(false);
+
+        // Selection renderer.
+        XYLineAndShapeRenderer selectionRenderer = new XYLineAndShapeRenderer(false, true);
+        plot.setRenderer(1, selectionRenderer);
+        plot.setDataset(1, selectedCollection);
 
         return plot;
     }
@@ -110,7 +191,7 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
      * {@inheritDoc}
      */
     @Override
-    protected JFreeChart generateChart(final FluctuationDataset dataset) {
+    protected JFreeChart generateChart(final DefaultDataset<DefaultDataItem_OLD> dataset) {
         JFreeChart chart = new JFreeChart(null, JFreeChart.DEFAULT_TITLE_FONT, generatePlot(dataset), false);
         chart.setBackgroundPaint(Color.white);
         return chart;
@@ -130,6 +211,7 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
         if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
             setMouseZoomable(true);
         }
+        globalSelection = null;
     }
 
     /**
@@ -138,16 +220,15 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
     @Override
     public void mousePressed(MouseEvent event) {
         if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
-            setZoomFillPaint(new Color(0, 255, 0, 63));
+            setZoomFillPaint(new Color(0, 255, 0, 63).toColor());
+            if (sc.getActiveSelectionCount() != 1 && globalSelection == null) {
+                createSelection();
+            } else if (globalSelection == null) {
+                globalSelection = sc.getActiveSelections().get(0);
+            }
 
-            Structure structure = NMAController.getDefault().getSelectedStructure();
-            globalSelection = new GlobalSelection(sc.generateSelectionId(), "NMA Selection");
-            selection = new StructureSelection(structure, globalSelection);
-            globalSelection.addStructureSelection(structure, selection);
-
-            sc.addSelection("Fluctuation between", globalSelection);
         } else {
-            setZoomFillPaint(new Color(0, 0, 255, 63));
+            setZoomFillPaint(new Color(0, 0, 255, 63).toColor());
         }
 
         super.mousePressed(event);
@@ -177,14 +258,14 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
         super.mouseDragged(event);
 
         if (this.selectionStartPoint != null && this.selectionEndPoint != null) {
-            
-            int minX = (int)Math.min(selectionStartPoint.getX(), selectionEndPoint.getX());
-            int minY = (int)Math.min(selectionStartPoint.getY(), selectionEndPoint.getY());
-            int maxX = (int)Math.max(selectionStartPoint.getX(), selectionEndPoint.getX());
-            int maxY = (int)Math.max(selectionStartPoint.getY(), selectionEndPoint.getY());
-            
-            this.zoomRectangle = new Rectangle(minX,minY, maxX-minX, maxY-minY);
-            
+
+            int minX = (int) Math.min(selectionStartPoint.getX(), selectionEndPoint.getX());
+            int minY = (int) Math.min(selectionStartPoint.getY(), selectionEndPoint.getY());
+            int maxX = (int) Math.max(selectionStartPoint.getX(), selectionEndPoint.getX());
+            int maxY = (int) Math.max(selectionStartPoint.getY(), selectionEndPoint.getY());
+
+            this.zoomRectangle = new Rectangle(minX, minY, maxX - minX, maxY - minY);
+
             Point2D start = getPointInXYPlot((int) selectionStartPoint.getX(), (int) selectionStartPoint.getY());
             Point2D end = getPointInXYPlot((int) selectionEndPoint.getX(), (int) selectionEndPoint.getY());
 
@@ -192,20 +273,116 @@ public class FluctuationPanel extends AbstractVisPanel<FluctuationDataset, NMACo
 
             double minFluct = Math.min(start.getY(), end.getY());
             double maxFluct = Math.max(start.getY(), end.getY());
+            int minRes = (int) Math.min(start.getX(), end.getX());
+            int maxRes = (int) Math.max(start.getX(), end.getX());
 
-            selection.clear();
+            Set<Residue> residues = new HashSet<>();
             for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
                 Residue residue = structure.findResidue(String.valueOf(sequence));
                 if (residue != null) {
                     double fluctuation = controller.getFluctuationByStruct(structure, residue);
-                    if(fluctuation > minFluct && fluctuation < maxFluct){
-                         selection.select(residue);
+                    if (fluctuation > minFluct && fluctuation < maxFluct) {
+                        residues.add(residue);
                     }
                 }
             }
-            sc.fireSelectionChanged(globalSelection);
 
-            globalSelection.setName("Fluctuation: " + String.format("%.2f", minFluct) + " - " + String.format("%.2f", maxFluct));
+            if (sc.getSelection(globalSelection.getName()) == null) {
+                sc.addSelection(globalSelection.getName(), globalSelection);
+            }
+            globalSelection.clear();
+            globalSelection.select(residues);
+            sc.fireSelectionChanged(globalSelection);
+            globalSelection.setName(String.format("Mod: XXX, Fluct: %.2f - %.2f, Res: %d - %d", minFluct, maxFluct, minRes, maxRes));
+            if (residues.isEmpty()) {
+                sc.removeSelection(globalSelection);
+            }
+            recomputeSelections();
         }
     }
+
+//==============================================================================
+// SelectionListener
+//==============================================================================
+    @Override
+    public void selectionAdded(GlobalSelection selection
+    ) {
+    }
+
+    @Override
+    public void selectionRemoved(GlobalSelection selection
+    ) {
+    }
+
+    @Override
+    public void selectionPropertiesChanged(GlobalSelection selection
+    ) {
+    }
+
+//==============================================================================
+// SelectionActivityListener
+//==============================================================================
+    @Override
+    public void activeSelectionsAdded(Collection<GlobalSelection> selections
+    ) {
+        recomputeSelections();
+    }
+
+    @Override
+    public void activeSelectionsRemoved(Collection<GlobalSelection> selections
+    ) {
+        recomputeSelections();
+    }
+
+//==============================================================================
+// NMAListener
+//==============================================================================
+    @Override
+    public void nmaResultAdded(NMAEvent e
+    ) {
+        // do nothing
+    }
+
+    @Override
+    public void nmaResultRemoved(NMAEvent e
+    ) {
+        // do nothing
+    }
+
+    @Override
+    public void nmaRemoved(NMAEvent e
+    ) {
+        // do nothing
+    }
+
+    @Override
+    public void activeNMAsChanged(NMAEvent e
+    ) {
+        recomputeDataset();
+    }
+
+    @Override
+    public void activeNMASetsChanged() {
+    }
+
+    @Override
+    public void refreshNMAResultEvent(NMAEvent e
+    ) {
+        // do nothing
+    }
+
+//==============================================================================
+// NMACombinationListener
+//==============================================================================
+    @Override
+    public void activeNMACombinationsChanged(NMACombinationEvent e
+    ) {
+        recomputeDataset();
+    }
+
+    @Override
+    public void activeNMACombinationSetsChanged() {
+        // do nothing
+    }
+
 }

@@ -245,10 +245,6 @@ public class NMAPanel extends AbstractVisPanel<NMADataset, NMAController> implem
     }
 
     @Override
-    public void onExampleColorChangedEvent(Color color) {
-    }
-
-    @Override
     public void nmaResultAdded(NMAEvent e) {
     }
 

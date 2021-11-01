@@ -1,7 +1,6 @@
 package cz.caver.nma;
 
 import cz.caver.visualization.controllers.VisualizationEventListener;
-import java.awt.Color;
 
 /**
  * An example event listener interface.
@@ -9,13 +8,6 @@ import java.awt.Color;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public interface NMAListener extends VisualizationEventListener {
-
-    /**
-     * An example event.
-     *
-     * @param color the new color
-     */
-    public void onExampleColorChangedEvent(Color color);
 
     public void nmaResultAdded(NMAEvent e);
 

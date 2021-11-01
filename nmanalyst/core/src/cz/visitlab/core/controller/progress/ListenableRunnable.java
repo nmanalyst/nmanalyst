@@ -1,6 +1,5 @@
 package cz.visitlab.core.controller.progress;
 
-import cz.visitlab.core.controller.progress.ListenableCallable;
 import java.util.Collections;
 import java.util.List;
 

@@ -704,11 +704,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     @Override
-    public void onExampleColorChangedEvent(Color color) {
-
-    }
-
-    @Override
     public void nmaResultAdded(NMAEvent e) {
         if (!structureController.getActiveStructures().isEmpty()) {
             setGUIEnabled(true, false);

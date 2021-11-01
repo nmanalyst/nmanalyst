@@ -1851,15 +1851,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return nmaListSel;
     }
 
-    /**
-     * {@inheritDoc }
-     * <p>
-     * When invoked the color of the panel will be updated.
-     */
-    @Override
-    public void onExampleColorChangedEvent(java.awt.Color color) {
-    }
-
     @Override
     public void structureAdded(StructureEvent e) {
         if (getSelectedStructure() == null) {

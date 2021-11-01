@@ -297,11 +297,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     }
 
     @Override
-    public void onExampleColorChangedEvent(Color color) {
-
-    }
-
-    @Override
     public void nmaResultAdded(NMAEvent e) {
         if (!structureController.getActiveDataItems().isEmpty()) {
             setGUIEnabled(true, false);

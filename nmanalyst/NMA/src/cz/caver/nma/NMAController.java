@@ -57,8 +57,6 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.gui.NMATopComponent;
-import cz.caver.nma.gui.fluctuation.FluctuationDataItem;
-import cz.caver.nma.gui.fluctuation.FluctuationDataset;
 import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
@@ -127,7 +125,6 @@ import java.util.SortedSet;
 import java.util.Stack;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -254,7 +251,6 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Unique ID of a newly computed tunnel result.
      */
     private int nmaResultIdCounter;
-    protected Color color = new Color(1.0f, 0.0f, 0.0f);
     private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
     private HashMap<Tunnel, Integer> activeInitialTunnelSnapshotIdMapByTunnel = new HashMap<>();
     private Tunnel activeTunnel;
@@ -388,27 +384,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        renderManager.registerRenderingStrategy(
         //                StructureRenderingType.STRUCTURE_TEST, new TestingLineStrategy(8));
         //        renderManager.registerRenderingStrategy(StructureRenderingType.STRUCTURE_VORONOI, new VoronoiStrategy());
-    }
-
-    /**
-     * Gets a currently set color.
-     *
-     * @return the currently set color
-     */
-    public Color getColor() {
-        return color;
-    }
-
-    /**
-     * Sets a new color.
-     *
-     * @param color the color
-     */
-    public void setColor(Color color) {
-        if (color != this.color) {
-            this.color = color;
-            fireExampleColorChangedEvent();
-        }
     }
 
     /**
@@ -3151,21 +3126,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         return temp_matrix.getData();
     }
 
-    public Promise<FluctuationDataset> computeFluctuations(@NonNull NMAResult nmaRes, List<String> chains) {
-        Callable<FluctuationDataset> callable = () -> compFlucts(nmaRes);
+    public Promise<Void> computeFluctuations(@NonNull NMAResult nmaRes, List<String> chains) {
+        ListenableRunnable runnable = new ListenableRunnable(firstSnapshot) {
+            @Override
+            public void run() throws Exception {
+               compFlucts(nmaRes);
+            }
+        };
         return computeAsyncTask(
-                "Computing Normal Mode fluctuations.", callable)
-                .thenApply(r -> this.setFluctuationDataset(r));
+                "Computing Normal Mode fluctuations.", runnable)
+                .thenApply(r -> null);
     }
 
-    public FluctuationDataset setFluctuationDataset(FluctuationDataset dataset) {
-        setDataset(NMADataType.FLUCTUATION, dataset);
-        return dataset;
-    }
-
-    public FluctuationDataset compFlucts(NMAResult nmaRes) throws IOException {
-        FluctuationDataset fluctuationDataset = new FluctuationDataset();
-
+    public void compFlucts(NMAResult nmaRes) throws IOException {
 //        for (NMA mode : nmaRes.getNMAs().getNMAList()) {
         // Init fluctMapAllByStruct for all residues
         List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(nmaRes.getNMAs().getEigenvalues());
@@ -3233,14 +3206,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             double norm = 100d * displ.getValue() * displ.getValue() / sumAll;
             getFluctMapAllByStruct(nmaRes.getStructure()).replace(displ.getKey(), norm);
         }
-
-        // Stores the new dataset for 2D chart.
-        for (Entry<Residue, Double> displ : getFluctMapAllByStruct(nmaRes.getStructure()).entrySet()) {
-            FluctuationDataItem item = new FluctuationDataItem(displ.getKey(), displ.getValue());
-            fluctuationDataset.addDataItem(item, false);
-        }
-
-        return fluctuationDataset;
     }
 
     public Promise<Void> computeNormalModes() {
@@ -7745,18 +7710,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setNmaCombinationMapByStruct(Structure struct, Map<NMACombination, Double> nmaCombinationMap) {
         this.nmaCombinationMapByStruct.put(struct, nmaCombinationMap);
-    }
-
-    /**
-     * Notifies all listeners that a color was changed.
-     */
-    private void fireExampleColorChangedEvent() {
-//        if (!nmaEventListeners.isEmpty()) {
-        getSpecificListeners(NMAListener.class
-        ).stream().forEach((listener) -> {
-            listener.onExampleColorChangedEvent(color);
-        });
-//        }
     }
 
     /**
