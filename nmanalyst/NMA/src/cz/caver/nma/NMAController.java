@@ -207,6 +207,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<List<SimpleEntry<NMA, Float>>, Double> suggestModeMap = new HashMap<>();
     public HashMap<Structure, Map<NMACombination, Double>> nmaCombinationMapByStruct = new HashMap<>();
     public Map<NMA, Double> nmaSortTunnelOverlapMap = new HashMap();
+    public Map<Tunnel, List<Residue>> precomputedTunnelLiningResidues = new HashMap();
 
     public double singleBlockHeight = 0d;
     public double singleBlockWidth = 0d;
@@ -1749,6 +1750,53 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
+    public Promise<Void> selectActiveTunnelLiningResidues(Tunnel tunnel) throws IllegalArgumentException {
+        Structure struct = tunnel.getStructure();
+        ModeExploration modeExpl = getTopCompModeExploration(struct, true);
+        ListenableRunnable runnable;
+
+        runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException, IOException {
+                selectionController.removeEmptySelections();
+                GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
+                // find residues
+                LiningResidues liningResidues = new LiningResidues();
+                //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
+                Set<Residue> residues = null;
+                try {
+                    residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()));
+                } catch (NullPointerException npe) {
+                    callLiningResiduesError(struct);
+                    return;
+                }
+                Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
+                if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeExpl.getChains())) {
+                    callLiningResiduesError(struct);
+                    return;
+                }
+                for (Residue element : residues) {
+                    ge.select(element);
+                }
+                List<Residue> remain = new ArrayList<>(residues);
+                selectionController.addSelection("residues of " + tunnel.getName(), ge);
+                if (!precomputedTunnelLiningResidues.containsKey(tunnel)) {
+
+                    precomputedTunnelLiningResidues.put(tunnel, remain);
+                } else {
+                    // dataset is already computed
+                    progress(struct.getKeyframeCount());
+                }
+            }
+        };
+
+        // TODO replace with runAsyncTask or change result type
+        return computeAsyncTask(
+                "Selecting tunnel residues.", runnable)
+                .thenApply(r -> null);
+
+    }
+
     /**
      * Here, nmaList has only one mode selected for suggestion
      *
@@ -3130,7 +3178,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         ListenableRunnable runnable = new ListenableRunnable(firstSnapshot) {
             @Override
             public void run() throws Exception {
-               compFlucts(nmaRes);
+                compFlucts(nmaRes);
             }
         };
         return computeAsyncTask(
