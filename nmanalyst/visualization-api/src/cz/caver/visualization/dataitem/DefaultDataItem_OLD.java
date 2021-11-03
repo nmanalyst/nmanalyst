@@ -173,7 +173,7 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * @throws UnsupportedOperationException if (@code property) is not instance of either {@link QuantitativeProperty_OLD} or {@link CategoricalProperty_OLD}
      */
     private void checkConsistency(GenericProperty property) throws IllegalArgumentException, UnsupportedOperationException {
-         Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(property, "property");
 
         String message = "The data item (" + getClass().getSimpleName() + ") does not posses the specified property (" + property.getName() + ").";
         if (property instanceof QuantitativeProperty_OLD) {

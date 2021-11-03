@@ -1,0 +1,103 @@
+package cz.caver.nma.gui.correlation;
+
+import cz.caver.nma.properties.NMAPropertyID;
+import cz.caver.visualization.data.molecule.ResidueDataItem;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.matrix.DefaultMatrixDataset;
+import cz.caver.visualization.properties.GenericProperty;
+import cz.caver.visualization.properties.PropertyController_OLD;
+import cz.caver.visualization.properties.PropertyValue_OLD;
+import cz.visitlab.visualization.properties.PropertyID;
+import java.util.Collection;
+import java.util.HashMap;
+
+public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem> {
+
+    private HashMap<CorrelationDataItem, PropertyValue_OLD> rowCache;
+    private HashMap<CorrelationDataItem, PropertyValue_OLD> columnCache;
+    private HashMap<PropertyValue_OLD, ResidueDataItem> rowResidueCache;
+    private HashMap<PropertyValue_OLD, ResidueDataItem> columnResidueCache;
+
+    public CorrelationDataset(Collection<CorrelationDataItem> data) throws IllegalArgumentException {
+        super(data);
+    }
+
+    @Override
+    public void removeDataItem(CorrelationDataItem item) {
+        super.removeDataItem(item);
+        rowResidueCache.remove(rowCache.get(item));
+        columnResidueCache.remove(columnCache.get(item));
+        columnCache.remove(item);
+        rowCache.remove(item);
+    }
+
+    @Override
+    public void removeDataItems() {
+        super.removeDataItems();
+        columnCache.clear();
+        rowCache.clear();
+        rowResidueCache.clear();
+        columnResidueCache.clear();
+    }
+
+    @Override
+    public boolean addDataItem(CorrelationDataItem item, boolean updateAndNotify) {
+        if (columnCache == null) {
+            columnCache = new HashMap<>();
+        }
+        if (rowCache == null) {
+            rowCache = new HashMap<>();
+        }
+
+        columnCache.put(item, item.getColumnResidue().getPropertyValue(getXProperty()));
+        rowCache.put(item, item.getRowResidue().getPropertyValue(getYProperty()));
+
+        if (columnResidueCache == null) {
+            columnResidueCache = new HashMap<>();
+        }
+         if (rowResidueCache == null) {
+            rowResidueCache = new HashMap<>();
+        }
+        
+        columnResidueCache.put(columnCache.get(item), item.getColumnResidue());
+        rowResidueCache.put(rowCache.get(item), item.getRowResidue());
+
+        return super.addDataItem(item, updateAndNotify);
+    }
+
+    @Override
+    public PropertyValue_OLD getColumnKey(CorrelationDataItem item) {
+        return columnCache.get(item);
+    }
+
+    @Override
+    public PropertyValue_OLD getRowKey(CorrelationDataItem item) {
+        return rowCache.get(item);
+    }
+
+    @Override
+    public IDataItem_OLD getColumnKeyDataItem(PropertyValue_OLD value) {
+        return columnResidueCache.get(value);
+    }
+
+    @Override
+    public IDataItem_OLD getRowKeyDataItem(PropertyValue_OLD value) {
+        return rowResidueCache.get(value);
+    }
+
+    @Override
+    public GenericProperty getXProperty() {
+        return PropertyController_OLD.getDefault().getProperty(PropertyID.RESIDUE_SEQUENCE_NUMBER);
+    }
+
+    @Override
+    public GenericProperty getYProperty() {
+        return PropertyController_OLD.getDefault().getProperty(PropertyID.RESIDUE_SEQUENCE_NUMBER);
+    }
+
+    @Override
+    public GenericProperty getZProperty() {
+        return PropertyController_OLD.getDefault().getProperty(NMAPropertyID.CORRELATION);
+    }
+
+}
