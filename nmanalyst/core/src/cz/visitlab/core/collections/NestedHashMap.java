@@ -88,4 +88,25 @@ public class NestedHashMap<K1, K2, V> extends HashMap<K1, HashMap<K2, V>> {
             put(key1, key2, other.get(key2));
         });
     }
+
+    /**
+     * Removes the mapping for the specified key from this map if present.
+     *
+     * @param key    the first key from the pair for which the associated value will be returned
+     * @param subkey the second key from the pair for which the associated value will be returned
+     *
+     * @return the previous value associated with key, or null if there was no mapping for key
+     */
+    public V removeKeys(@NonNull K1 key, @NonNull K2 subkey) {
+        if (containsKeys(key, subkey)) {
+            V value = get(key, subkey);
+            get(key).remove(subkey);
+            if (get(key).isEmpty()) {
+                remove(key);
+            }
+            return value;
+        }
+        return null;
+    }
+
 }

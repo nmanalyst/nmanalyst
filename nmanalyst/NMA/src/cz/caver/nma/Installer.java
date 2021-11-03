@@ -27,7 +27,7 @@ public class Installer extends ModuleInstall {
         rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI, new VoronoiStrategy());
         rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI_VERTICES, new VoronoiVerticesStrategy(5, 20));
         rm.registerRenderingStrategy(WaterArrowsRenderingType.WATER_ARROW_3D, new WaterArrowsCartoonStrategy(10));
-
+        
         StructureColorController structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
         structureColorController.registerColoringStrategy(new NormalModeColoringStrategy(structureColorController, structureColorController.RESIDUE_COLORING_TYPE, false));
 

@@ -6,14 +6,12 @@ import cz.caver.visualization.properties.PropertyValue_OLD;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
-import cz.visitlab.core.collections.CollectionUtils;
+import cz.visitlab.core.collections.NestedHashMap;
 
 /**
  * The default implementation of the {@link IMatixDataset}
@@ -26,31 +24,46 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
     /**
      * The lookup table for the data items using the pair of keys (order of keys: row, colum).
      */
-    private Map<PropertyValue_OLD, HashMap<PropertyValue_OLD, T>> lookupTable;
+    private NestedHashMap<PropertyValue_OLD, PropertyValue_OLD, T> lookupTable;
 
     /**
      * Constructs a new dataset from the specified collection of data items.
      *
      * @param data the collection of data items that will be stored in this dataset
+     *
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultMatrixDataset(Collection<T> data) throws IllegalArgumentException {
-        super( Assert.nonNullArgument(data, "data"));
+        super(Assert.nonNullArgument(data, "data"));
     }
 
     /**
      * {@inheritDoc}
+     * <p>
+     * This implementation is called from addDataItems so it solves the lookup table also when adding all data items.
      */
     @Override
     public boolean addDataItem(T item, boolean updateAndNotify) {
         boolean result = super.addDataItem(item, updateAndNotify);
 
         if (lookupTable == null) {
-            lookupTable = new HashMap<>();
+            lookupTable = new NestedHashMap<>();
         }
 
-        CollectionUtils.putToMapOfHashMaps(lookupTable, getRowKey(item), getColumnKey(item), item);
+        lookupTable.put(getRowKey(item), getColumnKey(item), item);
         return result;
+    }
+
+    @Override
+    public void removeDataItems() {
+        super.removeDataItems();
+        lookupTable.clear();
+    }
+
+    @Override
+    public void removeDataItem(T item) {
+        super.removeDataItem(item);
+        lookupTable.removeKeys(getRowKey(item), getColumnKey(item));
     }
 
     @Override

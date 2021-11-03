@@ -17,5 +17,6 @@ public enum NMAPropertyID implements IPropertyID {
     SPHERE_RADIUS,
     SPHERE_RADIUS_CHANGE,
     SPHERE_FLUCTUATION,
-    NMA_RANK
+    NMA_RANK,
+    CORRELATION,
 }
