@@ -11,6 +11,8 @@ import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import org.jfree.ui.RectangleEdge;
 
@@ -21,6 +23,9 @@ import org.jfree.ui.RectangleEdge;
  */
 public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
 
+    /** TODO solve in a better way. */
+    private HashMap<IDataItem_OLD, Color> colorCache = new HashMap<>();
+    
     /**
      * The predefined block width.
      */
@@ -216,6 +221,9 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      * @return
      */
     protected SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
-        return new RectangularCrossDataItemShape(item, area, item.getColor(dataset.getZProperty(), dataset).toColor(), true);
+        if(!colorCache.containsKey(item)){
+            colorCache.put(item, item.getColor(dataset.getZProperty(), dataset).toColor());
+        }
+        return new RectangularCrossDataItemShape(item, area, colorCache.get(item), true);
     }
 }
