@@ -15,7 +15,7 @@ public class CorrelationProperty extends QuantitativeProperty_OLD<CorrelationDat
      * Constructs a NMA correlation property.
      */
     public CorrelationProperty() {
-        super(Color.RED, Color.BLUE);
+        super(Color.BLUE, Color.WHITE, Color.RED);
     }
 
     /**

@@ -4,6 +4,7 @@ import com.caversoft.color.Color;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
@@ -19,6 +20,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.model.NMA;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.gui.AbstractVisPanel;
@@ -111,21 +113,42 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             mainCollection.removeAllSeries();
         }
 
+        StringBuilder sb = new StringBuilder("Modes: ");
+        for (NMA nma : controller.getActiveModes(structure)) {
+            sb.append(nma.getNumber() + 1).append(", ");
+        }
+        sb.setLength(sb.length() - 2);
+        sb.trimToSize();
+        getChart().setTitle(sb.toString());
+
         // Creates a new data.
         int mainSeriesID = 0;
-        XYSeries series = new XYSeries(mainSeriesID);
-        for (Residue residue : structure.getResidues()) {
-            if (residue.isAminoAcid()) {
-                double value = controller.getFluctuationByStruct(structure, residue);
-                series.add(residue.getSequenceNumber(), value);
+        int offset = 0;
+        for (String chainName : controller.getActiveChainList()) {
+            Chain chain = structure.getChain(chainName);
+            if (chain == null) {
+                continue;
             }
+            XYSeries series = new XYSeries(mainSeriesID);
+            int lastSequenceNumber = 0;
+            for (Residue residue : chain.getResidues()) {
+                if (residue.isAminoAcid()) {
+                    double value = controller.getFluctuationByStruct(structure, residue);
+                    series.add(residue.getSequenceNumber() + offset, value);
+                    lastSequenceNumber = residue.getSequenceNumber();
+                }
+            }
+            mainSeriesID++;
+            mainCollection.addSeries(series);
+            offset = lastSequenceNumber;
         }
-        mainCollection.addSeries(series);
 
         recomputeSelections();
     }
 
     private void recomputeSelections() {
+        Structure structure = controller.getSelectedStructure();
+
         if (selectedCollection.getSeriesCount() > 0) {
             selectedCollection.removeAllSeries();
         }
@@ -138,8 +161,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         for (GlobalSelection selection : sc.getActiveSelections()) {
             XYSeries series = new XYSeries(selectionSeriesID);
             for (Residue residue : selection.getResidues()) {
-                double fluctuation = controller.getFluctuationByStruct(residue.getStructure(), residue);
-                series.add(residue.getSequenceNumber(), fluctuation);
+                if (residue.getStructure() == structure) {
+                    double fluctuation = controller.getFluctuationByStruct(residue.getStructure(), residue);
+                    series.add(residue.getSequenceNumber(), fluctuation);
+                }
             }
             selectedCollection.addSeries(series);
 

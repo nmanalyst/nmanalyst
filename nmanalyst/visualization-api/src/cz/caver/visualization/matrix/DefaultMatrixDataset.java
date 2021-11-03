@@ -12,6 +12,7 @@ import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.collections.NestedHashMap;
+import java.util.Collections;
 
 /**
  * The default implementation of the {@link IMatixDataset}
@@ -93,7 +94,7 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
         for (T item : getVisibleItems()) {
             values.add(getColumnKey(item));
         }
-        List<PropertyValue_OLD> result = new ArrayList(values);
+        ArrayList<PropertyValue_OLD> result = new ArrayList(values);
         result.sort(Comparator.<PropertyValue_OLD>naturalOrder());
         return result;
     }

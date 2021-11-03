@@ -8,8 +8,14 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.visitlab.visualization.properties.PropertyID;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem> {
 
@@ -65,6 +71,18 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         return super.addDataItem(item, updateAndNotify);
     }
 
+    @Override
+    public List<PropertyValue_OLD> getColumnKeys() {
+        Set<PropertyValue_OLD> values = new HashSet<>();
+        for (CorrelationDataItem item : getVisibleItems()) {
+            values.add(getColumnKey(item));
+        }
+        ArrayList<PropertyValue_OLD> result = new ArrayList(values);
+        result.sort(Comparator.<PropertyValue_OLD>naturalOrder());
+        Collections.reverse(result);
+        return result;
+    }
+    
     @Override
     public PropertyValue_OLD getColumnKey(CorrelationDataItem item) {
         return columnCache.get(item);
