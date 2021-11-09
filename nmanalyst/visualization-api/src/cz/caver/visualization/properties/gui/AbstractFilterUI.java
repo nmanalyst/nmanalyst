@@ -47,8 +47,6 @@ public abstract class AbstractFilterUI<T extends GenericProperty> extends JPanel
     /**
      * Sets a new value for a flag determining whether the dataset should be
      * updated live as the slider is moved.
-     *
-     * @param selected the new value to be set
      */
     void setLiveUpdate(boolean live) {
         this.live = live;

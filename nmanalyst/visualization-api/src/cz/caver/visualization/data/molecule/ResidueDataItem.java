@@ -228,7 +228,7 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
      * {@inheritDoc}
      */
     @Override
-    public double getSequenceNumber() {
+    public int getSequenceNumber() {
         return getResidue().getSequenceNumber();
     }
 }

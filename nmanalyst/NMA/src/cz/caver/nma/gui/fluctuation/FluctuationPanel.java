@@ -4,10 +4,12 @@ import com.caversoft.color.Color;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
+import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.controller.selection.StructureSelection;
@@ -46,14 +48,13 @@ import org.openide.util.Lookup;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener, SelectionActivityListener, NMAListener, NMACombinationListener {
+public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener, SelectionActivityListener, SelectionChangeListener, NMAListener, NMACombinationListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
     GlobalSelection globalSelection;
-    SelectionController sc = SelectionController.getDefault();
-    NMAController controller = NMAController.getDefault();
+    SelectionController selectionController = SelectionController.getDefault();
 
     XYSeriesCollection mainCollection;
     XYSeriesCollection selectedCollection;
@@ -69,12 +70,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public FluctuationPanel() {
         super(NMADataType.FLUCTUATION, NMAController.class);
         initComponents();
-        if (sc != null) {
-            sc.addSelectionListener(this);
-            sc.addSelectionActivityListener(this);
-        }
-        if (controller != null) {
-            controller.registerListener(this);
+        if (selectionController != null) {
+            selectionController.addSelectionListener(this);
+            selectionController.addSelectionActivityListener(this);
+            selectionController.addSelectionChangeListener(this);
         }
     }
 
@@ -98,10 +97,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void createSelection() {
         if (globalSelection == null) {
             Structure structure = NMAController.getDefault().getSelectedStructure();
-            globalSelection = new GlobalSelection(sc.generateSelectionId(), "NMA Global Selection #" + sc.generateSelectionId());
+            globalSelection = new GlobalSelection(selectionController.generateSelectionId(), "NMA Global Selection #" + selectionController.generateSelectionId());
             StructureSelection selection = new StructureSelection(structure, globalSelection);
             globalSelection.addStructureSelection(structure, selection);
-            sc.addSelection(globalSelection.getName(), globalSelection);
+            selectionController.addSelection(globalSelection.getName(), globalSelection);
         }
     }
 
@@ -158,7 +157,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         // Creates a new series for selections.
         int selectionSeriesID = 0;
-        for (GlobalSelection selection : sc.getActiveSelections()) {
+        for (GlobalSelection selection : selectionController.getActiveSelections()) {
             XYSeries series = new XYSeries(selectionSeriesID);
             for (Residue residue : selection.getResidues()) {
                 if (residue.getStructure() == structure) {
@@ -246,10 +245,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void mousePressed(MouseEvent event) {
         if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
             setZoomFillPaint(new Color(0, 255, 0, 63).toColor());
-            if (sc.getActiveSelectionCount() != 1 && globalSelection == null) {
+            if (selectionController.getActiveSelectionCount() != 1 && globalSelection == null) {
                 createSelection();
             } else if (globalSelection == null) {
-                globalSelection = sc.getActiveSelections().get(0);
+                globalSelection = selectionController.getActiveSelections().get(0);
             }
 
         } else {
@@ -312,15 +311,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 }
             }
 
-            if (sc.getSelection(globalSelection.getName()) == null) {
-                sc.addSelection(globalSelection.getName(), globalSelection);
+            if (selectionController.getSelection(globalSelection.getName()) == null) {
+                selectionController.addSelection(globalSelection.getName(), globalSelection);
             }
             globalSelection.clear();
             globalSelection.select(residues);
-            sc.fireSelectionChanged(globalSelection);
+            selectionController.fireSelectionChanged(globalSelection);
             globalSelection.setName(String.format("Mod: XXX, Fluct: %.2f - %.2f, Res: %d - %d", minFluct, maxFluct, minRes, maxRes));
             if (residues.isEmpty()) {
-                sc.removeSelection(globalSelection);
+                selectionController.removeSelection(globalSelection);
             }
             recomputeSelections();
         }
@@ -330,32 +329,27 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 // SelectionListener
 //==============================================================================
     @Override
-    public void selectionAdded(GlobalSelection selection
-    ) {
+    public void selectionAdded(GlobalSelection selection) {
     }
 
     @Override
-    public void selectionRemoved(GlobalSelection selection
-    ) {
+    public void selectionRemoved(GlobalSelection selection) {
     }
 
     @Override
-    public void selectionPropertiesChanged(GlobalSelection selection
-    ) {
+    public void selectionPropertiesChanged(GlobalSelection selection) {
     }
 
 //==============================================================================
 // SelectionActivityListener
 //==============================================================================
     @Override
-    public void activeSelectionsAdded(Collection<GlobalSelection> selections
-    ) {
+    public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
         recomputeSelections();
     }
 
     @Override
-    public void activeSelectionsRemoved(Collection<GlobalSelection> selections
-    ) {
+    public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
         recomputeSelections();
     }
 
@@ -363,26 +357,22 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 // NMAListener
 //==============================================================================
     @Override
-    public void nmaResultAdded(NMAEvent e
-    ) {
+    public void nmaResultAdded(NMAEvent e) {
         // do nothing
     }
 
     @Override
-    public void nmaResultRemoved(NMAEvent e
-    ) {
+    public void nmaResultRemoved(NMAEvent e) {
         // do nothing
     }
 
     @Override
-    public void nmaRemoved(NMAEvent e
-    ) {
+    public void nmaRemoved(NMAEvent e) {
         // do nothing
     }
 
     @Override
-    public void activeNMAsChanged(NMAEvent e
-    ) {
+    public void activeNMAsChanged(NMAEvent e) {
         recomputeDataset();
     }
 
@@ -391,8 +381,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     @Override
-    public void refreshNMAResultEvent(NMAEvent e
-    ) {
+    public void refreshNMAResultEvent(NMAEvent e) {
         // do nothing
     }
 
@@ -400,14 +389,36 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 // NMACombinationListener
 //==============================================================================
     @Override
-    public void activeNMACombinationsChanged(NMACombinationEvent e
-    ) {
+    public void activeNMACombinationsChanged(NMACombinationEvent e) {
         recomputeDataset();
     }
 
     @Override
     public void activeNMACombinationSetsChanged() {
         // do nothing
+    }
+    
+//==============================================================================
+// SelectionChangeListener
+//==============================================================================
+
+    @Override
+    public void selectionElementsAdded(GlobalSelection selection, Collection<StructureElement> elements) {
+        recomputeSelections();
+    }
+
+    @Override
+    public void selectionElementsRemoved(GlobalSelection selection, Collection<StructureElement> elements) {
+        recomputeSelections();
+    }
+
+    @Override
+    public void selectionChanged(GlobalSelection selection) {
+        recomputeSelections();
+    }
+
+    @Override
+    public void selectionNameChanged(GlobalSelection selection) {
     }
 
 }

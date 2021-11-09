@@ -530,8 +530,8 @@ public abstract class AbstractVisPanel<T extends IDataset<? extends IDataItem_OL
     /**
      * Invoked when a selection is changed.
      */
-    protected void onSelectionChanged() {
-    }
+    //protected void onSelectionChanged() {
+    //}
 
     /**
      * Returns am instance of a selection shape based on given start and end points.

@@ -11,5 +11,5 @@ public interface IResidueSequenceDataItem extends IDataItem_OLD{
      * @return the sequence number
      */
     
-    public double getSequenceNumber();
+    public int getSequenceNumber();
 }

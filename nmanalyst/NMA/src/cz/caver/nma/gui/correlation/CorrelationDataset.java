@@ -24,6 +24,9 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
     private HashMap<PropertyValue_OLD, ResidueDataItem> rowResidueCache;
     private HashMap<PropertyValue_OLD, ResidueDataItem> columnResidueCache;
 
+    private int minSeq;
+    private int maxSeq;
+
     public CorrelationDataset(Collection<CorrelationDataItem> data) throws IllegalArgumentException {
         super(data);
     }
@@ -35,6 +38,7 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         columnResidueCache.remove(columnCache.get(item));
         columnCache.remove(item);
         rowCache.remove(item);
+        // todo update min and max seq values
     }
 
     @Override
@@ -44,6 +48,7 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         rowCache.clear();
         rowResidueCache.clear();
         columnResidueCache.clear();
+        // todo update min and max seq values
     }
 
     @Override
@@ -61,12 +66,20 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         if (columnResidueCache == null) {
             columnResidueCache = new HashMap<>();
         }
-         if (rowResidueCache == null) {
+        if (rowResidueCache == null) {
             rowResidueCache = new HashMap<>();
         }
-        
+
         columnResidueCache.put(columnCache.get(item), item.getColumnResidue());
         rowResidueCache.put(rowCache.get(item), item.getRowResidue());
+
+        if(isEmpty()){
+            minSeq = Integer.MAX_VALUE;
+            maxSeq = Integer.MIN_VALUE;
+        }
+        
+        minSeq = Math.min(minSeq, Math.min(item.getRowResidue().getSequenceNumber(), item.getColumnResidue().getSequenceNumber()));
+        maxSeq = Math.max(maxSeq, Math.max(item.getRowResidue().getSequenceNumber(), item.getColumnResidue().getSequenceNumber()));
 
         return super.addDataItem(item, updateAndNotify);
     }
@@ -82,7 +95,7 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         Collections.reverse(result);
         return result;
     }
-    
+
     @Override
     public PropertyValue_OLD getColumnKey(CorrelationDataItem item) {
         return columnCache.get(item);
@@ -118,4 +131,11 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         return PropertyController_OLD.getDefault().getProperty(NMAPropertyID.CORRELATION);
     }
 
+    public int getMinSeq() {
+        return minSeq;
+    }
+
+    public int getMaxSeq() {
+        return maxSeq;
+    }
 }

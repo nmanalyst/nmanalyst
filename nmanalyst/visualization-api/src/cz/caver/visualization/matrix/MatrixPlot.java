@@ -11,8 +11,6 @@ import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import org.jfree.ui.RectangleEdge;
 
@@ -23,9 +21,6 @@ import org.jfree.ui.RectangleEdge;
  */
 public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
 
-    /** TODO solve in a better way. */
-    private HashMap<IDataItem_OLD, Color> colorCache = new HashMap<>();
-    
     /**
      * The predefined block width.
      */
@@ -52,17 +47,6 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      */
     public MatrixPlot(IMatrixDataset dataset) {
         super(dataset);
-    }
-
-    /**
-     * {@inheritDoc }
-     * <p>
-     * In addition it registers this plot as a listener to the aggregated
-     * residue datasets for both proteins.
-     */
-    @Override
-    public void setDataset(IMatrixDataset dataset) {
-        super.setDataset(dataset);
     }
 
     /**
@@ -221,9 +205,6 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      * @return
      */
     protected SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
-        if(!colorCache.containsKey(item)){
-            colorCache.put(item, item.getColor(dataset.getZProperty(), dataset).toColor());
-        }
-        return new RectangularCrossDataItemShape(item, area, colorCache.get(item), true);
+        return new RectangularCrossDataItemShape(item, area, item.getColor(dataset.getZProperty(), dataset).toColor(), true);
     }
 }

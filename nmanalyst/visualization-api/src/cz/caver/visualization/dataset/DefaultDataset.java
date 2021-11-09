@@ -905,8 +905,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
          Assert.nonNullArgument(items, "items");
 
         if (canBroadcast() && !items.isEmpty()) {
-            getSpecificListeners(DatasetEventListener.class
-            ).forEach((listener) -> {
+            getSpecificListeners(DatasetEventListener.class)
+                    .forEach((listener) -> {
                 listener.onDatasetItemsVisibilityModified(this, items);
             });
             repaintJFreeChart();
