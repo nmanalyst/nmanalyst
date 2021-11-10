@@ -78,6 +78,7 @@ import cz.caver.nma.properties.SphereOverlapProperty;
 import cz.caver.nma.properties.SphereRadiusChangeProperty;
 import cz.caver.nma.properties.SphereRadiusProperty;
 import cz.caver.nma.renderer.NMACorrelationListener;
+import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.nma.renderer.NMAVoronoiListener;
 import cz.caver.renderer.RenderManager;
@@ -3270,6 +3271,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (Entry<Residue, Double> displ : getFluctMapAllByStruct(nmaRes.getStructure()).entrySet()) {
             double norm = 100d * displ.getValue() * displ.getValue() / sumAll;
             getFluctMapAllByStruct(nmaRes.getStructure()).replace(displ.getKey(), norm);
+        }
+        if (!getFluctMapAllByStruct(nmaRes.getStructure()).isEmpty()) {
+            getSpecificListeners(NMAFluctuationListener.class
+            ).stream().forEach((listener) -> {
+                listener.onFluctuationsComputed();
+            });
         }
     }
 
