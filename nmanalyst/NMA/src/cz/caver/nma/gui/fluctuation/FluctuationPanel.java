@@ -23,6 +23,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMA;
+import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.gui.AbstractVisPanel;
@@ -48,7 +49,7 @@ import org.openide.util.Lookup;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener, SelectionActivityListener, SelectionChangeListener, NMAListener, NMACombinationListener {
+public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener, SelectionActivityListener, SelectionChangeListener, NMAListener, NMACombinationListener, NMAFluctuationListener {
 
 //==============================================================================
 // Variables
@@ -397,11 +398,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void activeNMACombinationSetsChanged() {
         // do nothing
     }
-    
+
 //==============================================================================
 // SelectionChangeListener
 //==============================================================================
-
     @Override
     public void selectionElementsAdded(GlobalSelection selection, Collection<StructureElement> elements) {
         recomputeSelections();
@@ -419,6 +419,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void selectionNameChanged(GlobalSelection selection) {
+    }
+
+//==============================================================================
+// NMAFluctuationListener
+//==============================================================================
+    @Override
+    public void onFluctuationsComputed() {
+        recomputeDataset();
     }
 
 }

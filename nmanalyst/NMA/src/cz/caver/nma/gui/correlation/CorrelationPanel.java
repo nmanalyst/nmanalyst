@@ -106,10 +106,6 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             int eX = (int) Math.round(axis.java2DToValue(selectionEndPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
             int eY = (int) Math.round(axis.java2DToValue(selectionEndPoint.getY(), plot.getDataArea(), RectangleEdge.LEFT));
 
-            if (Math.abs(sX - eX) > 30) {
-                int a = 0;
-            }
-
             HashSet<Residue> residues = new HashSet<>();
             Structure structure = controller.getSelectedStructure();
             for (int i = Math.min(sX, eX); i < Math.max(sX, eX); i++) {

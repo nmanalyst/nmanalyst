@@ -47,14 +47,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
     SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
     private final NumberAxis axis = new NumberAxis();
     Rectangle2D dataArea;
-    
-
 
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
     }
-    
-    
 
     @Override
     public void setDataset(IMatrixDataset dataset) {
@@ -174,50 +170,52 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                         }
                     });
 
-                    Set<ResidueSequence> sequences = new HashSet<>();
-                    int startSeq = ordered.get(0).getSequenceNumber() - residuesOffsetInPDB;
-                    int currentSeq = -1;
-                    for (int i = 1; i < ordered.size(); i++) {
-                        int prevSeq = ordered.get(i - 1).getSequenceNumber() - residuesOffsetInPDB;
-                        currentSeq = ordered.get(i).getSequenceNumber() - residuesOffsetInPDB;
-                        if (currentSeq - prevSeq != 1) {
-                            sequences.add(new ResidueSequence(startSeq, prevSeq));
-                            startSeq = currentSeq;
-                        }
-                    }
-                    sequences.add(new ResidueSequence(startSeq, currentSeq));
-
-                    for (ResidueSequence sequence1 : sequences) {
-                        for (ResidueSequence sequence2 : sequences) {
-                            int x1 = (int) (dataArea.getMinX() + sequence1.start * spaceX);
-                            int y1 = (int) (dataArea.getMaxY() - sequence2.start * spaceY);
-                            int x2 = (int) (dataArea.getMinX() + sequence1.end * spaceX);
-                            int y2 = (int) (dataArea.getMaxY() - sequence2.end * spaceY);
-
-                            if (sequence1 == sequence2) {
-                                g2d.setStroke(new BasicStroke(4));
-                            } else {
-                                g2d.setStroke(new BasicStroke(1));
+                    if (selection.getResidues().size() > 10) {
+                        Set<ResidueSequence> sequences = new HashSet<>();
+                        int startSeq = ordered.get(0).getSequenceNumber() - residuesOffsetInPDB;
+                        int currentSeq = ordered.get(0).getSequenceNumber() - residuesOffsetInPDB;
+                        for (int i = 1; i < ordered.size(); i++) {
+                            int prevSeq = ordered.get(i - 1).getSequenceNumber() - residuesOffsetInPDB;
+                            currentSeq = ordered.get(i).getSequenceNumber() - residuesOffsetInPDB;
+                            if (currentSeq - prevSeq != 1) {
+                                sequences.add(new ResidueSequence(startSeq, prevSeq));
+                                startSeq = currentSeq;
                             }
-                            g2d.drawRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x1 - x2), Math.abs(y1 - y2));
                         }
-                    }
+                        sequences.add(new ResidueSequence(startSeq, currentSeq));
 
-                    /*for (Residue residue1 : selection.getResidues()) {
-                        for (Residue residue2 : selection.getResidues()) {
-                            if (residue1.isAminoAcid() && residue2.isAminoAcid()) {
+                        for (ResidueSequence sequence1 : sequences) {
+                            for (ResidueSequence sequence2 : sequences) {
+                                int x1 = (int) (dataArea.getMinX() + sequence1.start * spaceX);
+                                int y1 = (int) (dataArea.getMaxY() - sequence2.start * spaceY);
+                                int x2 = (int) (dataArea.getMinX() + sequence1.end * spaceX);
+                                int y2 = (int) (dataArea.getMaxY() - sequence2.end * spaceY);
 
-                                if (residue1.getStructure() == structure && residue2.getStructure() == structure) {
-                                    int seq1 = residue1.getSequenceNumber() - residuesOffsetInPDB;
-                                    int seq2 = residue2.getSequenceNumber() - residuesOffsetInPDB;
+                                if (sequence1 == sequence2) {
+                                    g2d.setStroke(new BasicStroke(1));
+                                } else {
+                                    g2d.setStroke(new BasicStroke(4));
+                                }
+                                g2d.drawRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x1 - x2), Math.abs(y1 - y2));
+                            }
+                        }
+                    } else {
+                        for (Residue residue1 : selection.getResidues()) {
+                            for (Residue residue2 : selection.getResidues()) {
+                                if (residue1.isAminoAcid() && residue2.isAminoAcid()) {
 
-                                    double x1 = area.getMinX() + seq1 * spaceX;
-                                    double y1 = area.getMaxY() - seq2 * spaceY;
-                                    g2d.drawOval((int) x1 - 1, (int) y1 - 2, 2, 2);
+                                    if (residue1.getStructure() == structure && residue2.getStructure() == structure) {
+                                        int seq1 = residue1.getSequenceNumber() - residuesOffsetInPDB;
+                                        int seq2 = residue2.getSequenceNumber() - residuesOffsetInPDB;
+
+                                        double x1 = area.getMinX() + seq1 * spaceX;
+                                        double y1 = area.getMaxY() - seq2 * spaceY;
+                                        g2d.drawOval((int) x1 - 1, (int) y1 - 2, 2, 2);
+                                    }
                                 }
                             }
                         }
-                    }*/
+                    }
                 }
             }
         }
@@ -256,7 +254,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
     }
 
     public Rectangle2D getDataArea() {
-        if(dataArea==null){
+        if (dataArea == null) {
             return new Rectangle2D.Float();
         }
         return dataArea;
