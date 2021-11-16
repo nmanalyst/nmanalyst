@@ -152,20 +152,19 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode) {
-        List<Residue> residues = nmaController.getSelectedStructure().getResidues();
+        List<Residue> residues = nmaController.getSelectedStructure().getResidues().stream().filter(r -> r.isAminoAcid()
+                && !r.isSolvent()
+                && (r.getAlphaCarbon().getAlternateLocation() == '\0' || r.getAlphaCarbon().getAlternateLocation() == r.getPreferredAlternateLocation())
+        ).collect(Collectors.toList());
         int line_cpt = 0;
-        for (int g = 0; g < residues.size(); g++) {
-            Residue tempRes = residues.get(g);
-            if (tempRes.isAminoAcid() && !tempRes.isSolvent()
-                    && tempRes.getAlphaCarbon().getAlternateLocation() == tempRes.getPreferredAlternateLocation()) {
-                modeAtomMap.put(tempRes.getAlphaCarbon(), new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
-                        (float) myEigenVectorsMode[line_cpt + 1][this.number],
-                        (float) myEigenVectorsMode[line_cpt + 2][this.number]));
-                this.modeArray.add(new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
-                        (float) myEigenVectorsMode[line_cpt + 1][this.number],
-                        (float) myEigenVectorsMode[line_cpt + 2][this.number]));
-                line_cpt += 3;
-            }
+        for (Residue tempRes : residues) {
+            modeAtomMap.put(tempRes.getAlphaCarbon(), new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
+                    (float) myEigenVectorsMode[line_cpt + 1][this.number],
+                    (float) myEigenVectorsMode[line_cpt + 2][this.number]));
+            this.modeArray.add(new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
+                    (float) myEigenVectorsMode[line_cpt + 1][this.number],
+                    (float) myEigenVectorsMode[line_cpt + 2][this.number]));
+            line_cpt += 3;
         }
     }
 

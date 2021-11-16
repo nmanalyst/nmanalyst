@@ -354,7 +354,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Structure previousStructure;
 
     /**
-     * Constructs a new controller with one asynchronous request allowed to run in parallel.
+     * Constructs a new controller with one asynchronous request allowed to run
+     * in parallel.
      */
     public NMAController() {
 //        super(1);
@@ -400,7 +401,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * load a normal mode file for a structure.
      *
      * @param structure the structure object?
-     * @param file      getSelectedFile from JFileChooser
+     * @param file getSelectedFile from JFileChooser
      */
     public Promise<Void> loadFile(@NonNull Structure structure, @NonNull File file) {
         System.err.println("\n\n ======= FILE LOADED ========");
@@ -3102,8 +3103,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Standardization rescales the data to have a mean(mu) of 0 and standard deviation(omega) of 1 (unit variance). See
-     * Cauchy-Schwartz inequality for correlations and sqrt of variances product relationship
+     * Standardization rescales the data to have a mean(mu) of 0 and standard
+     * deviation(omega) of 1 (unit variance). See Cauchy-Schwartz inequality for
+     * correlations and sqrt of variances product relationship
      *
      * @param correlations
      *
@@ -3299,7 +3301,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         // filter Calpha
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
                 && !atom.getResidue().isSolvent()
-                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+                && atom.getResidue().isAminoAcid()
+                && (atom.getAlternateLocation() == '\0' || atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation())).collect(Collectors.toList());
         int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(getSelectedStructure());
         List<Vector3f> caAtomVecList = caAtomListFilter.stream().map(a -> {
             return new Vector3f(a.getPosition(activeInitialIndex));
@@ -4335,7 +4338,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         Point beforeNewPoint = new Point(sphereBeforeNewCenter.x, sphereBeforeNewCenter.y, sphereBeforeNewCenter.z);
         Point afterNewPoint = new Point(sphereAfterNewCenter.x, sphereAfterNewCenter.y, sphereAfterNewCenter.z);
         /**
-         * Number of node in voronoi diagram is a key. Value is vector computed from actual node and his parent
+         * Number of node in voronoi diagram is a key. Value is vector computed
+         * from actual node and his parent
          */
         Map<Integer, Vector3f> vectorMap = new HashMap<>();
 
@@ -5426,7 +5430,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             Map<Integer, List<PoreLinePoint>> radiusMap = new HashMap<>();
             List<Sphere> spheres = new ArrayList<>();
             /**
-             * Number of node in voronoi diagram is a key. Value is vector computed from actual node and his parent
+             * Number of node in voronoi diagram is a key. Value is vector
+             * computed from actual node and his parent
              */
             Map<Integer, Vector3f> vectorMap = new HashMap<>();
             Set<Integer> visited = new HashSet<>();
@@ -7377,8 +7382,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         TreeSet<NMA> result = new TreeSet<>();
         if (getActiveModeByStruct(struct) != null) {
             result.add(getActiveModeByStruct(struct));
-        } 
-        else if (getActiveCombinationByStruct(struct) != null) {
+        } else if (getActiveCombinationByStruct(struct) != null) {
             for (NMA nma : getActiveCombinationByStruct(struct).getNmalist()) {
                 result.add(nma);
             }
@@ -7796,7 +7800,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Lets all the registered listeners know, that tunnels have been computed or recomputed.
+     * Lets all the registered listeners know, that tunnels have been computed
+     * or recomputed.
      *
      * @param structure structure for which the computation has been performed
      * @param result
