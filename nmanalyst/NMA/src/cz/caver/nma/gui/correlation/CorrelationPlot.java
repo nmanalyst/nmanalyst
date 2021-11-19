@@ -134,7 +134,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                 int j = 0;
                 for (PropertyValue_OLD rowKey : rowKeys) {
                     IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
-                    Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getX() + i * BLOCK_WIDTH, offscreenArea.getY() + j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
+                    Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getMaxX() - i * BLOCK_WIDTH, offscreenArea.getMaxY() - j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
                     if (pair != null && pair.isVisible()) {
                         SimpleDataItemShape<? extends Shape> itemShape = getDataItemShape(pair, itemArea);
                         registerDataItemShape(itemShape);
@@ -179,10 +179,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             g2d.setStroke(new BasicStroke(4));
 
             for (GlobalSelection selection1 : sc.getActiveSelections()) {
-                if(selection1.isEmpty()) continue;
+                if (selection1.isEmpty()) {
+                    continue;
+                }
                 for (GlobalSelection selection2 : sc.getActiveSelections()) {
                     // finds continuous intervals
-                    if(selection2.isEmpty()) continue;
+                    if (selection2.isEmpty()) {
+                        continue;
+                    }
                     Set<ResidueSequence> sequences1 = getSequences(selection1.getResidues());
                     Set<ResidueSequence> sequences2 = getSequences(selection2.getResidues());
 
