@@ -1,6 +1,13 @@
 package cz.caver.nma.gui.correlation;
 
-import cz.caver.nma.gui.fluctuation.*;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionController;
+import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataType;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import java.util.HashSet;
+import java.util.Set;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -37,7 +44,6 @@ public class CorrelationTopComponent extends TopComponent {
     //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
      * Constructs a new {@link CorrelationTopComponent} with default values.
      */
@@ -55,6 +61,7 @@ public class CorrelationTopComponent extends TopComponent {
     private void initComponents() {
 
         correlationPanel1 = new cz.caver.nma.gui.correlation.CorrelationPanel();
+        jButton1 = new javax.swing.JButton();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -66,27 +73,69 @@ public class CorrelationTopComponent extends TopComponent {
         );
         correlationPanel1Layout.setVerticalGroup(
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 604, Short.MAX_VALUE)
+            .addGap(0, 359, Short.MAX_VALUE)
         );
+
+        org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton1.text")); // NOI18N
+        jButton1.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton1ActionPerformed(evt);
+            }
+        });
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(layout.createSequentialGroup()
-                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 691, Short.MAX_VALUE)
-                .addGap(0, 0, 0))
+            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 470, Short.MAX_VALUE)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                .addContainerGap(288, Short.MAX_VALUE)
+                .addComponent(jButton1)
+                .addGap(107, 107, 107))
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 604, Short.MAX_VALUE)
-                .addGap(0, 0, 0))
+                .addGap(13, 13, 13)
+                .addComponent(jButton1)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(correlationPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 359, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
-  
+    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
+        NMAController controller = NMAController.getDefault();
+        CorrelationDataset dataset = controller.getDataset(NMADataType.CORRELATION);
+
+        SelectionController ssc = SelectionController.getDefault();
+        if (ssc.getActiveSelectionCount() > 0) {
+            dataset.disableBroadcast();
+            HashSet<IDataItem_OLD> items = new HashSet<>();
+
+            Set<Residue> residues = new HashSet<>();
+            for (GlobalSelection selection : ssc.getActiveSelections()) {
+                residues.addAll(selection.getResidues());
+            }
+
+            for (CorrelationDataItem item : dataset.getDataItems()) {
+                items.add(item);
+                if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
+                    item.setVisibility(true);
+                } else {
+                    item.setVisibility(false);
+                }
+            }
+
+            dataset.restoreBroadcast();
+            dataset.updateRanges();
+            dataset.fireDatasetItemsVisibilityModifiedEvent(items);
+        }
+    }//GEN-LAST:event_jButton1ActionPerformed
+
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private cz.caver.nma.gui.correlation.CorrelationPanel correlationPanel1;
+    private javax.swing.JButton jButton1;
     // End of variables declaration//GEN-END:variables
 }

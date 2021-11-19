@@ -73,11 +73,11 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
         columnResidueCache.put(columnCache.get(item), item.getColumnResidue());
         rowResidueCache.put(rowCache.get(item), item.getRowResidue());
 
-        if(isEmpty()){
+        if (isEmpty()) {
             minSeq = Integer.MAX_VALUE;
             maxSeq = Integer.MIN_VALUE;
         }
-        
+
         minSeq = (int) Math.min(minSeq, Math.min(item.getRowResidue().getSequenceNumber(), item.getColumnResidue().getSequenceNumber()));
         maxSeq = (int) Math.max(maxSeq, Math.max(item.getRowResidue().getSequenceNumber(), item.getColumnResidue().getSequenceNumber()));
 
@@ -137,5 +137,16 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
 
     public int getMaxSeq() {
         return maxSeq;
+    }
+
+    public void updateRanges() {
+        minSeq = Integer.MAX_VALUE;
+        maxSeq = Integer.MIN_VALUE;
+        for (CorrelationDataItem item : getDataItems()) {
+            if (item.isVisible()) {
+                minSeq = (int) Math.min(minSeq, Math.min(item.getRowResidue().getSequenceNumber(), item.getColumnResidue().getSequenceNumber()));
+                maxSeq = (int) Math.max(maxSeq, Math.max(item.getRowResidue().getSequenceNumber(), item.getColumnResidue().getSequenceNumber()));
+            }
+        }
     }
 }
