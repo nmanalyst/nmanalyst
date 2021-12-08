@@ -172,6 +172,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         g2d.drawImage(buffer, transform, null);
 
         Structure structure = controller.getSelectedStructure();
+
+        ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+
         if (structure != null) {
             double spaceX = dataArea.getWidth() / structure.getAminoAcidResidueCount();
             double spaceY = dataArea.getHeight() / structure.getAminoAcidResidueCount();
@@ -179,55 +182,35 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             g2d.setStroke(new BasicStroke(4));
 
             for (GlobalSelection selection1 : sc.getActiveSelections()) {
-                if(selection1.isEmpty()) continue;
+                if (selection1.isEmpty()) {
+                    continue;
+                }
+                ColorProfile profile1 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection1);
+                Color color1 = uniform.getColor(selection1.getId(), profile1);
                 for (GlobalSelection selection2 : sc.getActiveSelections()) {
                     // finds continuous intervals
-                    if(selection2.isEmpty()) continue;
+                    if (selection2.isEmpty()) {
+                        continue;
+                    }
+                    ColorProfile profile2 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection2);
+                    Color color2 = uniform.getColor(selection2.getId(), profile2);
+
                     Set<ResidueSequence> sequences1 = getSequences(selection1.getResidues());
                     Set<ResidueSequence> sequences2 = getSequences(selection2.getResidues());
 
                     // one selection with just one sequence
                     if (sc.getActiveSelectionCount() == 1 && sequences1.size() == 1) {
                         for (ResidueSequence sequence : sequences1) {
-                            int x1 = (int) (dataArea.getMinX() + sequence.start * spaceX);
-                            int y1 = (int) (dataArea.getMaxY() - sequence.start * spaceY);
-                            int x2 = (int) (dataArea.getMinX() + sequence.end * spaceX);
-                            int y2 = (int) (dataArea.getMaxY() - sequence.end * spaceY);
-
-                            g2d.drawRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x1 - x2), Math.abs(y1 - y2));
+                            drawSelection(g2d, sequence, sequence, color1, color2, spaceX, spaceY);
                         }
-                    }
 
-                    // one selection with multiple sequences
-                    if (sc.getActiveSelectionCount() == 1 && sequences1.size() > 1) {
+                    } else if ((sc.getActiveSelectionCount() == 1 && sequences1.size() > 1) || (sequences1 != sequences2)) {
+                        // one selection with multiple sequences OR multiple selections  
                         for (ResidueSequence sequence1 : sequences1) {
                             for (ResidueSequence sequence2 : sequences2) {
-                                int x1 = (int) (dataArea.getMinX() + sequence1.start * spaceX);
-                                int y1 = (int) (dataArea.getMaxY() - sequence2.start * spaceY);
-                                int x2 = (int) (dataArea.getMinX() + sequence1.end * spaceX);
-                                int y2 = (int) (dataArea.getMaxY() - sequence2.end * spaceY);
-
                                 if (!sequence1.equals(sequence2)) {
-                                    g2d.drawRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x1 - x2), Math.abs(y1 - y2));
+                                    drawSelection(g2d, sequence1, sequence2, color1, color2, spaceX, spaceY);
                                 }
-                            }
-                        }
-                    }
-
-                    if (selection1 != selection2) {
-                        for (ResidueSequence sequence1 : sequences1) {
-                            for (ResidueSequence sequence2 : sequences2) {
-                                int x1 = (int) (dataArea.getMinX() + sequence1.start * spaceX);
-                                int y1 = (int) (dataArea.getMaxY() - sequence2.start * spaceY);
-                                int x2 = (int) (dataArea.getMinX() + sequence1.end * spaceX);
-                                int y2 = (int) (dataArea.getMaxY() - sequence2.end * spaceY);
-
-                                if (sequence1 == sequence2) {
-                                    g2d.setStroke(new BasicStroke(1));
-                                } else {
-                                    g2d.setStroke(new BasicStroke(4));
-                                }
-                                g2d.drawRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x1 - x2), Math.abs(y1 - y2));
                             }
                         }
                     }
@@ -323,20 +306,52 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             }
         });
 
+        int i = 0;
+        while (!ordered.get(i).isAminoAcid()) {
+            i++;
+        }
         Set<ResidueSequence> sequences = new HashSet<>();
-        int startSeq = ordered.get(0).getSequenceNumber();
-        int currentSeq = ordered.get(0).getSequenceNumber();
-        for (int i = 1; i < ordered.size(); i++) {
-            int prevSeq = ordered.get(i - 1).getSequenceNumber();
-            currentSeq = ordered.get(i).getSequenceNumber();
-            if (currentSeq - prevSeq != 1) {
-                sequences.add(new ResidueSequence(startSeq, prevSeq));
-                startSeq = currentSeq;
+        int startSeq = ordered.get(i).getSequenceNumber();
+        int currentSeq = ordered.get(i).getSequenceNumber();
+        for (i = i + 1; i < ordered.size(); i++) {
+            if (ordered.get(i).isAminoAcid()) {
+                int prevSeq = ordered.get(i - 1).getSequenceNumber();
+                currentSeq = ordered.get(i).getSequenceNumber();
+                if (currentSeq - prevSeq != 1) {
+                    sequences.add(new ResidueSequence(startSeq, prevSeq));
+                    startSeq = currentSeq;
+                }
             }
         }
         sequences.add(new ResidueSequence(startSeq, currentSeq));
 
         return sequences;
+    }
+
+    private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
+        int residuesOffsetInPDB = controller.getSelectedStructure().getResidues().get(0).getSequenceNumber();
+        
+        int x1 = (int) (dataArea.getMinX() + (sequence1.start - residuesOffsetInPDB) * spaceX);
+        int y1 = (int) (dataArea.getMaxY() - (sequence2.start- residuesOffsetInPDB) * spaceY);
+        int x2 = (int) (dataArea.getMinX() + (sequence1.end- residuesOffsetInPDB) * spaceX);
+        int y2 = (int) (dataArea.getMaxY() - (sequence2.end- residuesOffsetInPDB) * spaceY);
+
+        int minX = Math.min(x1, x2);
+        int minY = Math.min(y1, y2);
+        int maxX = Math.max(x1, x2);
+        int maxY = Math.max(y1, y2);
+
+        // horizontal
+        g2d.setColor(color1.toColor());
+        g2d.drawLine(minX, minY, maxX, minY);
+        g2d.drawLine(minX, maxY, maxX, maxY);
+        g2d.drawLine(minX, (int) dataArea.getHeight() + 20, maxX, (int) dataArea.getHeight() + 20);
+
+        // vertical
+        g2d.setColor(color2.toColor());
+        g2d.drawLine(minX, minY, minX, maxY);
+        g2d.drawLine(maxX, minY, maxX, maxY);
+        g2d.drawLine(40, minY, 40, maxY);
     }
 
 //==============================================================================
