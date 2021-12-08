@@ -134,7 +134,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                 int j = 0;
                 for (PropertyValue_OLD rowKey : rowKeys) {
                     IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
-                    Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getX() + i * BLOCK_WIDTH, offscreenArea.getY() + j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
+                    Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getMaxX() - i * BLOCK_WIDTH, offscreenArea.getMaxY() - j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
                     if (pair != null && pair.isVisible()) {
                         SimpleDataItemShape<? extends Shape> itemShape = getDataItemShape(pair, itemArea);
                         registerDataItemShape(itemShape);
