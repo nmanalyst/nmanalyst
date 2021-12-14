@@ -1,6 +1,7 @@
 package cz.caver.nma;
 
 import com.caversoft.tunnel.model.Tunnel;
+import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
@@ -77,7 +78,16 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     public double getSphereId() {
         int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnel());
-        return (double) nmaController.getActiveTunnel().getTunnelSnapshotById(currentInitialSnap).getSpheres().indexOf(sphere);
+        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnel().getTunnelSnapshotById(currentInitialSnap);
+        Tunnel latestTunnel = nmaController.getLatestActiveModeExplorationByStruct(nmaController.getSelectedStructure()).getTunnel();
+        TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
+        if (activeTunnelSnap != null) {
+            return (double) activeTunnelSnap.getSpheres().indexOf(sphere);
+        } else if (latestTunnel != null && latestTunnelSnap != null && latestTunnelSnap.getSpheres().contains(sphere)) {
+            return (double) latestTunnelSnap.getSpheres().indexOf(sphere);
+        } else {
+            throw new RuntimeException();
+        }
     }
 
     public HashMap<Tunnel, Double> getBottleR() {

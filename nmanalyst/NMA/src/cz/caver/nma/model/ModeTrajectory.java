@@ -430,7 +430,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         nmaController.setActiveInitialStructureSnapshotId(structure);
     }
 
-    public void compTrajectory(NMA nma) throws IncompleteDataException {
+    public void compTrajectory(NMA nma) throws IncompleteDataException, IOException {
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
         DoubleStream stream1 = DoubleStream.of(0);
@@ -467,7 +467,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Map<Atom, Vector3f> positionRefAtomMap = zipToMap(atoms, positions);
 
         coeffList.forEach((double coeff) -> {
+            if (!files.isEmpty()){
             files.add(new File(files.get(0).getAbsolutePath() + coeff));
+            }
 
 //            int pdbOffset = structure.getAtom(0).getResidue().getSequenceNumber();
 //            boolean isCATrace = false;
@@ -493,9 +495,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //                currSnapTrans = this.rebuildSC(currSnap);
 //            }
 //            ap.addSnapshot(currSnap);
-            ap.addSnapshot(currSnapSC);
-            currSnapList.add(currSnapSC);
-            currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, zipToMap(atoms, currSnapSC));
+            List<Vector3f> minmizedCurrSnapSC = new ArrayList<>();
+            try {
+                minmizedCurrSnapSC = nmaController.miniNormalModeCurrSnap(structure, currSnapSC);
+            } catch (IOException ex) {
+                Exceptions.printStackTrace(ex);
+            } catch (IncompleteDataException ex) {
+                Exceptions.printStackTrace(ex);
+            }
+            ap.addSnapshot(minmizedCurrSnapSC);
+            currSnapList.add(minmizedCurrSnapSC);
+            currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, zipToMap(atoms, minmizedCurrSnapSC));
 
             // compute RMSD between snapshots
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));

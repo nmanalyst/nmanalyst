@@ -106,6 +106,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.math.BigInteger;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
@@ -215,6 +216,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     public HashMap<Structure, Map<NMACombination, Double>> nmaCombinationMapByStruct = new HashMap<>();
     public Map<NMA, Double> nmaSortTunnelOverlapMap = new HashMap();
     public Map<Tunnel, List<Residue>> precomputedTunnelLiningResidues = new HashMap();
+    protected double[][] ks = null;
+    protected double[][] myEigenVectorsSlice = null;
+    protected double[] myEigenValuesSlice = null;
+    protected double[] myMassValuesArray = null;
 
     public double singleBlockHeight = 0d;
     public double singleBlockWidth = 0d;
@@ -713,9 +718,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                 tunnelSnapshotList.add(ts);
             }
         }
+        //tunnelSnapshotList.remove(tunnelSnapshotList.size() - 1);
         Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
-        int counter = 1;
+        int counter = 0;
         for (TunnelSnapshot currentSnap : reverse) {
+            if (counter == 0) {
+                counter += 1;
+                continue;
+            }
             TunnelSnapshot newTunSnapTest = new TunnelSnapshot(tunnelSnapshotList.size() + counter, tunnelSnapshotList.size() - 1 + counter);
             newTunSnapTest.setName("testSnaphot_" + String.valueOf(tunnelSnapshotList.size() - 1 + counter));
             for (Vector4f sph : currentSnap.getSpheres()) {
@@ -3292,8 +3302,283 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
-                "Computing Normal Mode fluctuations.", runnable)
+                "Computing Normal Modes.", runnable)
                 .thenApply(r -> null);
+    }
+
+    public Promise<Void> minimizeNormalModes(Structure struct) {
+        ListenableRunnable runnable;
+        runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException, IOException {
+                int structCpt = struct.getSnapshotCount();
+                List<List<Vector3f>> structSnapshotList = new ArrayList<>();
+                for (int i = 0; i < structCpt; i++) {
+                    structSnapshotList.add(struct.getAtomPositions().getSnapshot(i));
+                }
+                miniNormalModeAllSnaps(struct, structSnapshotList);
+            }
+        };
+        // TODO replace with runAsyncTask or change result type
+        return computeAsyncTask(
+                "Minimize strucutre following normal modes.", runnable)
+                .thenApply(r -> null);
+    }
+
+    public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList) throws IOException, IncompleteDataException {
+        Map<Atom, Vector3f> CAs_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
+        List<Vector3f> CAs_refSortedList = CAs_ref.entrySet().stream()
+                .filter(f -> f.getKey().isAlphaCarbon())
+                .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
+                .map(Map.Entry::getValue)
+                .collect(Collectors.toList());
+
+        List<Integer> indicesCa = new ArrayList<>();
+        List<Atom> listAllAtomsRef = CAs_ref.entrySet().stream()
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toList());
+        int atomCpt = 0;
+        for (Atom atom : listAllAtomsRef) {
+            if (atom.isAlphaCarbon()) {
+                indicesCa.add(atomCpt);
+            }
+            atomCpt++;
+        }
+        //.mapToObj(i -> names[i])
+        //.collect(Collectors.toList());
+        List<Vector3f> filterCurrSnapshotList = indicesCa.stream()
+                .map(currSnapshotList::get)
+                .collect(Collectors.toList());
+
+        if (ks != null) {
+            double[] g = build_g(filterCurrSnapshotList, CAs_refSortedList, ks);
+            double[][] gProj = build_gProj(g, myEigenVectorsSlice);
+
+            double[] hNR = build_hNR(gProj, myEigenVectorsSlice, myEigenValuesSlice);
+
+            return projectStructure(currSnapshotList, hNR);
+        }
+        return null;
+    }
+
+    public List<List<Vector3f>> miniNormalModeAllSnaps(Structure struct, List<List<Vector3f>> currSnapshotList) throws IOException, IncompleteDataException {
+        //int structCpt = struct.getSnapshotCount();
+        List<List<Vector3f>> newSnapshotList = new ArrayList<>();
+        int structCpt = currSnapshotList.size();
+        for (int i = 0; i < structCpt; i++) {
+            //List<Vector3f> currentCaModeDeformed = struct.getAtomPositions().getSnapshot(i);
+            //Map<Atom, Vector3f> currentCaModeDeformed = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
+            List<Vector3f> currentCaModeDeformedSortedList = currSnapshotList.get(i);
+            // TODO: Ensure atom order!
+            /*List<Vector3f> currentCaModeDeformedSortedList = currentCaModeDeformed.entrySet().stream()
+                    //.sorted(Comparator.comparing(Map.Entry::getKey::getSerilaNumber))
+                    .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
+                    .map(Map.Entry::getValue)
+                    .collect(Collectors.toList());*/
+            Map<Atom, Vector3f> CAs_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
+            // TODO: Ensure atom order!
+            List<Vector3f> CAs_refSortedList = CAs_ref.entrySet().stream()
+                    //.sorted(Comparator.comparing(Map.Entry::getKey::getSerilaNumber))
+                    .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
+                    .map(Map.Entry::getValue)
+                    .collect(Collectors.toList());
+            if (ks != null) {
+                double[] g = build_g(currentCaModeDeformedSortedList, CAs_refSortedList, ks);
+                double[][] gProj = build_gProj(g, myEigenVectorsSlice);
+
+                double[] hNR = build_hNR(gProj, myEigenVectorsSlice, myEigenValuesSlice);
+
+                newSnapshotList.add(projectStructure(currentCaModeDeformedSortedList, hNR));
+            }
+        }
+        return newSnapshotList;
+    }
+
+    public List<Vector3f> projectStructure(List<Vector3f> currentCaModeDeformed, double[] hNR) {
+        double[] hNRnm = _multiplyArrayByScalar(hNR, 10d);
+
+        List<Vector3f> newCAs = new ArrayList<>();
+        for (int i = 0; i < currentCaModeDeformed.size(); i++) {
+            // TODO: Verify the size oh hNR, is it xyz and vertical?
+            Vector3f newVec = new Vector3f((float) (currentCaModeDeformed.get(i).x + hNR[i]),
+                    (float) (currentCaModeDeformed.get(i).y + hNR[i]),
+                    (float) (currentCaModeDeformed.get(i).z + hNR[i]));
+            newCAs.set(i, newVec);
+        }
+
+        // rewrite_pdb
+        return newCAs;
+    }
+
+    public double[] build_hNR(double[][] gProj, double[][] eVectorsSlice, double[] eValuesSlice) throws IOException {
+        double[][] gProjVe = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
+        double[] gProjVeSum = new double[eVectorsSlice.length];
+        for (int j = 6; j < eVectorsSlice[0].length; j++) {
+            setColumnArray(gProjVe, _divideArrayByScalar(_multiplyArrays(getColumn(gProj, j - 6), getColumn(eVectorsSlice, j)), eValuesSlice[j]), j - 6);
+        }
+        gProjVeSum = _multiplyArrayByScalar(columnSumArray(gProjVe), -1d);
+        return gProjVeSum;
+    }
+
+    public static double[] columnSumArray(double[][] array) {
+        int size = array[0].length;
+        double temp[] = new double[size];
+        for (int i = 0; i < array.length; i++) {
+            for (int j = 0; j < array[i].length; j++) {
+                temp[j] += array[i][j];
+            }
+        }
+        return temp;
+    }
+
+    public static double[] _multiplyArrays(double[] array1, double[] array2) {
+        double[] g = new double[array1.length];
+        for (int i = 0; i < array1.length; i++) {
+            g[i] = array1[i] * array2[i];
+        }
+        return g;
+    }
+
+    public static double[] _divideArrayByScalar(double[] array1, double scalar) {
+        double[] g = new double[array1.length];
+        for (int i = 0; i < array1.length; i++) {
+            g[i] = array1[i] / scalar;
+        }
+        return g;
+    }
+
+    public static double[] _multiplyArrayByScalar(double[] array1, double scalar) {
+        double[] g = new double[array1.length];
+        for (int i = 0; i < array1.length; i++) {
+            g[i] = array1[i] * scalar;
+        }
+        return g;
+    }
+
+    public double[][] build_gProj(double[] g, double[][] eVectorsSlice) throws IOException {
+        HashMap<Residue, Double> mass = getMassesData();
+        // Convert masses to weights
+        //mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
+        double[] myWeightValuesArray = new double[myMassValuesArray.length];
+        for (int i = 0; i < myMassValuesArray.length; i++) {
+            myWeightValuesArray[i] = Math.pow(myMassValuesArray[i], 0.5);
+        }
+
+        // np.repeat(mass, 3)
+        int m = 0;
+        double[] myWeightValuesArray3 = new double[myMassValuesArray.length * 3];
+        for (int i = 0; i < myWeightValuesArray.length; i++) {
+            for (int j = 0; j < 3; j++) {
+                myWeightValuesArray3[m++] = myWeightValuesArray[i];
+            }
+        }
+
+        double[][] gProj = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
+        for (int j = 6; j < eVectorsSlice[0].length; j++) {
+            double[] mode = _mass_weight_normalize_array(getColumn(eVectorsSlice, j), myWeightValuesArray3);
+            setColumnArray(gProj, mode, j - 6);
+        }
+        return gProj;
+    }
+
+    public static void setColumnArray(double[][] array, double[] inputArray, int index) {
+        for (int i = 0; i < array[0].length; i++) {
+            array[i][index] = inputArray[i];
+        }
+    }
+
+    public static double[] getColumn(double[][] array, int index) {
+        double[] column = new double[array[0].length];
+        for (int i = 0; i < column.length; i++) {
+            column[i] = array[i][index];
+        }
+        return column;
+    }
+
+    public static double _mass_weighted_dot_product(double[] g, double[] myWeightValuesArray) {
+        double[] g_weight = new double[g.length];
+        for (int i = 0; i < g.length; i++) {
+            g_weight[i] = g[i] * g[i] * myWeightValuesArray[i];
+        }
+        double[] g_weight_flatten = flatten(g_weight);
+        double massWeightedDotProduct = _addReduce(ArrayUtils.toObject(g_weight_flatten));
+        return massWeightedDotProduct;
+    }
+
+    public static double[] _mass_weight_normalize_array(double[] g, double[] myWeightValuesArray) {
+        double[] g_weight_norm = new double[g.length];
+
+        // Mass weighted vector dot product
+        double massWeightedDotProduct = _mass_weighted_dot_product(g, myWeightValuesArray);
+
+        float mwDotProduct = (float) Math.sqrt(massWeightedDotProduct);
+        // Mass weighted normalize vector
+        for (int i = 0; i < g.length; i++) {
+            g_weight_norm[i] = g[i] / mwDotProduct;
+        }
+        return g_weight_norm;
+    }
+
+    static double _addReduce(Double[] arr) {
+        PriorityQueue<Double> priorityQueue = new PriorityQueue<>(Arrays.asList(arr));
+        double sum = priorityQueue.poll();
+        while (!priorityQueue.isEmpty()) {
+            double currentElement = priorityQueue.poll();
+            if (currentElement < sum) {
+                priorityQueue.add(sum);
+                sum = currentElement;
+            } else {
+                sum += currentElement;
+                continue;
+            }
+
+            sum += priorityQueue.poll();
+        }
+
+        return sum;
+    }
+
+    public double[] build_g(List<Vector3f> currentCaModeDeformedSortedList, List<Vector3f> CAs_refSortedList, double[][] kconsts) {
+        double[][] r = new double[currentCaModeDeformedSortedList.size()][3];
+        int i = 0;
+
+        //for (Entry<Atom, Vector3f> entry : currentCaModeDeformed.entrySet()) {
+        //if (CAs_ref.containsKey(entry.getKey())) {
+        for (Vector3f entryVec : currentCaModeDeformedSortedList) {
+            Vector3f newVec = new Vector3f(entryVec);
+            newVec.sub(CAs_refSortedList.get(i));
+            r[i][0] = newVec.x;
+            r[i][1] = newVec.y;
+            r[i][2] = newVec.z;
+            i++;
+            //}
+        }
+
+        RealMatrix realMatR = MatrixUtils.createRealMatrix(r);
+        RealMatrix realMatKs = MatrixUtils.createRealMatrix(kconsts);
+        RealMatrix g = realMatKs.multiply(realMatR);
+        return flatten(g.getData());
+    }
+
+    static void flatten(Object object, List<Double> list) {
+        if (object.getClass().isArray()) {
+            for (int i = 0; i < Array.getLength(object); ++i) {
+                flatten(Array.get(object, i), list);
+            }
+        } else {
+            list.add((double) object);
+        }
+    }
+
+    static double[] flatten(Object object) {
+        List<Double> list = new ArrayList<>();
+        flatten(object, list);
+        int size = list.size();
+        double[] result = new double[size];
+        for (int i = 0; i < size; ++i) {
+            result[i] = list.get(i);
+        }
+        return result;
     }
 
     public void compNormalModes() throws IOException, IncompleteDataException {
@@ -3310,7 +3595,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toList());
         caAtomVecList.stream().forEach(v -> v.scale(1.0f / 10.0f));
         double[][] diss = cdist(caAtomVecList);
-        double[][] ks = konradForceCons(diss);
+        ks = konradForceCons(diss);
 
         RealMatrix h = buildH(caAtomListFilter, caAtomVecList, ks, diss);
 
@@ -3338,10 +3623,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         ArrayUtils.reverse(myEigenValues);
 
         // slicing
-        double[] myEigenValuesSlice = Arrays.copyOfRange(myEigenValues, 0, 206);
-        double[][] myEigenVectorsSlice = new double[myEigenVectors.length][207];
+        myEigenValuesSlice = Arrays.copyOfRange(myEigenValues, 0, 206);
+        myEigenVectorsSlice = new double[myEigenVectors.length][206];
         for (int i = 0; i < myEigenVectors.length; i++) {
-            for (int j = 0; j < 207; j++) {
+            for (int j = 0; j < 206; j++) {
                 myEigenVectorsSlice[i][j] = myEigenVectors[i][j];
             }
         }
@@ -3571,6 +3856,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         File dir = new File(myPath + File.separator + "Data" + File.separator + "residues");
         File[] directoryListing = dir.listFiles();
         int fileCpt = 0;
+        int i = 0;
+        myMassValuesArray = new double[getSelectedStructure().getAminoAcidResidues().size()];
         if (directoryListing != null) {
             for (Residue res : getSelectedStructure().getAminoAcidResidues()) {
                 for (File child : directoryListing) {
@@ -3583,7 +3870,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 if (line.startsWith("mass")) {
                                     Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
                                     residueMassHashMap.put(res, sub);
+                                    myMassValuesArray[i] = sub;
                                     fileCpt += 1;
+                                    i += 1;
                                 }
                             }
                         }
