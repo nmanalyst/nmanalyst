@@ -3325,30 +3325,34 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
-    public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList) throws IOException, IncompleteDataException {
-        Map<Atom, Vector3f> CAs_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
-        List<Vector3f> CAs_refSortedList = CAs_ref.entrySet().stream()
+    public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList, boolean isOnlyCA) throws IOException, IncompleteDataException {
+        Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
+        List<Vector3f> CAs_refSortedList = allAtomSnapshot_ref.entrySet().stream()
                 .filter(f -> f.getKey().isAlphaCarbon())
                 .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
                 .map(Map.Entry::getValue)
                 .collect(Collectors.toList());
-
-        List<Integer> indicesCa = new ArrayList<>();
-        List<Atom> listAllAtomsRef = CAs_ref.entrySet().stream()
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toList());
-        int atomCpt = 0;
-        for (Atom atom : listAllAtomsRef) {
-            if (atom.isAlphaCarbon()) {
-                indicesCa.add(atomCpt);
+        List<Vector3f> filterCurrSnapshotList = null;
+        if (!isOnlyCA) {
+            List<Integer> indicesCa = new ArrayList<>();
+            List<Atom> listAllAtomsRef = allAtomSnapshot_ref.entrySet().stream()
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toList());
+            int atomCpt = 0;
+            for (Atom atom : listAllAtomsRef) {
+                if (atom.isAlphaCarbon()) {
+                    indicesCa.add(atomCpt);
+                }
+                atomCpt++;
             }
-            atomCpt++;
+            //.mapToObj(i -> names[i])
+            //.collect(Collectors.toList());
+            filterCurrSnapshotList = indicesCa.stream()
+                    .map(currSnapshotList::get)
+                    .collect(Collectors.toList());
+        } else {
+            filterCurrSnapshotList = currSnapshotList;
         }
-        //.mapToObj(i -> names[i])
-        //.collect(Collectors.toList());
-        List<Vector3f> filterCurrSnapshotList = indicesCa.stream()
-                .map(currSnapshotList::get)
-                .collect(Collectors.toList());
 
         if (ks != null) {
             double[] g = build_g(filterCurrSnapshotList, CAs_refSortedList, ks);
@@ -3403,7 +3407,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             Vector3f newVec = new Vector3f((float) (currentCaModeDeformed.get(i).x + hNR[i]),
                     (float) (currentCaModeDeformed.get(i).y + hNR[i]),
                     (float) (currentCaModeDeformed.get(i).z + hNR[i]));
-            newCAs.set(i, newVec);
+            newCAs.add(newVec);
         }
 
         // rewrite_pdb
@@ -3412,11 +3416,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public double[] build_hNR(double[][] gProj, double[][] eVectorsSlice, double[] eValuesSlice) throws IOException {
         double[][] gProjVe = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
-        double[] gProjVeSum = new double[eVectorsSlice.length];
+        double[] gProjVeSum = null;
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
             setColumnArray(gProjVe, _divideArrayByScalar(_multiplyArrays(getColumn(gProj, j - 6), getColumn(eVectorsSlice, j)), eValuesSlice[j]), j - 6);
         }
-        gProjVeSum = _multiplyArrayByScalar(columnSumArray(gProjVe), -1d);
+        gProjVeSum = _multiplyArrayByScalar(rowSumArray(gProjVe), -1d);
         return gProjVeSum;
     }
 
@@ -3426,6 +3430,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (int i = 0; i < array.length; i++) {
             for (int j = 0; j < array[i].length; j++) {
                 temp[j] += array[i][j];
+            }
+        }
+        return temp;
+    }
+
+    public static double[] rowSumArray(double[][] array) {
+        int size = array.length;
+        double temp[] = new double[size];
+        for (int i = 0; i < array.length; i++) {
+            for (int j = 0; j < array[i].length; j++) {
+                temp[i] += array[i][j];
             }
         }
         return temp;
@@ -9014,13 +9029,22 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     boolean trajToAllTunnels = true;
+    boolean trajMinimized = true;
 
     public void setTrajToAllTunnels(boolean selected) {
         trajToAllTunnels = selected;
     }
 
+    public void setTrajMinimized(boolean selected) {
+        trajMinimized = selected;
+    }
+
     public boolean isTrajToAllTunnels() {
         return trajToAllTunnels;
+    }
+
+    public boolean isTrajMinimized() {
+        return trajMinimized;
     }
 
     public List<String> getTempComputedForChainList() {

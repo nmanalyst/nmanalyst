@@ -467,8 +467,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Map<Atom, Vector3f> positionRefAtomMap = zipToMap(atoms, positions);
 
         coeffList.forEach((double coeff) -> {
-            if (!files.isEmpty()){
-            files.add(new File(files.get(0).getAbsolutePath() + coeff));
+            if (!files.isEmpty()) {
+                files.add(new File(files.get(0).getAbsolutePath() + coeff));
             }
 
 //            int pdbOffset = structure.getAtom(0).getResidue().getSequenceNumber();
@@ -495,17 +495,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //                currSnapTrans = this.rebuildSC(currSnap);
 //            }
 //            ap.addSnapshot(currSnap);
-            List<Vector3f> minmizedCurrSnapSC = new ArrayList<>();
-            try {
-                minmizedCurrSnapSC = nmaController.miniNormalModeCurrSnap(structure, currSnapSC);
-            } catch (IOException ex) {
-                Exceptions.printStackTrace(ex);
-            } catch (IncompleteDataException ex) {
-                Exceptions.printStackTrace(ex);
-            }
-            ap.addSnapshot(minmizedCurrSnapSC);
-            currSnapList.add(minmizedCurrSnapSC);
-            currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, zipToMap(atoms, minmizedCurrSnapSC));
+            ap.addSnapshot(currSnapSC);
+            currSnapList.add(currSnapSC);
+            currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, zipToMap(atoms, currSnapSC));
 
             // compute RMSD between snapshots
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
@@ -766,7 +758,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return currSnapTrans;
     }
 
-    public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException {
+    public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException, IncompleteDataException {
         boolean isCATrace = true;
         List<Vector3f> currSnap = new ArrayList<>();
         List<Vector3f> currSnapCA = new ArrayList<>();
@@ -830,7 +822,15 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         && atom.getResidue().isAminoAcid()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation();
             }).collect(Collectors.toList());
-            Map<Atom, Vector3f> currSnapMap = zipToMap(calphaAtoms, currSnapCA);
+
+            List<Vector3f> minmizedCurrSnapCA = new ArrayList<>();
+            if (nmaController.isTrajMinimized()) {
+                minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(structure, currSnapCA, true);
+            } else {
+                minmizedCurrSnapCA = currSnapCA;
+            }
+
+            Map<Atom, Vector3f> currSnapMap = zipToMap(calphaAtoms, minmizedCurrSnapCA);
 
             Map<Atom, Vector3f> testMap;
             try {
