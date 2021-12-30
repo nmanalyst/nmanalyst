@@ -503,7 +503,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
             this.computeRMSD(posi, positions);
         });
-        if (nmaController.getActiveTunnel() != null || nmaController.isTrajToAllTunnels()) {
+        if (nmaController.getActiveTunnel() != null && nmaController.isTrajToAllTunnels()) {
             if (!tunnelsHaveBeenComputed) {
                 int currentMidTrajId = (this.trajRangeNegPos / 2);
                 for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
@@ -548,7 +548,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(atoms, currentSnap));
             ap.addSnapshot(currentSnap);
         }
-        if (nmaController.getActiveTunnel() != null || nmaController.isTrajToAllTunnels()) {
+        if (nmaController.getActiveTunnel() != null && nmaController.isTrajToAllTunnels()) {
             for (Tunnel tunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
                 nmaController.setActiveInitialTunnelSnapshotId(tunnel);
             }

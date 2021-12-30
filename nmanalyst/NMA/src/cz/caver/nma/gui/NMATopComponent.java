@@ -403,13 +403,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addComponent(jLabel6))
-                            .addComponent(isTrajMinimized))))
+                                .addComponent(jLabel6)))))
                 .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(isTrajMinimized)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(trajToAllTunnelsCheckBox, javax.swing.GroupLayout.PREFERRED_SIZE, 187, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(69, 69, 69))
+                        .addContainerGap())
                     .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
                         .addGap(18, 18, 18)
                         .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -420,16 +421,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaTrajectoryPanelLayout.setVerticalGroup(
             nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(computeTrajButton)
+                    .addComponent(trajToAllTunnelsCheckBox)
+                    .addComponent(isTrajMinimized))
                 .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
-                        .addComponent(computeTrajButton)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaTrajectoryPanelLayout.createSequentialGroup()
-                        .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(trajToAllTunnelsCheckBox)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)))
-                .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 29, Short.MAX_VALUE)
                         .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(amplitudeLabel)
                             .addComponent(amplitude))
@@ -438,9 +436,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(jLabel5)
                             .addComponent(jLabel6))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(isTrajMinimized))
+                        .addGap(0, 4, Short.MAX_VALUE))
                     .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(nmaChainSelectionLabel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 44, javax.swing.GroupLayout.PREFERRED_SIZE))))
@@ -1014,7 +1012,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1000, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 400, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1844,8 +1842,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
                     && nmaController.getActiveTunnel() != null);
             isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
-                    && nmaController.getActiveTunnel() != null);
+                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty());
             chainList.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             amplitude.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)

@@ -217,8 +217,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<NMA, Double> nmaSortTunnelOverlapMap = new HashMap();
     public Map<Tunnel, List<Residue>> precomputedTunnelLiningResidues = new HashMap();
     protected double[][] ks = null;
-    protected double[][] myEigenVectorsSlice = null;
-    protected double[] myEigenValuesSlice = null;
+    protected double[][] myEigenVectorsNOSlice = null;
+    protected double[] myEigenValuesNOSlice = null;
     protected double[] myMassValuesArray = null;
 
     public double singleBlockHeight = 0d;
@@ -609,7 +609,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                     tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
                     structureController.updateStructure(structureController.getFirstActiveStructure());
-                    if (activeTunnel != null || isTrajToAllTunnels()) {
+                    if (activeTunnel != null && isTrajToAllTunnels()) {
                         // detecting if the tunnels have been computed normally on a NMA trajectory
                         List<TunnelSnapshot> tsList = new ArrayList<>();
                         List<TunnelSnapshot> tsListBase = new ArrayList<>();
@@ -3356,9 +3356,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         if (ks != null) {
             double[] g = build_g(filterCurrSnapshotList, CAs_refSortedList, ks);
-            double[][] gProj = build_gProj(g, myEigenVectorsSlice);
+            double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
 
-            double[] hNR = build_hNR(gProj, myEigenVectorsSlice, myEigenValuesSlice);
+            double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
 
             return projectStructure(currSnapshotList, hNR);
         }
@@ -3388,9 +3388,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .collect(Collectors.toList());
             if (ks != null) {
                 double[] g = build_g(currentCaModeDeformedSortedList, CAs_refSortedList, ks);
-                double[][] gProj = build_gProj(g, myEigenVectorsSlice);
+                double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
 
-                double[] hNR = build_hNR(gProj, myEigenVectorsSlice, myEigenValuesSlice);
+                double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
 
                 newSnapshotList.add(projectStructure(currentCaModeDeformedSortedList, hNR));
             }
@@ -3489,9 +3489,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         double[][] gProj = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
+        double[] gMassNormalized = _mass_weight_normalize_array(g, myWeightValuesArray3);
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
             double[] mode = _mass_weight_normalize_array(getColumn(eVectorsSlice, j), myWeightValuesArray3);
-            setColumnArray(gProj, mode, j - 6);
+            double massWeightedDotProduct = _mass_weighted_dot_product_other(mode, gMassNormalized, myWeightValuesArray3);
+            setScalarColumnArray(gProj, massWeightedDotProduct, j - 6);
         }
         return gProj;
     }
@@ -3499,6 +3501,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     public static void setColumnArray(double[][] array, double[] inputArray, int index) {
         for (int i = 0; i < array[0].length; i++) {
             array[i][index] = inputArray[i];
+        }
+    }
+
+    public static void setScalarColumnArray(double[][] array, double inputScalar, int index) {
+        for (int i = 0; i < array[0].length; i++) {
+            array[i][index] = inputScalar;
         }
     }
 
@@ -3517,6 +3525,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         double[] g_weight_flatten = flatten(g_weight);
         double massWeightedDotProduct = _addReduce(ArrayUtils.toObject(g_weight_flatten));
+        return massWeightedDotProduct;
+    }
+
+    public static double _mass_weighted_dot_product_other(double[] array, double[] other, double[] myWeightValuesArray) {
+        double[] array_weight = new double[array.length];
+        for (int i = 0; i < array.length; i++) {
+            array_weight[i] = array[i] * other[i] * myWeightValuesArray[i];
+        }
+        double[] array_weight_flatten = flatten(array_weight);
+        double massWeightedDotProduct = _addReduce(ArrayUtils.toObject(array_weight_flatten));
         return massWeightedDotProduct;
     }
 
@@ -3561,7 +3579,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         //if (CAs_ref.containsKey(entry.getKey())) {
         for (Vector3f entryVec : currentCaModeDeformedSortedList) {
             Vector3f newVec = new Vector3f(entryVec);
-            newVec.sub(CAs_refSortedList.get(i));
+            Vector3f newVecCAref = new Vector3f(CAs_refSortedList.get(i));
+            newVec.scale(1.0f / 10.0f);
+            newVecCAref.scale(1.0f / 10.0f);
+            newVec.sub(newVecCAref);
             r[i][0] = newVec.x;
             r[i][1] = newVec.y;
             r[i][2] = newVec.z;
@@ -3638,13 +3659,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         ArrayUtils.reverse(myEigenValues);
 
         // slicing
-        myEigenValuesSlice = Arrays.copyOfRange(myEigenValues, 0, 206);
-        myEigenVectorsSlice = new double[myEigenVectors.length][206];
-        for (int i = 0; i < myEigenVectors.length; i++) {
-            for (int j = 0; j < 206; j++) {
-                myEigenVectorsSlice[i][j] = myEigenVectors[i][j];
-            }
-        }
+        myEigenValuesNOSlice = Arrays.copyOfRange(myEigenValues, 0, myEigenValues.length);
+        myEigenVectorsNOSlice = Arrays.copyOfRange(myEigenVectors, 0, myEigenVectors.length);
+        //myEigenVectorsNOSlice = new double[myEigenVectors.length][206];
+        //for (int i = 0; i < myEigenVectors.length; i++) {
+        //    for (int j = 0; j < 206; j++) {
+        //        myEigenVectorsNOSlice[i][j] = myEigenVectors[i][j];
+        //    }
+        //}
 
         //Modefiles mf = new Modefiles("test.modes");
         //mf.writeModeFile(myEigenValues, myEigenVectors, getSelectedStructure().getResidues());
@@ -3652,7 +3674,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaResult.setIsComputed(true);
         nmaResult.setNMAs(new NMAs(nmaResult));
         setActiveNMAResult(getSelectedStructure(), nmaResult);
-        Double[] doubleArray = ArrayUtils.toObject(myEigenValuesSlice);
+        Double[] doubleArray = ArrayUtils.toObject(myEigenValuesNOSlice);
         List<Double> listVal = Arrays.asList(doubleArray);
         nmaResult.getNMAs().setEigenvalues(new ArrayList<>(listVal));
 
@@ -3675,7 +3697,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Build the Vec3f list for each residue of the mode object
         nmaResult.getNMAs().getNMAList().forEach((mode) -> {
             //mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
-            mode.initModeAtomMapFromVectors(myEigenVectorsSlice);
+            mode.initModeAtomMapFromVectors(myEigenVectorsNOSlice);
             //mode.initModeAtomMap(nmaResult.getNMAs().getAaLetters());
         });
         // Set the chains for which the modes have initially been computed
