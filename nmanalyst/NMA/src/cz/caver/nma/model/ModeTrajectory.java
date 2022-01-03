@@ -824,7 +824,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }).collect(Collectors.toList());
 
             List<Vector3f> minmizedCurrSnapCA = new ArrayList<>();
-            if (nmaController.isTrajMinimized()) {
+            Map<Integer, String> filenames = nmaController.getActiveNMAResultStructSetMap().get(structure).iterator().next().getFilenames();
+            if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
                 minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(structure, currSnapCA, true);
             } else {
                 minmizedCurrSnapCA = currSnapCA;

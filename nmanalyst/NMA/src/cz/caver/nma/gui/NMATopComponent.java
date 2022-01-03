@@ -189,7 +189,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initNumberSpinner(correlationsSpinner1, 95.0, 100.0, 95.0);
         initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0);
 
-        jPanel1.setVisible(false);
+        jPanel1.setVisible(true);
     }
 
     private void initNumberSpinner(JSpinner spinner, double min, double max, double value) {
@@ -1012,7 +1012,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 400, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1100, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 

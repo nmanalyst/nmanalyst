@@ -2676,7 +2676,16 @@ public class NMAController extends AbstractVisController implements StructureLis
             ModeTrajectory modeTraj, NMAs nma_s, Tunnel tunnel, List<Vector3f> positions, HashMap<Atom, Vector3f> posInitMap, HashMap<Atom, Vector3f> posInitTunnel) throws IncompleteDataException {
         // Add TunnelSnapshot at amplitude 0 for mode 7
         List<Vector3f> snapTest = new ArrayList<>();
-        Map<Atom, Vector3f> posAtomMap = new HashMap<>();
+
+        // Selecting all atoms position atom map
+        final List<Atom> atoms;
+        if (getIsStructAlternateMap().get(struct)) {
+            atoms = struct.getAllAtoms();
+        } else {
+            atoms = struct.getAtoms();
+        }
+        Map<Atom, Vector3f> posAtomMap = modeTraj.zipToMap(atoms, positions);
+
         try {
             snapTest = modeTraj.compSnapshot(nma_s.getNMAList().get(6), amplitude, posAtomMap);
         } catch (IOException ex) {
@@ -2794,7 +2803,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                     addTunnelForSnapWithCompSphereLocal(struct, i, snapId1, amplitude, modeTraj, nma_s,
                             tunnel, positions, posInitMap, posInitTunnel);
 
-                    Map<Atom, Vector3f> posAtomMap = new HashMap<>();
+                    // Selecting all atoms position atom map
+                    Map<Atom, Vector3f> posAtomMap = modeTraj.zipToMap(atoms, positions);
 
                     nma_s.getNMAList().stream().skip(6).limit(1).forEach((NMA nma) -> {
 //                    nma_s.getNMAList().stream().limit(94).forEach((nma) -> {
@@ -4272,6 +4282,56 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    public Map<Integer, Double> myDijkstraTest2(Structure struct, Vector3f sphereBeforeCenter, Vector3f sphereAfterCenter) {
+        Map<Node, MyDijkstraNode> result = new HashMap<>(); // can be an array if vertices are integer-indexed. 
+        PriorityQueue<MyDijkstraNode> pq = new PriorityQueue<>(Comparator.comparingInt(MyDijkstraNode::getMinCost));
+
+        int snapId = struct.getAtomPositions().getSnapshotCount() - 1;
+        VoronoiDiagram vd = getVoronoiDiagramMap().get(snapId);
+        Point beforeNewPoint = new Point(sphereBeforeCenter.x, sphereBeforeCenter.y, sphereBeforeCenter.z);
+        Point afterNewPoint = new Point(sphereAfterCenter.x, sphereAfterCenter.y, sphereAfterCenter.z);
+        int closeBeforeNode = vd.getClosestNode(beforeNewPoint);
+        int closeAfterNode = vd.getClosestNode(afterNewPoint);
+
+        MyDijkstraNode resultSource = new MyDijkstraNode(source);
+        resultSource.setPre(null);
+        resultSource.setMinCost(0);
+        pq.add(resultSource);
+        result.put(source, resultSource);
+
+        Set<Node> btdt = new HashSet<>(); // can be a boolean array if vertices are integer-indexed.
+        while (!pq.isEmpty()) {
+            MyDijkstraNode uNode = pq.poll();
+            Node u = uNode.getU();
+            if (btdt.contains(u)) {
+                continue;
+            }
+            btdt.add(u);
+            Map<Node, Integer> edges = u.getNeighbours();
+            for (Map.Entry<Node, Integer> e : edges.entrySet()) {
+                Node v = e.getKey();
+                int w = e.getValue();
+                if (btdt.contains(v)) {
+                    continue;
+                }
+                MyDijkstraNode existingNode = result.get(v);
+                if (existingNode == null || existingNode.getMinCost() > uNode.getMinCost() + w) {
+                    MyDijkstraNode newNode = new MyDijkstraNode(v);
+                    newNode.setMinCost(uNode.getMinCost() + w);
+                    newNode.setPre(uNode);
+                    pq.add(newNode);
+                    result.put(v, existingNode);
+                }
+            }
+        }
+        MyDijkstraNode targetDijkstraNode = result.get(target);
+        if (targetDijkstraNode == null) {
+            throw new RuntimeException("no path found");
+        }
+        return targetDijkstraNode.getMinCost();
+        // or return targetDijkstraNode to get full path. 
+    }
+
     public Map<Integer, Double> myDijkstraTest(Structure struct, Vector3f sphereBeforeCenter, Vector3f sphereAfterCenter) {
         int snapId = struct.getAtomPositions().getSnapshotCount() - 1;
         VoronoiDiagram vd = getVoronoiDiagramMap().get(snapId);
@@ -4379,7 +4439,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         result.put(source, resultSource);
 
         Set<Node> btdt = new HashSet<>(); // can be a boolean array if vertices are integer-indexed.
-        while (!pq.isEmpty()) {
+        do {
             DijkstraPathNode uNode = pq.poll();
             Node u = uNode.getU();
             if (btdt.contains(u)) {
@@ -4402,7 +4462,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     result.put(v, existingNode);
                 }
             }
-        }
+        } while (!pq.isEmpty());
         DijkstraPathNode targetDijkstraNode = result.get(target);
         if (targetDijkstraNode == null) {
             throw new RuntimeException("no path found");
@@ -5040,6 +5100,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                    List<Vector3f> betweenVecList = shortestPathDijkstraTest(struct, sphereBeforeCenter, sphereAfterCenter);
                     List<Integer> betweenVecListLabel = new ArrayList<>(myDijkstraTest(struct, sphereBeforeCenter, sphereAfterCenter).keySet());
                     List<Integer> betweenVecListLabelTest = new ArrayList<>(shortestPathDijkstra(struct, sphereBeforeCenter, sphereAfterCenter).keySet());
+
                     badActualNodeListMap.put(struct.getAtomPositions().getSnapshotCount() - 1, betweenVecListLabel);
                     List<Vector3f> betweenVecList = new ArrayList<>();
                     Map<Vector3f, Entry<Point, Point>> betweenPointMap = new HashMap<>();
