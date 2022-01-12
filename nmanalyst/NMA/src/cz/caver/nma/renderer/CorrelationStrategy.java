@@ -3,12 +3,17 @@ package cz.caver.nma.renderer;
 import com.caversoft.color.Color;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.primary.Residue;
 import com.jogamp.opengl.GL;
 import cz.caver.renderer.glsl.GLSLProgram;
 import cz.caver.renderer.glsl.GLSLProgramGenerator;
-import java.util.List;
 import com.jogamp.opengl.GL2GL3;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionActivityListener;
+import cz.caver.controller.selection.SelectionChangeListener;
+import cz.caver.controller.selection.SelectionController;
+import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.batch.BatchOverflowException;
@@ -17,7 +22,10 @@ import cz.caver.renderer.buffer.TubeBuffer;
 import cz.caver.renderer.strategy.structure.StructureRenderingStrategy;
 import cz.visitlab.core.collections.CollectionUtils;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -25,7 +33,7 @@ import java.util.stream.Collectors;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class CorrelationStrategy extends StructureRenderingStrategy implements NMACorrelationListener {
+public class CorrelationStrategy extends StructureRenderingStrategy implements NMACorrelationListener, SelectionListener, SelectionActivityListener, SelectionChangeListener {
 
 //    private Map<Structure, ColoredVertexBuffer> buffers = new HashMap<>();
     /**
@@ -47,11 +55,20 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
     private HashMap<Structure, ArrayList<StickBatch>> tubeBatchesNeg = new HashMap<>();
     private int tubesPerBatch;
 
+    SelectionController sc = SelectionController.getDefault();
+
     public CorrelationStrategy(int divSteps, int tubesPerBatch) {
         this.divSteps = divSteps;
         this.tubesPerBatch = tubesPerBatch;
         this.batchSize = 2 * tubesPerBatch;
         NMAController.getDefault().registerListener(this);
+        init();
+    }
+
+    private void init() {
+        SelectionController.getDefault().addSelectionListener(this);
+        SelectionController.getDefault().addSelectionActivityListener(this);
+        SelectionController.getDefault().addSelectionChangeListener(this);
     }
 
     @Override
@@ -125,14 +142,18 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
             tubeBatchesNeg.remove(structure);
         }
 
+        Set<Residue> residues = new HashSet<>();
+        for (GlobalSelection selection : sc.getActiveSelections()) {
+            residues.addAll(selection.getResidues());
+        }
+
         // Extract the relevant residues.
-        List<Residue> residues = null;
         if (controller.isIsAChainFilter()) {
             residues = structure.getAminoAcidResidues().stream()
                     .filter(b -> b.getChain().getIdentifier().equals("A"))
-                    .collect(Collectors.toList());
-        } else {
-            residues = structure.getAminoAcidResidues();
+                    .collect(Collectors.toSet());
+        } else if (residues.isEmpty()) {
+            residues = new HashSet<Residue>(structure.getAminoAcidResidues());
         }
 
         StickBatch tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
@@ -140,10 +161,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
         CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
 
-        for (int ri1 = 0; ri1 < residues.size(); ri1++) {
-            for (int ri2 = ri1; ri2 < residues.size(); ri2++) {
-                Residue r1 = residues.get(ri1);
-                Residue r2 = residues.get(ri2);
+        for (Residue r1 : residues) {
+            for (Residue r2 : residues) {
 
                 float correlation = (float) controller.getCorrelation(r1, r2);
                 Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
@@ -192,6 +211,62 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 
     @Override
     public void onCorrelationsComputed() {
+    }
+
+    @Override
+    public void selectionAdded(GlobalSelection selection) {
+    }
+
+    @Override
+    public void selectionRemoved(GlobalSelection selection) {
+    }
+
+    @Override
+    public void selectionPropertiesChanged(GlobalSelection selection) {
+    }
+
+    @Override
+    public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
+        tubeBatchesPos.clear();
+        tubeBatchesNeg.clear();
+        RenderingRefresher.requestRefresh();
+
+    }
+
+    @Override
+    public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
+        tubeBatchesPos.clear();
+        tubeBatchesNeg.clear();
+        RenderingRefresher.requestRefresh();
+
+    }
+
+    @Override
+    public void selectionElementsAdded(GlobalSelection selection, Collection<StructureElement> elements) {
+        tubeBatchesPos.clear();
+        tubeBatchesNeg.clear();
+        RenderingRefresher.requestRefresh();
+
+    }
+
+    @Override
+    public void selectionElementsRemoved(GlobalSelection selection, Collection<StructureElement> elements) {
+        tubeBatchesPos.clear();
+        tubeBatchesNeg.clear();
+        RenderingRefresher.requestRefresh();
+
+    }
+
+    @Override
+    public void selectionChanged(GlobalSelection selection) {
+        tubeBatchesPos.clear();
+        tubeBatchesNeg.clear();
+        RenderingRefresher.requestRefresh();
+    }
+
+    @Override
+    public void selectionNameChanged(GlobalSelection selection) {
+
     }
 
 }

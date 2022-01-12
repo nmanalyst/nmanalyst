@@ -4284,7 +4284,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public Map<Integer, Double> myDijkstraTest2(Structure struct, Vector3f sphereBeforeCenter, Vector3f sphereAfterCenter) {
         Map<Node, MyDijkstraNode> result = new HashMap<>(); // can be an array if vertices are integer-indexed. 
-        PriorityQueue<MyDijkstraNode> pq = new PriorityQueue<>(Comparator.comparingInt(MyDijkstraNode::getMinCost));
+        //PriorityQueue<MyDijkstraNode> pq = new PriorityQueue<>(Comparator.comparingInt(MyDijkstraNode::getMinCost));
 
         int snapId = struct.getAtomPositions().getSnapshotCount() - 1;
         VoronoiDiagram vd = getVoronoiDiagramMap().get(snapId);
@@ -4293,14 +4293,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         int closeBeforeNode = vd.getClosestNode(beforeNewPoint);
         int closeAfterNode = vd.getClosestNode(afterNewPoint);
 
-        MyDijkstraNode resultSource = new MyDijkstraNode(source);
+        MyDijkstraNode resultSource = new MyDijkstraNode(closeBeforeNode);
         resultSource.setPre(null);
         resultSource.setMinCost(0);
-        pq.add(resultSource);
-        result.put(source, resultSource);
+        //pq.add(resultSource);
+        //result.put(source, resultSource);
 
         Set<Node> btdt = new HashSet<>(); // can be a boolean array if vertices are integer-indexed.
-        while (!pq.isEmpty()) {
+        /*while (!pq.isEmpty()) {
             MyDijkstraNode uNode = pq.poll();
             Node u = uNode.getU();
             if (btdt.contains(u)) {
@@ -4329,7 +4329,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             throw new RuntimeException("no path found");
         }
         return targetDijkstraNode.getMinCost();
-        // or return targetDijkstraNode to get full path. 
+        // or return targetDijkstraNode to get full path. */
+        return null;
     }
 
     public Map<Integer, Double> myDijkstraTest(Structure struct, Vector3f sphereBeforeCenter, Vector3f sphereAfterCenter) {
