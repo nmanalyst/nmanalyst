@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.ui.RectangleEdge;
+import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
 public class CorrelationPlot extends MatrixPlot implements DatasetEventListener {
@@ -307,34 +308,40 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         });
 
         int i = 0;
-        while (!ordered.get(i).isAminoAcid()) {
-            i++;
-        }
         Set<ResidueSequence> sequences = new HashSet<>();
-        int startSeq = ordered.get(i).getSequenceNumber();
-        int currentSeq = ordered.get(i).getSequenceNumber();
-        for (i = i + 1; i < ordered.size(); i++) {
-            if (ordered.get(i).isAminoAcid()) {
-                int prevSeq = ordered.get(i - 1).getSequenceNumber();
-                currentSeq = ordered.get(i).getSequenceNumber();
-                if (currentSeq - prevSeq != 1) {
-                    sequences.add(new ResidueSequence(startSeq, prevSeq));
-                    startSeq = currentSeq;
+        if (!ordered.isEmpty()) {
+            try {
+                while (!ordered.get(i).isAminoAcid()) {
+                    i++;
+                }
+            } catch (Exception e) {
+                Exceptions.printStackTrace(e);
+            }
+
+            int startSeq = ordered.get(i).getSequenceNumber();
+            int currentSeq = ordered.get(i).getSequenceNumber();
+            for (i = i + 1; i < ordered.size(); i++) {
+                if (ordered.get(i).isAminoAcid()) {
+                    int prevSeq = ordered.get(i - 1).getSequenceNumber();
+                    currentSeq = ordered.get(i).getSequenceNumber();
+                    if (currentSeq - prevSeq != 1) {
+                        sequences.add(new ResidueSequence(startSeq, prevSeq));
+                        startSeq = currentSeq;
+                    }
                 }
             }
+            sequences.add(new ResidueSequence(startSeq, currentSeq));
         }
-        sequences.add(new ResidueSequence(startSeq, currentSeq));
-
         return sequences;
     }
 
     private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
         int residuesOffsetInPDB = controller.getSelectedStructure().getResidues().get(0).getSequenceNumber();
-        
+
         int x1 = (int) (dataArea.getMinX() + (sequence1.start - residuesOffsetInPDB) * spaceX);
-        int y1 = (int) (dataArea.getMaxY() - (sequence2.start- residuesOffsetInPDB) * spaceY);
-        int x2 = (int) (dataArea.getMinX() + (sequence1.end- residuesOffsetInPDB) * spaceX);
-        int y2 = (int) (dataArea.getMaxY() - (sequence2.end- residuesOffsetInPDB) * spaceY);
+        int y1 = (int) (dataArea.getMaxY() - (sequence2.start - residuesOffsetInPDB) * spaceY);
+        int x2 = (int) (dataArea.getMinX() + (sequence1.end - residuesOffsetInPDB) * spaceX);
+        int y2 = (int) (dataArea.getMaxY() - (sequence2.end - residuesOffsetInPDB) * spaceY);
 
         int minX = Math.min(x1, x2);
         int minY = Math.min(y1, y2);

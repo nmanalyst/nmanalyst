@@ -2,12 +2,14 @@ package cz.caver.nma.gui.correlation;
 
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -17,6 +19,7 @@ import javax.vecmath.Vector3f;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
+import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
 
@@ -37,7 +40,7 @@ import org.openide.windows.TopComponent;
     "HINT_CorrelationTopComponent=Correlation Chart",
     "PACKAGE_CorrelationTopComponent=cz.caver.nma.gui.correlation"
 })
-public class CorrelationTopComponent extends TopComponent {
+public class CorrelationTopComponent extends TopComponent implements NMACorrelationListener {
 
 //==============================================================================
 // Variables
@@ -47,6 +50,9 @@ public class CorrelationTopComponent extends TopComponent {
      * window manager.
      */
     public final static String UNIQUE_NAME = "CorrelationTopComponent";
+
+    private final StructureController structureController;
+    private final NMAController nmaController;
 
     //==============================================================================
 // Constructors
@@ -61,6 +67,17 @@ public class CorrelationTopComponent extends TopComponent {
         setName(Bundle.CTL_CorrelationTopComponent());
         setToolTipText(Bundle.HINT_CorrelationTopComponent());
         putClientProperty(TopComponent.PROP_KEEP_PREFERRED_SIZE_WHEN_SLIDED_IN, Boolean.TRUE);
+
+        structureController = Lookup.getDefault().lookup(StructureController.class);
+        nmaController = Lookup.getDefault().lookup(NMAController.class);
+
+        init();
+        refreshGUI();
+    }
+
+    private void init() {
+
+        nmaController.registerListener(this);
     }
 
 
@@ -210,4 +227,61 @@ public class CorrelationTopComponent extends TopComponent {
     private javax.swing.JButton jButton1;
     private javax.swing.JButton jButton2;
     // End of variables declaration//GEN-END:variables
+
+    /**
+     * Resets all container panels and disables all GUI components.
+     */
+    private void refreshGUI() {
+
+        revalidate();
+        setGUIEnabled(false);
+    }
+
+    /**
+     * Sets the channel computation's window GUI enabled/disabled.
+     *
+     * @param enabled
+     */
+    public void setGUIEnabled(boolean enabled) {
+        setSelectionGUIEnabled(enabled);
+
+        if (correlationPanel1 != null) {
+            correlationPanel1.repaint();
+        }
+    }
+
+    private void setSelectionGUIEnabled(boolean enabled) {
+        if (jButton1 != null && jButton2 != null) {
+            jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+            jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+        }
+    }
+
+    /**
+     * Returns currently selected structure for channel computation.
+     *
+     * @return
+     */
+    private Structure getSelectedStructure() {
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() != 1) {
+                return null;
+            }
+            return structureController.getFirstActiveStructure();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
+        }
+    }
+
+    @Override
+    public void onCorrelationThresholdChanged() {
+
+    }
+
+    @Override
+    public void onCorrelationsComputed() {
+        refreshGUI();
+    }
 }

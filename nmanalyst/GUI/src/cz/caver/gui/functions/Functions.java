@@ -1096,7 +1096,7 @@ public final class Functions {
                         File file = new File(outputDir.getAbsolutePath(),
                                 structure.toString() + String.format("_%04d.pdb", (s + 1)));
                         // export is performed
-                        new PDBStructureExporter().exportStructure(structure, s, file, true);
+                        new PDBStructureExporter().exportStructure(structure, s, file, false);
                     }
                 } catch (StructureExportException ex) {
                     log.error(ex);

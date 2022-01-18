@@ -10,6 +10,7 @@ import com.caversoft.structure.primary.Residue;
 import com.caversoft.structure.tertiary.AtomPositions;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.model.Tunnel;
+import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.controller.algorithm.alignment.CombinatorialExtensions;
 import cz.caver.controller.algorithm.alignment.StructureAlignment;
@@ -506,16 +507,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (nmaController.getActiveTunnel() != null && nmaController.isTrajToAllTunnels()) {
             if (!tunnelsHaveBeenComputed) {
                 int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
-                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                    while (snapIt.hasNext()) {
-                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                        if (tun.getTunnelSnapshotCount() == 1) {
-                            ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                        } else if (ts.getSnapshotId() != currentMidTrajId
-                                && (!tun.equals(nmaController.getActiveTunnel())
-                                || nmaController.isTrajToAllTunnels())) {
-                            snapIt.remove();
+                Iterator tunnelResultsIterator = tunnelController.getTunnelResults().iterator();
+                if (tunnelResultsIterator.hasNext()) {
+                    TunnelResult myTunnelResult = (TunnelResult) tunnelResultsIterator.next();
+                    for (Tunnel tun : myTunnelResult.getTunnels()) {
+                        Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                        while (snapIt.hasNext()) {
+                            TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                            if (tun.getTunnelSnapshotCount() == 1) {
+                                ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
+                            } else if (ts.getSnapshotId() != currentMidTrajId
+                                    && (!tun.equals(nmaController.getActiveTunnel())
+                                    || nmaController.isTrajToAllTunnels())) {
+                                snapIt.remove();
+                            }
                         }
                     }
                 }
