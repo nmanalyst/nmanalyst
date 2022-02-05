@@ -152,8 +152,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode) {
+        List<String> activeChains = nmaController.getActiveChainCompSelList();
         List<Residue> residues = nmaController.getSelectedStructure().getResidues().stream().filter(r -> r.isAminoAcid()
                 && !r.isSolvent()
+                && r.getAlphaCarbon() != null
+                && activeChains.contains(r.getChain().getIdentifier())
                 && (r.getAlphaCarbon().getAlternateLocation() == '\0' || r.getAlphaCarbon().getAlternateLocation() == r.getPreferredAlternateLocation())
         ).collect(Collectors.toList());
         int line_cpt = 0;

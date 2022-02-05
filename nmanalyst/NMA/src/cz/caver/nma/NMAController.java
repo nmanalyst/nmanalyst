@@ -342,6 +342,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private int modeSliderValueLower = 0;
     private ModeExploration modeExplorationTest = null;
     private List<String> activeChainList = new ArrayList<>();
+    private List<String> activeChainCompSelList = new ArrayList<>();
     private Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
     private boolean isWholeSet = false;
     private boolean isMassWeighted = false;
@@ -609,7 +610,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                     tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
                     structureController.updateStructure(structureController.getFirstActiveStructure());
-                    if (activeTunnel != null && isTrajToAllTunnels()) {
+                    if (activeTunnel != null || (isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
                         // detecting if the tunnels have been computed normally on a NMA trajectory
                         List<TunnelSnapshot> tsList = new ArrayList<>();
                         List<TunnelSnapshot> tsListBase = new ArrayList<>();
@@ -697,15 +698,23 @@ public class NMAController extends AbstractVisController implements StructureLis
                     //}
                 }
                 currentTunnel.addTunnelSnapshot(newTunSnapTest);
-                currentTunnel.getTunnelResult().getLoadedFrames().add(i);
+                resolveTunnelLoadedFrames(currentTunnel);
             }
         }
 
         return newTunSnapTest;
     }
 
-    public void addTunnelSnapshsotFromTrajectory(List<TunnelSnapshot> tunnelSnapshotList, ModeTrajectory modeTraj, Tunnel currentTunnel) {
-        tunnelSnapshotList = new ArrayList<>();
+    public void resolveTunnelLoadedFrames(Tunnel tunnel) {
+        Set<Integer> frameSet = new HashSet<>();
+        for (TunnelSnapshot ts : tunnel.getTunnelSnapshots()) {
+            frameSet.add(ts.getSnapshotId());
+        }
+        tunnel.getTunnelResult().setLoadedFrames(frameSet);
+    }
+
+    public void addTunnelSnapshsotFromTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel) {
+        List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
         int snapCountId = modeTraj.getTrajRangeNegPos();
         if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getTrajRange()) {
             for (int i = 0; i < currentTunnel.getTunnelSnapshotCount(); i += 1) {
@@ -734,7 +743,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 //}
             }
             currentTunnel.addTunnelSnapshot(newTunSnapTest);
-            currentTunnel.getTunnelResult().getLoadedFrames().add(tunnelSnapshotList.size() + counter);
+            //currentTunnel.getTunnelResult().getLoadedFrames().add(tunnelSnapshotList.size() + counter);
+            resolveTunnelLoadedFrames(currentTunnel);
             counter += 1;
         }
         setActiveInitialTunnelSnapshotId(currentTunnel);
@@ -742,13 +752,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj) {
         //structureController.getFirstAmodeTraj.getTrajRange()ctiveStructure().getAtomPositions().getSnapshotCount();
-        List<TunnelSnapshot> tunnelSnapshotList = null;
-        if (isTrajToAllTunnels()) {
+        if ((isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             for (Tunnel currentTunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
-                addTunnelSnapshsotFromTrajectory(tunnelSnapshotList, modeTraj, currentTunnel);
+                addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel);
             }
         } else if (getActiveTunnel() != null) {
-            addTunnelSnapshsotFromTrajectory(tunnelSnapshotList, modeTraj, getActiveTunnel());
+            addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnel());
         }
 
         setActiveInitialStructureSnapshotId(modeTraj.getStructure());
@@ -2985,9 +2994,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 newTunSnap.addSphere(vec4);
                                 sphereRadiusSum += vec4.getZ();
                                 sphereCpt += 1;
-//                                if (sphereCpt == 48) {
-//                                    break;
-//                                }
                             }
                             newTunResult.addTunnel(newTun);
 //                            tunnelController.addTunnelResult(struct, newTunResult, null);
@@ -3337,8 +3343,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList, boolean isOnlyCA) throws IOException, IncompleteDataException {
         Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
+        List<String> activeChains = getActiveChainList();
         List<Vector3f> CAs_refSortedList = allAtomSnapshot_ref.entrySet().stream()
-                .filter(f -> f.getKey().isAlphaCarbon())
+                .filter(f -> f.getKey().isAlphaCarbon()
+                && f.getKey().getResidue().isAminoAcid()
+                && activeChains.contains(f.getKey().getChain().getIdentifier()))
                 .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
                 .map(Map.Entry::getValue)
                 .collect(Collectors.toList());
@@ -3346,6 +3355,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (!isOnlyCA) {
             List<Integer> indicesCa = new ArrayList<>();
             List<Atom> listAllAtomsRef = allAtomSnapshot_ref.entrySet().stream()
+                    .filter(f -> f.getKey().getResidue().isAminoAcid()
+                    && f.getKey().getResidue().isAminoAcid()
+                    && activeChains.contains(f.getKey().getChain().getIdentifier()))
                     .map(Map.Entry::getKey)
                     .collect(Collectors.toList());
             int atomCpt = 0;
@@ -3630,14 +3642,17 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void compNormalModes() throws IOException, IncompleteDataException {
         List<Atom> caAtomListFilter = filterManager.filterAtoms(getSelectedStructure());
         // filter Calpha
+        List<String> activeChains = getActiveChainCompSelList();
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
+                && activeChains.contains(atom.getChain().getIdentifier())
                 && !atom.getResidue().isSolvent()
                 && atom.getResidue().isAminoAcid()
                 && (atom.getAlternateLocation() == '\0' || atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation())).collect(Collectors.toList());
         int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(getSelectedStructure());
-        List<Vector3f> caAtomVecList = caAtomListFilter.stream().map(a -> {
-            return new Vector3f(a.getPosition(activeInitialIndex));
-        })
+        List<Vector3f> caAtomVecList = caAtomListFilter.stream()
+                .map(a -> {
+                    return new Vector3f(a.getPosition(activeInitialIndex));
+                })
                 .collect(Collectors.toList());
         caAtomVecList.stream().forEach(v -> v.scale(1.0f / 10.0f));
         double[][] diss = cdist(caAtomVecList);
@@ -7447,7 +7462,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveInitialStructureSnapshotId(Structure struct) {
         ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
-        if (getActiveTunnel() != null || isTrajToAllTunnels()) {
+        if (getActiveTunnel() != null || (isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
                 activeInitialStructureSnapshotIdMapByStruct.put(struct, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
             } else {
@@ -8489,6 +8504,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveChainList(List<String> activeChainList) {
         this.activeChainList = activeChainList;
+    }
+
+    public List<String> getActiveChainCompSelList() {
+        return activeChainCompSelList;
+    }
+
+    public void setActiveChainCompSelList(List<String> activeChainCompSelList) {
+        this.activeChainCompSelList = activeChainCompSelList;
     }
 
     public List<NMA> getActiveNmaListSelMapByStruct(Structure struct) {
