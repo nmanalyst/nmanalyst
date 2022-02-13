@@ -30,8 +30,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.ui.RectangleEdge;
@@ -40,12 +42,12 @@ import org.openide.util.Lookup;
 
 public class CorrelationPlot extends MatrixPlot implements DatasetEventListener {
 
-    public Image buffer = null;
     SelectionController sc = SelectionController.getDefault();
     NMAController controller = NMAController.getDefault();
     SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
     private final NumberAxis axis = new NumberAxis();
     Rectangle2D dataArea;
+    public Map<Structure, Image> precomputedBuffersByStruct = new HashMap();
 
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
@@ -110,11 +112,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         int size = 2048;
         Rectangle2D offscreenArea = new Rectangle2D.Float(0, 0, size, size);
 
-        if (buffer == null) {
+        if (!precomputedBuffersByStruct.containsKey(controller.getSelectedStructure())) {
             GraphicsConfiguration gc = g2d.getDeviceConfiguration();
-            this.buffer = gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT);
+            precomputedBuffersByStruct.put(controller.getSelectedStructure(), gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT));
 
-            Graphics2D offscreen = (Graphics2D) this.buffer.getGraphics();
+            Image buffer = precomputedBuffersByStruct.get(controller.getSelectedStructure());
+
+            Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
 
             List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
             List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
@@ -170,9 +174,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         double scaleY = dataArea.getHeight() / size;
         AffineTransform transform = AffineTransform.getTranslateInstance(dataArea.getX(), dataArea.getY());
         transform.scale(scaleX, scaleY);
-        g2d.drawImage(buffer, transform, null);
-
         Structure structure = controller.getSelectedStructure();
+        g2d.drawImage(precomputedBuffersByStruct.get(structure), transform, null);
 
         ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
 
@@ -315,6 +318,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                     i++;
                 }
             } catch (Exception e) {
+                // The selection contains only non amino acid residues
+                i = 0;
                 Exceptions.printStackTrace(e);
             }
 
@@ -370,7 +375,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
 
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        buffer = null; // this should be in the panel
+        precomputedBuffersByStruct.replace(controller.getSelectedStructure(), null); // this should be in the panel
     }
 
     @Override

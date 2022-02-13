@@ -3,6 +3,7 @@ package cz.caver.nma.gui.correlation;
 import com.caversoft.color.Color;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
@@ -12,22 +13,26 @@ import cz.caver.controller.selection.SelectionListener;
 import cz.caver.controller.selection.StructureSelection;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
-import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.matrix.MatrixPanel;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
 import org.jfree.ui.RectangleEdge;
 
-public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAController> implements SelectionListener, SelectionActivityListener, SelectionChangeListener {
+public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAController> implements SelectionListener,
+        SelectionActivityListener, SelectionChangeListener, IStructureActivityListener {
 
     SelectionController selectionController = SelectionController.getDefault();
+    StructureController structureController = StructureController.getDefault();
+    NMAController nmaController = NMAController.getDefault();
     GlobalSelection globalSelection;
 
     public CorrelationPanel() {
@@ -38,11 +43,14 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             selectionController.addSelectionActivityListener(this);
             selectionController.addSelectionChangeListener(this);
         }
+        if (structureController != null) {
+            structureController.addStructureActivityListener(this);
+        }
     }
 
     public void createSelection() {
         if (globalSelection == null) {
-            Structure structure = NMAController.getDefault().getSelectedStructure();
+            Structure structure = nmaController.getSelectedStructure();
             globalSelection = new GlobalSelection(selectionController.generateSelectionId(), "Correlations#" + selectionController.generateSelectionId());
             StructureSelection selection = new StructureSelection(structure, globalSelection);
             globalSelection.addStructureSelection(structure, selection);
@@ -55,8 +63,9 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
      */
     @Override
     protected PropertyFilterPanel generateFilterPanel() {
-        if (controller.getDataset(NMADataType.CORRELATION) != null) {
-            return new PropertyFilterPanel(controller.getDataset(NMADataType.CORRELATION), NMAPropertyID.CORRELATION);
+        CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getSelectedStructure());
+        if (corrDataset != null) {
+            return new PropertyFilterPanel(corrDataset);
         }
         return null;
     }
@@ -132,8 +141,8 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             }
         }
     }
-    
-      /**
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -145,7 +154,8 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     /**
      * {@inheritDoc}
      * <p>
-     * Returns the line if the selection started in tunnel profile area rectangle otherwise.
+     * Returns the line if the selection started in tunnel profile area
+     * rectangle otherwise.
      */
     @Override
     public AbstractSelectionShape generateSelectionShape(Point2D selectionStartPoint, Point2D selectionEndPoint) {
@@ -203,6 +213,22 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
 
     @Override
     public void selectionNameChanged(GlobalSelection selection) {
+    }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+        CorrelationDataset corrDS = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getSelectedStructure());
+        if (corrDS != null) {
+            nmaController.setDataset(NMADataType.CORRELATION, corrDS);
+        }
+        this.fireChartChangeEvent();
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+        if (structureController.getActiveStructureCount() == 0) {
+            nmaController.setDataset(NMADataType.CORRELATION, null);
+        }
     }
 
 }

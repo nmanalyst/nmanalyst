@@ -77,6 +77,7 @@ import cz.caver.nma.properties.SphereIdProperty;
 import cz.caver.nma.properties.SphereOverlapProperty;
 import cz.caver.nma.properties.SphereRadiusChangeProperty;
 import cz.caver.nma.properties.SphereRadiusProperty;
+import cz.caver.nma.renderer.NMAActiveChainListener;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.nma.renderer.NMARenderingType;
@@ -210,6 +211,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     Map<Structure, File> files = new HashMap<>();
 
     public Map<Structure, NMADataset> precomputedDatasets = new HashMap();
+    public Map<Structure, CorrelationDataset> precomputedCorrelationDatasetByStruct = new HashMap();
     public Map<TunnelChartResult, NMADataset> tunnelPrecomputedDatasets = new HashMap();
     public Map<TunnelChartResult, NMACombinationDataset> combinationPrecomputedDatasets = new HashMap<>();
     public Map<List<SimpleEntry<NMA, Float>>, Double> suggestModeMap = new HashMap<>();
@@ -2067,6 +2069,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return tunnelChartResultTest;
     }
 
+    public CorrelationDataset getPrecomputedCorrelationDatasetByStruct(Structure structure) {
+        return precomputedCorrelationDatasetByStruct.get(structure);
+    }
+
     private void callLiningResiduesError(Structure struct) {
         Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
                 "Single NMA Chart Computation",
@@ -2793,7 +2799,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     tunnelSphereListBySnapId.put(0, initialTunnelSphereList);
                 }
                 float amplitude = (float) modeTraj.getAmplitude();
-                if (!precomputedDatasets.containsKey(modeTraj.getStructure()) || true) {
+                if (!precomputedDatasets.containsKey(modeTraj.getStructure())) {
                     List<NMADataItem> dataItems = new ArrayList<>();
 
                     DoubleStream coeffListN = DoubleStream.iterate(-amplitude, i -> i + (amplitude / (modeTraj.getTrajRange() / 4.))).limit(modeTraj.getTrajRange() / 4);
@@ -2946,7 +2952,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                     Entry<Float, Float> testError = calculateCorrectedTunnelError(tunnelSphereListBySnapId.get(firstSnapshot),
                             tunnelSphereListBySnapId.get(secondSnapshot));
                     System.err.println(testError.getKey().toString() + "---" + testError.getValue().toString());
-//                    precomputedDatasets.put(modeExpl.getStructure(), dataset);
                 } else if (tunnel != null && precomputedDatasets.get(modeTraj.getStructure()).getDataItem(0).getBottleR().get(tunnel) == null) {
                     NMADataset dataSet = precomputedDatasets.get(modeTraj.getStructure());
                     final AtomicInteger i = new AtomicInteger(1);
@@ -3125,7 +3130,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             });
         }
 
-        return new CorrelationDataset(items);
+        CorrelationDataset corrDataset = new CorrelationDataset(items);
+        precomputedCorrelationDatasetByStruct.put(getSelectedStructure(), corrDataset);
+        return corrDataset;
     }
 
     /**
@@ -8202,6 +8209,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.nmaCombinationMapByStruct.put(struct, nmaCombinationMap);
     }
 
+    private void fireNMAActiveChainChanged() {
+        getSpecificListeners(NMAActiveChainListener.class
+        ).stream().forEach((listener) -> {
+            listener.onNMAActiveChainChanged();
+        });
+    }
+
     /**
      * Lets all the registered listeners know, that tunnels have been computed
      * or recomputed.
@@ -8504,6 +8518,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveChainList(List<String> activeChainList) {
         this.activeChainList = activeChainList;
+        this.fireNMAActiveChainChanged();
     }
 
     public List<String> getActiveChainCompSelList() {

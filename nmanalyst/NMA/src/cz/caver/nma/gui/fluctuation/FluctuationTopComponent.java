@@ -1,8 +1,16 @@
 package cz.caver.nma.gui.fluctuation;
 
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
+import cz.caver.nma.NMAController;
+import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.List;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
+import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
 
@@ -23,20 +31,27 @@ import org.openide.windows.TopComponent;
     "HINT_FluctuationTopComponent=Fluctuation Chart",
     "PACKAGE_FluctuationTopComponent=cz.caver.nma.gui.fluctuation"
 })
-public class FluctuationTopComponent extends TopComponent {
+public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener {
 
 //==============================================================================
 // Variables
 //==============================================================================
     /**
-     * The unique name under which this top component is registered in the window manager.
+     * The unique name under which this top component is registered in the
+     * window manager.
      */
     public final static String UNIQUE_NAME = "FluctuationTopComponent";
+
+    /**
+     * Flag indicating workspace is loading.
+     */
+    private boolean loading = false;
+    private final StructureController structureController;
+    private final NMAController nmaController;
 
     //==============================================================================
 // Constructors
 //==============================================================================
-
     /**
      * Constructs a new {@link FluctuationTopComponent} with default values.
      */
@@ -47,8 +62,60 @@ public class FluctuationTopComponent extends TopComponent {
         setName(Bundle.CTL_FluctuationTopComponent());
         setToolTipText(Bundle.HINT_FluctuationTopComponent());
         putClientProperty(TopComponent.PROP_KEEP_PREFERRED_SIZE_WHEN_SLIDED_IN, Boolean.TRUE);
+
+        structureController = Lookup.getDefault().lookup(StructureController.class);
+        nmaController = Lookup.getDefault().lookup(NMAController.class);
+
+        init();
+        refreshGUI();
+        refresh();
     }
 
+    private void init() {
+        structureController.addStructureListener(this);
+        structureController.addStructureActivityListener(this);
+    }
+
+    public void refresh() {
+        if (loading) {
+            return;
+        }
+        refreshGUI();
+
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            //setGUIEnabled(false, true);
+            return;
+        }
+        // single structure is selected
+        nmaController.setPreviousStructure(structure);
+        // currently active structure is set
+        setWindowTitle(structure.getName());
+    }
+
+    private void setWindowTitle(final String title) {
+        if (title == null) {
+            setName(Bundle.CTL_FluctuationTopComponent());
+        } else {
+            setName(Bundle.CTL_FluctuationTopComponent() + " (" + title + ")");
+        }
+    }
+
+    /**
+     * Returns currently selected structure for channel computation.
+     *
+     * @return
+     */
+    private Structure getSelectedStructure() {
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() != 1) {
+                return null;
+            }
+            return structureController.getFirstActiveStructure();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
+        }
+    }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -89,9 +156,61 @@ public class FluctuationTopComponent extends TopComponent {
         fluctuationPanel1.createSelection();
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
-  
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
     private javax.swing.JButton newSelectionButton;
     // End of variables declaration//GEN-END:variables
+
+    /**
+     * Resets all container panels and disables all GUI components.
+     */
+    private void refreshGUI() {
+        // window title with current structure is cleared
+        setWindowTitle(null);
+
+        revalidate();
+        //setGUIEnabled(false);
+    }
+
+    @Override
+    public void structureAdded(StructureEvent e) {
+        refresh();
+    }
+
+    @Override
+    public void structureRemoved(StructureEvent e) {
+        refresh();
+    }
+
+    @Override
+    public void structureChanged(StructureEvent e) {
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            setWindowTitle(null);
+        } else {
+            setWindowTitle(structure.getName());
+        }
+        refresh();
+    }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+        // isOpened() boolean if TopComponent is opened
+        if (!isOpened()) {
+            return;
+        }
+
+        // JB: moved from controller
+        //setGUIEnabled(true, false);
+        refresh();
+        //refreshComboBoxes(true);
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+        // JB: moved from controller
+        //setGUIEnabled(false, true);
+        refresh();
+    }
 }

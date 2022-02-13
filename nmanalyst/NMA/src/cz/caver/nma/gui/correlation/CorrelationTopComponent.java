@@ -3,6 +3,8 @@ package cz.caver.nma.gui.correlation;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
@@ -11,6 +13,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -40,7 +43,8 @@ import org.openide.windows.TopComponent;
     "HINT_CorrelationTopComponent=Correlation Chart",
     "PACKAGE_CorrelationTopComponent=cz.caver.nma.gui.correlation"
 })
-public class CorrelationTopComponent extends TopComponent implements NMACorrelationListener {
+public class CorrelationTopComponent extends TopComponent implements NMACorrelationListener,
+        StructureListener, IStructureActivityListener {
 
 //==============================================================================
 // Variables
@@ -50,6 +54,11 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
      * window manager.
      */
     public final static String UNIQUE_NAME = "CorrelationTopComponent";
+
+    /**
+     * Flag indicating workspace is loading.
+     */
+    private boolean loading = false;
 
     private final StructureController structureController;
     private final NMAController nmaController;
@@ -73,11 +82,13 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         init();
         refreshGUI();
+        refresh();
     }
 
     private void init() {
-
         nmaController.registerListener(this);
+        structureController.addStructureListener(this);
+        structureController.addStructureActivityListener(this);
     }
 
 
@@ -232,6 +243,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
      * Resets all container panels and disables all GUI components.
      */
     private void refreshGUI() {
+        // window title with current structure is cleared
+        setWindowTitle(null);
 
         revalidate();
         setGUIEnabled(false);
@@ -275,6 +288,31 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         }
     }
 
+    public void refresh() {
+        if (loading) {
+            return;
+        }
+        refreshGUI();
+
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            //setGUIEnabled(false, true);
+            return;
+        }
+        // single structure is selected
+        nmaController.setPreviousStructure(structure);
+        // currently active structure is set
+        setWindowTitle(structure.getName());
+    }
+
+    private void setWindowTitle(final String title) {
+        if (title == null) {
+            setName(Bundle.CTL_CorrelationTopComponent());
+        } else {
+            setName(Bundle.CTL_CorrelationTopComponent() + " (" + title + ")");
+        }
+    }
+
     @Override
     public void onCorrelationThresholdChanged() {
 
@@ -283,5 +321,47 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     @Override
     public void onCorrelationsComputed() {
         refreshGUI();
+    }
+
+    @Override
+    public void structureAdded(StructureEvent e) {
+        refresh();
+    }
+
+    @Override
+    public void structureRemoved(StructureEvent e) {
+        refresh();
+    }
+
+    @Override
+    public void structureChanged(StructureEvent e) {
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            setWindowTitle(null);
+        } else {
+            setWindowTitle(structure.getName());
+        }
+        refresh();
+    }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+        // isOpened() boolean if TopComponent is opened
+        if (!isOpened()) {
+            return;
+        }
+
+        // JB: moved from controller
+        //setGUIEnabled(true, false);
+        refresh();
+        //refreshComboBoxes(true);
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+
+        // JB: moved from controller
+        //setGUIEnabled(false, true);
+        refresh();
     }
 }
