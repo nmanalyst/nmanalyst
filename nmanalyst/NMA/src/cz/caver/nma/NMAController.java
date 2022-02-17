@@ -356,6 +356,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
 
+    boolean trajToAllTunnels = false;
+    boolean trajMinimized = false;
+
     /**
      * Last active structure.
      */
@@ -817,7 +820,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Perform Traj computation
         structureController.lockStructureWrite(structureController.getFirstActiveStructure());
         try {
-            modeTraj.compCombineTrajectory();
+            modeTraj.compTrajectoryUnified(getActiveCombinationByStruct(getSelectedStructure()).getNmalist());
         } catch (IndexOutOfBoundsException ex) {
             Exceptions.printStackTrace(ex);
         } catch (Exception e) {
@@ -848,13 +851,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         // Perform Traj computation
         structureController.lockStructureWrite(structureController.getFirstActiveStructure());
-        try {
-            modeTraj.compTrajectory(nma);
-        } catch (IncompleteDataException ex) {
-            Exceptions.printStackTrace(ex);
-        } finally {
-            structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
-        }
+        modeTraj.compTrajectoryUnified(new HashSet<NMA>(Arrays.asList(nma)));
+        structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
 
         // Would be on a second for loop for all the snapshots of the trajectory
         tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
@@ -922,7 +920,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return combinations2(baseMaps, pairs);
     }
 
-    public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException {
+    public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
         //Map<Atom, Vector3f> caSnapMap = modeExpl.computeSnapshot(calphaAtoms, nma1, floatList);
         //Map<Atom, Vector3f> allAtomSnapMap = modeExpl.rebuildSCReloaded(caSnapMap, calphaAtoms);
         NMAResult nmaRes = (NMAResult) getFirstActiveNMAResultByStruct(getSelectedStructure());
@@ -958,7 +956,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return linkedMap;
     }
 
-    public LinkedHashMap<NMA, Double> computeSuggestOverlapTunnel(List<NMA> allModes, List<Atom> calphaTunnelAtomList, List<Float> floatList, ModeTrajectory modeTraj, Tunnel tunnel) throws IOException {
+    public LinkedHashMap<NMA, Double> computeSuggestOverlapTunnel(List<NMA> allModes, List<Atom> calphaTunnelAtomList, List<Float> floatList, ModeTrajectory modeTraj, Tunnel tunnel) throws IOException, IncompleteDataException {
         final AtomicInteger sphereCpt = new AtomicInteger(0);
         List<Map<NMA, Double>> nmaAllTunnelOverlapMapList = new ArrayList();
         HashMap<NMA, Double> tunnelOverlapMap = new HashMap<>();
@@ -1027,7 +1025,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public void computeSuggestOverlap2(List<NMA> nma1, List<Atom> calphaTunnelAtomList, List<Float> floatList, ModeTrajectory modeTraj,
-            Tunnel tunnel) throws IOException {
+            Tunnel tunnel) throws IOException, IncompleteDataException {
 //        List<Vector3f> caSnap = modeExpl.computeSnapshot(calphaTunnelAtomList, nma1, floatList);
 //        Map<Atom, Vector3f> caDispMap = IntStream.range(0, calphaTunnelAtomList.size())
 //            .boxed()
@@ -1066,7 +1064,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public void computeSuggestOverlap(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj,
-            HashMap<Atom, Vector3f> posInitTunnel, Tunnel tunnel) throws IOException {
+            HashMap<Atom, Vector3f> posInitTunnel, Tunnel tunnel) throws IOException, IncompleteDataException {
         HashMap<Atom, Vector3f> testSnapMap = new HashMap<>();
         Map<Atom, Vector3f> caSnapMap = modeTraj.computeSnapshot(calphaAtoms, nma1, floatList);
         Map<Atom, Vector3f> allAtomSnapMap = modeTraj.testRebuildSC(caSnapMap, calphaAtoms);
@@ -1113,7 +1111,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Deprecated
     public void iterate_combinations_2(List<NMA> nma1, NMA[] elems, List<Atom> calphaAtoms, Float[] coeffList, ModeTrajectory modeTraj,
-            Tunnel tunnel) throws IOException {
+            Tunnel tunnel) throws IOException, IncompleteDataException {
         int n = elems.length;
         for (int num = 0; num < (1 << n); num++) {
             List<NMA> combination = new ArrayList<>();
@@ -1164,7 +1162,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void iterate_combinations(List<NMA> nma1, NMA[] elems, List<Atom> calphaAtoms, Float[] coeffList, ModeTrajectory modeTraj,
-            Tunnel tunnel) throws IOException {
+            Tunnel tunnel) throws IOException, IncompleteDataException {
         int n = elems.length;
 //        for (int num = 0; num < (1 << n); num++) {
         BigInteger b1 = new BigInteger("2");
@@ -2341,6 +2339,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                             }
                         } catch (IOException ex) {
                             Exceptions.printStackTrace(ex);
+                        } catch (IncompleteDataException ex) {
+                            Exceptions.printStackTrace(ex);
                         }
                     });
                     // Timing 
@@ -3348,6 +3348,45 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
+    public Map<Atom, Vector3f> miniNormalModeAtomMap(Structure struct, Map<Atom, Vector3f> currSnapshotAtomMap) throws IOException, IncompleteDataException {
+        Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
+        List<String> activeChains = getActiveChainList();
+        List<Vector3f> CAs_refSortedList = allAtomSnapshot_ref.entrySet().stream()
+                .filter(f -> f.getKey().isAlphaCarbon()
+                && f.getKey().getResidue().isAminoAcid()
+                && activeChains.contains(f.getKey().getChain().getIdentifier()))
+                .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
+                .map(Map.Entry::getValue)
+                .collect(Collectors.toList());
+
+        if (ks != null) {
+            ArrayList<Vector3f> caAtomVectorList = new ArrayList<>(currSnapshotAtomMap.values());
+            double[] g = build_g(caAtomVectorList, CAs_refSortedList, ks);
+            double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
+
+            double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
+
+            return zipToMap(new ArrayList<Atom>(allAtomSnapshot_ref.keySet()), projectStructure(CAs_refSortedList, hNR));
+
+        }
+        return null;
+    }
+
+    public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
+        Iterator<K> keyIter = keys.iterator();
+        Iterator<V> valIter = values.iterator();
+
+        if (keys.size() != values.size()) {
+            return IntStream.range(0, keys.size())
+                    .boxed()
+                    .collect(Collectors.toMap(_i -> keyIter.next(), _i -> valIter.next(), (x, y) -> y, LinkedHashMap::new));
+        } else {
+            return IntStream.range(0, keys.size())
+                    .boxed()
+                    .collect(Collectors.toMap(_i -> keyIter.next(), _i -> valIter.next(), (x, y) -> y, LinkedHashMap::new));
+        }
+    }
+
     public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList, boolean isOnlyCA) throws IOException, IncompleteDataException {
         Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
         List<String> activeChains = getActiveChainList();
@@ -3363,7 +3402,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             List<Integer> indicesCa = new ArrayList<>();
             List<Atom> listAllAtomsRef = allAtomSnapshot_ref.entrySet().stream()
                     .filter(f -> f.getKey().getResidue().isAminoAcid()
-                    && f.getKey().getResidue().isAminoAcid()
                     && activeChains.contains(f.getKey().getChain().getIdentifier()))
                     .map(Map.Entry::getKey)
                     .collect(Collectors.toList());
@@ -9149,9 +9187,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     public boolean isIsVectorField() {
         return isVectorField;
     }
-
-    boolean trajToAllTunnels = true;
-    boolean trajMinimized = true;
 
     public void setTrajToAllTunnels(boolean selected) {
         trajToAllTunnels = selected;
