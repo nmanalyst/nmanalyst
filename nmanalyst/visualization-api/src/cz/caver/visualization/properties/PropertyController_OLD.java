@@ -22,6 +22,7 @@ import java.util.Set;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.properties.basic.ResidueSequenceChainProperty;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.PropertyID;
@@ -70,6 +71,7 @@ public class PropertyController_OLD extends AbstractController {
         registerProperty(PropertyID.CHARGE, new ChargeProperty());
         registerProperty(PropertyID.DONORS_ACCEPTORS, new DonorAcceptorProperty());
         registerProperty(PropertyID.RESIDUE_SEQUENCE_NUMBER, new ResidueSequenceProperty());
+        registerProperty(PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER, new ResidueSequenceChainProperty());
         registerProperty(PropertyID.ATOM_ELEMENT, new AtomElementProperty());
         registerProperty(PropertyID.ATOM_RESIDUE_ID, new AtomResidueIDProperty());
         //registerProperty(PropertyID.RESIDUE_SET, new ResidueSetProperty());

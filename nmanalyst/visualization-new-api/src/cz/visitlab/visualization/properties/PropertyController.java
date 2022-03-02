@@ -65,6 +65,7 @@ public class PropertyController extends AbstractController {
         registerProperty(SpecialPropertyID.CLASS, new CategoricalProperty());
         //registerProperty(PropertyID.DEFAULT, new ScalarProperty());
         registerProperty(PropertyID.RESIDUE_SEQUENCE_NUMBER, new ScalarProperty());
+        registerProperty(PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER, new ScalarProperty());
         registerProperty(PropertyID.RESIDUE_NAME, new CategoricalProperty());
         registerProperty(PropertyID.TIME, new ScalarProperty(new ContinuousColorScale(Color.RED, Color.GRAY), "TIME FRAMES"));
         registerProperty(PropertyID.HYDROPHOBICITY, new ScalarProperty(new ContinuousColorScale(Color.GREEN, Color.BLUE)));

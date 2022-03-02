@@ -23,6 +23,7 @@ import cz.visitlab.core.events.IDisposableListenerTarget;
 import java.io.File;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
 import lombok.NonNull;
@@ -30,10 +31,12 @@ import org.apache.commons.lang3.StringUtils;
 import org.openide.util.Lookup;
 
 /**
- * The representation of a single molecular structure encapsulating multiple chains.
+ * The representation of a single molecular structure encapsulating multiple
+ * chains.
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a> <>
- * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora
+ * Kozlíková</a>
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class Structure extends ColorableStructure implements Cloneable, IDisposableListenerTarget {
@@ -42,7 +45,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
 // Static Variables
 //==============================================================================
     /**
-     * The precompiled regular expression used to optimize {@link #getSourceFileByName(String)} method.
+     * The precompiled regular expression used to optimize
+     * {@link #getSourceFileByName(String)} method.
      */
     private static final Pattern ZEROS_PATTERN = Pattern.compile("^0+(?!$)");
 
@@ -61,15 +65,18 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      */
     private List<Atom> atoms = new ArrayList<>();
     /**
-     * The list of all atoms forming this structure, including atoms with alternate location.
+     * The list of all atoms forming this structure, including atoms with
+     * alternate location.
      */
     private List<Atom> allAtoms = new ArrayList<>();
     /**
-     * The positions of all atoms in the structure according to dynamics snapshots.
+     * The positions of all atoms in the structure according to dynamics
+     * snapshots.
      */
     private AtomPositions atomPositions = new FastAtomPositions();
     /**
-     * The list of residues forming this structure. The residues are stored in their sequence order.
+     * The list of residues forming this structure. The residues are stored in
+     * their sequence order.
      */
     private final List<Residue> residues = new ArrayList<>();
     /**
@@ -137,7 +144,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Adds a specified atom into this structure.
      * <p>
-     * Note that the atom position has to be added separately by {@link #addAtomPosition(Vector3f)}
+     * Note that the atom position has to be added separately by
+     * {@link #addAtomPosition(Vector3f)}
      *
      * @param atom the atom to add
      */
@@ -216,11 +224,12 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Ensures that the structure has at lest the specified number of snapshots.
      * <p>
-     * In case the current number of snapshots is smaller then the required number, the new snapshots are generated
-     * using the atoms positions from the last available snapshot.
+     * In case the current number of snapshots is smaller then the required
+     * number, the new snapshots are generated using the atoms positions from
+     * the last available snapshot.
      * <p>
-     * In case new snapshots are added the {@link StructureController} is notified about the fact that the structure was
-     * updated.
+     * In case new snapshots are added the {@link StructureController} is
+     * notified about the fact that the structure was updated.
      *
      * @param minSnapshotCount the required minimum number of snapshots
      */
@@ -238,13 +247,14 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Ensures that the structure does not have more then the specified number of snapshots.
+     * Ensures that the structure does not have more then the specified number
+     * of snapshots.
      * <p>
-     * In case the current number of snapshots is larger then the required number, the last snapshots are striped from
-     * the structure.
+     * In case the current number of snapshots is larger then the required
+     * number, the last snapshots are striped from the structure.
      * <p>
-     * In case new snapshots are added the {@link StructureController} is notified about the fact that the structure was
-     * updated.
+     * In case new snapshots are added the {@link StructureController} is
+     * notified about the fact that the structure was updated.
      *
      * @param maxSnapshotCount the required maximum number of snapshots
      */
@@ -264,8 +274,9 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Ensures that the structure has exactly the specified number of snapshots.
      * <p>
-     * This method calls either {@link #ensureMinSnapshotCount} or {@link ensureMaxSnapshotCount} methods depending on
-     * whether the current number of snapshots is smaller or bigger then the required number.
+     * This method calls either {@link #ensureMinSnapshotCount} or
+     * {@link ensureMaxSnapshotCount} methods depending on whether the current
+     * number of snapshots is smaller or bigger then the required number.
      *
      * @param requiredSnapshotCount the required number of snapshots
      */
@@ -283,9 +294,10 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Returns a position of an atom in the current frame.
      * <p>
-     * For performance reasons, the method should be used only when position of <b>one</b> atom is needed. To process
-     * more positions use {@link #getCurrentAtomPositions}. The method takes into account the {@link #lastFrame} which
-     * can be set using dynamics window.
+     * For performance reasons, the method should be used only when position of
+     * <b>one</b> atom is needed. To process more positions use
+     * {@link #getCurrentAtomPositions}. The method takes into account the
+     * {@link #lastFrame} which can be set using dynamics window.
      *
      * @param atom the atom for which the current position is requested
      *
@@ -323,7 +335,7 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Returns a position of an atom in a specified snapshot.
      *
-     * @param atom     the atom for which the position is requested
+     * @param atom the atom for which the position is requested
      * @param snapshot the snapshot in which the position is requested
      *
      * @return the position of the atom in the specified snapshot
@@ -335,7 +347,7 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Sets a new position of an atom in a specified snapshot.
      *
-     * @param atom     the atom for which the position will be set
+     * @param atom the atom for which the position will be set
      * @param snapshot the snapshot in which the position will be set
      * @param position the position to set
      */
@@ -344,7 +356,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Adds a specified position to the first snapshot. The position is added at the end of the atom positions list.
+     * Adds a specified position to the first snapshot. The position is added at
+     * the end of the atom positions list.
      *
      * @param position the position to add
      */
@@ -353,12 +366,13 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Adds a specified position either to the first snapshot or to all snapshots. The position is added at the end of
-     * the atom positions list.
+     * Adds a specified position either to the first snapshot or to all
+     * snapshots. The position is added at the end of the atom positions list.
      *
-     * @param position     the position to add
-     * @param wholeDynamic if {@code true} the position is added to all snapshots; if {@code false} the position is
-     *                     added only to the first snapshot
+     * @param position the position to add
+     * @param wholeDynamic if {@code true} the position is added to all
+     * snapshots; if {@code false} the position is added only to the first
+     * snapshot
      */
     public void addAtomPosition(@NonNull Vector3f position, boolean wholeDynamic) {
         if (wholeDynamic) {
@@ -417,7 +431,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      */
     private List<File> sources = new ArrayList<>();
     /**
-     * Structure source file - file containing topology (AMBER, GROMACS, CHARMM).
+     * Structure source file - file containing topology (AMBER, GROMACS,
+     * CHARMM).
      */
     private File topologySource;
     /**
@@ -426,15 +441,17 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     private String name;
 
     /**
-     * Structure's amino acids, i.e., residues for which {@link Residue.isAminoAcis()} methods returns {@code true}
-     * stored in their sequence order. The array is filled on request by calling {@link #getAminoAcidResidues()} or
-     * {@link #getAminoAcidResidueCount()}
+     * Structure's amino acids, i.e., residues for which
+     * {@link Residue.isAminoAcis()} methods returns {@code true} stored in
+     * their sequence order. The array is filled on request by calling
+     * {@link #getAminoAcidResidues()} or {@link #getAminoAcidResidueCount()}
      */
     private final List<Residue> aminoacids = new ArrayList<>();
     /**
-     * Structure's water molecuels, i.e., residues for which {@link Residue.isSolvent()} methods returns {@code true}
-     * stored in their sequence order. The array is filled on request by calling {@link #getWaterResidues()} or
-     * {@link #getWaterResidueCount()}
+     * Structure's water molecuels, i.e., residues for which
+     * {@link Residue.isSolvent()} methods returns {@code true} stored in their
+     * sequence order. The array is filled on request by calling
+     * {@link #getWaterResidues()} or {@link #getWaterResidueCount()}
      */
     private final List<Residue> solventResidues = new ArrayList<>();
 
@@ -449,11 +466,13 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     private final Set<Bond> hydrogenBonds = new HashSet<>();
 
     /**
-     * Minimal and maximal value of temperature factor throughout the whole structure.
+     * Minimal and maximal value of temperature factor throughout the whole
+     * structure.
      */
     private float minTemperatureFactor, maxTemperatureFactor;
     /**
-     * Maximal and maximal value of partial charge throughout the whole structure.
+     * Maximal and maximal value of partial charge throughout the whole
+     * structure.
      */
     private float minPartialCharge, maxPartialCharge;
     /**
@@ -461,13 +480,15 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      */
     private final Map<Integer, List<Remark>> remarks = new HashMap<>();
     /**
-     * Flag statin, if structure was internally modified - some atoms have been added or removed, protonation has been
-     * changed etc.
+     * Flag statin, if structure was internally modified - some atoms have been
+     * added or removed, protonation has been changed etc.
      */
     private boolean internallyModified;
     /**
-     * Current frame of the structure, it's type is float because of interpolation. TODO it might be better to make
-     * structure stateless. This could be done by storing frame and animation data within DynamicsController
+     * Current frame of the structure, it's type is float because of
+     * interpolation. TODO it might be better to make structure stateless. This
+     * could be done by storing frame and animation data within
+     * DynamicsController
      */
     private float currentFrame;
     /**
@@ -479,11 +500,13 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      */
     private int animationStep = 1;
     /**
-     * Determines from which frame animation starts if animation step is greater than 1.
+     * Determines from which frame animation starts if animation step is greater
+     * than 1.
      */
     private int animationShift = 0;
     /**
-     * Flag indicating that atom position interpolation between frames is enabled.
+     * Flag indicating that atom position interpolation between frames is
+     * enabled.
      */
     private boolean interpolationEnabled;
     /**
@@ -501,8 +524,9 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
 //    protected boolean DSSPcomputed = false;
     private transient boolean secondaryStructureFailed;
     /**
-     * Gaps preceeding residue symbols in sequence panel. Key is the sequenceNumber of the residue, value represents the
-     * number of spaces before the residue in the sequence panel.
+     * Gaps preceeding residue symbols in sequence panel. Key is the
+     * sequenceNumber of the residue, value represents the number of spaces
+     * before the residue in the sequence panel.
      */
     private transient Map<String, Integer> sequenceGaps = new HashMap<>();
 
@@ -665,8 +689,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Removes given chain from the structure. The method does not remove atoms nor residues. Atoms or residues must be
-     * removed separately.
+     * Removes given chain from the structure. The method does not remove atoms
+     * nor residues. Atoms or residues must be removed separately.
      *
      * @param chain
      */
@@ -695,8 +719,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Refreshes indices of all chains in the structure to remove voids, in case some of the chains have been emptied
-     * and removed.
+     * Refreshes indices of all chains in the structure to remove voids, in case
+     * some of the chains have been emptied and removed.
      */
     public void refreshChainIndices() {
         chainIdCounter = 1;
@@ -876,9 +900,10 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Finds a residue by its identification string. The residue can be specified using with, e.g., A:20, or without a
-     * chain identifier. In case, the residue is specified by its sequence number only, all the residues matching the
-     * sequence number will be retrieved.
+     * Finds a residue by its identification string. The residue can be
+     * specified using with, e.g., A:20, or without a chain identifier. In case,
+     * the residue is specified by its sequence number only, all the residues
+     * matching the sequence number will be retrieved.
      *
      * @param idef identification string
      *
@@ -893,8 +918,39 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
         }
     }
 
+    public Residue findResidueUniqueChain(String idef) {
+        // Reverse the general numbering to get the residue from the correct chain using the sequence
+        // if residue number smaller that residue in the chain
+        // ex: 150 - 70 chain 1 - 80 chain 2 = less thant residues in chain 3 --> sequenceIdentifier
+        // chain.getResidue(got sequenceIdentifier)       
+        // Be carefull chain might not starrt at 0
+        int chainResStart = 0;
+        int idefInt = Integer.parseInt(idef);
+        int idefIntCum = 0;
+        String chId = "";
+        int previousChainResCount = 0;
+        for (Chain ch : this.getChains()) {
+            int resCount = ch.getResidues().stream().filter(r -> r.isAminoAcid()
+                    && !r.isSolvent()).collect(Collectors.toList()).size();
+            idefIntCum += resCount;
+            if (idefInt <= idefIntCum) {
+                chainResStart = ch.getResidues().get(0).getSequenceNumber(); 
+                chId = ch.getIdentifier();
+                break;
+            } else {
+                previousChainResCount = resCount;
+            }
+            chId = ch.getIdentifier();
+        }
+        
+        // find holes in the strucure sequence!?
+        // all residue
+        return findResidue(chId + ":" + String.valueOf(idefInt - previousChainResCount));
+    }
+
     /**
-     * Finds all residues by an identification string. For more details see {@link #findResidues(Collection, String)}.
+     * Finds all residues by an identification string. For more details see
+     * {@link #findResidues(Collection, String)}.
      *
      * @param match
      *
@@ -905,19 +961,21 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Finds all residues by an identification string or name. The residues can be specified using with, e.g., A:20, or
-     * without a chain identifier. In case the identifier consists only from sequence number, all the residues matching
-     * that sequence number will be retrieved. Moreover, an interval can be specified, such as 20-30, A:20-30 or
-     * A:20-A:30.
+     * Finds all residues by an identification string or name. The residues can
+     * be specified using with, e.g., A:20, or without a chain identifier. In
+     * case the identifier consists only from sequence number, all the residues
+     * matching that sequence number will be retrieved. Moreover, an interval
+     * can be specified, such as 20-30, A:20-30 or A:20-A:30.
      *
      * TODO extract to, e.g., StructureSearch class
      *
      * @param residues residues to consider
-     * @param match    identification string
+     * @param match identification string
      *
      * @return resulting residues
      *
-     * @throws IllegalArgumentException if interval is specified and start and end chains do not match
+     * @throws IllegalArgumentException if interval is specified and start and
+     * end chains do not match
      */
     public static Set<Residue> findResidues(Collection<Residue> residues, String match) {
         String chain = null;
@@ -1006,7 +1064,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Returns residues by special sequence identification string from 3DM database.
+     * Returns residues by special sequence identification string from 3DM
+     * database.
      *
      * @param sequenceIdef residue sequence identifications string (3DM)
      *
@@ -1040,8 +1099,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Gets all ligand residues from the structure. A ligand residue is any residue which is not amino acid, nucleobase
-     * nor solvent.
+     * Gets all ligand residues from the structure. A ligand residue is any
+     * residue which is not amino acid, nucleobase nor solvent.
      *
      * @return
      */
@@ -1134,19 +1193,23 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Finds all atoms by an identification string. The residues can be specified using <b>with</b>, e.g., A:20, or
-     * <b>without</b> a chain identifier. In case, the identifier consits only from serial number, all the atoms
-     * matching that serial number will be retrieved. Moreover, an interval can be specified, such as 20-30, A:20-30 or
-     * A:20-A:30.
+     * Finds all atoms by an identification string. The residues can be
+     * specified using <b>with</b>, e.g., A:20, or
+     * <b>without</b> a chain identifier. In case, the identifier consits only
+     * from serial number, all the atoms matching that serial number will be
+     * retrieved. Moreover, an interval can be specified, such as 20-30, A:20-30
+     * or A:20-A:30.
      *
-     * TODO comment search by atom element, etc. TODO extract to, e.g., StructureSearch class
+     * TODO comment search by atom element, etc. TODO extract to, e.g.,
+     * StructureSearch class
      *
      * @param atoms atoms to consider
      * @param match identification string
      *
      * @return matching atoms
      *
-     * @throws IllegalArgumentException if interval is specified, and start and end chains do not match
+     * @throws IllegalArgumentException if interval is specified, and start and
+     * end chains do not match
      */
     public static Set<Atom> findAtoms(Collection<Atom> atoms, String match) {
         String chain = null;
@@ -1201,8 +1264,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Removes given residue and all its records from the structure. Remember to refresh present element types after
-     * removing all desired residues.
+     * Removes given residue and all its records from the structure. Remember to
+     * refresh present element types after removing all desired residues.
      *
      * @param residue residue to be removed
      */
@@ -1211,8 +1274,9 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Removes given residues. The removal is done in a batch, i.e., residue indices are refreshed after all residues
-     * were removed. Remember to refresh present element types after removing all desired residues.
+     * Removes given residues. The removal is done in a batch, i.e., residue
+     * indices are refreshed after all residues were removed. Remember to
+     * refresh present element types after removing all desired residues.
      *
      * @param residues
      */
@@ -1225,8 +1289,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Removes a residue. Allows to decide, whether indices should be refreshed or whether the residue should be
-     * searched from the end.
+     * Removes a residue. Allows to decide, whether indices should be refreshed
+     * or whether the residue should be searched from the end.
      *
      * @param residue
      * @param refreshIndices
@@ -1261,7 +1325,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Refreshes indices of all residues in each chain the structure to remove voids.
+     * Refreshes indices of all residues in each chain the structure to remove
+     * voids.
      */
     public void refreshResidueSequenceNumbers() {
         chains.values().forEach((chain) -> {
@@ -1275,8 +1340,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Refreshes indices of all residues in the structure to remove voids, in case some of the residues have been
-     * emptied and removed.
+     * Refreshes indices of all residues in the structure to remove voids, in
+     * case some of the residues have been emptied and removed.
      */
     private void refreshResidueIndices() {
 //        long getElapsed = 0;
@@ -1309,7 +1374,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Returns an atom according to its index wthin structure's source data, .e.g, a PDB file.
+     * Returns an atom according to its index wthin structure's source data,
+     * .e.g, a PDB file.
      *
      * @param index index
      *
@@ -1337,7 +1403,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Gets atoms in the structure sorted by internal ID. Ignores atoms with alternate location.
+     * Gets atoms in the structure sorted by internal ID. Ignores atoms with
+     * alternate location.
      *
      * @return sorted atoms of the structure
      */
@@ -1383,9 +1450,11 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Gets all atoms in the structure sorted by their internal ID, including atoms with alternate location.
+     * Gets all atoms in the structure sorted by their internal ID, including
+     * atoms with alternate location.
      *
-     * @return all atoms in the structure sorted by their internal ID (including those with alternate location)
+     * @return all atoms in the structure sorted by their internal ID (including
+     * those with alternate location)
      */
     public List<Atom> getAllAtoms() {
         if (allAtoms.isEmpty()) {
@@ -1454,7 +1523,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Retruns count of atoms, which have an alternate location (all atoms with alternate locatin record divided by 2)
+     * Retruns count of atoms, which have an alternate location (all atoms with
+     * alternate locatin record divided by 2)
      *
      * @return total number of used atoms with alternate location (half)
      */
@@ -1463,8 +1533,9 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Completely removes atom from the structure and erases every records. Remember to refresh present element types
-     * after removing all desired residues.
+     * Completely removes atom from the structure and erases every records.
+     * Remember to refresh present element types after removing all desired
+     * residues.
      *
      * @param atom atom to be removed
      */
@@ -1523,8 +1594,10 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Refreshes ids of all atom within the structure. When performing mutagenesis or an action that is necessary for
-     * inserting a residue into the chain, the 'sortBySerialNumbers' attribute has to be set to true, otherwise false.
+     * Refreshes ids of all atom within the structure. When performing
+     * mutagenesis or an action that is necessary for inserting a residue into
+     * the chain, the 'sortBySerialNumbers' attribute has to be set to true,
+     * otherwise false.
      *
      * @param sortBySerialNumbers
      */
@@ -1562,7 +1635,7 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Returns hydrogen bond between two atoms.
      *
-     * @param firstAtom  first atom
+     * @param firstAtom first atom
      * @param secondAtom second atom
      *
      * @return hydrogen bond instance between atoms if exists, null otherwise
@@ -1625,7 +1698,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     /**
      * Removes hydrogen bonds belonging to given atom.
      *
-     * @param atom atom instance to which hydrogen bonds will be found and removed
+     * @param atom atom instance to which hydrogen bonds will be found and
+     * removed
      */
     public void removeAtomHydrogenBonds(Atom atom) {
         for (Bond bond : atom.getBonds()) {
@@ -1681,8 +1755,9 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Gets positions of all atoms in given snapshot. <b>Note</b>, the list is continuous and does not contain breaks
-     * caused by atom removal. Individual positions can be retrieved using internal atom IDs.
+     * Gets positions of all atoms in given snapshot. <b>Note</b>, the list is
+     * continuous and does not contain breaks caused by atom removal. Individual
+     * positions can be retrieved using internal atom IDs.
      *
      * @param snapshot snapshot number
      *
@@ -1693,9 +1768,10 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Gets positions of structure atoms. The method should be used, for performance reasons, whenever positions of more
-     * atoms are processed. The method takes into account the field <code>lastFrame</code> which can be set using
-     * dynamics window.
+     * Gets positions of structure atoms. The method should be used, for
+     * performance reasons, whenever positions of more atoms are processed. The
+     * method takes into account the field <code>lastFrame</code> which can be
+     * set using dynamics window.
      *
      * @return
      */
@@ -1788,8 +1864,9 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * In dynamics, the very last frame is added artificially. In order to protect against NPE in AtomPositions, this
-     * function should be used instead of <code>getCurrentKeyFrame()</code>.
+     * In dynamics, the very last frame is added artificially. In order to
+     * protect against NPE in AtomPositions, this function should be used
+     * instead of <code>getCurrentKeyFrame()</code>.
      *
      * @return
      */
@@ -1798,8 +1875,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * @return Largest integer snapshodId used to compute current interpolated position (animationStep is taken into
-     *         account)
+     * @return Largest integer snapshodId used to compute current interpolated
+     * position (animationStep is taken into account)
      */
     public int getNearestSnaphotId() {
         int nearestSnapshotId = (getCurrentKeyframe() * animationStep + animationShift) % (getSnapshotCount() + 1);
@@ -1830,8 +1907,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Returns minimum temperature (B-factor) factor for the structure if the information was available in the source
-     * data.
+     * Returns minimum temperature (B-factor) factor for the structure if the
+     * information was available in the source data.
      *
      * @return minimum temperature factor or 0.0 if not available
      */
@@ -1844,8 +1921,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Returns maximum temperature (B-factor) factor for the structure if the information was available in the source
-     * data.
+     * Returns maximum temperature (B-factor) factor for the structure if the
+     * information was available in the source data.
      *
      * @return maximum temperature factor or 0.0 if not available
      */
@@ -1858,7 +1935,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
     }
 
     /**
-     * Returns {@code true} if temperature factors were available in the source data or {@code false} otherwise.
+     * Returns {@code true} if temperature factors were available in the source
+     * data or {@code false} otherwise.
      *
      * @return {@code true} if available, {@code false} otherwise
      */

@@ -8,6 +8,7 @@ import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.visualization.dataitem.interfaces.IHydrophobicityDataItem;
 import cz.caver.visualization.dataitem.interfaces.IResidueDataItem;
+import cz.caver.visualization.dataitem.interfaces.IResidueSequenceChainDataItem;
 import cz.caver.visualization.dataitem.interfaces.IResidueSequenceDataItem;
 import cz.caver.visualization.dataitem.interfaces.IStringDataItem;
 import cz.visitlab.core.assertion.Assert;
@@ -26,7 +27,8 @@ import org.openide.util.Lookup;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class ResidueDataItem extends StructureElementDataItem implements IResidueDataItem, IStringDataItem, SelectionChangeListener, IHydrophobicityDataItem, IResidueSequenceDataItem {
+public class ResidueDataItem extends StructureElementDataItem implements IResidueDataItem, IStringDataItem, SelectionChangeListener, 
+        IHydrophobicityDataItem, IResidueSequenceDataItem, IResidueSequenceChainDataItem {
 
     /**
      * Constructs a new residue data item with default properties.
@@ -49,7 +51,8 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
      * @throws IllegalArgumentException if {@code residue} is {@code null}
      */
     public ResidueDataItem(Residue residue, IPropertyID... propertyIDs) throws IllegalArgumentException {
-        super(residue, ArrayUtils.addAll(new IPropertyID[]{PropertyID.HYDROPHOBICITY, PropertyID.CHARGE, PropertyID.DONORS_ACCEPTORS, PropertyID.RESIDUE_SEQUENCE_NUMBER}, propertyIDs));
+        super(residue, ArrayUtils.addAll(new IPropertyID[]{PropertyID.HYDROPHOBICITY, PropertyID.CHARGE, PropertyID.DONORS_ACCEPTORS, 
+            PropertyID.RESIDUE_SEQUENCE_NUMBER, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER}, propertyIDs));
         SelectionController.getDefault().addSelectionChangeListener(this);
     }
 
@@ -175,7 +178,7 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
      */
     @Override
     public String toString() {
-        return (getResidue().getType() == null ? "SOLVENT:" : getResidue().getType().getShortcut()) + " " + getResidue().getSequenceNumber();
+        return (getResidue().getType() == null ? "SOLVENT:" : getResidue().getType().getShortcut()) + " " + getResidue().resolveResidueSequenceChainNumber();
     }
 
     /**
@@ -230,5 +233,10 @@ public class ResidueDataItem extends StructureElementDataItem implements IResidu
     @Override
     public int getSequenceNumber() {
         return getResidue().getSequenceNumber();
+    }
+
+    @Override
+    public int getSequenceChainNumber() {
+        return (int) getResidue().resolveResidueSequenceChainNumber();
     }
 }

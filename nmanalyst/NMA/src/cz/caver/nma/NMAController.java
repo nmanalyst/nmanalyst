@@ -99,6 +99,7 @@ import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.controller.progress.ListenableRunnable;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import cz.visitlab.visualization.properties.PropertyID;
 import geometry.primitives.Point;
 import geometry.primitives.Sphere;
 import java.awt.Color;
@@ -3078,7 +3079,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private ResidueDataItem getOrCreateResidueItem(Residue residue) {
         if (!residueItems.containsKey(residue)) {
-            residueItems.put(residue, new ResidueDataItem(residue));
+            residueItems.put(residue, new ResidueDataItem(residue, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER));
         }
         return residueItems.get(residue);
     }
@@ -3096,26 +3097,54 @@ public class NMAController extends AbstractVisController implements StructureLis
             Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
             corrMapByStruct.put(nmaRes.getStructure(), tempCorrMap);
         }
-        int natoms = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
+        int natomsFromModes = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
+
+        List<Chain> chainList = getSelectedStructure().getChains().stream()
+                .filter(c -> getActiveChainList().contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+
+        List<Residue> chainListResidues = chainList.stream()
+                .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+                .collect(Collectors.toList());
+        int natomsFromChains = chainListResidues.size();
+
         double[][] corr = _expected_inner_product(nmaRes);
-        double[][] correlations = _standardize(corr, natoms);
+        double[][] correlations = _standardize(corr, natomsFromChains);
         // convert Matrix to Map
         HashSet<CorrelationDataItem> items = new HashSet<>();
-        for (int i = 0; i < natoms; i++) {
-            for (int j = 0; j < natoms; j++) {
+        HashSet<Residue> malformedResiudes = new HashSet<>();
+        Structure struct = nmaRes.getStructure();
+
+        for (int i = 0; i < natomsFromChains; i++) {
+            for (int j = 0; j < natomsFromChains; j++) {
                 Residue r1 = nmaRes.getStructure().getResiduesById(i);
                 Residue r2 = nmaRes.getStructure().getResiduesById(j);
-                CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmaRes.getStructure()), r1, r2, correlations[i][j]);
-                if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(nmaRes.getStructure())),
-                        r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(nmaRes.getStructure()))) > 8) {
-                    if (correlations[i][j] > 0) {
-                        corrListPosMapByStruct.add((float) correlations[i][j]);
-                    } else if (correlations[i][j] < 0) {
-                        corrListNegMapByStruct.add((float) correlations[i][j]);
+                // TODO: Trying to workaround missing Calphas in Structure vs imported modes which just skip it
+                double corrValue = correlations[i][j];
+                if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
+                    CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(struct), r1, r2, corrValue);
+                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct)),
+                            r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct))) > 8) {
+                        if (corrValue > 0) {
+                            corrListPosMapByStruct.add((float) corrValue);
+                        } else if (corrValue < 0) {
+                            corrListNegMapByStruct.add((float) corrValue);
+                        }
+                    }
+                    CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
+                    items.add(item);
+                } else {
+                    corrValue = 0.0;
+                    CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(struct), r1, r2, corrValue);
+                    CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
+                    items.add(item);
+                    if (r1.getAlphaCarbon() == null) {
+                        malformedResiudes.add(r1);
+                    }
+                    if (r2.getAlphaCarbon() == null) {
+                        malformedResiudes.add(r2);
                     }
                 }
-                CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) correlations[i][j]);
-                items.add(item);
             }
         }
         corrListPosMapByStruct.sort(Comparator.comparingDouble(Math::abs));

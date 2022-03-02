@@ -23,6 +23,7 @@ public enum PropertyID implements IPropertyID {
     @XStreamAlias("POSITION_Y")              POSITION_Y,
     @XStreamAlias("POSITION_Z")              POSITION_Z,
     @XStreamAlias("RESIDUE_SEQUENCE_NUMBER") RESIDUE_SEQUENCE_NUMBER,
+    @XStreamAlias("RESIDUE_SEQUENCE_CHAIN_NUMBER") RESIDUE_SEQUENCE_CHAIN_NUMBER,
     @XStreamAlias("RESIDUE_NAME")            RESIDUE_NAME,
     @XStreamAlias("ATOM_PARTIAL_CHARGE")     ATOM_PARTIAL_CHARGE,
     @XStreamAlias("ATOM_ELEMENT")            ATOM_ELEMENT,

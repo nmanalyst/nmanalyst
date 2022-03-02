@@ -118,13 +118,15 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             HashSet<Residue> residues = new HashSet<>();
             Structure structure = controller.getSelectedStructure();
             for (int i = Math.min(sX, eX); i < Math.max(sX, eX); i++) {
-                Residue r = structure.findResidue(String.valueOf(i));
+                // i = 150
+                // findResidueUniqueChain
+                Residue r = structure.findResidueUniqueChain(String.valueOf(i));
                 if (r != null) {
                     residues.add(r);
                 }
             }
             for (int i = Math.min(sY, eY); i < Math.max(sY, eY); i++) {
-                Residue r = structure.findResidue(String.valueOf(i));
+                Residue r = structure.findResidueUniqueChain(String.valueOf(i));
                 if (r != null) {
                     residues.add(r);
                 }

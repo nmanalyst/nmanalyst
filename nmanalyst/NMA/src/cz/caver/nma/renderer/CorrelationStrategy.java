@@ -163,7 +163,9 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 
         for (Residue r1 : residues) {
             for (Residue r2 : residues) {
-                if (r1.isAminoAcid() && r2.isAminoAcid()) {
+                if (r1.isAminoAcid() && r2.isAminoAcid()
+                        && !r1.isSolvent() && !r2.isSolvent()
+                        && r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
                     float correlation = (float) controller.getCorrelation(r1, r2);
                     Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
 
