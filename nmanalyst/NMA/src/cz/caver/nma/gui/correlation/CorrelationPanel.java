@@ -233,4 +233,7 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
         }
     }
 
+    public CorrelationPlot getPlotFromPanel(){
+        return (CorrelationPlot) getChart().getPlot();
+    }
 }

@@ -12,19 +12,17 @@ import cz.caver.controller.selection.color.SelectionColorController;
 import cz.caver.controller.selection.color.SelectionColoringGroup;
 import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.PropertyValue_OLD;
-import cz.caver.visualization.shapes.SimpleDataItemShape;
 import java.awt.BasicStroke;
-import java.awt.EventQueue;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Image;
-import java.awt.Shape;
 import java.awt.Transparency;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
@@ -42,6 +40,7 @@ import org.jfree.chart.axis.NumberAxis;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
+import org.openide.windows.WindowManager;
 
 public class CorrelationPlot extends MatrixPlot implements DatasetEventListener {
 
@@ -53,6 +52,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
     Rectangle2D dataAreaMatrix;
     public Map<Structure, Image> precomputedBuffersByStruct = new HashMap();
     public Map<Structure, Boolean> isBuffferComnputingByStruct = new HashMap();
+
+    // Various legend settings.
+    public int LEGEND_HEIGHT = 200;
+    public int LEGEND_WIDHT = 80;
+    public int insets = 10;
+    public int axis_offset = 30;
 
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
@@ -122,52 +127,40 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
 
             // invokeLater put the runnable onto the main GUI thread, when the user is not interacting with the GUI
             // this.repaint for the CorrelationRepaint
-            EventQueue.invokeLater(new Runnable() {
-                @Override
-                public void run() {
+            GraphicsConfiguration gc = g2d.getDeviceConfiguration();
+            precomputedBuffersByStruct.put(nmaController.getSelectedStructure(), gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT));
 
-                    GraphicsConfiguration gc = g2d.getDeviceConfiguration();
-                    precomputedBuffersByStruct.put(nmaController.getSelectedStructure(), gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT));
+            Image buffer = precomputedBuffersByStruct.get(nmaController.getSelectedStructure());
 
-                    Image buffer = precomputedBuffersByStruct.get(nmaController.getSelectedStructure());
+            Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
 
-                    Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
+            List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
+            List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
 
-                    List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
-                    List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+            for (PropertyValue_OLD rowKey : rowKeys) {
+                LEFT_AXIS_SIZE = Math.max(offscreen.getFontMetrics().stringWidth(rowKey.stringValue()), LEFT_AXIS_SIZE);
+            }
 
-                    for (PropertyValue_OLD rowKey : rowKeys) {
-                        LEFT_AXIS_SIZE = Math.max(offscreen.getFontMetrics().stringWidth(rowKey.stringValue()), LEFT_AXIS_SIZE);
-                    }
+            for (PropertyValue_OLD columnKey : columnKeys) {
+                TOP_AXIS_SIZE = Math.max(offscreen.getFontMetrics().stringWidth(columnKey.stringValue()), TOP_AXIS_SIZE);
+            }
 
-                    for (PropertyValue_OLD columnKey : columnKeys) {
-                        TOP_AXIS_SIZE = Math.max(offscreen.getFontMetrics().stringWidth(columnKey.stringValue()), TOP_AXIS_SIZE);
-                    }
+            BLOCK_WIDTH = offscreenArea.getWidth() / (float) columnKeys.size();
+            BLOCK_HEIGHT = offscreenArea.getHeight() / (float) rowKeys.size();
 
-                    BLOCK_WIDTH = offscreenArea.getWidth() / (float) columnKeys.size();
-                    BLOCK_HEIGHT = offscreenArea.getHeight() / (float) rowKeys.size();
+            nmaController.renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, BLOCK_WIDTH, BLOCK_HEIGHT)
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        // WindowManager.getDefault().invokeWhenUIReady(()
+                        //        -> {
+                        /*CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent("CorrelationTopComponent");
+                        if (ctc != null) {
+                            ctc.refreshCorrelationPanel();
+                        }*/
+                        nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+                        // });
+                    });
 
-                    int i = 0;
-                    for (PropertyValue_OLD columnKey : columnKeys) {
-                        int j = 0;
-                        for (PropertyValue_OLD rowKey : rowKeys) {
-                            IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
-                            Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getMaxX() - i * BLOCK_WIDTH, offscreenArea.getMaxY() - j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
-                            if (pair != null && pair.isVisible()) {
-                                SimpleDataItemShape<? extends Shape> itemShape = getDataItemShape(pair, itemArea);
-                                registerDataItemShape(itemShape);
-                                itemShape.setRenderingStyle(true, true);
-                                itemShape.draw(offscreen);
-                            } else {
-                                offscreen.setColor(new Color(230, 230, 230).toColor());
-                                offscreen.fill(itemArea);
-                            }
-                            j++;
-                        }
-                        i++;
-                    }
-                }
-            });
             isBuffferComnputingByStruct.put(nmaController.getSelectedStructure(), true);
         }
 
@@ -175,9 +168,6 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
 
             isBuffferComnputingByStruct.put(nmaController.getSelectedStructure(), false);
 
-            // Various legend settings.
-            int LEGEND_HEIGHT = 200;
-            int LEGEND_WIDHT = 80;
             int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
 
             // Renders the legend.
@@ -185,8 +175,6 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             dataset.getZProperty().drawLegend(g2d, RectangleEdge.LEFT, legend, dataset);
 
             // Updates the area explucing the legend.
-            int insets = 10;
-            int axis_offset = 30;
             dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets, area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset, area.getHeight() - 2 * insets - axis_offset);
 
             // Renders the precomputed matrix.
@@ -256,6 +244,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             }
             int chCpt = 0;
             int chCptVert = 0;
+            int chainOffset = 2 * insets + axis_offset;
+            int chainVerticalOffset = (axis_offset / 2) + 2;
             for (Chain ch : listAllChains) {
                 List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
                 axis.setRange(listRes.get(0).getSequenceNumber(), listRes.get(listRes.size() - 1).getSequenceNumber());
@@ -265,10 +255,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                 Rectangle2D newRectangleChainHoriz;
 
                 if (chCpt == 0) {
-                    g2d.translate(0, dataArea.getHeight() + 20);
+                    g2d.translate(0, dataArea.getHeight() + 2 * insets);
                     newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
                 } else {
-                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + 50, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + chainOffset, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
                 }
 
                 axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
@@ -284,16 +274,21 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                 Rectangle2D newRectangleChainVert;
 
                 if (chCptVert == 0) {
-                    g2d.translate(49, -dataArea.getHeight() - 17);
+                    g2d.translate(chainOffset - 1, -dataArea.getHeight() - chainVerticalOffset);
                     newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
                 } else {
-                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + 17, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
+                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + chainVerticalOffset, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
 
                 }
                 axis.draw(g2d, 0, area, newRectangleChainVert, RectangleEdge.LEFT, null);
 
                 chCptVert += 1;
             }
+
+            List<Residue> chainListResidues = listAllChains.stream()
+                    .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+                    .collect(Collectors.toList());
+            axis.setRange(chainListResidues.get(0).getSequenceNumber(), chainListResidues.get(chainListResidues.size() - 1).resolveResidueSequenceChainNumber());
         }
     }
 
@@ -389,4 +384,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         }
         return dataArea;
     }
+
+    public double getBLOCK_WIDTH() {
+        return BLOCK_WIDTH;
+    }
+
+    public double getBLOCK_HEIGHT() {
+        return BLOCK_HEIGHT;
+    }
+
 }

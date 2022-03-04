@@ -59,6 +59,9 @@ import cz.caver.gui.functions.Functions;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
+import cz.caver.nma.gui.correlation.CorrelationPanel;
+import cz.caver.nma.gui.correlation.CorrelationPlot;
+import cz.caver.nma.gui.correlation.CorrelationTopComponent;
 import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
@@ -90,9 +93,13 @@ import cz.caver.renderer.settings.RenderingOptionsPanelController;
 import cz.caver.renderer.util.HighlightManager;
 import cz.caver.visualization.controllers.AbstractVisController;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
+import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
+import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.visitlab.core.assertion.Assert;
@@ -103,6 +110,10 @@ import cz.visitlab.visualization.properties.PropertyID;
 import geometry.primitives.Point;
 import geometry.primitives.Sphere;
 import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Image;
+import java.awt.Shape;
+import java.awt.geom.Rectangle2D;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -667,6 +678,54 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask("Computing Normal Mode trajectory.", runnable)
+                .thenApply(r -> null);
+    }
+
+    public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
+            Rectangle2D offscreenArea, double BLOCK_WIDTH, double BLOCK_HEIGHT) {
+
+        CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
+
+            @Override
+            public void run() {
+                CorrelationPlot plotFromPanel = null;
+                if (ctc != null) {
+                    CorrelationPanel cPanel = ctc.getCorrelationPanel1();
+                    if (cPanel != null) {
+                        plotFromPanel = cPanel.getPlotFromPanel();
+                    }
+                }
+
+                Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
+
+                List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
+                List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+
+                int i = 0;
+                for (PropertyValue_OLD columnKey : columnKeys) {
+                    int j = 0;
+                    for (PropertyValue_OLD rowKey : rowKeys) {
+                        IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
+                        Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getMaxX() - i * BLOCK_WIDTH, offscreenArea.getMaxY() - j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
+                        if (pair != null && pair.isVisible()) {
+                            SimpleDataItemShape<? extends Shape> itemShape = plotFromPanel.getDataItemShape(pair, itemArea);
+                            plotFromPanel.registerDataItemShape(itemShape);
+                            itemShape.setRenderingStyle(true, true);
+                            itemShape.draw(offscreen);
+                        } else {
+                            offscreen.setColor(new com.caversoft.color.Color(230, 230, 230).toColor());
+                            offscreen.fill(itemArea);
+                        }
+                        j++;
+                    }
+                    i++;
+                }
+            }
+        };
+
+        return computeAsyncTask("Rendering Normal Mode Correlations.", runnable)
                 .thenApply(r -> null);
     }
 

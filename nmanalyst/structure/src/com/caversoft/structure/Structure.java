@@ -934,7 +934,7 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
                     && !r.isSolvent()).collect(Collectors.toList()).size();
             idefIntCum += resCount;
             if (idefInt <= idefIntCum) {
-                chainResStart = ch.getResidues().get(0).getSequenceNumber(); 
+                chainResStart = ch.getResidues().get(0).getSequenceNumber();
                 chId = ch.getIdentifier();
                 break;
             } else {
@@ -942,10 +942,14 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
             }
             chId = ch.getIdentifier();
         }
-        
+
         // find holes in the strucure sequence!?
         // all residue
-        return findResidue(chId + ":" + String.valueOf(idefInt - previousChainResCount));
+        if (idefInt > 0) {
+            return findResidue(chId + ":" + String.valueOf(idefInt - previousChainResCount));
+        } else {
+            return null;
+        }
     }
 
     /**

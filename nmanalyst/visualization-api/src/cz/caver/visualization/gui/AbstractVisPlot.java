@@ -235,7 +235,7 @@ public abstract class AbstractVisPlot<T extends IDataset> extends Plot {
      *
      * @param shape the data item shape to be registered
      */
-    protected void registerDataItemShape(AbstractDataItemShape shape) {
+    public void registerDataItemShape(AbstractDataItemShape shape) {
         if (info != null && info.getOwner() != null) {
             EntityCollection entities = info.getOwner().getEntityCollection();
             if (entities != null) {

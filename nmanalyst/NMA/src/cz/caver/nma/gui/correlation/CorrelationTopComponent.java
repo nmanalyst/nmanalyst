@@ -312,6 +312,14 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         }
     }
 
+    public CorrelationPanel getCorrelationPanel1() {
+        return correlationPanel1;
+    }
+
+    public void refreshCorrelationPanel(){
+    correlationPanel1.repaint();
+}
+ 
     @Override
     public void onCorrelationThresholdChanged() {
 

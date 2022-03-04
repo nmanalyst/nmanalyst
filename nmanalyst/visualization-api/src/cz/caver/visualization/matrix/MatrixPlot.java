@@ -204,7 +204,7 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      * @param area the allocated area for the shape in the plot
      * @return
      */
-    protected SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
+    public SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
         return new RectangularCrossDataItemShape(item, area, item.getColor(dataset.getZProperty(), dataset).toColor(), true);
     }
 }

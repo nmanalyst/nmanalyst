@@ -25,7 +25,7 @@ public class CombineNMAPlot extends MatrixPlot {
     }
 
     @Override
-    protected void registerDataItemShape(AbstractDataItemShape shape) {
+    public void registerDataItemShape(AbstractDataItemShape shape) {
         super.registerDataItemShape(shape);
 
         if ((nmaController.getCombineStroredBlockHeight() == this.BLOCK_HEIGHT
@@ -65,7 +65,7 @@ public class CombineNMAPlot extends MatrixPlot {
      * @return
      */
     @Override
-    protected SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
+    public SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
         return new SimpleDataItemNMAShape(item, area, item.getColor(dataset.getZProperty(), dataset).toColor(), true);
     }
 
