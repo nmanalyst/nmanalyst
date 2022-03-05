@@ -581,6 +581,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         nmaController.setActiveInitialStructureSnapshotId(structure);
     }
 
+    @Deprecated
     public void compTrajectory(NMA nma) throws IncompleteDataException, IOException {
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);

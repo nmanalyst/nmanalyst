@@ -658,6 +658,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 removeFirstActiveModeTrajectoryByStruct(struct);
                                 return;
                             } catch (NullPointerException npe) {
+                                Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
+                                        + "Please, try again.</body></html>",
+                                        "NMA trajectory Computation",
+                                        NotifyDescriptor.ERROR_MESSAGE);
                                 log.error("Tunnel chart computation error");
                                 return;
                             }
@@ -781,9 +785,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void addTunnelSnapshsotFromTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel) {
         List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
         int snapCountId = modeTraj.getTrajRangeNegPos();
-        if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getTrajRange()) {
-            for (int i = 0; i < currentTunnel.getTunnelSnapshotCount(); i += 1) {
-                currentTunnel.getTunnelSnapshots().remove(i);
+        final int tsCount = currentTunnel.getTunnelSnapshotCount();
+        if (tsCount > modeTraj.getTrajRange()) {
+            for (int i = 0; i < tsCount; i += 1) {
+                final AtomicInteger tsCpt = new AtomicInteger(i);
+                currentTunnel.getTunnelSnapshots().removeIf(t -> t.getSnapshotId() == tsCpt.get()
+                && t.getSnapshotId() != 4);
             }
         }
         for (int i = 0; i <= snapCountId; i += 1) {
