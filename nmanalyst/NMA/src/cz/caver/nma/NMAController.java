@@ -120,6 +120,7 @@ import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
@@ -790,7 +791,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             for (int i = 0; i < tsCount; i += 1) {
                 final AtomicInteger tsCpt = new AtomicInteger(i);
                 currentTunnel.getTunnelSnapshots().removeIf(t -> t.getSnapshotId() == tsCpt.get()
-                && t.getSnapshotId() != 4);
+                        && t.getSnapshotId() != 4);
             }
         }
         for (int i = 0; i <= snapCountId; i += 1) {
@@ -3444,25 +3445,31 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Map<Atom, Vector3f> miniNormalModeAtomMap(Structure struct, Map<Atom, Vector3f> currSnapshotAtomMap) throws IOException, IncompleteDataException {
-        Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
+        int snapId = getActiveInitialStructureSnapshotIdByStruct(struct);
+        Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, snapId).get(struct);
         List<String> activeChains = getActiveChainList();
-        List<Vector3f> CAs_refSortedList = allAtomSnapshot_ref.entrySet().stream()
+        List<Atom> CAs_refSortedAtomList = allAtomSnapshot_ref.entrySet().stream()
                 .filter(f -> f.getKey().isAlphaCarbon()
                 && f.getKey().getResidue().isAminoAcid()
                 && activeChains.contains(f.getKey().getChain().getIdentifier()))
-                .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
+                .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator 
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toList());
+        List<Vector3f> CAs_refSortedVecList = CAs_refSortedAtomList.stream().map(a -> a.getPosition(snapId)).collect(Collectors.toList());
+        List<Vector3f> currSnapshotVecList = currSnapshotAtomMap.entrySet().stream()
+                .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator 
                 .map(Map.Entry::getValue)
                 .collect(Collectors.toList());
 
         if (ks != null) {
-            ArrayList<Vector3f> caAtomVectorList = new ArrayList<>(currSnapshotAtomMap.values());
-            double[] g = build_g(caAtomVectorList, CAs_refSortedList, ks);
+            ArrayList<Vector3f> caAtomVectorList = new ArrayList<>(currSnapshotVecList);
+            // TODO build_g introduces error
+            double[] g = build_g(caAtomVectorList, CAs_refSortedVecList, ks);
             double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
 
             double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
 
-            return zipToMap(new ArrayList<Atom>(allAtomSnapshot_ref.keySet()), projectStructure(CAs_refSortedList, hNR));
-
+            return zipToMap(CAs_refSortedAtomList, projectStructure(CAs_refSortedVecList, hNR));
         }
         return null;
     }
@@ -3566,9 +3573,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Vector3f> newCAs = new ArrayList<>();
         for (int i = 0; i < currentCaModeDeformed.size(); i++) {
             // TODO: Verify the size oh hNR, is it xyz and vertical?
-            Vector3f newVec = new Vector3f((float) (currentCaModeDeformed.get(i).x + hNR[i]),
-                    (float) (currentCaModeDeformed.get(i).y + hNR[i]),
-                    (float) (currentCaModeDeformed.get(i).z + hNR[i]));
+            Vector3f newVec = new Vector3f((float) (currentCaModeDeformed.get(i).x + hNRnm[i]),
+                    (float) (currentCaModeDeformed.get(i).y + hNRnm[i]),
+                    (float) (currentCaModeDeformed.get(i).z + hNRnm[i]));
             newCAs.add(newVec);
         }
 
@@ -3651,6 +3658,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         double[][] gProj = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
+        // TODO: ERROR would be in mass normalizing g
         double[] gMassNormalized = _mass_weight_normalize_array(g, myWeightValuesArray3);
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
             double[] mode = _mass_weight_normalize_array(getColumn(eVectorsSlice, j), myWeightValuesArray3);
@@ -3695,8 +3703,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (int i = 0; i < array.length; i++) {
             array_weight[i] = array[i] * other[i] * myWeightValuesArray[i];
         }
-        double[] array_weight_flatten = flatten(array_weight);
-        double massWeightedDotProduct = _addReduce(ArrayUtils.toObject(array_weight_flatten));
+        //double[] array_weight_flatten = flatten(array_weight);
+        double massWeightedDotProduct = _addReduce(ArrayUtils.toObject(array_weight));
         return massWeightedDotProduct;
     }
 
@@ -3735,6 +3743,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public double[] build_g(List<Vector3f> currentCaModeDeformedSortedList, List<Vector3f> CAs_refSortedList, double[][] kconsts) {
         double[][] r = new double[currentCaModeDeformedSortedList.size()][3];
+        double[][] rBDdouble = new double[currentCaModeDeformedSortedList.size()][3];
+        double[][] kconstsBDdouble = new double[kconsts.length][kconsts[0].length];
+
         int i = 0;
 
         //for (Entry<Atom, Vector3f> entry : currentCaModeDeformed.entrySet()) {
@@ -3748,14 +3759,48 @@ public class NMAController extends AbstractVisController implements StructureLis
             r[i][0] = newVec.x;
             r[i][1] = newVec.y;
             r[i][2] = newVec.z;
+
+            rBDdouble[i][0] = BigDecimal.valueOf(newVec.x).setScale(9, BigDecimal.ROUND_HALF_UP).doubleValue();
+            rBDdouble[i][1] = BigDecimal.valueOf(newVec.y).setScale(9, BigDecimal.ROUND_HALF_UP).doubleValue();
+            rBDdouble[i][2] = BigDecimal.valueOf(newVec.z).setScale(9, BigDecimal.ROUND_HALF_UP).doubleValue();
+
             i++;
             //}
         }
 
+        for (int k = 0; k < kconsts.length; k++) {
+            for (int l = 0; l < kconsts[0].length; l++) {
+                kconstsBDdouble[k][l] = BigDecimal.valueOf(kconsts[k][l]).setScale(9, BigDecimal.ROUND_HALF_UP).doubleValue();
+            }
+        }
+
+        // TODO pain point here!
         RealMatrix realMatR = MatrixUtils.createRealMatrix(r);
         RealMatrix realMatKs = MatrixUtils.createRealMatrix(kconsts);
         RealMatrix g = realMatKs.multiply(realMatR);
-        return flatten(g.getData());
+        double[][] g_data = g.getData();
+
+        // 9 significative numbers refactoring
+        RealMatrix realMatRBDdouble = MatrixUtils.createRealMatrix(rBDdouble);
+        RealMatrix realMatKsBDdouble = MatrixUtils.createRealMatrix(kconstsBDdouble);
+        RealMatrix gBDdouble = realMatKsBDdouble.multiply(realMatRBDdouble);
+        double[][] g_dataBDdouble = gBDdouble.getData();
+        
+        // OjAlgo refactoring      
+        Primitive64Store mtrxR = Primitive64Store.FACTORY.columns(r);
+        Primitive64Store mtrxKs = Primitive64Store.FACTORY.columns(kconsts);
+        MatrixStore<Double> mtrxG = mtrxKs.multiply(mtrxR);
+        double[][] mtrxG_data = mtrxG.toRawCopy2D();
+
+        Primitive64Store mtrxRBDdouble = Primitive64Store.FACTORY.columns(rBDdouble);
+        Primitive64Store mtrxKsBDdouble = Primitive64Store.FACTORY.columns(kconstsBDdouble);
+        MatrixStore<Double> mtrxGBDdouble = mtrxKsBDdouble.multiply(mtrxRBDdouble);
+        double[][] mtrxG_dataBDdouble = mtrxGBDdouble.toRawCopy2D();
+        
+        double[] ojAlgoG_ravel = flatten(mtrxG_data);
+
+        double[] g_ravel = flatten(g_data);
+        return ojAlgoG_ravel;
     }
 
     static void flatten(Object object, List<Double> list) {
@@ -8032,7 +8077,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         ModeExploration modeExpl;
         if (ntc != null) {
-            ntc.setGUIEnabled(true, false);
+            ntc.setGUIEnabled(true, false, false);
             modeExpl = testModeExploration(isCombine);
         } else if (isCombine) {
             modeExpl = getLatestActiveModeExplorationCombineByStruct(struct);
@@ -8046,7 +8091,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         ModeTrajectory modeTraj;
         if (ntc != null) {
-            ntc.setGUIEnabled(true, false);
+            ntc.setGUIEnabled(true, false, true);
             modeTraj = ntc.testModeTrajectory();
         } else {
             modeTraj = getLatestActiveModeTrajectoryByStruct(struct);

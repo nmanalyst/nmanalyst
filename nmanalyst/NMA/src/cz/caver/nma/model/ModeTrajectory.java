@@ -447,6 +447,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         nmaController.setActiveInitialStructureSnapshotId(structure);
     }
 
+    @Deprecated
     public void compCombineTrajectory() {
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
@@ -878,7 +879,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // Handle normal mode space minimization
         Map<Atom, Vector3f> minmizedCurrSnapCAMap = new HashMap<>();
         Map<Integer, String> filenames = nmaController.getActiveNMAResultStructSetMap().get(structure).iterator().next().getFilenames();
-        if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
+        // Force minimization only on COMPUTED modes
+        if (nmaController.isTrajMinimized() && filenames.isEmpty()
+                && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true)) {
             minmizedCurrSnapCAMap = nmaController.miniNormalModeAtomMap(structure, AtomVecMap);
         } else {
             minmizedCurrSnapCAMap = AtomVecMap;

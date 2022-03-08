@@ -176,8 +176,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
 
         init();
-        refreshGUI();
-        refresh();
+        refreshGUI(false);
+        refresh(false);
     }
 
     private void init(IDataset<? extends IDataItem_OLD> dataset) {
@@ -346,7 +346,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         org.openide.awt.Mnemonics.setLocalizedText(nmaChainSelectionLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaChainSelectionLabel.text")); // NOI18N
 
-        nmaSlider.setMaximum(10);
+        nmaSlider.setMaximum(20);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
         nmaSlider.setValue(5);
@@ -1074,7 +1074,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             stockList.add((NMA) o);
                         }
                         nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), stockList);
-                        setGUIEnabled(true, true);
+                        setGUIEnabled(true, true, false);
                         // either fnished or failed, re-enable all GUI components
                         if (stp != null) {
                             stp.getStructurePanel(structure).setCloseEnabled(true);
@@ -1089,7 +1089,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void computeModesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeModesActionPerformed
         // disable all GUI components
-        setGUIEnabled(false, false);
+        setGUIEnabled(false, false, false);
         nmaController.computeNormalModes()
                 .whenComplete((r, t) -> {
                     setNmaListSelWholeModeRange();
@@ -1100,19 +1100,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), stockList);
                     // either fnished or failed, re-enable all GUI components
                     WindowManager.getDefault().invokeWhenUIReady(() -> {
-                        setGUIEnabled(true, false);
+                        setGUIEnabled(true, false, false);
                     });
                 });
     }//GEN-LAST:event_computeModesActionPerformed
 
     private void advancedSettingsCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_advancedSettingsCheckBoxActionPerformed
         advancedSettings = advancedSettingsCheckBox.isSelected();
-        refresh();
+        refresh(false);
     }//GEN-LAST:event_advancedSettingsCheckBoxActionPerformed
 
     private void computeTrajButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeTrajButtonActionPerformed
         // disable all GUI components
-        setGUIEnabled(false, false);
+        setGUIEnabled(false, false, false);
         Structure struct = nmaController.getSelectedStructure();
         // stops the animation playback if played?
         if (struct.isDynamic()) {
@@ -1130,11 +1130,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         structureController.lockStructureWrite(getSelectedStructure());
+        computeTrajButton.setEnabled(false);
         try {
             nmaController.computeTraj(getSelectedStructure())
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                         TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
                         if (!dtc.isOpened()) {
                             dtc.open();
@@ -1188,7 +1189,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 stockList.add((NMA) o);
             }
             nmaController.setActiveNmaListSelMapByStruct(nmaController.getSelectedStructure(), stockList);
-            setGUIEnabled(true, true);
+            setGUIEnabled(true, true, true);
         }
     }//GEN-LAST:event_addModeButtonActionPerformed
 
@@ -1223,18 +1224,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             stockList.add((NMA) o);
         }
         nmaController.setActiveNmaListSelMapByStruct(nmaController.getSelectedStructure(), stockList);
-        setGUIEnabled(true, true);
+        setGUIEnabled(true, true, true);
     }//GEN-LAST:event_removeModeButtonActionPerformed
 
     private void fluctButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_fluctButtonActionPerformed
         // disable all GUI components
-        setGUIEnabled(false, false);
+        setGUIEnabled(false, false, false);
         structureController.lockStructureWrite(getSelectedStructure());
         nmaController.computeFluctuations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
                     WindowManager.getDefault().invokeWhenUIReady(() -> {
-                        setGUIEnabled(true, false);
+                        setGUIEnabled(true, false, false);
                         // Color change for FLuctuations
                         ColoringStrategy nmaColoringStrategy = structureColorController
                                 .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
@@ -1267,7 +1268,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void chartButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartButtonActionPerformed
         // disable all GUI components
-        setGUIEnabled(false, false);
+        setGUIEnabled(false, false, false);
         nmaController.setBoolSR(false);
         nmaController.testModeExploration(false);
         Tunnel tunnelFromComp = null;
@@ -1278,9 +1279,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 tunnelFromComp)
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                 });
-        refresh();
+        refresh(false);
     }//GEN-LAST:event_chartButtonActionPerformed
 
     private void VoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_VoronoiButtonActionPerformed
@@ -1359,7 +1360,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             stockList.add((NMA) o);
         }
         nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), stockList);
-        setGUIEnabled(true, true);
+        setGUIEnabled(true, true, true);
     }//GEN-LAST:event_modeRangeSliderMouseReleased
 
     private void nmaListSelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_nmaListSelMousePressed
@@ -1431,7 +1432,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 }
             }
-            refreshGUI();
+            refreshGUI(false);
         }
     }//GEN-LAST:event_nmaListSelMousePressed
 
@@ -1449,12 +1450,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void corrButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButton1ActionPerformed
         // disable all GUI components
-        setGUIEnabled(false, false);
+        setGUIEnabled(false, false, false);
         correlationStrategyButton1.setSelected(true);
         nmaController.computeCorrelations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(nmaController.getPreviousStructure()), (List<String>) chainList.getSelectedValuesList())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                     renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
                 });
     }//GEN-LAST:event_corrButton1ActionPerformed
@@ -1465,7 +1466,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.activateCorrelationStrategy(renderManager)
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                     });
         } else {
             renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
@@ -1503,7 +1504,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void chainCompSelListMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_chainCompSelListMousePressed
         nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
-        setGUIEnabled(true, false);
+        setGUIEnabled(true, false, false);
     }//GEN-LAST:event_chainCompSelListMousePressed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
@@ -1597,7 +1598,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             .mapToObj(allChainList::get)
                             .collect(Collectors.toList());
             nmaController.setActiveChainList(filteredList);
-            refreshGUI();
+            refreshGUI(false);
         }
     }
 
@@ -1719,7 +1720,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             System.out.println("TEST");
                         }
                     }
-                    setGUIEnabled(true, true);
+                    setGUIEnabled(true, true, true);
                 } else {
                     // TODO First refresh after adding The structure. Also from computed modes?
                 }
@@ -1760,9 +1761,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
         // enable/disable rest of GUI
         if (chainListModel.getSize() > 0) {
-            setGUIEnabled(true, true);
+            setGUIEnabled(true, true, true);
         } else {
-            setGUIEnabled(false, true);
+            setGUIEnabled(false, true, true);
         }
     }
 
@@ -1869,15 +1870,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    public void refresh() {
+    public void refresh(boolean isTrajectoryExcluded) {
         if (loading) {
             return;
         }
-        refreshGUI();
+        refreshGUI(isTrajectoryExcluded);
 
         Structure structure = getSelectedStructure();
         if (structure == null) {
-            setGUIEnabled(false, true);
+            setGUIEnabled(false, true, false);
             return;
         }
         // single structure is selected
@@ -1932,7 +1933,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     /**
      * Resets all container panels and disables all GUI components.
      */
-    private void refreshGUI() {
+    private void refreshGUI(boolean excludeTrajButton) {
         // window title with current structure is cleared
         setWindowTitle(null);
 
@@ -1941,7 +1942,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaNMAPanel.setVisible(advancedSettings);
 
         revalidate();
-        setGUIEnabled(false, false);
+        setGUIEnabled(false, false, excludeTrajButton);
     }
 
     /**
@@ -1949,12 +1950,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      *
      * @param enabled
      */
-    public void setGUIEnabled(boolean enabled, boolean excludeImport) {
+    public void setGUIEnabled(boolean enabled, boolean isImportExcluded, boolean isTrajectoryExcluded) {
         setModeSelectionGUIEnabled(enabled);
-        setTrajectoryGUIEnabled(enabled);
+        if (!isTrajectoryExcluded) {
+            setTrajectoryGUIEnabled(enabled);
+        }
         setModeVisualizationGUIEnabled(enabled);
 
-        if (!excludeImport) {
+        if (!isImportExcluded) {
             setComputationEnabled(enabled);
         }
 
@@ -2007,9 +2010,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             //        || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
             //        && nmaController.getActiveTunnel() != null);
             trajToAllTunnelsCheckBox.setEnabled(false);
-            //isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-            //        || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty());
-            isTrajMinimized.setEnabled(false);
+            isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty());
+            //isTrajMinimized.setEnabled(false);
             chainList.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             amplitude.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
@@ -2123,7 +2126,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         } else {
             setWindowTitle(structure.getName());
         }
-        refresh();
+        refresh(true);
         refreshComboBoxes(false);
     }
 
@@ -2145,9 +2148,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // JB: moved from controller
-        setGUIEnabled(true, false);
+        setGUIEnabled(true, false, false);
 
-        refresh();
+        refresh(false);
         refreshComboBoxes(true);
     }
 
@@ -2169,9 +2172,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // JB: moved from controller
-        setGUIEnabled(false, true);
+        setGUIEnabled(false, true, false);
 
-        refresh();
+        refresh(false);
         refreshComboBoxes(true);
     }
 
@@ -2192,10 +2195,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void nmaResultAdded(NMAEvent e) {
         if (!structureController.getActiveStructures().isEmpty()) {
-            setGUIEnabled(true, false);
+            setGUIEnabled(true, false, false);
         }
 
-        refresh();
+        refresh(false);
         refreshComboBoxes(true);
 
         // force first time selection of chianList for default mode actions
@@ -2209,7 +2212,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void nmaResultRemoved(NMAEvent e) {
-        refresh();
+        refresh(false);
         refreshComboBoxes(true);
     }
 
@@ -2249,7 +2252,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void activeNMASetsChanged() {
-        refresh();
+        refresh(false);
         refreshComboBoxes(true);
     }
 
@@ -2434,7 +2437,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void onWorkspaceLoadFinished() {
         loading = false;
-        SwingUtilities.invokeLater(this::refresh);
+        SwingUtilities.invokeLater(() -> this.refresh(false));
     }
 
     @Override
