@@ -681,13 +681,13 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
             return false;
         }
         final Residue residue = (Residue) obj;
-        return id == residue.id;
+        return id == residue.id && chain == residue.chain;
     }
 
     @Override
     public int hashCode() {
         int hash = 5;
-        hash = 53 * hash + id;
+        hash = 53 * hash + id + chain.getId();
         return hash;
     }
 

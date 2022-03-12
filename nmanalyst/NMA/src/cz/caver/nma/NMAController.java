@@ -356,7 +356,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private int modeSliderValueUpper = 0;
     private int modeSliderValueLower = 0;
     private ModeExploration modeExplorationTest = null;
-    private List<String> activeChainList = new ArrayList<>();
+    private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
     private List<String> activeChainCompSelList = new ArrayList<>();
     private Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
     private boolean isWholeSet = false;
@@ -687,7 +687,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
-            Rectangle2D offscreenArea, double BLOCK_WIDTH, double BLOCK_HEIGHT) {
+            Rectangle2D offscreenArea) {
 
         CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
 
@@ -707,6 +707,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
                 List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+
+                double BLOCK_WIDTH = offscreenArea.getWidth() / (float) columnKeys.size();
+                double BLOCK_HEIGHT = offscreenArea.getHeight() / (float) rowKeys.size();
 
                 int i = 0;
                 for (PropertyValue_OLD columnKey : columnKeys) {
@@ -1386,7 +1389,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestEnhanceChartTunnel(@NonNull NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
+    public Promise<Void> suggestEnhanceChartTunnel(@NonNull NMAResult nmaRes, List<Chain> chains, Tunnel tunnel) throws IllegalArgumentException {
         ModeTrajectory modeTraj = getFirstActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -1483,7 +1486,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestCompositionChartTunnel(@NonNull NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
+    public Promise<Void> suggestCompositionChartTunnel(@NonNull NMAResult nmaRes, List<Chain> chains, Tunnel tunnel) throws IllegalArgumentException {
         ModeTrajectory modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -1597,129 +1600,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         // TODO replace with runAsyncTask or change result type
         return computeAsyncTask(
                 "Suggesting Normal Mode combination.", runnable)
-                .thenApply(r -> null);
-    }
-
-    /**
-     * Here, nmaList has only one mode selected for suggestion
-     *
-     * @param nmaRes
-     * @param chains
-     * @param nmaList
-     * @param tunnel
-     *
-     * @return
-     *
-     * @throws IllegalArgumentException
-     */
-    @Deprecated
-    public Promise<Void> suggestCompositionChart(@NonNull NMAResult nmaRes, List<String> chains, List<NMA> nmaList, Tunnel tunnel) throws IllegalArgumentException {
-        ModeTrajectory modeTraj = getFirstActiveModeExplorationByStruct(nmaRes.getStructure());
-
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
-
-                // Check mass weighting
-                NMAs nma_s = nmaRes.getNMAs();
-                modeTraj.setChains(chains);
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.getMassesData();
-                }
-
-                // Get 2 lists: allAtoms and calphaAtoms
-//                List<Atom> allAtoms = new ArrayList<>(struct.getAtoms());
-//                List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain().getIdentifier())
-//                        && atom.isAlphaCarbon()
-//                        && !atom.getResidue().isSolvent()).collect(Collectors.toList());
-                // Compute mode displacements of Calphas for the mode combination
-//                float amplitude = (float) modeExpl.getAmplitude();
-                float amplitude = 1f;
-                Float[] coeffArrayInit = new Float[]{amplitude, -amplitude};
-
-                // Tunnel selection
-                if (tunnel != null) {
-                    List<Atom> calphaInitTunnelList = tunnelCalphaSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
-                    suggestModeMap = new HashMap<>();
-                    // Old Sphere atom detection
-                    HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
-                    for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-                        Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
-                        ArrayList<Atom> atomList = new ArrayList<>();
-                        HashSet<Residue> resSet = new HashSet<>();
-                        for (Atom atom : calphaInitTunnelList) {
-                            double dist = Math.abs(VecmathUtils.distance(realCenter, atom.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure()))));
-                            double epsilon = 0.;
-                            if (dist >= sphere.getW()) {
-                                epsilon = 2.8;
-                            } else {
-                                epsilon = 1e-30 * dist;
-                            }
-                            if (Math.abs(dist - sphere.getW()) <= epsilon) {
-                                atomList.add(atom);
-                                resSet.add(atom.getResidue());
-                            }
-                        }
-                        sphereAtomMap.put(sphere, atomList);
-                        sphereResidueMapByStructTemp.put(sphere, resSet);
-                    }
-                    sphereResidueMapByStruct.put(getSelectedStructure(), sphereResidueMapByStructTemp);
-                    // compute the mode linear combination
-                    List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream().skip(6).limit(14).filter(nma
-                            -> nma.getInternalId() != nmaList.get(0).getInternalId()).collect(Collectors.toList());
-
-                    NMA[] stockArr = new NMA[extractModeList.size()];
-                    stockArr = extractModeList.toArray(stockArr);
-                    iterate_combinations(nmaList, stockArr, calphaInitTunnelList, coeffArrayInit, modeTraj, tunnel);
-
-                    // Process suggestModeMap
-                    LinkedHashMap<List<SimpleEntry<NMA, Float>>, Double> sortedNewMap = new LinkedHashMap<>();
-                    suggestModeMap.entrySet().stream()
-                            .sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
-                            .forEachOrdered(x -> sortedNewMap.put(x.getKey(), x.getValue()));
-                    int cpt = 0;
-                    // Random Color qualitative for combination
-                    List<Color> colorList = new ArrayList<>();
-                    colorList.add(new Color(0x1f78b4));
-                    colorList.add(new Color(0x33a02c));
-                    colorList.add(new Color(0xfb9a99));
-                    colorList.add(new Color(0xe31a1c));
-                    colorList.add(new Color(0xfdbf6f));
-                    colorList.add(new Color(0xff7f00));
-                    colorList.add(new Color(0xcab2d6));
-                    colorList.add(new Color(0x6a3d9a));
-                    colorList.add(new Color(0xffff99));
-                    colorList.add(new Color(0xb15928));
-
-                    HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
-                    for (Entry suggestEntry : sortedNewMap.entrySet()) {
-                        if (cpt == 3) {
-                            break;
-                        }
-                        NMACombination nmaComb = new NMACombination(new LinkedHashSet<>(), new Color(0, 0, 0));
-                        for (SimpleEntry<NMA, Float> nmaSel : (List<SimpleEntry<NMA, Float>>) suggestEntry.getKey()) {
-//                            if (!nmaSel.getKey().isSelected()) {
-//                                nmaSel.getKey().toggleSelect();
-//                                addModeInActiveCombination(nmaSel.getKey());
-//                            }
-                            // Create the Map for the Duets <NMACombination>
-                            nmaComb.getNmalist().add(nmaSel.getKey());
-                            nmaComb.getPhases().add(nmaSel.getValue());
-                        }
-                        nmaComb.setColor(colorList.get(cpt));
-                        tempNmaCombinationMap.put(nmaComb, (Double) suggestEntry.getValue());
-                        cpt += 1;
-                    }
-                    nmaCombinationMapByStruct.put(getSelectedStructure(), tempNmaCombinationMap);
-                    NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
-                }
-            }
-        };
-
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
                 .thenApply(r -> null);
     }
 
@@ -2435,281 +2315,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
-    @Deprecated
-    public Promise<Void> computeSpheresChart(@NonNull NMAResult nmaRes, List<String> chains, @NonNull Tunnel tunnel, Boolean isWholeVectorSet,
-            Boolean isMassWeighted, Boolean isRawModes, Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
-        ModeExploration modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
-                NMADataset mergedSphereDataset = new NMADataset();
-                Structure struct = nmaRes.getStructure();
-                AtomPositions ap = struct.getAtomPositions();
-                final List<Vector3f> positions;
-                if (getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure()) < ap.getSnapshotCount()) {
-                    positions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                } else {
-                    positions = new ArrayList<>(0);
-                }
-                TunnelChartResult tunnelChartresult = null;
-                final List<Atom> atoms;
-                if (getIsStructAlternateMap().get(struct)) {
-                    atoms = struct.getAllAtoms();
-                } else {
-                    atoms = struct.getAtoms();
-                }
-                Map<Atom, Vector3f> posAtomMap = modeTraj.zipToMap(atoms, positions);
-                posInitMapByStruct = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct));
-                NMAs nma_s = nmaRes.getNMAs();
-                modeTraj.setChains(chains);
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.getMassesData();
-                }
-
-                // Tunnel selection
-                HashMap<Atom, Vector3f> posInitTunnel = new HashMap<>();
-                selectionController.removeEmptySelections();
-                GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
-                // find residues
-                LiningResidues liningResidues = new LiningResidues();
-                Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()));
-                Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
-                if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeTraj.getChains())) {
-                    Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                            "Single NMA Chart Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
-                    log.error("Tunnel chart computation error");
-                    removeFirstActiveModeExplorationByStruct(struct);
-                    nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
-                    activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
-                    nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
-                    return;
-                }
-                for (Residue element : residues) {
-                    ge.select(element);
-                }
-                List<Residue> remain = new ArrayList<>(residues);
-                // Get corresponding positions
-                for (Residue res : remain) {
-                    if (res.isAminoAcid()) {
-                        for (Atom at : res.getAtoms()) {
-                            // Be careful! getPosition() gets the current played Snapshot atom positions
-                            posInitTunnel.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                        }
-                    }
-                }
-                float amplitude = (float) modeTraj.getAmplitude();
-                tunnelChartresult = getTunnelChartResult(modeTraj);
-                if (tunnel != null && !tunnelPrecomputedDatasets.containsKey(tunnelChartresult)) {
-                    List<NMADataItem> dataItems = new ArrayList<>();
-
-                    final AtomicInteger i = new AtomicInteger(1);
-                    final AtomicDouble d = new AtomicDouble();
-                    nma_s.getNMAList().stream().skip(6).limit(modeTraj.getModeRange() - 6).forEach((NMA nma) -> {
-                        i.getAndAdd(1);
-                        List<Vector3f> snapshotVecList = null;
-                        try {
-                            snapshotVecList = modeTraj.compSnapshot(nma, amplitude, posAtomMap);
-                        } catch (IOException ex) {
-                            throw new RuntimeException(ex.getMessage() + "");
-                        } catch (Exception e) {
-                            try {
-                                throw new IncompleteDataException(e.getMessage());
-                            } catch (IncompleteDataException ex) {
-                                Exceptions.printStackTrace(ex);
-                            }
-                        }
-                        // Convert List<Vector3f> snap into a Map<Atom, Vector3f>
-                        HashMap<Atom, Vector3f> snapMap = new HashMap<>();
-                        for (Atom atom : posInitMapByStruct.get(struct).keySet()) {
-                            snapMap.put(atom, snapshotVecList.get(atom.getId()));
-                        }
-                        // Create the reconstructed spheres
-                        //ArrayList<Vector4f> sphereVecList = compSphereVec(tunnel, posInitTunnel, snapMap);
-                        ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, posInitTunnel, snapMap, false);
-                        HashMap<Atom, Vector3f> nmaVibrationalMap = new HashMap<>();
-                        for (Atom ato : atoms) {
-                            if (ato.getResidue().isAminoAcid()
-                                    && ato.getAlternateLocation() == ato.getResidue().getPreferredAlternateLocation()) {
-                                if (ato.isAlphaCarbon()) {
-                                    if (isRawModes) {
-                                        nmaVibrationalMap.put(ato, nma.getModeAtomMap().get(ato));
-                                    } else {
-                                        nmaVibrationalMap.put(ato, nma.getVibrationalAtomMap().get(ato));
-                                    }
-                                } else if (!isOnlyCalphas) {
-                                    Vector3f displaced = snapMap.get(ato);
-                                    Vector3f original = positions.get(ato.getId());
-                                    nmaVibrationalMap.put(ato, new Vector3f(displaced.x - original.x, displaced.y - original.y, displaced.z - original.z));
-                                } else {
-                                    nmaVibrationalMap.put(ato, new Vector3f(0.0f, 0.0f, 0.0f));
-                                }
-                            }
-                        }
-                        for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-                            //if (tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere) <= 93) {
-                            // Get the neutral sphere radius (Or not if total scale)
-                            d.addAndGet(sphere.getW());
-                            NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
-                            result.setMode(nma);
-
-                            int sphere_index = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().indexOf(sphere);
-                            SimpleEntry<Vector4f, Double> inSphereRadius = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW());
-                            SimpleEntry<Vector4f, Double> inSphereRadiusChange = new SimpleEntry(sphere, (double) sphereVecList.get(sphere_index).getW()
-                                    - sphere.getW());
-                            result.setSphereR(inSphereRadius);
-                            result.setSphereD(inSphereRadiusChange);
-                            // set sphere Overlap
-                            double overlap = 0d;
-                            double temp_ol = 0d;
-                            Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
-                            HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
-                            for (Atom at : snapMap.keySet()) {
-                                if (at.getResidue().isAminoAcid()) {
-                                    if (getSphereAtomMap().get(sphere).contains(at)) {
-                                        Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                                        sphereOptimalVec.sub(sphereCenter);
-                                        if (!isMassWeighted) {
-                                            sphereOptimalVec.normalize();
-                                        }
-                                        mapVecSphere.put(at, sphereOptimalVec);
-                                    } else {
-                                        mapVecSphere.put(at, new Vector3f(0.0f, 0.0f, 0.0f));
-                                    }
-                                }
-                            }
-                            if (!isWholeVectorSet) {
-                                for (Atom at : getSphereAtomMap().get(sphere)) {
-                                    if (at.getResidue().isAminoAcid()) {
-                                        Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                                        sphereOptimalVec.sub(sphereCenter);
-                                        if (isMassWeighted) {
-                                            sphereOptimalVec = _mass_weight_normalize_vector(nma, at, sphereOptimalVec);
-                                        } else {
-                                            sphereOptimalVec.normalize();
-                                        }
-                                        if (at.isAlphaCarbon()) {
-                                            if (isMassWeighted) {
-                                                if (isRawModes) {
-                                                    temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                            _mass_weight_normalize_vector(nma, at, nma.getModeArrayList().get(at.getResidue().getId())));
-                                                } else {
-                                                    temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                            _mass_weight_normalize_vector(nma, at, nma.getVibrationalArrayList().get(at.getResidue().getId())));
-                                                }
-                                            } else {
-                                                if (isRawModes) {
-                                                    Vector3f displacedVec = new Vector3f(nma.getModeAtomMap().get(at));
-                                                    if (isNmNormalized) {
-                                                        displacedVec.normalize();
-                                                    }
-                                                    temp_ol = sphereOptimalVec.dot(displacedVec);
-                                                } else {
-                                                    Vector3f displacedVec = new Vector3f(nma.getVibrationalAtomMap().get(at));
-                                                    if (isNmNormalized) {
-                                                        displacedVec.normalize();
-                                                    }
-                                                    temp_ol = sphereOptimalVec.dot(displacedVec);
-                                                }
-                                            }
-                                        } else if (!isOnlyCalphas) {
-                                            Vector3f displacedAtom = snapMap.get(at);
-                                            Vector3f originalAtom = positions.get(at.getId());
-                                            if (isMassWeighted) {
-                                                temp_ol = massWeightedDotProduct(nma, at, sphereOptimalVec,
-                                                        _mass_weight_normalize_vector(nma, at, new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z)));
-                                            } else {
-                                                Vector3f displacedVec = new Vector3f(displacedAtom.x - originalAtom.x, displacedAtom.y - originalAtom.y, displacedAtom.z - originalAtom.z);
-                                                if (isNmNormalized) {
-                                                    displacedVec.normalize();
-                                                }
-                                                temp_ol = sphereOptimalVec.dot(displacedVec);
-                                            }
-                                        }
-                                        overlap += temp_ol * temp_ol;
-                                    }
-                                }
-                            } else {
-                                overlap = 0d;
-                                temp_ol = 0d;
-                                if (isMassWeighted) {
-                                    HashMap<Atom, Vector3f> mapVecNMA_sphere = _mass_weight_normalize_vector(nma, mapVecSphere, false);
-                                    HashMap<Atom, Vector3f> mapVecNMA = _mass_weight_normalize_vector(nma, nmaVibrationalMap, true);
-                                    HashMap<Atom, Vector3f> myMap = mapVecNMA.entrySet().stream()
-                                            .filter(e -> e.getKey().isAlphaCarbon() && e.getKey().getSerialNumber() == 2)
-                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                    HashMap<Atom, Vector3f> myMap2 = mapVecNMA_sphere.entrySet().stream()
-                                            .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
-                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                    overlap = massWeightedDotProduct(nma, mapVecNMA, mapVecNMA_sphere, false);
-                                    overlap = overlap * overlap;
-                                } else {
-//                                    HashMap<Atom, Vector3f> myMap = mapVecSphere.entrySet().stream()
-//                                            .filter(e -> e.getValue().x != 0.0f && e.getValue().y != 0.0f && e.getValue().z != 0.0f)
-//                                            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (prev, next) -> next, HashMap::new));
-                                    for (Atom allAt : struct.getAllAtoms()) {
-                                        if (allAt.getResidue().isAminoAcid()) {
-                                            Vector3f nmVec = new Vector3f(nmaVibrationalMap.get(allAt));
-                                            if (isNmNormalized) {
-                                                nmVec.normalize();
-                                            }
-                                            temp_ol = mapVecSphere.get(allAt).dot(nmVec);
-                                            overlap += temp_ol * temp_ol;
-                                        }
-                                    }
-                                }
-                            }
-                            // Normalized by Atom sphere number
-                            overlap = overlap / getSphereAtomMap().get(sphere).size();
-                            SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
-                            result.setSphereO(inSphereOverlap);
-                            // Set sphere Fluctuations
-                            if (getFluctMapByStruct(struct).isEmpty()) {
-                                try {
-                                    compFlucts(nmaRes);
-                                } catch (IOException ex) {
-                                    Exceptions.printStackTrace(ex);
-                                }
-                            }
-                            double fluctSum = 0d;
-                            for (Residue res : getSphereResidueMap(struct).get(sphere)) {
-                                if (res.isAminoAcid()
-                                        && chains.contains(res.getChain().getIdentifier())) {
-                                    fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
-                                }
-                            }
-                            // Normalized by Residue sphere number
-                            fluctSum = fluctSum / getSphereResidueMap(struct).get(sphere).size();
-                            SimpleEntry<Vector4f, Double> inSphereFluct = new SimpleEntry(sphere, fluctSum);
-                            result.setSphereF(inSphereFluct);
-
-                            dataItems.add(result);
-                            //}
-                        }
-                    });
-                    // Set neutral sphere radius value (averaged here)
-//                    double neutralRadius = d.get() / i.get();
-//                    PropertyHelper.getQuantitativeProperty(NMAPropertyID.SPHERE_RADIUS).setNeutralValue(neutralRadius);
-                    NMADataset sphereDataset = new NMADataset();
-
-                    sphereDataset.addDataItems(dataItems);
-
-                    tunnelPrecomputedDatasets.put(tunnelChartresult, sphereDataset);
-                } else {
-                    // dataset is already computed
-                    progress(nmaRes.getStructure().getKeyframeCount());
-                }
-                mergedSphereDataset.addDataItems(tunnelPrecomputedDatasets.get(tunnelChartresult).getDataItems());
-                setDataset(NMADataType.NMA, mergedSphereDataset);
-            }
-        };
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Computing Mode trajectory.", runnable)
-                .thenApply(r -> null);
-    }
-
     public float getMaxDist(List<Vector3f> pos, Vector3f center) {
         float max = 0;
         for (int i = 0; i < pos.size(); i++) {
@@ -2828,7 +2433,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                     posInitMap.put(ato, ato.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
                 }
                 NMAs nma_s = nmaRes.getNMAs();
-                modeTraj.setChains(chains);
+                List<Chain> structChains = struct.getChains().stream()
+                        .filter(c -> chains.contains(c.getIdentifier()))
+                        .collect(Collectors.toList());
+                modeTraj.setChains(structChains);
                 if (nma_s.getResidueMassMap().isEmpty()) {
                     nma_s.getMassesData();
                 }
@@ -3164,10 +2772,13 @@ public class NMAController extends AbstractVisController implements StructureLis
             Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
             corrMapByStruct.put(nmaRes.getStructure(), tempCorrMap);
         }
+
+        // TODO To use for chain start gap or holes
         int natomsFromModes = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
 
         List<Chain> chainList = getSelectedStructure().getChains().stream()
-                .filter(c -> getActiveChainList().contains(c.getIdentifier()))
+                .filter(c -> getActiveChainListByStruct(getSelectedStructure())
+                .contains(c))
                 .collect(Collectors.toList());
 
         List<Residue> chainListResidues = chainList.stream()
@@ -3447,11 +3058,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<Atom, Vector3f> miniNormalModeAtomMap(Structure struct, Map<Atom, Vector3f> currSnapshotAtomMap) throws IOException, IncompleteDataException {
         int snapId = getActiveInitialStructureSnapshotIdByStruct(struct);
         Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, snapId).get(struct);
-        List<String> activeChains = getActiveChainList();
+        List<Chain> activeChains = getActiveChainListByStruct(struct);
         List<Atom> CAs_refSortedAtomList = allAtomSnapshot_ref.entrySet().stream()
                 .filter(f -> f.getKey().isAlphaCarbon()
                 && f.getKey().getResidue().isAminoAcid()
-                && activeChains.contains(f.getKey().getChain().getIdentifier()))
+                && activeChains.contains(f.getKey().getChain()))
                 .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator 
                 .map(Map.Entry::getKey)
                 .collect(Collectors.toList());
@@ -3491,11 +3102,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList, boolean isOnlyCA) throws IOException, IncompleteDataException {
         Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
-        List<String> activeChains = getActiveChainList();
+        List<Chain> activeChains = getActiveChainListByStruct(struct);
         List<Vector3f> CAs_refSortedList = allAtomSnapshot_ref.entrySet().stream()
                 .filter(f -> f.getKey().isAlphaCarbon()
                 && f.getKey().getResidue().isAminoAcid()
-                && activeChains.contains(f.getKey().getChain().getIdentifier()))
+                && activeChains.contains(f.getKey().getChain()))
                 .sorted((e1, e2) -> e1.getKey().compareTo(e2.getKey())) // custom Comparator
                 .map(Map.Entry::getValue)
                 .collect(Collectors.toList());
@@ -3785,7 +3396,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         RealMatrix realMatKsBDdouble = MatrixUtils.createRealMatrix(kconstsBDdouble);
         RealMatrix gBDdouble = realMatKsBDdouble.multiply(realMatRBDdouble);
         double[][] g_dataBDdouble = gBDdouble.getData();
-        
+
         // OjAlgo refactoring      
         Primitive64Store mtrxR = Primitive64Store.FACTORY.columns(r);
         Primitive64Store mtrxKs = Primitive64Store.FACTORY.columns(kconsts);
@@ -3796,7 +3407,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         Primitive64Store mtrxKsBDdouble = Primitive64Store.FACTORY.columns(kconstsBDdouble);
         MatrixStore<Double> mtrxGBDdouble = mtrxKsBDdouble.multiply(mtrxRBDdouble);
         double[][] mtrxG_dataBDdouble = mtrxGBDdouble.toRawCopy2D();
-        
+
         double[] ojAlgoG_ravel = flatten(mtrxG_data);
 
         double[] g_ravel = flatten(g_data);
@@ -7941,7 +7552,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         modeExplorationTest.setStructure(getSelectedStructure());
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         if (ntc != null) {
-            modeExplorationTest.setChains((List<String>) ntc.getChainList().getSelectedValuesList());
+            List<Chain> structChains = getSelectedStructure().getChains().stream()
+                    .filter(c -> ntc.getChainList().getSelectedValuesList().contains(c.getIdentifier()))
+                    .collect(Collectors.toList());
+            modeExplorationTest.setChains((List<Chain>) structChains);
         }
 
         if (getActiveModeExplorationStructSetMap().get(getSelectedStructure()) != null) {
@@ -8690,12 +8304,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.modeSliderValueLower = modeSliderValueLower;
     }
 
-    public List<String> getActiveChainList() {
-        return activeChainList;
+    public List<Chain> getActiveChainListByStruct(Structure struct) {
+        return activeChainListByStruct.get(struct);
     }
 
-    public void setActiveChainList(List<String> activeChainList) {
-        this.activeChainList = activeChainList;
+    public void setActiveChainListByStruct(Structure struct, List<Chain> activeChainList) {
+        this.activeChainListByStruct.put(struct, activeChainList);
         this.fireNMAActiveChainChanged();
     }
 
@@ -9074,7 +8688,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public double getFluctuationByStruct(Structure struct, Residue residue) {
-        if (residue.isAminoAcid()) {
+        if (residue.isAminoAcid()
+                && !residue.isSolvent()
+                && getActiveChainListByStruct(struct).contains(residue.getChain())) {
             if (getActiveModeByStruct(struct) != null && getFluctMapByStruct(struct).containsKey(getActiveModeByStruct(struct))) {
                 Double d = getFluctMapByStruct(struct).get(getActiveModeByStruct(struct)).get(residue);
                 if (d != null) {

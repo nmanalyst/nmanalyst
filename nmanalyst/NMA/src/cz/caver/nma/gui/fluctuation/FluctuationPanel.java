@@ -115,7 +115,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
     }
 
-    private void recomputeDataset() {
+    public void recomputeDataset() {
         Structure structure = controller.getSelectedStructure();
 
         // Removes the old data.
@@ -134,8 +134,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Creates a new data.
         int mainSeriesID = 0;
         int offset = 0;
-        for (String chainName : controller.getActiveChainList()) {
-            Chain chain = structure.getChain(chainName);
+        for (Chain chain : controller.getActiveChainListByStruct(structure)) {
             if (chain == null) {
                 continue;
             }
@@ -169,13 +168,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Creates a new series for selections.
         int selectionSeriesID = 0;
         for (GlobalSelection selection : selectionController.getActiveSelections()) {
-            if (controller.getActiveChainList().containsAll(
-                    selection.getResidues().stream().map(r -> r.getChain().getIdentifier()).collect(Collectors.toList()))
-                    && selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()))) {
+           Set<Chain> ResidueChainListSet = selection.getResidues().stream().map(r -> r.getChain()).collect(Collectors.toSet());
+           boolean isAminoSolvent = selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()));
+          // boolean isFromStructure = 
+            if (!selection.getResidues().isEmpty()
+                    && controller.getActiveChainListByStruct(structure).containsAll(ResidueChainListSet)
+                    && isAminoSolvent) {
                 XYSeries series = new XYSeries(selectionSeriesID);
-                for (Residue residue : selection.getResidues()) {
+                for (Residue residue : selection.getStructureSelections().get(structure).getResidues()) {
                     if (residue.getStructure() == structure) {
-                        double fluctuation = controller.getFluctuationByStruct(residue.getStructure(), residue);
+                        double fluctuation = controller.getFluctuationByStruct(structure, residue);
                         series.add(residue.getSequenceNumber(), fluctuation);
                     }
                 }

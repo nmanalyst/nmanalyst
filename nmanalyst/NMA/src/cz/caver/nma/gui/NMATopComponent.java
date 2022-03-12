@@ -61,6 +61,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -134,7 +135,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     protected Set<NMA> nmaListSelCurrentIndicesNMASet = new HashSet<>();
 
-    protected boolean[] enabledFlags;
+    protected HashMap<Structure, boolean[]> enabledFlagsChainByStruct = new HashMap<>();
 
     /**
      * The default model for selection combo box *
@@ -1584,11 +1585,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     // End of variables declaration//GEN-END:variables
 
     private void actionChainListClick() {
+        Structure struct = nmaController.getSelectedStructure();
         //String selChainValue = (String) chainListModel.getElementAt(chainList.locationToIndex(evt.getPoint()));
         List<String> allChainList = IntStream.range(0, chainListModel.size()).mapToObj(chainListModel::get).collect(Collectors.toList());
         if (chainList.isEnabled()) {
             Set<Integer> listChainSelInd = Arrays.stream(chainList.getSelectedIndices()).boxed()
-                    .filter(i -> enabledFlags[i])
+                    .filter(i -> enabledFlagsChainByStruct.get(struct)[i])
                     .collect(Collectors.toSet());
             List<String> filteredList
                     = IntStream.range(0, allChainList.size())
@@ -1597,7 +1599,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             })
                             .mapToObj(allChainList::get)
                             .collect(Collectors.toList());
-            nmaController.setActiveChainList(filteredList);
+            List<Chain> structChains = struct.getChains().stream()
+                    .filter(c -> filteredList.contains(c.getIdentifier()))
+                    .collect(Collectors.toList());
+            nmaController.setActiveChainListByStruct(struct, structChains);
             refreshGUI(false);
         }
     }
@@ -1694,7 +1699,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                 refreshChainList(structure, chainList);
                 refreshChainList(structure, chainCompSelList);
-                nmaController.setActiveChainList(chainList.getSelectedValuesList());
+                List<Chain> structChains = structure.getChains().stream()
+                        .filter(c -> chainList.getSelectedValuesList().contains(c.getIdentifier()))
+                        .collect(Collectors.toList());
+                nmaController.setActiveChainListByStruct(structure, structChains);
                 nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
 
                 if (nmaController.getNmaListSelIndexMapByStruct().get(nmaController.getSelectedStructure()) != null) {
@@ -1737,8 +1745,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         List<String> differences = chainListString.stream()
                                 .filter(element -> !computedForChainList.contains(element))
                                 .collect(Collectors.toList());
-                        enabledFlags = new boolean[chainListString.size()];
+                        boolean[] enabledFlags = new boolean[chainListString.size()];
                         Arrays.fill(enabledFlags, Boolean.TRUE);
+                        enabledFlagsChainByStruct.put(structure, enabledFlags);
                         for (String chainStringInd : differences) {
                             enabledFlags[chainListModel.indexOf(chainStringInd)] = false;
                         }
@@ -1795,7 +1804,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         String[] ITEMS = chainListString.stream().toArray(String[]::new);
 
         for (int index : chainCompSelList.getSelectedIndices()) {
-            enabledFlags[index] = true;
+            enabledFlagsChainByStruct.get(nmaController.getSelectedStructure())[index] = true;
         }
         chainList.repaint();
     }
@@ -1808,7 +1817,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         public Component getListCellRendererComponent(JList list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
             Component comp = super.getListCellRendererComponent(list, value, index, false, false);
             JComponent jc = (JComponent) comp;
-            if (index <= enabledFlags.length - 1 && enabledFlags[index]) {
+            boolean[] enabledFlags = enabledFlagsChainByStruct.get(nmaController.getSelectedStructure());
+            if (enabledFlags != null && index <= enabledFlags.length - 1 && enabledFlags[index]) {
                 if (isSelected /*& cellHasFocus*/) {
                     comp.setForeground(Color.black);
                     comp.setBackground(Color.green);
@@ -1834,6 +1844,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         @Override
         public void setSelectionInterval(int index0, int index1) {
+            boolean[] enabledFlags = enabledFlagsChainByStruct.get(nmaController.getSelectedStructure());
             if (enabledFlags[index0]) {
                 super.setSelectionInterval(index0, index0);
             } else {
@@ -2005,7 +2016,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     && !nmaListSelModel.isEmpty());
             computeTrajButton.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
-                    && !nmaController.getActiveChainList().isEmpty());
+                    && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty());
             //trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
             //        || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
             //        && nmaController.getActiveTunnel() != null);
@@ -2052,7 +2063,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         modeTrajectoryTest.setTunnel(nmaController.getActiveTunnel());
 
-        modeTrajectoryTest.setChains(nmaController.getActiveChainList());
+        modeTrajectoryTest.setChains(nmaController.getActiveChainListByStruct(getSelectedStructure()));
 
         if (this.nmaController.getActiveModeTrajectoryStructSetMap().get(getSelectedStructure()) != null) {
             if (!this.nmaController.getActiveModeTrajectoryStructSetMap().get(getSelectedStructure()).contains(modeTrajectoryTest)) {
@@ -2152,6 +2163,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         refresh(false);
         refreshComboBoxes(true);
+
+        // force first time selection of chainList for default mode actions
+        if (chainList.getSelectedValuesList().isEmpty() && !chainListModel.isEmpty()
+                && nmaController.getFirstActiveNMAResultByStruct(structure) != null) {
+            chainList.setSelectedIndex(0);
+            actionChainListClick();
+        }
+
+        repaint();
     }
 
     private void structureSelected(Structure structure) {
@@ -2201,8 +2221,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         refresh(false);
         refreshComboBoxes(true);
 
-        // force first time selection of chianList for default mode actions
-        if (chainList.getSelectedValuesList().isEmpty()) {
+        // force first time selection of chainList for default mode actions
+        if (chainList.getSelectedValuesList().isEmpty() && !chainListModel.isEmpty()) {
             chainList.setSelectedIndex(0);
             actionChainListClick();
         }

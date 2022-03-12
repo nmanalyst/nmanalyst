@@ -6,6 +6,7 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
+import com.caversoft.structure.primary.Chain;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
@@ -417,7 +418,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(false);
 
-        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) nmaController.getActiveChainList(),
+        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), 
+                (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -438,7 +440,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.testModeExploration(false);
 
-        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), (List<String>) nmaController.getActiveChainList(),
+        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), 
+                (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -567,7 +570,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         spheresButton.setEnabled(nmaController.getActiveTunnel() != null && tunnelComboBoxModel.getSize() > 0
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-                && !nmaController.getActiveChainList().isEmpty());
+                && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty());
 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
         nmaSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
@@ -640,7 +643,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         }
         // enable/disable rest of GUI
-        if (nmaController.getActiveChainList().size() > 0) {
+        if (nmaController.getActiveChainListByStruct(structure).size() > 0) {
             setGUIEnabled(true, true);
         } else {
             setGUIEnabled(false, true);

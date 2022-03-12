@@ -49,7 +49,7 @@ import org.openide.util.Lookup;
 public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     protected Structure structure;
-    protected List<String> chains = new ArrayList<>();
+    protected List<Chain> chains = new ArrayList<>();
     private String outfileName = "";
     protected float amplitude = 0;
     private int trajRange = 16;
@@ -112,7 +112,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     @Override
     public int compareTo(ModeTrajectory o) {
-        Comparator<List<String>> listComparator = (l1, l2) -> {
+        Comparator<List<Chain>> listComparator = (l1, l2) -> {
             if (l1.size() != l2.size()) {
                 return l1.size() - l2.size();
             }
@@ -134,7 +134,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     }
 
-    public List<String> getSomeStringsJoined() {
+    public List<Chain> getSomeStringsJoined() {
 //        return getChains().stream().sorted(Comparator.naturalOrder()).collect(Collectors.joining());
         return getChains().stream().sorted(Comparator.naturalOrder()).collect(Collectors.toList());
     }
@@ -1586,11 +1586,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return internalId;
     }
 
-    public List<String> getChains() {
+    public List<Chain> getChains() {
         return this.chains;
     }
 
-    public void setChains(List<String> chains) {
+    public void setChains(List<Chain> chains) {
 //        chain = chain.replaceAll("[^A-Za-z]+", "");
 //        List<String> chainList = new ArrayList <> (Arrays.asList(chain.split("[^\\w']+")));      
         if (structure != null) {
@@ -1598,7 +1598,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //            chains.stream().filter((ch) -> (structure.chainExists(ch))).forEachOrdered((ch) -> {
 //                this.chains.add(ch);
 //            });
-            chains.stream().filter((ch) -> (structure.chainExists(ch))).forEachOrdered((ch) -> {
+            chains.stream().filter((ch) -> (structure.chainExists(ch.getIdentifier()))).forEachOrdered((ch) -> {
                 this.chains.add(ch);
             });
             if (this.chains.isEmpty()) {
