@@ -1697,12 +1697,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 }
 
-                refreshChainList(structure, chainList);
+                List<Integer> ind = new ArrayList<>();
+                List<String> selectedChains = chainList.getSelectedValuesList();
+                List<String> structListString = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
+                for (String st : selectedChains) {
+                    ind.add(structListString.indexOf(st));
+                }
+
+                chainListModel.removeAllElements();
+                for (Chain ch : structure.getChains()) {
+                    chainListModel.addElement(ch.getIdentifier());
+                }
+
                 refreshChainList(structure, chainCompSelList);
-                List<Chain> structChains = structure.getChains().stream()
-                        .filter(c -> chainList.getSelectedValuesList().contains(c.getIdentifier()))
-                        .collect(Collectors.toList());
-                nmaController.setActiveChainListByStruct(structure, structChains);
+
                 nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
 
                 if (nmaController.getNmaListSelIndexMapByStruct().get(nmaController.getSelectedStructure()) != null) {
@@ -1751,7 +1759,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         for (String chainStringInd : differences) {
                             enabledFlags[chainListModel.indexOf(chainStringInd)] = false;
                         }
+
+                        Integer[] indices = new Integer[ind.size()];
+                        ind.toArray(indices);
+                        int[] chainIndArray = Arrays.stream(indices).mapToInt(Integer::intValue).toArray();
                         chainList.setSelectionModel(new DisabledItemSelectionModel());
+                        chainList.setSelectedIndices(chainIndArray);
+
+                        List<Chain> structChains = structure.getChains().stream()
+                                .filter(c -> chainList.getSelectedValuesList().contains(c.getIdentifier()))
+                                .collect(Collectors.toList());
+                        nmaController.setActiveChainListByStruct(structure, structChains);
+
                         //chainList.setSelectionMode(ListSelectionModel.SINGLE_INTERVAL_SELECTION);
                         chainList.setCellRenderer(new DisabledItemListCellRenderer());
                     } else {
@@ -1778,20 +1797,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     protected void refreshChainList(Structure structure, JList<String> listToRefresh) {
         DefaultListModel<String> listModel = (DefaultListModel<String>) listToRefresh.getModel();
+
+        List<Integer> ind = new ArrayList<>();
+        List<String> selectedChains = listToRefresh.getSelectedValuesList();
+
         listModel.removeAllElements();
         for (Chain ch : structure.getChains()) {
             listModel.addElement(ch.getIdentifier());
         }
 
-        List<Integer> ind = new ArrayList<>();
-        List<String> selectedChains = listToRefresh.getSelectedValuesList();
         List<String> structListString = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
         for (String st : selectedChains) {
             ind.add(structListString.indexOf(st));
         }
         Integer[] indices = new Integer[ind.size()];
         ind.toArray(indices);
-        listToRefresh.setSelectedIndices(Arrays.stream(indices).mapToInt(Integer::intValue).toArray());
+        int[] chainIndArray = Arrays.stream(indices).mapToInt(Integer::intValue).toArray();
+        listToRefresh.setSelectedIndices(chainIndArray);
         // Always select the first chain in the list?
         //if (ind.isEmpty()) {
         //    listToRefresh.setSelectedIndex(0);

@@ -1050,7 +1050,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
                 for (Atom at : getSphereAtomMap().get(sphere)) {
                     if (at.getResidue().isAminoAcid()
-                            && modeTraj.getChains().contains(at.getChain().getIdentifier())) {
+                            && modeTraj.getChains().contains(at.getChain())) {
                         Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
                         sphereOptimalVec.sub(sphereCenter);
                         sphereOptimalVec.normalize();
@@ -1486,7 +1486,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestCompositionChartTunnel(@NonNull NMAResult nmaRes, List<Chain> chains, Tunnel tunnel) throws IllegalArgumentException {
+    public Promise<Void> suggestCompositionChartTunnel(@NonNull NMAResult nmaRes, Tunnel tunnel) throws IllegalArgumentException {
         ModeTrajectory modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
@@ -1494,7 +1494,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 // Check mass weighting
                 NMAs nma_s = nmaRes.getNMAs();
-                modeTraj.setChains(chains);
+
                 if (nma_s.getResidueMassMap().isEmpty()) {
                     nma_s.getMassesData();
                 }
@@ -1536,7 +1536,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     // Process return sorted map
                     // Random Color qualitative for combination
-                    List<Color> colorList = new ArrayList<>();
+                    /*List<Color> colorList = new ArrayList<>();
                     colorList.add(new Color(0x1f78b4));
                     colorList.add(new Color(0x33a02c));
                     colorList.add(new Color(0xfb9a99));
@@ -1592,7 +1592,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         nmaComb3.setColor(colorList.get((i + 5) - 1));
                     }
                     tempNmaCombinationMap.put(nmaComb3, value3);
-                    nmaCombinationMapByStruct.put(getSelectedStructure(), tempNmaCombinationMap);
+                    nmaCombinationMapByStruct.put(getSelectedStructure(), tempNmaCombinationMap);*/
                     NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
                 }
             }
@@ -1620,7 +1620,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 // Get 2 lists: allAtoms and calphaAtoms
                 List<Atom> allAtoms = new ArrayList<>(struct.getAtoms());
-                List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> modeTraj.getChains().contains(atom.getChain().getIdentifier())
+                List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> modeTraj.getChains().contains(atom.getChain())
                         && atom.isAlphaCarbon()
                         && !atom.getResidue().isSolvent()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
@@ -1747,7 +1747,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     callLiningResiduesError(struct);
                     return;
                 }
-                Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
+                Set<Chain> residuesChainsId = residues.stream().map(x -> x.getChain()).collect(Collectors.toSet());
                 if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeExpl.getChains())) {
                     callLiningResiduesError(struct);
                     return;
@@ -1823,7 +1823,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     callLiningResiduesError(struct);
                     return;
                 }
-                Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
+                Set<Chain> residuesChainsId = residues.stream().map(x -> x.getChain()).collect(Collectors.toSet());
                 if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeExpl.getChains())) {
                     callLiningResiduesError(struct);
                     return;
@@ -1932,7 +1932,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             for (NMA mode : combMapNMAList) {
                                 for (Residue res : getSphereResidueMap(struct).get(sphere)) {
                                     if (res.isAminoAcid()
-                                            && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
+                                            && modeExpl.getChains().contains(res.getChain())) {
                                         fluctSum += getFluctMapByStruct(struct).get(mode).get(res);
                                     }
                                 }
@@ -2065,7 +2065,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     callLiningResiduesError(struct);
                     return;
                 }
-                Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
+                Set<Chain> residuesChainsId = residues.stream().map(x -> x.getChain()).collect(Collectors.toSet());
                 if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeExpl.getChains())) {
                     callLiningResiduesError(struct);
                     return;
@@ -2272,7 +2272,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 }
                                 for (Residue res : getSphereResidueMap(struct).get(sphere)) {
                                     if (res.isAminoAcid()
-                                            && modeExpl.getChains().contains(res.getChain().getIdentifier())) {
+                                            && modeExpl.getChains().contains(res.getChain())) {
                                         fluctSum += getFluctMapByStruct(struct).get(nma).get(res);
                                     }
                                 }
@@ -2450,7 +2450,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LiningResidues liningResidues = new LiningResidues();
                     //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
                     Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, 0);
-                    Set<String> residuesChainsId = residues.stream().map(x -> x.getChain().getIdentifier()).collect(Collectors.toSet());
+                    Set<Chain> residuesChainsId = residues.stream().map(x -> x.getChain()).collect(Collectors.toSet());
                     if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeTraj.getChains())) {
                         Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
                                 "Single NMA Chart Computation",
@@ -3115,7 +3115,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             List<Integer> indicesCa = new ArrayList<>();
             List<Atom> listAllAtomsRef = allAtomSnapshot_ref.entrySet().stream()
                     .filter(f -> f.getKey().getResidue().isAminoAcid()
-                    && activeChains.contains(f.getKey().getChain().getIdentifier()))
+                    && activeChains.contains(f.getKey().getChain()))
                     .map(Map.Entry::getKey)
                     .collect(Collectors.toList());
             int atomCpt = 0;
@@ -6920,7 +6920,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public Double compTunnelRMSD(ModeTrajectory m, NMA nma, double amp, HashMap<Atom, Vector3f> snapMap,
             HashMap<Atom, Vector3f> posInitTunnel) {
-        Set<String> set = new HashSet(m.getChains());
+        Set<Chain> set = new HashSet(m.getChains());
         HashMap<Atom, Vector3f> mapPosChain = new HashMap<>();
         HashMap<Atom, Vector3f> mapPosTunnel = new HashMap<>();
         double rmsdTunnel = 0.;
@@ -6928,12 +6928,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             // Need to detect if posInitMapByStruct Atom selection span across multiple chains
             for (Atom atSel : posInitTunnel.keySet()) {
-                if (!set.contains(atSel.getChain().getIdentifier())) {
-                    set.add(atSel.getChain().getIdentifier());
+                if (!set.contains(atSel.getChain())) {
+                    set.add(atSel.getChain());
                 }
             }
             for (Atom at : snapMap.keySet()) {
-                if (set.contains(at.getChain().getIdentifier()) && at.getResidue().isAminoAcid()) {
+                if (set.contains(at.getChain()) && at.getResidue().isAminoAcid()) {
                     mapPosChain.put(at, snapMap.get(at));
                 }
             }
@@ -6950,7 +6950,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public SimpleEntry<Double, Double> compFeaturesFromAtoms(ModeTrajectory m, NMA nma, double amp, HashMap<Atom, Vector3f> posInit, HashMap<Atom, Vector3f> snapMap,
             HashMap<Atom, Vector3f> posInitTunnel) {
-        Set<String> set = new HashSet(m.getChains());
+        Set<Chain> set = new HashSet(m.getChains());
         HashMap<Atom, Vector3f> inPosChain = new HashMap<>();
         HashMap<Atom, Vector3f> mapPosChain = new HashMap<>();
         HashMap<Atom, Vector3f> mapPosTunnel = new HashMap<>();
@@ -6969,18 +6969,18 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             // Need to detect if posInitMapByStruct Atom selection span across multiple chains
             for (Atom atSel : posInitTunnel.keySet()) {
-                if (!set.contains(atSel.getChain().getIdentifier())) {
-                    set.add(atSel.getChain().getIdentifier());
+                if (!set.contains(atSel.getChain())) {
+                    set.add(atSel.getChain());
                 }
             }
             // chain filtering (works only if tunnel doesnt span across multiple chains
             for (Atom at : posInit.keySet()) {
-                if (set.contains(at.getChain().getIdentifier()) && at.getResidue().isAminoAcid()) {
+                if (set.contains(at.getChain()) && at.getResidue().isAminoAcid()) {
                     inPosChain.put(at, posInit.get(at));
                 }
             }
             for (Atom at : snapMap.keySet()) {
-                if (set.contains(at.getChain().getIdentifier()) && at.getResidue().isAminoAcid()) {
+                if (set.contains(at.getChain()) && at.getResidue().isAminoAcid()) {
                     mapPosChain.put(at, snapMap.get(at));
                 }
             }
@@ -6995,12 +6995,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         } else {
             // chain filtering (works only if tunnel doesnt span across multiple chains
             for (Atom at : posInit.keySet()) {
-                if (set.contains(at.getChain().getIdentifier()) && at.getResidue().isAminoAcid()) {
+                if (set.contains(at.getChain()) && at.getResidue().isAminoAcid()) {
                     inPosChain.put(at, posInit.get(at));
                 }
             }
             for (Atom at : snapMap.keySet()) {
-                if (set.contains(at.getChain().getIdentifier()) && at.getResidue().isAminoAcid()) {
+                if (set.contains(at.getChain()) && at.getResidue().isAminoAcid()) {
                     mapPosChain.put(at, snapMap.get(at));
                 }
             }

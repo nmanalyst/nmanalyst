@@ -419,7 +419,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.testModeExploration(false);
 
         nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), 
-                (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -643,7 +642,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         }
         // enable/disable rest of GUI
-        if (nmaController.getActiveChainListByStruct(structure).size() > 0) {
+        if (structure != null
+               &&  nmaController.getActiveChainListByStruct(structure) != null
+                && nmaController.getActiveChainListByStruct(structure).size() > 0) {
             setGUIEnabled(true, true);
         } else {
             setGUIEnabled(false, true);

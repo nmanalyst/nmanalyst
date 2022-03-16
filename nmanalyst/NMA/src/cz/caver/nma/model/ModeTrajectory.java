@@ -225,7 +225,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         } else {
             allAtoms = new ArrayList<>(structure.getAtoms());
         }
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain().getIdentifier())
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain())
                 && atom.isAlphaCarbon()
                 && !atom.getResidue().isSolvent()
                 && atom.getResidue().isAminoAcid()
@@ -330,7 +330,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             allAtoms = structure.getAtoms();
         }
 
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain().getIdentifier())
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain())
                 && atom.isAlphaCarbon()
                 && !atom.getResidue().isSolvent()
                 && atom.getResidue().isAminoAcid()
@@ -476,7 +476,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             allAtoms = structure.getAtoms();
         }
 
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain().getIdentifier())
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain())
                 && atom.isAlphaCarbon()
                 && !atom.getResidue().isSolvent()
                 && atom.getResidue().isAminoAcid()
@@ -854,10 +854,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      */
     public Map<Atom, Vector3f> computeSnapshot(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList) throws IOException, IncompleteDataException {
 //        for (Atom atom : atomList) {
-//            if (this.chains.contains(atom.getChain().getIdentifier())) {
+//            if (this.chains.contains(atom.getChain())) {
 //                if (atom.isAlphaCarbon() && !atom.getResidue().isSolvent()) {
         List<Atom> result2 = atomList.stream().filter(atom
-                -> this.chains.contains(atom.getChain().getIdentifier())
+                -> this.chains.contains(atom.getChain())
                 && atom.isAlphaCarbon()
                 && !atom.getResidue().isSolvent()
                 && atom.getResidue().isAminoAcid()
@@ -904,7 +904,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             if (!atom.getResidue().isSolvent()) {
                 if (isCATrace && !this.chains.isEmpty()) {
                     if (atom.isAlphaCarbon()
-                            && this.chains.contains(atom.getChain().getIdentifier()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
+                            && this.chains.contains(atom.getChain()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
                         // Perform mode list linear combination
                         for (Entry<NMA, Float> entry : combMap.entrySet()) {
                             if (Objects.equals(entry.getKey().getIsVibrational(), Boolean.FALSE)) {
@@ -956,7 +956,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 if (isCATrace) {
                     if (!this.chains.isEmpty()) {
                         if (atom.isAlphaCarbon()
-                                && this.chains.contains(atom.getChain().getIdentifier()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
+                                && this.chains.contains(atom.getChain()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
                             x = (float) (mode.getVibrationalAtomX(atom) * coeff);
                             y = (float) (mode.getVibrationalAtomY(atom) * coeff);
                             z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
@@ -973,7 +973,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         }
                     }
                 } else {
-                    if (this.chains.contains(atom.getChain().getIdentifier()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
+                    if (this.chains.contains(atom.getChain()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
 //                                x = (float) (this.mode.getX(atom.getResidue().getId()) * coeff);
 //                                y = (float) (this.mode.getY(atom.getResidue().getId()) * coeff);
 //                                z = (float) (this.mode.getZ(atom.getResidue().getId()) * coeff);
@@ -987,7 +987,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             currSnapTrans = currSnap;
         } else {
             List<Atom> calphaAtoms = atoms.stream().filter(atom -> {
-                return chains.contains(atom.getChain().getIdentifier())
+                return chains.contains(atom.getChain())
                         && atom.isAlphaCarbon()
                         && !atom.getResidue().isSolvent()
                         && atom.getResidue().isAminoAcid()
@@ -1036,7 +1036,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         for (Atom atom : selCalphaTunnelList) {
             res = atom.getResidue();
             if (!res.isSolvent() && res.isAminoAcid()
-                    && this.chains.contains(atom.getChain().getIdentifier())
+                    && this.chains.contains(atom.getChain())
                     && res.getId() != resPrev.getId()
                     && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                 id = cAlphaAtomList.indexOf(atom);
@@ -1119,7 +1119,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
             resPrev = res;
         }
-        /*else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain().getIdentifier())) {
+        /*else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain())) {
                 // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
                 if (nmaController.getIsStructAlternateMap().get(structure)) {
@@ -1181,7 +1181,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             if (atom.isAlphaCarbon()) {
                 // Corresponding calpha residue
                 if (!res.isSolvent() && res.isAminoAcid()
-                        && this.chains.contains(atom.getChain().getIdentifier())
+                        && this.chains.contains(atom.getChain())
                         && res.getId() != resPrev.getId()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                     id = cAlphaAtomList.indexOf(atom);
@@ -1274,7 +1274,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     }
                 }
                 resPrev = res;
-            } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain().getIdentifier())) {
+            } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain())) {
                 // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
                 if (nmaController.getIsStructAlternateMap().get(structure)) {
@@ -1332,7 +1332,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             if (atom.isAlphaCarbon()) {
                 // Corresponding calpha residue
                 if (!res.isSolvent() && res.isAminoAcid()
-                        && this.chains.contains(atom.getChain().getIdentifier())
+                        && this.chains.contains(atom.getChain())
                         && res.getId() != resPrev.getId()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                     id = cAlphaAtomList.indexOf(atom);
@@ -1404,7 +1404,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     }
                 }
                 resPrev = res;
-            } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain().getIdentifier()) || res.getId() == resPrev.getId()) {
+            } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain()) || res.getId() == resPrev.getId()) {
                 // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
                 if (nmaController.getIsStructAlternateMap().get(structure)) {
@@ -1450,7 +1450,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
             // Chack that we ar ein the 1st atom of the residue
             if (tempResNb != res.getId()) {
-                if (!res.isSolvent() && res.isAminoAcid() && this.chains.contains(chain.getIdentifier())) {
+                if (!res.isSolvent() && res.isAminoAcid() && this.chains.contains(chain)) {
                     ref.clear();
                     ref2.clear();
                     id = res.getId() - chainOffset >= 0 ? res.getId() - chainOffset : res.getId();
