@@ -39,6 +39,12 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         rm = Lookup.getDefault().lookup(RenderManager.class);
         rm.registerListener(this);
         NMAController.getDefault().registerListener(this);
+
+        init();
+    }
+
+    private void init() {
+        nmaController.registerListener(this);
     }
 
     @Override
@@ -46,8 +52,11 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         setBooleanState(!getBooleanState());
         if (getBooleanState()) {
             rm.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
+            nmaController.setIsCorrelationStickGoodStructMap(nmaController.getSelectedStructure(), true);
+            
         } else {
             rm.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
+            nmaController.setIsCorrelationStickGoodStructMap(nmaController.getSelectedStructure(), false);
         }
         RenderingRefresher.requestRefresh();
     }
@@ -85,7 +94,6 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     public void structureRenderingTypesChanged() {
         setBooleanState(false);
     }*/
-    
     private Boolean verifyEnabled() {
         if (!structureController.getActiveStructures().isEmpty() && nmaController.getSelectedStructure() != null) {
             return nmaController.getIsCorrelationStickGoodStructMap().get(nmaController.getSelectedStructure());
@@ -131,5 +139,9 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     @Override
     public void structureLockStateChanged(StructureRenderingEvent event) {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onCorrelationSticksChanged() {
     }
 }

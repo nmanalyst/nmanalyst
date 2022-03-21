@@ -1,9 +1,5 @@
 package cz.caver.nma.gui;
 
-import com.caversoft.color.ColorController;
-import com.caversoft.color.ColorProfile;
-import com.caversoft.color.ColorScheme;
-import com.caversoft.color.ColorSchemeManager;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.structure.Structure;
@@ -33,6 +29,7 @@ import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.nma.renderer.WaterArrowsRenderingType;
 import cz.caver.renderer.RenderManager;
@@ -42,7 +39,6 @@ import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
-import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
@@ -111,7 +107,7 @@ import org.openide.windows.WindowManager;
     "PACKAGE_NMATopComponent=cz.caver.nma.gui"
 })
 public class NMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, IStructureActivityListener, StructureModificationListener,
-        WorkspaceStateListener, IStructureRenderingListener, TunnelListener, SelectionListener, DatasetEventListener, ItemListener {
+        WorkspaceStateListener, IStructureRenderingListener, TunnelListener, SelectionListener, DatasetEventListener, ItemListener, NMACorrelationListener {
 
     /**
      * The unique name under which this top component is registered in the
@@ -1050,7 +1046,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1500, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 900, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1243,12 +1239,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         try {
                             structureColorController.applyColoringStrategy(nmaColoringStrategy);
                         } catch (NullPointerException ex) {
-                            ColorSchemeManager cSM = Lookup.getDefault().lookup(ColorSchemeManager.class);
+                            /*ColorSchemeManager cSM = Lookup.getDefault().lookup(ColorSchemeManager.class);
                             cSM.addColorScheme(new ColorScheme.Builder("TEST").build());
                             ColorProfile cpf = new ColorProfile(Lookup.getDefault().lookup(ColorController.class), structureColorController.getColoringGroups().iterator().next());
                             nmaColoringStrategy.setColorScheme(cSM.getColorScheme(nmaColoringStrategy, "TEST"), cpf);
                             structureColorController.setColoringStrategy(nmaColoringStrategy, nmaController.getPreviousStructure());
-                            structureColorController.applyColoringStrategy(nmaColoringStrategy);
+                            structureColorController.applyColoringStrategy(nmaColoringStrategy);*/
                         } finally {
                             structureController.unlockStructureWrite(getSelectedStructure());
                         }
@@ -1452,7 +1448,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void corrButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButton1ActionPerformed
         // disable all GUI components
         setGUIEnabled(false, false, false);
-        correlationStrategyButton1.setSelected(true);
+        if (nmaController.getIsCorrelationStickGoodStructMap() != null
+                && nmaController.getIsCorrelationStickGoodStructMap().get(getSelectedStructure()) != null) {
+            correlationStrategyButton1.setSelected(nmaController.getIsCorrelationStickGoodStructMap().get(getSelectedStructure()));
+        } else {
+            correlationStrategyButton1.setSelected(true);
+        }
         nmaController.computeCorrelations((NMAResult) nmaController.getFirstActiveNMAResultByStruct(nmaController.getPreviousStructure()), (List<String>) chainList.getSelectedValuesList())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -1829,6 +1830,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             enabledFlagsChainByStruct.get(nmaController.getSelectedStructure())[index] = true;
         }
         chainList.repaint();
+    }
+
+    @Override
+    public void onCorrelationThresholdChanged() {
+    }
+
+    @Override
+    public void onCorrelationsComputed() {
+    }
+
+    @Override
+    public void onCorrelationSticksChanged() {
+        correlationStrategyButton1.setSelected(nmaController.getIsCorrelationStickGoodStructMap().get(getSelectedStructure()));
     }
 
     private class DisabledItemListCellRenderer extends DefaultListCellRenderer {
@@ -2311,7 +2325,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             stockList.add((NMA) o);
         }
         nmaListSel.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        nmaController.setActiveCombinationChart((GenericProperty) nmaController.getActiveCombinedChart());
+        //nmaController.setActiveCombinationChart((GenericProperty) nmaController.getActiveCombinedChart());
         List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
         if (nmaController.getActiveCombinationByStruct(struct) != null
                 && nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
@@ -2408,11 +2422,29 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
         // TODO resort the nmaListSelIndexMapByStruct
         if (nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null) {
-            List<Integer> tempListSel = new ArrayList<>();
-            for (NMA nm : tempNMASelList) {
-                tempListSel.add(tempNMAList.indexOf(nm));
+            List<Integer> tempListIndexSel = new ArrayList<>();
+            NMA activeNMA = nmaController.getActiveModeByStruct(getSelectedStructure());
+            Set<NMA> activeNMACombList = nmaController.getActiveCombinationByStruct(getSelectedStructure()).getNmalist();
+            if (tempNMASelList.size() == 1) {
+                if (tempNMASelList.get(0).equals(activeNMA)) {
+                    tempListIndexSel.add(tempNMAList.indexOf(tempNMASelList.get(0)));
+                } else if (tempNMAList.contains(activeNMA)) {
+                    tempListIndexSel.add(tempNMAList.indexOf(activeNMA));
+                }
+            } else if (tempNMASelList.size() > 1) {
+                if (tempNMASelList.containsAll(activeNMACombList)) {
+                    for (NMA nm : tempNMASelList) {
+                        tempListIndexSel.add(tempNMAList.indexOf(nm));
+                    }
+                } else {
+                    for (NMA nm : activeNMACombList) {
+                        tempListIndexSel.add(tempNMAList.indexOf(nm));
+                    }
+                }
             }
-            nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>(tempListSel));
+            if (!tempListIndexSel.isEmpty()) {
+                nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>(tempListIndexSel));
+            }
         }
     }
 

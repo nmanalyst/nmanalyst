@@ -283,8 +283,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Tunnel, Integer> activeInitialTunnelSnapshotIdMapByTunnel = new HashMap<>();
     private Tunnel activeTunnel;
     private Tunnel previousTunnel;
-    private GenericProperty activeChart;
-    private GenericProperty activeCombinationChart;
+
     private final SelectionController selectionController;
     private TunnelController tunnelController;
     private TunnelColorController tunnelColorController;
@@ -7196,6 +7195,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     Iterator nmIt = getDataset(NMADataType.NMA).getSelectedItems().iterator();
                     if (!nmIt.hasNext() && getActiveNmaListSelMapByStruct(struct) != null) {
                         Iterator nmSelIt = getActiveNmaListSelMapByStruct(struct).listIterator();
+                        // TODO iterator on all computed modes in chart is probably inefficient
                         while (nmSelIt.hasNext()) {
                             NMA selNM = (NMA) nmSelIt.next();
                             if (selNM != nma) {
@@ -7448,13 +7448,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                             nmFromComb.setSelected(true, true);
                         }
                     }
-                    list.forEach(nmFromComb -> {
+                    // TODO Investigate here
+                    /*list.forEach(nmFromComb -> {
                         if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
                             nmFromComb.setSelected(true, true);
                         } else if (getActiveCombinationByStruct(struct).getNmalist().size() < getActiveNmaListSelMapByStruct(struct).size()) {
                             nmFromComb.setSelected(false, true);
                         }
-                    });
+                    });*/
                 } else {
                     getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
                         d.setSelected(false, true);
@@ -8167,26 +8168,6 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @param e
      */
-    public void setActiveChart(GenericProperty property) {
-        this.activeChart = property;
-    }
-
-    public void setActiveCombinationChart(GenericProperty property) {
-        this.activeCombinationChart = property;
-    }
-
-    public GenericProperty getActiveChart() {
-        if (this.activeChart != null) {
-            return this.activeChart;
-        } else {
-            return (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
-        }
-    }
-
-    public GenericProperty getActiveCombinedChart() {
-        return this.activeCombinationChart;
-    }
-
     public void setActiveModeFileStructMap(Map<Map.Entry<Integer, File>, Structure> modeFileStructMap) {
         activeModeFileStructMap = modeFileStructMap;
         //fireActiveModeFileStructMapChangedEvent(nma);
@@ -8259,20 +8240,26 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    public HashMap<Structure, GenericProperty> getSelPropChartMapByStruct() {
-        return selPropChartMapByStruct;
+    public GenericProperty getSelGenericPropByStruct(Structure struct) {
+        if (selPropChartMapByStruct.get(struct) != null) {
+            return selPropChartMapByStruct.get(struct);
+        } else {
+            return (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+        }
     }
 
-    public void setSelPropChartMapByStruct(HashMap<Structure, GenericProperty> selPropChartMapByStruct) {
-        this.selPropChartMapByStruct = selPropChartMapByStruct;
+    public void setSelGenericPropByStruct(Structure struct, GenericProperty genericProperty) {
+        if (struct != null) {
+            this.selPropChartMapByStruct.put(struct, genericProperty);
+        }
     }
 
-    public HashMap<Structure, GenericProperty> getSelPropChartCombinedMapByStruct() {
-        return selPropChartCombinedMapByStruct;
+    public GenericProperty getSelGenericPropCombinedByStruct(Structure struct) {
+        return selPropChartCombinedMapByStruct.get(struct);
     }
 
-    public void setSelPropChartCombinedMapByStruct(HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct) {
-        this.selPropChartCombinedMapByStruct = selPropChartCombinedMapByStruct;
+    public void setSelGenericPropCombinedByStruct(Structure struct, GenericProperty genericProperty) {
+        this.selPropChartCombinedMapByStruct.put(struct, genericProperty);
     }
 
     public Structure getPreviousStructure() {
@@ -8375,6 +8362,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setIsCorrelationStickGoodStructMap(Structure struct, boolean bool) {
         this.isCorrelationStickGoodStructMap.put(struct, bool);
+
+        getSpecificListeners(NMACorrelationListener.class
+        ).stream().forEach((listener) -> {
+            listener.onCorrelationSticksChanged();
+        });
     }
 
     public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {

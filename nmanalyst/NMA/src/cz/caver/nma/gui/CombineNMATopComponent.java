@@ -193,7 +193,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private void combinedChartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_combinedChartComboBoxActionPerformed
         if (combinedChartComboBoxModel.getSelectedItem() != null) {
             GenericProperty pro = (GenericProperty) combinedChartComboBoxModel.getSelectedItem();
-            nmaController.setActiveCombinationChart(pro);
+            nmaController.setSelGenericPropCombinedByStruct(nmaController.getSelectedStructure(), pro);
         }
 
         //        testUpdateLegendandChart();
@@ -230,15 +230,15 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         Structure structure = getSelectedStructure();
         if (refreshNma) {
             // get selected genericproperty           
-            nmaController.getSelPropChartCombinedMapByStruct().put(getSelectedStructure(), (GenericProperty) combinedChartComboBoxModel.getSelectedItem());
+            nmaController.setSelGenericPropCombinedByStruct(structure, (GenericProperty) combinedChartComboBoxModel.getSelectedItem());
             combinedChartComboBoxModel.removeAllElements();
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
             combinedChartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
 
-            if (nmaController.getSelPropChartCombinedMapByStruct().get(structure) != null) {
-                combinedChartComboBoxModel.setSelectedItem(nmaController.getSelPropChartCombinedMapByStruct().get(structure));
+            if (nmaController.getSelGenericPropCombinedByStruct(structure) != null) {
+                combinedChartComboBoxModel.setSelectedItem(nmaController.getSelGenericPropCombinedByStruct(structure));
             }
         }
         // enable/disable rest of GUI

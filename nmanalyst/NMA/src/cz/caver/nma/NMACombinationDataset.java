@@ -33,7 +33,8 @@ public class NMACombinationDataset extends NMADataset {
 
     @Override
     public GenericProperty getZProperty() {
-        return NMAController.getDefault().getActiveCombinedChart();
+        NMAController controller = NMAController.getDefault();
+        return controller.getSelGenericPropCombinedByStruct(controller.getSelectedStructure());
     }
 
     @Override

@@ -433,8 +433,14 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     //    d.setSelected(true, true);
                     //});
                     if (nmaController.getActiveCombinationByStruct(struct) != null) {
-                        if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
-                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
+                        if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
+                                && nmaController.getActiveNmaListSelMapByStruct(struct).contains(this)) {
+                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this));
+                        } else if (nmaController.getActiveNmaListSelMapByStruct(struct) != null) {
+                            // This selected mode was not in the the active NmaListSel (Removed)
+                            int firstModeInListId = nmaController.getActiveNmaListSelMapByStruct(struct).get(0).getNumber();
+                            int positioninList = this.getNumber() - firstModeInListId;
+                            nmaController.getNmaListSelIndexMapByStruct().get(struct).add(positioninList);
                         }
                         if (nmaController.getActiveModeByStruct(struct) != null) {
                             List<NMA> tempSingleList = new ArrayList<>();
@@ -443,10 +449,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                             nmaController.addModeInActiveCombination(struct, tempSingleList);
                             nmaController.removeModeInActiveModeStructMap(struct);
                         } else if (nmaController.getActiveModeByStruct(struct) == null
-                                && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).size()) {
-                            if (nmaController.getActiveNmaListSelMapByStruct(struct) != null) {
+                                && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == nmaController.getActiveNmaListSelMapByStruct(struct).size()) {
+                            if (nmaController.getActiveNmaListSelMapByStruct(struct) != null
+                                    && nmaController.getActiveNmaListSelMapByStruct(struct).contains(this)) {
                                 HashSet<Integer> tempIntSet = new HashSet<>();
-                                tempIntSet.add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
+                                tempIntSet.add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this));
                                 nmaController.getNmaListSelIndexMapByStruct().put(struct, tempIntSet);
                             }
                             nmaController.setActiveModeByStruct(struct, this);
@@ -457,12 +464,12 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         List<NMA> nmaListSelModel = nmaController.getActiveNmaListSelMapByStruct(struct);
                         List<NMA> tempListNMA = IntStream.range(0, nmaListSelModel.size()).mapToObj(nmaListSelModel::get).collect(Collectors.toList());
                         tempListNMA.add(this);
-                        nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
+                        nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this));
                         nmaController.addModeInActiveCombination(struct, tempListNMA);
                     } else {
                         if (nmaController.getActiveNmaListSelMapByStruct(struct) != null) {
                             HashSet<Integer> tempIntSet = new HashSet<>();
-                            tempIntSet.add(nmaController.getActiveNmaListSelMapByStruct(this.getStructure()).indexOf(this));
+                            tempIntSet.add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(this));
                             nmaController.getNmaListSelIndexMapByStruct().put(struct, tempIntSet);
                         }
                         nmaController.setActiveModeByStruct(struct, this);

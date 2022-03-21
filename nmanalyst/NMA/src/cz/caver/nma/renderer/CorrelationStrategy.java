@@ -272,4 +272,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 
     }
 
+    @Override
+    public void onCorrelationSticksChanged() {
+    }
 }

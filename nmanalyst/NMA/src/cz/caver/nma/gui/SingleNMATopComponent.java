@@ -113,6 +113,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
 
+        GenericProperty selSphereOverlapProp = (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+        nmaController.setSelGenericPropByStruct(nmaController.getSelectedStructure(), selSphereOverlapProp);
+
         refreshComboBoxes(false);
     }
 
@@ -396,11 +399,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             .addGroup(layout.createSequentialGroup()
                 .addGap(5, 5, 5)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 1558, Short.MAX_VALUE)
+                    .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 1564, Short.MAX_VALUE)
                     .addGroup(layout.createSequentialGroup()
                         .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 568, Short.MAX_VALUE)))
+                        .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 574, Short.MAX_VALUE)))
                 .addGap(5, 5, 5))
         );
         layout.setVerticalGroup(
@@ -418,7 +421,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(false);
 
-        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), 
+        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -439,7 +442,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.testModeExploration(false);
 
-        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()), 
+        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
                 (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
@@ -463,7 +466,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private void chartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartComboBoxActionPerformed
         if (chartComboBoxModel.getSelectedItem() != null) {
             GenericProperty pro = (GenericProperty) chartComboBoxModel.getSelectedItem();
-            nmaController.setActiveChart(pro);
+            nmaController.setSelGenericPropByStruct(nmaController.getSelectedStructure(), pro);
         }
 
         //        testUpdateLegendandChart();
@@ -569,6 +572,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         spheresButton.setEnabled(nmaController.getActiveTunnel() != null && tunnelComboBoxModel.getSize() > 0
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+                && nmaController.getActiveChainListByStruct(getSelectedStructure()) != null
                 && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty());
 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
@@ -592,18 +596,20 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 && nmaController.getDataset(NMADataType.NMA) != null);
     }
 
-    public void refreshComboBoxes(boolean refreshNma) {
+    public void refreshComboBoxes(boolean refreshNmaProperty) {
         Structure structure = getSelectedStructure();
-        if (refreshNma) {
+        if (refreshNmaProperty) {
             chartComboBoxModel.removeAllElements();
-            nmaController.getSelPropChartMapByStruct().put(getSelectedStructure(), (GenericProperty) chartComboBoxModel.getSelectedItem());
+            if (chartComboBoxModel.getSelectedItem() != null) {
+                nmaController.setSelGenericPropByStruct(getSelectedStructure(), (GenericProperty) chartComboBoxModel.getSelectedItem());
+            }
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
             chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
 
-            if (nmaController.getSelPropChartMapByStruct().get(structure) != null) {
-                chartComboBoxModel.setSelectedItem(nmaController.getSelPropChartMapByStruct().get(structure));
+            if (nmaController.getSelGenericPropByStruct(structure) != null) {
+                chartComboBoxModel.setSelectedItem(nmaController.getSelGenericPropByStruct(structure));
             }
         }
         if (structure != null) {
@@ -643,7 +649,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         }
         // enable/disable rest of GUI
         if (structure != null
-               &&  nmaController.getActiveChainListByStruct(structure) != null
+                && nmaController.getActiveChainListByStruct(structure) != null
                 && nmaController.getActiveChainListByStruct(structure).size() > 0) {
             setGUIEnabled(true, true);
         } else {
@@ -726,12 +732,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void nmaRemoved(NMAEvent e) {
-        refreshComboBoxes(true);
+        refreshComboBoxes(false);
     }
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-        refreshComboBoxes(true);
+        refreshComboBoxes(false);
     }
 
     @Override
@@ -868,7 +874,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
-        refreshComboBoxes(true);
+        refreshComboBoxes(false);
     }
 
     @Override
@@ -878,7 +884,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void onNMAActiveChainChanged() {
-        refreshComboBoxes(true);
+        refreshComboBoxes(false);
     }
 
 }

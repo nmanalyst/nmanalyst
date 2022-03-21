@@ -24,6 +24,7 @@ import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import org.jfree.data.DomainOrder;
 import org.jfree.data.xy.XYZDataset;
+import org.openide.util.Lookup;
 
 /**
  *
@@ -36,6 +37,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     private HashMap<String, DefaultStringDataItem> rowItems = new HashMap<>();
 
+    private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     /**
      * Constructs an empty dataset.
      */
@@ -126,7 +128,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     @Override
     public double getZValue(int series, int item) {
-        return getDataItem(item).getPropertyValue(NMAController.getDefault().getActiveChart()).doubleValue();
+        return getDataItem(item).getPropertyValue(nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure())).doubleValue();
     }
 
     @Override
@@ -160,7 +162,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     @Override
     public GenericProperty getZProperty() {
-        return NMAController.getDefault().getActiveChart();
+        return nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
     }
 
     @Override

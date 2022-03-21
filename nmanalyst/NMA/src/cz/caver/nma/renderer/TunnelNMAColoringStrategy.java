@@ -14,6 +14,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import java.util.Collections;
@@ -69,7 +70,10 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                     NMA nma = (NMA) combination.getNmalist().toArray()[combination.getNmalist().size() - 1];
                     NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.getNumber()));
                     if (item != null) {
-                        return item.getColor(nmaController.getActiveChart(), dataset.getPropertyValuesRange(PropertyController_OLD.getDefault().getIdentifier(nmaController.getActiveChart()), false));
+                        GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
+                        return item.getColor(selGenericProperty, 
+                                dataset.getPropertyValuesRange(PropertyController_OLD.getDefault()
+                                        .getIdentifier(selGenericProperty), false));
                     }
                 }
             }

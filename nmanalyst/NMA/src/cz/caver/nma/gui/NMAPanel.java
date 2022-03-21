@@ -76,8 +76,8 @@ public class NMAPanel extends AbstractVisPanel<NMADataset, NMAController> implem
         @Override
         public Paint getPaint(double value) {
             QuantitativeProperty_OLD<IDataItem_OLD> property;
-            if ((QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getActiveChart() != null) {
-                property = (QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getActiveChart();
+            if ((QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure()) != null) {
+                property = (QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
             } else {
                 property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
             }
@@ -183,7 +183,7 @@ public class NMAPanel extends AbstractVisPanel<NMADataset, NMAController> implem
         XYPlot plot = (XYPlot) generatePlot(dataset);
         QuantitativeProperty_OLD<IDataItem_OLD> property = null;
         if (dataset != null) {
-            property = (QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getActiveChart();
+            property = (QuantitativeProperty_OLD<IDataItem_OLD>) nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
             min = dataset.getPropertyValuesRange(property, false).getLowerBound();
             max = dataset.getPropertyValuesRange(property, false).getUpperBound();
         } else {
