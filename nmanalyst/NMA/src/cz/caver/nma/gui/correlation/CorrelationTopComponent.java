@@ -374,6 +374,5 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     @Override
     public void onCorrelationSticksChanged() {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

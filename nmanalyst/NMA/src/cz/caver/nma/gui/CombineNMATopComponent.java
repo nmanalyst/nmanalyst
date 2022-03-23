@@ -242,7 +242,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             }
         }
         // enable/disable rest of GUI
-        if (nmaController.getActiveChainListByStruct(structure).size() > 0) {
+        if (nmaController.getActiveChainListByStruct(structure) != null && nmaController.getActiveChainListByStruct(structure).size() > 0) {
             setGUIEnabled(true, true);
         } else {
             setGUIEnabled(false, true);

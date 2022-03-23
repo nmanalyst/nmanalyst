@@ -2053,10 +2053,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             computeTrajButton.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
                     && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty());
-            //trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-            //        || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
-            //        && nmaController.getActiveTunnel() != null);
-            trajToAllTunnelsCheckBox.setEnabled(false);
+            trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
+                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
+                    && nmaController.getActiveTunnel() != null);
             isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty());
             //isTrajMinimized.setEnabled(false);

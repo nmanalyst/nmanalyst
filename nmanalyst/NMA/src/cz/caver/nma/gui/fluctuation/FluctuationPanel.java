@@ -134,22 +134,24 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Creates a new data.
         int mainSeriesID = 0;
         int offset = 0;
-        for (Chain chain : controller.getActiveChainListByStruct(structure)) {
-            if (chain == null) {
-                continue;
-            }
-            XYSeries series = new XYSeries(mainSeriesID);
-            int lastSequenceNumber = 0;
-            for (Residue residue : chain.getResidues()) {
-                if (residue.isAminoAcid()) {
-                    double value = controller.getFluctuationByStruct(structure, residue);
-                    series.add(residue.getSequenceNumber() + offset, value);
-                    lastSequenceNumber = residue.getSequenceNumber();
+        if (controller.getActiveChainListByStruct(structure) != null) {
+            for (Chain chain : controller.getActiveChainListByStruct(structure)) {
+                if (chain == null) {
+                    continue;
                 }
+                XYSeries series = new XYSeries(mainSeriesID);
+                int lastSequenceNumber = 0;
+                for (Residue residue : chain.getResidues()) {
+                    if (residue.isAminoAcid()) {
+                        double value = controller.getFluctuationByStruct(structure, residue);
+                        series.add(residue.getSequenceNumber() + offset, value);
+                        lastSequenceNumber = residue.getSequenceNumber();
+                    }
+                }
+                mainSeriesID++;
+                mainCollection.addSeries(series);
+                offset = lastSequenceNumber;
             }
-            mainSeriesID++;
-            mainCollection.addSeries(series);
-            offset = lastSequenceNumber;
         }
 
         recomputeSelections();
@@ -168,9 +170,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Creates a new series for selections.
         int selectionSeriesID = 0;
         for (GlobalSelection selection : selectionController.getActiveSelections()) {
-           Set<Chain> ResidueChainListSet = selection.getResidues().stream().map(r -> r.getChain()).collect(Collectors.toSet());
-           boolean isAminoSolvent = selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()));
-          // boolean isFromStructure = 
+            Set<Chain> ResidueChainListSet = selection.getResidues().stream().map(r -> r.getChain()).collect(Collectors.toSet());
+            boolean isAminoSolvent = selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()));
+            // boolean isFromStructure = 
             if (!selection.getResidues().isEmpty()
                     && controller.getActiveChainListByStruct(structure).containsAll(ResidueChainListSet)
                     && isAminoSolvent) {

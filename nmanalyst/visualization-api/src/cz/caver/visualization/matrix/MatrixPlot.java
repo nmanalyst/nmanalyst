@@ -78,6 +78,9 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
 
         // Renders the legend.
         Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
+        if (dataset == null || dataset.getZProperty() == null){
+            int a = 0;
+        }
         dataset.getZProperty().drawLegend(g2d, RectangleEdge.LEFT, legend, dataset);
 
         // updates the area explucing the legend
