@@ -43,6 +43,7 @@ import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.awt.event.ActionListener;
 
 /**
  * The normal mode analysis example top component.
@@ -479,7 +480,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.testModeExploration(false);
 
         nmaController.setBoolSR(true);
-        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
+        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem(), nmaController.isIsWholeSet(), nmaController.isIsMassWeighted(),
                 nmaController.isIsRawModes(), nmaController.isIsOnlyCalphas(), nmaController.isIsNmVecNormalized())
                 .whenComplete((r, t) -> {
@@ -613,6 +614,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         }
         if (structure != null) {
+            final ActionListener[] actionListeners = tunnelComboBox.getActionListeners();
+            for (final ActionListener listener : actionListeners) {
+                tunnelComboBox.removeActionListener(listener);
+            }
             if (tunnelComboBoxModel.getSize() > 0) {
                 if (nmaController.getActiveTunnel() != null) {
                     if (nmaController.getSelTunnelChartMapByStruct().containsKey(nmaController.getPreviousStructure())) {
@@ -645,6 +650,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     nmaController.setActiveTunnel(firstTunnel);
                     //tunnelController.fireActiveTunnelSetsChanged();
                 }
+            }
+            for (final ActionListener listener : actionListeners) {
+                tunnelComboBox.addActionListener(listener);
             }
         }
         // enable/disable rest of GUI

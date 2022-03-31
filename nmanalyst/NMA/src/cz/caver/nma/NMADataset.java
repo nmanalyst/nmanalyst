@@ -181,8 +181,8 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
                     return mode;
                 }
             }
-        } else {
-            for (NMA mode : NMAController.getNmaListByStruct(NMAController.getDefault().getSelectedStructure())) {
+        } else if (NMAController.getNmaListByStruct(nmaController.getSelectedStructure()) != null){
+            for (NMA mode : NMAController.getNmaListByStruct(nmaController.getSelectedStructure())) {
                 if (Double.valueOf(Double.parseDouble(String.format("%s", mode.getName()).replace("Mode#", ""))- 1d)
                         .equals(value.doubleValue())) {
                     return mode;

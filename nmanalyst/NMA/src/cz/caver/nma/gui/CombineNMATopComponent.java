@@ -334,7 +334,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public IDataType getDataType() {
-        return NMADataType.NMA;
+        return NMADataType.COMBINE;
     }
 
     @Override

@@ -2313,7 +2313,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void refreshNMAResultEvent(NMAEvent e) {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 
     @Override
