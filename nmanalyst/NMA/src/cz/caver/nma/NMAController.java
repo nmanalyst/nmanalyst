@@ -902,6 +902,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (getActiveCombinationByStruct(getSelectedStructure()).getNmalist().iterator().next().getNmas().getResidueMassMap().isEmpty()) {
             getActiveCombinationByStruct(getSelectedStructure()).getNmalist().iterator().next().getNmas().getMassesData();
         }
+        if (!getActiveCombinationByStruct(getSelectedStructure()).getPhases().isEmpty()) {
+            getActiveCombinationByStruct(getSelectedStructure()).setPhases(new ArrayList<Float>());
+        }
         // Perform Traj computation
         structureController.lockStructureWrite(structureController.getFirstActiveStructure());
         try {
@@ -2021,7 +2024,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public TunnelChartResult getTunnelChartResult(ModeExploration modeTrajExploration) {
         TunnelChartResult tunnelChartResultTest = null;
-        if (tunnelPrecomputedDatasets.isEmpty()) {
+        if (tunnelPrecomputedDatasets.isEmpty() && combinationPrecomputedDatasets.isEmpty()) {
             tunnelChartResultTest = new TunnelChartResult(modeTrajExploration, modeTrajExploration.getTunnel());
         } else {
             if (!modeTrajExploration.isIsCombined()) {
