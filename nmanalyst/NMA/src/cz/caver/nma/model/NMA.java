@@ -219,7 +219,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         Residue res = struct
                 .getResiduesById(residueIndex);
         Atom atom = res.getAlphaCarbon();
-        if (atom != null && res.isAminoAcid()) {
+        if (atom != null && res.isAminoAcid()
+                && !res.isAminoAcid()) {
             this.modeAtomMap.get(atom).x = value;
         }
     }
@@ -230,7 +231,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         Residue res = struct
                 .getResiduesById(residueIndex);
         Atom atom = res.getAlphaCarbon();
-        if (atom != null && res.isAminoAcid()) {
+        if (atom != null && res.isAminoAcid()
+                && !res.isSolvent()) {
             this.modeAtomMap.get(atom).y = value;
         }
     }
@@ -241,7 +243,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         Residue res = struct
                 .getResiduesById(residueIndex);
         Atom atom = res.getAlphaCarbon();
-        if (atom != null && res.isAminoAcid()) {
+        if (atom != null && res.isAminoAcid()
+                && !res.isSolvent()) {
             this.modeAtomMap.get(atom).z = value;
         }
     }

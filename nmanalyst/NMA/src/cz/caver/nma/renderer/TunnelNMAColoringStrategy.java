@@ -71,7 +71,17 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                     NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.getNumber()));
                     if (item != null) {
                         GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
-                        return item.getColor(selGenericProperty, 
+                        return item.getColor(selGenericProperty,
+                                dataset.getPropertyValuesRange(PropertyController_OLD.getDefault()
+                                        .getIdentifier(selGenericProperty), false));
+                    }
+                    // After active mode / active combination rework
+                } else if (nmaController.getActiveModeByStruct(tunnel.getStructure()) != null) {
+                    NMA nma = nmaController.getActiveModeByStruct(tunnel.getStructure());
+                    NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.getNumber()));
+                    if (item != null) {
+                        GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
+                        return item.getColor(selGenericProperty,
                                 dataset.getPropertyValuesRange(PropertyController_OLD.getDefault()
                                         .getIdentifier(selGenericProperty), false));
                     }
@@ -84,7 +94,8 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
     /**
      * {@inheritDoc}
      * <p>
-     * This default implementation treats the element ID as an index to the color profile.
+     * This default implementation treats the element ID as an index to the
+     * color profile.
      */
     @Override
     public Color getElementColor(int elementId, ColorProfile profile) {
