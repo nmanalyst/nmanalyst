@@ -51,7 +51,7 @@ public class Loading implements AutoCloseable {
         if (!nmaController.getActiveModeFileStructMap().values().contains(struct)) {
             nmaController.getActiveModeFileStructMap().put(new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
         }
-        nmaController.addActiveNMAResult(struct, nmaResult);
+        //nmaController.addActiveNMAResult(struct, nmaResult);
     }
 
     public static void readAaLine(File file, Structure struct) throws IOException, InterruptedException, IncompleteDataException {

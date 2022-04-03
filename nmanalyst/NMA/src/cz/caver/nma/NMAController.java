@@ -512,6 +512,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             clearActiveNMAResultSet(previousStructure);
                             fireNMAResultRemovedEvent(previousStructure);
                         }
+                        setActiveNMAResult(previousStructure, tr);
                         setFirstActiveNMAResultInStructSetMap(structure, tr);
                         StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + structure + " finished successfully.");
 

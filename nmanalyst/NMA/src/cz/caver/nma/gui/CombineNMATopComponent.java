@@ -28,7 +28,6 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
-import java.awt.Color;
 import java.util.List;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
@@ -258,7 +257,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
         Boolean combBool = nmaController.getActiveTunnel() != null
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-                && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2;
+                && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2
+                && nmaController.getSelGenericPropCombinedByStruct(getSelectedStructure()) != null;
         combinedChartComboBox.setEnabled(combBool);
 
         compositionButton.setEnabled(combBool);
