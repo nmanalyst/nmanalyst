@@ -418,6 +418,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
         dynamicsController.registerListener(this);
+        tunnelController.addTunnelEventListener(this);
         registerListener(this);
 //        renderManager.registerRenderingStrategy(
         //                StructureRenderingType.STRUCTURE_TEST, new TestingLineStrategy(8));
@@ -4057,7 +4058,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void tunnelResultAdded(TunnelEvent e) {
-
+        setActiveTunnel(e.getTunnelResult().getTunnel(0));
     }
 
     @Override
@@ -7344,17 +7345,19 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveInitialStructureSnapshotId(Structure struct) {
         ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
-        if (getActiveTunnel() != null || (isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
-                activeInitialStructureSnapshotIdMapByStruct.put(struct, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
+        if (modeTraj != null) {
+            if (getActiveTunnel() != null || (isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+                if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
+                    activeInitialStructureSnapshotIdMapByStruct.put(struct, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
+                } else {
+                    activeInitialStructureSnapshotIdMapByStruct.put(struct, 0);
+                }
             } else {
-                activeInitialStructureSnapshotIdMapByStruct.put(struct, 0);
-            }
-        } else {
-            if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange()) {
-                activeInitialStructureSnapshotIdMapByStruct.put(struct, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
-            } else {
-                activeInitialStructureSnapshotIdMapByStruct.put(struct, 0);
+                if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange()) {
+                    activeInitialStructureSnapshotIdMapByStruct.put(struct, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
+                } else {
+                    activeInitialStructureSnapshotIdMapByStruct.put(struct, 0);
+                }
             }
         }
     }

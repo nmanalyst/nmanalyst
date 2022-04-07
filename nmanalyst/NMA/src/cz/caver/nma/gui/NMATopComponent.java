@@ -151,7 +151,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public NMATopComponent() {
         // The super constructors registers automatically this as a listener.
-        //super(NMAController.class, Bundle.CTL_NMATopComponent(), "", true);
 
         // Registers the WorkspaceStateListener.
         WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
@@ -173,8 +172,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
 
         init();
-        refreshGUI(false);
         refresh(false);
+
+        refreshComboBoxes(true);
     }
 
     private void init(IDataset<? extends IDataItem_OLD> dataset) {
@@ -1680,7 +1680,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @param refreshComboBoxes if {@code true} the GUI will we be
      * activated/deactivated
      */
-    public void refreshComboBoxes(boolean refreshNma) {
+    private void refreshComboBoxes(boolean refreshNma) {
         Structure structure = getSelectedStructure();
         if (structure != null) {
             if (selectionComboBoxModel.getSize() > 0) {

@@ -87,7 +87,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         // Initialize all components.
         initComponents();
         init();
-        refreshGUI();
+        
+        refresh();
+        refreshComboBoxes(true);
     }
 
     private void init() {

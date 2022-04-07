@@ -99,7 +99,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         setToolTipText(Bundle.HINT_SingleNMATopComponent());
 
         init();
-        refreshGUI();
+        refresh();      
     }
 
     private void init() {
