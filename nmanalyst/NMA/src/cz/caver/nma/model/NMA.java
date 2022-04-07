@@ -220,7 +220,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                 .getResiduesById(residueIndex);
         Atom atom = res.getAlphaCarbon();
         if (atom != null && res.isAminoAcid()
-                && !res.isAminoAcid()) {
+                && !res.isSolvent()) {
             this.modeAtomMap.get(atom).x = value;
         }
     }
