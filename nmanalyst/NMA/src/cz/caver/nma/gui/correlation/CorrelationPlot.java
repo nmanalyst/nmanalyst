@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.commons.collections4.CollectionUtils;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Exceptions;
@@ -137,7 +138,6 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
 
             // put dataset in rendering method
             // OR return them from rendering method, into the whenComplete         
-
             nmaController.renderCorrelationChart(dataset, buffer, offscreen, offscreenArea)
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
@@ -158,7 +158,6 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         if (precomputedBuffersByStruct.containsKey(nmaController.getSelectedStructure())
                 && (isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()) == null || !isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()))) {
 
-            
             int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
 
             // Renders the legend.
@@ -179,10 +178,17 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
 
             if (structure != null) {
-                double spaceX = dataArea.getWidth() / structure.getAminoAcidResidueCount();
-                double spaceY = dataArea.getHeight() / structure.getAminoAcidResidueCount();
+                List<Residue> testResidueList = new ArrayList<>();
+                for (String cLetter : nmaController.getTempComputedForChainList()) {
+                    testResidueList.addAll(structure.getChain(cLetter).getResidues().stream()
+                            .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
+                }
+                double spaceX = dataArea.getWidth() / testResidueList.size();
+                double spaceY = dataArea.getHeight() / testResidueList.size();
 
-                g2d.setStroke(new BasicStroke(4));
+                //double spaceX = dataArea.getWidth() / structure.getAminoAcidResidueCount();
+                //double spaceY = dataArea.getHeight() / structure.getAminoAcidResidueCount();
+                g2d.setStroke(new BasicStroke(2));
 
                 for (GlobalSelection selection1 : sc.getActiveSelections()) {
                     if (selection1.isEmpty()) {
@@ -224,7 +230,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             // Renders the axes.
             CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
             // correct nb of residues per chains
-            List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getActiveChainListByStruct(structure).contains(c)).collect(Collectors.toList());
+            //List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getActiveChainListByStruct(structure).contains(c)).collect(Collectors.toList());
+            List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainList().contains(c.getIdentifier())).collect(Collectors.toList());
             List<Double> axisCoeffList = new ArrayList<>();
             List<Double> axisCoeffListVert = new ArrayList<>();
             axisCoeffList.add(dataArea.getX());
@@ -248,7 +255,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                     g2d.translate(0, dataArea.getHeight() + 2 * insets);
                     newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
                 } else {
-                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET + 1, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
                 }
 
                 axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
@@ -278,7 +285,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             List<Residue> chainListResidues = listAllChains.stream()
                     .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
                     .collect(Collectors.toList());
-            axis.setRange(chainListResidues.get(0).getSequenceNumber(), chainListResidues.get(chainListResidues.size() - 1).resolveResidueSequenceChainNumber());
+            //axis.setRange(chainListResidues.get(0).getSequenceNumber(), chainListResidues.get(chainListResidues.size() - 1).resolveResidueSequenceChainNumber());
+            axis.setRange(chainListResidues.get(0).getSequenceNumber(), chainListResidues.size());
         }
     }
 
@@ -323,12 +331,41 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
     }
 
     private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
-        int residuesOffsetInPDB = nmaController.getSelectedStructure().getResidues().get(0).resolveResidueSequenceChainNumber();
+        Structure structure = nmaController.getSelectedStructure();
 
-        int x1 = (int) ((dataArea.getMinX() + (sequence1.start - residuesOffsetInPDB) * spaceX) + CHAIN_VERTICAL_OFFSET / 2);
-        int y1 = (int) (dataArea.getMaxY() - (sequence2.start - residuesOffsetInPDB) * spaceY);
-        int x2 = (int) ((dataArea.getMinX() + (sequence1.end - residuesOffsetInPDB) * spaceX) + CHAIN_VERTICAL_OFFSET / 2);
-        int y2 = (int) (dataArea.getMaxY() - (sequence2.end - residuesOffsetInPDB) * spaceY);
+        Residue residueSequence1Start = structure.getResiduesById(sequence1.start - 1);
+        Residue residueSequence2Start = structure.getResiduesById(sequence2.start - 1);
+        Residue residueSequence1End = structure.getResiduesById(sequence1.end - 1);
+        Residue residueSequence2End = structure.getResiduesById(sequence2.end - 1);
+
+        /*int sequence1StartFromChain = residueSequence1Start.getSequenceNumber();
+        int sequence2StartFromChain = residueSequence2Start.getSequenceNumber();
+        int sequence1EndFromChain = residueSequence1End.getSequenceNumber();
+        int sequence2EndFromChain = residueSequence2End.getSequenceNumber();*/
+        int sequence1StartFromChain = sequence1.start;
+        int sequence2StartFromChain = sequence2.start;
+        int sequence1EndFromChain = sequence1.end;
+        int sequence2EndFromChain = sequence2.end;
+
+        int residue1FromChainOffset = residueSequence1Start.getChain().getResidues()
+                .stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()).get(0).getSequenceNumber() - 1;
+        int residue2FromChainOffset = residueSequence2Start.getChain().getResidues()
+                .stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()).get(0).getSequenceNumber() - 1;
+
+        int nbChain = structure.getChainCount();
+
+        List<Chain> testChainList = new ArrayList<>(CollectionUtils.disjunction(structure.getChains(),
+                structure.getChains(new HashSet(nmaController.getTempComputedForChainList()))));
+        List<Residue> testResidueList = new ArrayList<>();
+        for (Chain chain : testChainList) {
+            testResidueList.addAll(chain.getResidues().stream()
+                    .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
+        }
+
+        int x1 = (int) ((dataArea.getMinX() + (sequence1StartFromChain - residue1FromChainOffset) * spaceX) /*+ CHAIN_VERTICAL_OFFSET / 2*/);
+        int y1 = (int) (dataArea.getMaxY() - (sequence2StartFromChain - residue2FromChainOffset) * spaceY + (CHAIN_VERTICAL_OFFSET / 2) - 1);
+        int x2 = (int) ((dataArea.getMinX() + (sequence1EndFromChain - residue1FromChainOffset) * spaceX) /*+ CHAIN_VERTICAL_OFFSET / 2*/);
+        int y2 = (int) (dataArea.getMaxY() - (sequence2EndFromChain - residue2FromChainOffset) * spaceY + (CHAIN_VERTICAL_OFFSET / 2) - 1);
 
         int minX = Math.min(x1, x2);
         int minY = Math.min(y1, y2);

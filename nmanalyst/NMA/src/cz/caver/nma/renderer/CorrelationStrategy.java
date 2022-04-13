@@ -156,13 +156,19 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
             residues = new HashSet<Residue>(structure.getAminoAcidResidues());
         }
 
+        Set<Residue> residueSetForChain = residues.stream()
+                .filter(r -> NMAController.getDefault().getTempComputedForChainList()
+                //.contains(c))
+                .contains(r.getChain().getIdentifier()))
+                .collect(Collectors.toSet());
+        
         StickBatch tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
         StickBatch tubeBatchNeg = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
         CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
         CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
 
-        for (Residue r1 : residues) {
-            for (Residue r2 : residues) {
+        for (Residue r1 : residueSetForChain) {
+            for (Residue r2 : residueSetForChain) {
                 if (r1.isAminoAcid() && r2.isAminoAcid()
                         && !r1.isSolvent() && !r2.isSolvent()
                         && r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {

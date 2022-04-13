@@ -2823,8 +2823,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         int natomsFromModes = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
 
         List<Chain> chainList = getSelectedStructure().getChains().stream()
-                .filter(c -> getActiveChainListByStruct(getSelectedStructure())
-                .contains(c))
+                //.filter(c -> getActiveChainListByStruct(getSelectedStructure())
+                .filter(c -> getTempComputedForChainList()
+                //.contains(c))
+                .contains(c.getIdentifier()))
                 .collect(Collectors.toList());
 
         List<Residue> chainListResidues = chainList.stream()
@@ -2839,10 +2841,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         HashSet<Residue> malformedResiudes = new HashSet<>();
         Structure struct = nmaRes.getStructure();
 
-        for (int i = 0; i < natomsFromChains; i++) {
-            for (int j = 0; j < natomsFromChains; j++) {
-                Residue r1 = nmaRes.getStructure().getResiduesById(i);
-                Residue r2 = nmaRes.getStructure().getResiduesById(j);
+        int i = 0;
+        for (Residue r1 : chainListResidues) {
+            int j = 0;
+            for (Residue r2 : chainListResidues) {
                 // TODO: Trying to workaround missing Calphas in Structure vs imported modes which just skip it
                 double corrValue = correlations[i][j];
                 if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
@@ -2869,7 +2871,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                         malformedResiudes.add(r2);
                     }
                 }
+                j += 1;
             }
+            i += 1;
         }
         corrListPosMapByStruct.sort(Comparator.comparingDouble(Math::abs));
         corrListNegMapByStruct.sort(Comparator.comparingDouble(Math::abs));
@@ -8819,7 +8823,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private float getCorrelationPercentile(List<Float> N, float percent) {
-        CodeUtils.checkNullOrEmpty(N, "null or empty");
+        if (N.isEmpty()) {
+            return 0.0f;
+        }
         int index = (int) Math.ceil(((double) percent) * (double) N.size());
         return N.get(index - 1);
     }
