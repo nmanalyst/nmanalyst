@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.apache.commons.collections4.CollectionUtils;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Exceptions;
@@ -338,34 +337,40 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
         Residue residueSequence1End = structure.getResiduesById(sequence1.end - 1);
         Residue residueSequence2End = structure.getResiduesById(sequence2.end - 1);
 
-        /*int sequence1StartFromChain = residueSequence1Start.getSequenceNumber();
-        int sequence2StartFromChain = residueSequence2Start.getSequenceNumber();
-        int sequence1EndFromChain = residueSequence1End.getSequenceNumber();
-        int sequence2EndFromChain = residueSequence2End.getSequenceNumber();*/
-        int sequence1StartFromChain = sequence1.start;
-        int sequence2StartFromChain = sequence2.start;
-        int sequence1EndFromChain = sequence1.end;
-        int sequence2EndFromChain = sequence2.end;
+        int sequence1StartFromChain = 0;
+        int sequence2StartFromChain = 0;
+        int sequence1EndFromChain = 0;
+        int sequence2EndFromChain = 0;
+
+        if (nmaController.getTempComputedForChainList().size() == 1) {
+            sequence1StartFromChain = residueSequence1Start.getSequenceNumber();
+            sequence2StartFromChain = residueSequence2Start.getSequenceNumber();
+            sequence1EndFromChain = residueSequence1End.getSequenceNumber();
+            sequence2EndFromChain = residueSequence2End.getSequenceNumber();
+        } else {
+            sequence1StartFromChain = sequence1.start;
+            sequence2StartFromChain = sequence2.start;
+            sequence1EndFromChain = sequence1.end;
+            sequence2EndFromChain = sequence2.end;
+        }
 
         int residue1FromChainOffset = residueSequence1Start.getChain().getResidues()
                 .stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()).get(0).getSequenceNumber() - 1;
         int residue2FromChainOffset = residueSequence2Start.getChain().getResidues()
                 .stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()).get(0).getSequenceNumber() - 1;
 
-        int nbChain = structure.getChainCount();
-
-        List<Chain> testChainList = new ArrayList<>(CollectionUtils.disjunction(structure.getChains(),
-                structure.getChains(new HashSet(nmaController.getTempComputedForChainList()))));
+        //int nbChain = structure.getChainCount();
+        /*        List<Chain> testChainList = new ArrayList<>(CollectionUtils.disjunction(structure.getChains(),
+        structure.getChains(new HashSet(nmaController.getTempComputedForChainList()))));
         List<Residue> testResidueList = new ArrayList<>();
         for (Chain chain : testChainList) {
-            testResidueList.addAll(chain.getResidues().stream()
-                    .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
-        }
-
-        int x1 = (int) ((dataArea.getMinX() + (sequence1StartFromChain - residue1FromChainOffset) * spaceX) /*+ CHAIN_VERTICAL_OFFSET / 2*/);
-        int y1 = (int) (dataArea.getMaxY() - (sequence2StartFromChain - residue2FromChainOffset) * spaceY + (CHAIN_VERTICAL_OFFSET / 2) - 1);
-        int x2 = (int) ((dataArea.getMinX() + (sequence1EndFromChain - residue1FromChainOffset) * spaceX) /*+ CHAIN_VERTICAL_OFFSET / 2*/);
-        int y2 = (int) (dataArea.getMaxY() - (sequence2EndFromChain - residue2FromChainOffset) * spaceY + (CHAIN_VERTICAL_OFFSET / 2) - 1);
+        testResidueList.addAll(chain.getResidues().stream()
+        .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
+        }*/
+        int x1 = (int) ((dataArea.getMinX() + (sequence1StartFromChain - residue1FromChainOffset) * spaceX) /*+ CHAIN_VERTICAL_OFFSET / 2*/ + 1);
+        int y1 = (int) (dataArea.getMaxY() - (sequence2StartFromChain - residue2FromChainOffset) * spaceY /*+ (CHAIN_VERTICAL_OFFSET / 2) - 1*/ + insets / 2);
+        int x2 = (int) ((dataArea.getMinX() + (sequence1EndFromChain - residue1FromChainOffset) * spaceX) /*+ CHAIN_VERTICAL_OFFSET / 2*/ + 1);
+        int y2 = (int) (dataArea.getMaxY() - (sequence2EndFromChain - residue2FromChainOffset) * spaceY /*+ (CHAIN_VERTICAL_OFFSET / 2) - 1*/ + insets / 2);
 
         int minX = Math.min(x1, x2);
         int minY = Math.min(y1, y2);

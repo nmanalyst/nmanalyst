@@ -1,6 +1,7 @@
 package cz.caver.nma.gui.correlation;
 
 import com.caversoft.color.Color;
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
@@ -12,6 +13,7 @@ import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.controller.selection.StructureSelection;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.visualization.matrix.MatrixPanel;
@@ -28,6 +30,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.jfree.chart.axis.NumberAxis;
@@ -41,6 +45,7 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     StructureController structureController = StructureController.getDefault();
     NMAController nmaController = NMAController.getDefault();
     GlobalSelection globalSelection;
+    private static final Log log = new Log(Functions.class);
 
     public CorrelationPanel() {
         super(NMADataType.CORRELATION, NMAController.class);
@@ -184,10 +189,34 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
                 return false;
             }
         });
-        if (chainType) {
-            r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i));
+        if (chIndex != null && chainType) {
+            try {
+                r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i));
+            } catch (java.lang.NumberFormatException e) {
+                log.error("Finding unique Residue from Correlation chart failed", e);
+                return null;
+            }
+        } else if (chIndex != null) {
+            try {
+                r = controller.getSelectedStructure().findResidueUniqueChain(String.valueOf(i));
+            } catch (java.lang.NumberFormatException e) {
+                log.error("Finding unique Residue from Correlation chart failed", e);
+                return null;
+            }
         } else {
-            r = controller.getSelectedStructure().findResidueUniqueChain(String.valueOf(i));
+            Set<Residue> resis = null;
+            try {
+                resis = nmaController.getSelectedStructure().findResidues(String.valueOf(i));
+            } catch (java.lang.NumberFormatException e) {
+                log.error("Finding unique Residue from Correlation chart failed", e);
+                return null;
+            }
+            if (resis.size() >= 1) {
+                Optional<Residue> rOpt = resis.stream().filter(res -> res.getChain().getIdentifier().equals(compForChainList.get(0).getIdentifier())).findFirst();
+                if (rOpt.isPresent()) {
+                    r = rOpt.get();
+                }
+            }
         }
         return r;
     }

@@ -930,8 +930,10 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
         String chId = "";
         int previousChainResCount = 0;
         for (Chain ch : this.getChains()) {
-            int resCount = ch.getResidues().stream().filter(r -> r.isAminoAcid()
-                    && !r.isSolvent()).collect(Collectors.toList()).size();
+            List<Residue> resCountList = ch.getResidues().stream().filter(r -> r.isAminoAcid()
+                    //&& !r.isSolvent()).collect(Collectors.toList()).size();
+                    && !r.isSolvent()).collect(Collectors.toList());
+            int resCount = resCountList.get(resCountList.size() -1).getSequenceNumber();
             idefIntCum += resCount;
             if (idefInt <= idefIntCum) {
                 chainResStart = ch.getResidues().get(0).getSequenceNumber();
