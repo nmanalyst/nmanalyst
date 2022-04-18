@@ -32,7 +32,7 @@ import org.openide.util.Lookup;
  *
  * @author Guest
  */
-public class NMAs {
+public class NMAs implements Comparable<NMAs> {
 
     private int id;
     private SortedSet<NMA> nmas_ = new TreeSet<NMA>();
@@ -40,7 +40,8 @@ public class NMAs {
     private File modesFile;
     private ArrayList<Double> eigenvalues;
     private List<String> aaLetters;
-    private String type;
+    private final ModeType type;
+    private List<String> computedForChainList = new ArrayList<>();
     private Universe universe;
     private ArrayList<AbstractMap.SimpleEntry<ResidueType, Double>> residueMassMap = new ArrayList();
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
@@ -49,12 +50,12 @@ public class NMAs {
     private final NMAResult nmaResult;
 
     // Class to def Modes
-    public NMAs(NMAResult nmaRes) throws IncompleteDataException {
+    public NMAs(NMAResult nmaRes, ModeType modeType) throws IncompleteDataException {
         this.id = System.identityHashCode(this);
         this.eigenvalues = new ArrayList<>();
         this.modesFile = null;
         this.aaLetters = new ArrayList<>();
-        this.type = null;
+        this.type = modeType;
         this.universe = new Universe();
         this.nmaResult = nmaRes;
     }
@@ -170,7 +171,7 @@ public class NMAs {
         return this.id;
     }
 
-    public String getType() {
+    public ModeType getType() {
         return this.type;
     }
 
@@ -252,5 +253,43 @@ public class NMAs {
 
     public NMAResult getNMAResult() {
         return this.nmaResult;
+    }
+
+    public List<String> getComputedForChainList() {
+        return computedForChainList;
+    }
+
+    public void setComputedForChainList(List<String> computedForChainList) {
+        this.computedForChainList = computedForChainList;
+    }
+
+    @Override
+    public int hashCode() {
+        int hash = 5;
+        hash = 89 * hash + this.id;
+        return hash;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (obj == null) {
+            return false;
+        }
+        if (getClass() != obj.getClass()) {
+            return false;
+        }
+
+        final NMAs other = (NMAs) obj;
+
+        return this.eigenvalues.equals(other.eigenvalues)
+                && this.aaLetters.equals(other.aaLetters)
+                && this.type == other.type
+                && this.computedForChainList.equals(other.computedForChainList);
+
+    }
+
+    @Override
+    public int compareTo(NMAs o) {
+        return Integer.compare(id, o.id);
     }
 }

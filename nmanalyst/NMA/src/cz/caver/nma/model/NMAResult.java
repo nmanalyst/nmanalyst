@@ -55,7 +55,6 @@ public class NMAResult implements Comparable<NMAResult> {
      */
     private File externalConfigFile = null;
     private Map<Integer, String> filenames = new HashMap<>();
-    private List<String> computedForChainList = new ArrayList<>();
 
     private Boolean isComputed =  Boolean.FALSE;
     /**
@@ -159,14 +158,6 @@ public class NMAResult implements Comparable<NMAResult> {
 
     public void setCaver3ConfigData(String data) {
         compnmaConfigData = data;
-    }
-
-    public List<String> getComputedForChainList() {
-        return computedForChainList;
-    }
-
-    public void setComputedForChainList(List<String> computedForChainList) {
-        this.computedForChainList = computedForChainList;
     }
 
     /**

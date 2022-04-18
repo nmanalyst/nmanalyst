@@ -152,7 +152,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }// </editor-fold>//GEN-END:initComponents
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        CorrelationDataset dataset =  nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getSelectedStructure());
+        Structure structure = nmaController.getSelectedStructure();
+        CorrelationDataset dataset =  nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
 
         SelectionController ssc = SelectionController.getDefault();
         if (ssc.getActiveSelectionCount() > 0) {

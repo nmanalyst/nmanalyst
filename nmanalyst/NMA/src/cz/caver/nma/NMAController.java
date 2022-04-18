@@ -64,10 +64,12 @@ import cz.caver.nma.gui.correlation.CorrelationPlot;
 import cz.caver.nma.gui.correlation.CorrelationTopComponent;
 import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
+import cz.caver.nma.model.NMAsCorrelationChartResult;
 import cz.caver.nma.model.TunnelChartResult;
 import cz.caver.nma.properties.AmplitudeProperty;
 import cz.caver.nma.properties.CorrelationProperty;
@@ -227,7 +229,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     Map<Structure, File> files = new HashMap<>();
 
     public Map<Structure, NMADataset> precomputedDatasets = new HashMap();
-    public Map<Structure, CorrelationDataset> precomputedCorrelationDatasetByStruct = new HashMap();
+
     public Map<TunnelChartResult, NMADataset> tunnelPrecomputedDatasets = new HashMap();
     public Map<TunnelChartResult, NMACombinationDataset> combinationPrecomputedDatasets = new HashMap<>();
     public Map<List<SimpleEntry<NMA, Float>>, Double> suggestModeMap = new HashMap<>();
@@ -298,9 +300,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     protected HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
     private HashMap<Structure, HashMap<NMA, HashMap<Residue, Double>>> fluctMapByStruct = new HashMap<>();
     private HashMap<Structure, HashMap<Residue, Double>> fluctMapAllByStruct = new HashMap<>();
-    private HashMap<Structure, Map<Residue, Map<Residue, Double>>> corrMapByStruct = new HashMap<>();
-    private List<Float> corrListPosMapByStruct = new ArrayList<>();
-    private List<Float> corrListNegMapByStruct = new ArrayList<>();
+    public Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new HashMap();
+    private HashMap<NMAsCorrelationChartResult, Map<Residue, Map<Residue, Double>>> corrMapByStruct = new HashMap<>();
+    private HashMap<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = new HashMap<>();
+    private HashMap<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = new HashMap<>();
 
     private HashMap<NMAResult, ArrayList<NMAs>> NMAsbyNMAResultMap = new HashMap<>();
 
@@ -500,7 +503,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     tr.setComputationDirectory(file.getParentFile());
                     tr.setNMAs(modesObj);
-                    tr.setComputedForChainList(tempComputedForChainList);
+                    tr.getNMAs().setComputedForChainList(tempComputedForChainList);
                     tr.addFilename(getActiveInitialStructureSnapshotIdByStruct(structure), file.getPath());
                     if (tr.getNMACount() == 0) {
                         Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
@@ -2057,8 +2060,25 @@ public class NMAController extends AbstractVisController implements StructureLis
         return tunnelChartResultTest;
     }
 
-    public CorrelationDataset getPrecomputedCorrelationDatasetByStruct(Structure structure) {
-        return precomputedCorrelationDatasetByStruct.get(structure);
+    public NMAsCorrelationChartResult getNMAsCorrelationChartResult(NMAs nmas, Structure struct) {
+        NMAsCorrelationChartResult nMAsCorrelationChartResultTest = null;
+        if (precomputedCorrelationDatasetByStruct.isEmpty()) {
+            nMAsCorrelationChartResultTest = new NMAsCorrelationChartResult(nmas, struct);
+        } else {
+            for (NMAsCorrelationChartResult res : precomputedCorrelationDatasetByStruct.keySet()) {
+                if (res.getNmas().equals(nmas) && res.getStructure().equals(struct)) {
+                    nMAsCorrelationChartResultTest = res;
+                }
+            }
+            if (nMAsCorrelationChartResultTest == null) {
+                nMAsCorrelationChartResultTest = new NMAsCorrelationChartResult(nmas, struct);
+            }
+        }
+        return nMAsCorrelationChartResultTest;
+    }
+
+    public CorrelationDataset getPrecomputedCorrelationDatasetByStruct(NMAs nmas, Structure structure) {
+        return precomputedCorrelationDatasetByStruct.get(getNMAsCorrelationChartResult(nmas, structure));
     }
 
     private void callLiningResiduesError(Structure struct) {
@@ -2814,11 +2834,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 mode.rawModeToVibrational();
             }
         }
-        if (corrMapByStruct.get(nmaRes.getStructure()) == null) {
-            Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
-            corrMapByStruct.put(nmaRes.getStructure(), tempCorrMap);
-        }
 
+        Structure struct = nmaRes.getStructure();
+        CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
         // TODO To use for chain start gap or holes
         int natomsFromModes = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
 
@@ -2834,62 +2852,77 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toList());
         int natomsFromChains = chainListResidues.size();
 
-        double[][] corr = _expected_inner_product(nmaRes);
-        double[][] correlations = _standardize(corr, natomsFromChains);
-        // convert Matrix to Map
-        HashSet<CorrelationDataItem> items = new HashSet<>();
-        HashSet<Residue> malformedResiudes = new HashSet<>();
-        Structure struct = nmaRes.getStructure();
+        //---- Begining of Mode Correlations computation ---- 
+        NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct);
+        if (!precomputedCorrelationDatasetByStruct.containsKey(nmasCorrelationChartResult)) {
+            double[][] corr = _expected_inner_product(nmaRes);
+            double[][] correlations = _standardize(corr, natomsFromChains);
+            // convert Matrix to Map
+            HashSet<CorrelationDataItem> items = new HashSet<>();
+            HashSet<Residue> malformedResiudes = new HashSet<>();
 
-        int i = 0;
-        for (Residue r1 : chainListResidues) {
-            int j = 0;
-            for (Residue r2 : chainListResidues) {
-                // TODO: Trying to workaround missing Calphas in Structure vs imported modes which just skip it
-                double corrValue = correlations[i][j];
-                if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
-                    CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(struct), r1, r2, corrValue);
-                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct)),
-                            r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct))) > 8) {
-                        if (corrValue > 0) {
-                            corrListPosMapByStruct.add((float) corrValue);
-                        } else if (corrValue < 0) {
-                            corrListNegMapByStruct.add((float) corrValue);
+            if (corrMapByStruct.get(nmasCorrelationChartResult) == null) {
+                Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
+                corrMapByStruct.put(nmasCorrelationChartResult, tempCorrMap);
+            }
+
+            int i = 0;
+            List<Float> subListCorrValuesPos = new ArrayList<>();
+            List<Float> subListCorrValuesNeg = new ArrayList<>();
+            for (Residue r1 : chainListResidues) {
+                int j = 0;
+                for (Residue r2 : chainListResidues) {
+                    // TODO: Trying to workaround missing Calphas in Structure vs imported modes which just skip it
+                    double corrValue = correlations[i][j];
+                    float coorValueFloat = (float) corrValue;
+                    if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
+                        CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
+                        if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct)),
+                                r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct))) > 8) {
+                            if (corrValue > 0) {
+                                subListCorrValuesPos.add(coorValueFloat);
+                                corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
+                            } else if (corrValue < 0) {
+                                subListCorrValuesNeg.add(coorValueFloat);
+                                corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                            }
+                        }
+                        CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
+                        items.add(item);
+                    } else {
+                        corrValue = 0.0;
+                        CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
+                        CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
+                        items.add(item);
+                        if (r1.getAlphaCarbon() == null) {
+                            malformedResiudes.add(r1);
+                        }
+                        if (r2.getAlphaCarbon() == null) {
+                            malformedResiudes.add(r2);
                         }
                     }
-                    CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
-                    items.add(item);
-                } else {
-                    corrValue = 0.0;
-                    CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(struct), r1, r2, corrValue);
-                    CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
-                    items.add(item);
-                    if (r1.getAlphaCarbon() == null) {
-                        malformedResiudes.add(r1);
-                    }
-                    if (r2.getAlphaCarbon() == null) {
-                        malformedResiudes.add(r2);
-                    }
+                    j += 1;
                 }
-                j += 1;
+                i += 1;
             }
-            i += 1;
+            corrListPosMapByStruct.get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+            corrListNegMapByStruct.get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+
+            if (!corrListPosMapByStruct.isEmpty()) {
+                setIsCorrelationStickGoodStructMap(struct, true);
+
+                getSpecificListeners(NMACorrelationListener.class
+                ).stream().forEach((listener) -> {
+                    listener.onCorrelationsComputed();
+                });
+            }
+
+            CorrelationDataset corrDataset = new CorrelationDataset(items);
+            precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, corrDataset);
         }
-        corrListPosMapByStruct.sort(Comparator.comparingDouble(Math::abs));
-        corrListNegMapByStruct.sort(Comparator.comparingDouble(Math::abs));
+        mergedCorrelationDataset.addDataItems(precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems());
 
-        if (!corrListPosMapByStruct.isEmpty()) {
-            setIsCorrelationStickGoodStructMap(nmaRes.getStructure(), true);
-
-            getSpecificListeners(NMACorrelationListener.class
-            ).stream().forEach((listener) -> {
-                listener.onCorrelationsComputed();
-            });
-        }
-
-        CorrelationDataset corrDataset = new CorrelationDataset(items);
-        precomputedCorrelationDatasetByStruct.put(getSelectedStructure(), corrDataset);
-        return corrDataset;
+        return mergedCorrelationDataset;
     }
 
     /**
@@ -3002,7 +3035,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(nmaRes.getNMAs().getEigenvalues());
         for (Residue res : nmaRes.getStructure().getResidues()) {
             if (res.isAminoAcid()
-                    && nmaRes.getComputedForChainList()
+                    && nmaRes.getNMAs().getComputedForChainList()
                             .contains(res.getChain().getIdentifier())) {
                 getFluctMapAllByStruct(nmaRes.getStructure()).put(res, 0d);
             }
@@ -3029,7 +3062,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             double sum = 0d;
             for (Residue res : nmaRes.getStructure().getResidues()) {
                 if (res.isAminoAcid()
-                        && nmaRes.getComputedForChainList()
+                        && nmaRes.getNMAs().getComputedForChainList()
                                 .contains(res.getChain().getIdentifier())
                         && res.getAlphaCarbon() != null) {
                     Vector3f modeVec = new Vector3f(mode.getVibrationalAtomMap().get(res.getAlphaCarbon()));
@@ -3543,7 +3576,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         //mf.writeModeFile(myEigenValues, myEigenVectors, getSelectedStructure().getResidues());
         NMAResult nmaResult = new NMAResult(generateNMAResultId(), getSelectedStructure());
         nmaResult.setIsComputed(true);
-        nmaResult.setNMAs(new NMAs(nmaResult));
+        nmaResult.setNMAs(new NMAs(nmaResult, ModeType.COMPUTED));
 
         Double[] doubleArray = ArrayUtils.toObject(myEigenValuesNOSlice);
         List<Double> listVal = Arrays.asList(doubleArray);
@@ -3578,7 +3611,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         Set<String> set = new HashSet<>(getTempComputedForChainList());
         getTempComputedForChainList().clear();
         getTempComputedForChainList().addAll(set);
-        nmaResult.setComputedForChainList(getTempComputedForChainList());
+        nmaResult.getNMAs().setComputedForChainList(getTempComputedForChainList());
         getComputedForChainFileListMap().put(new File(getSelectedStructure().getName()), chainList);
 
         setNmaListByStruct(getSelectedStructure(), modeList);
@@ -8052,7 +8085,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void clearActiveNMAResultSet(Structure struct) {
         if (activeNMAResultStructSetMap.get(struct) != null) {
             if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
-                activeNMAResultStructSetMap.put(struct, activeNMAResultStructSetMap.get(struct).stream().filter(x -> !x.getComputedForChainList().isEmpty())
+                activeNMAResultStructSetMap.put(struct, activeNMAResultStructSetMap.get(struct).stream().filter(x -> !x.getNMAs().getComputedForChainList().isEmpty())
                         .collect(Collectors.toCollection(LinkedHashSet::new)));
             }
         }
@@ -8683,6 +8716,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         isStructAlternateMap.keySet().removeIf(k -> k.equals(struct));
         posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnel()));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));
+
+        precomputedCorrelationDatasetByStruct.keySet().removeIf(k -> {
+            return k.getStructure().equals(struct);});
+        corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
+        corrListNegMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
+        corrListPosMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
     }
 
     public void removeFromModeDataMapsByStruct(Structure struct) {
@@ -8697,7 +8736,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         activeCombinationStructMap.keySet().removeIf(k -> k.equals(struct));
         activeModeTrajectoryStructSetMap.keySet().removeIf(k -> k.equals(struct));
         activeModeExplorationStructSetMap.keySet().removeIf(k -> k.equals(struct));
-        activeNMAResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
+
         selTunnelChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -8710,6 +8749,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(struct));
         returnSortedMapByStruct.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+
+        activeNMAResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
     }
 
     @Override
@@ -8832,12 +8873,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public float getCorrelationThresholdPos() {
         // Add percentile handling based on the slider value
-        return getCorrelationPercentile(corrListPosMapByStruct, correlationThreshold);
+        Structure struct = getSelectedStructure();
+        return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct)), correlationThreshold);
     }
 
     public float getCorrelationThresholdNeg() {
         // Add percentile handling based on the slider value
-        return getCorrelationPercentile(corrListNegMapByStruct, correlationThresholdNeg);
+        Structure struct = getSelectedStructure();
+        return getCorrelationPercentile(corrListNegMapByStruct.get(getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct)), correlationThresholdNeg);
     }
 
     public void setCorrelationThreshold(float threshold) {

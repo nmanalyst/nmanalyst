@@ -1743,7 +1743,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
                 if (nmaController.getFirstActiveNMAResultByStruct(structure) != null) {
                     StringBuilder sb = new StringBuilder();
-                    List<String> computedForChainList = nmaController.getLatestActiveNMAResultByStruct(structure).getComputedForChainList();
+                    List<String> computedForChainList = nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs().getComputedForChainList();
                     List<String> chainListString = IntStream.range(0, chainListModel.size()).mapToObj(chainListModel::get).collect(Collectors.toList());
                     if (!computedForChainList.isEmpty()) {
                         computedForChainList.forEach(s -> sb.append(s).append(", "));

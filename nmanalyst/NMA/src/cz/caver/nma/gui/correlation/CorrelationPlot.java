@@ -13,6 +13,9 @@ import cz.caver.controller.selection.color.SelectionColoringGroup;
 import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMAEvent;
+import cz.caver.nma.NMAListener;
+import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
@@ -35,12 +38,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.commons.collections4.iterators.IteratorIterable;
+import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
-public class CorrelationPlot extends MatrixPlot implements DatasetEventListener {
+public class CorrelationPlot extends MatrixPlot implements DatasetEventListener, NMAListener {
 
     SelectionController sc = SelectionController.getDefault();
     NMAController nmaController = NMAController.getDefault();
@@ -62,6 +67,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
 
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
+
+        init();
+    }
+
+    private void init() {
+        nmaController.registerListener(this);
     }
 
     @Override
@@ -73,6 +84,43 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
             dataset.registerListener(this);
         }
         super.setDataset(dataset);
+    }
+
+    @Override
+    public void nmaResultAdded(NMAEvent e) {
+    }
+
+    @Override
+    public void nmaResultRemoved(NMAEvent e) {
+        precomputedBuffersByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
+        isBuffferComnputingByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
+
+        nmaController.setDataset(NMADataType.CORRELATION, null);
+    }
+
+    @Override
+    public void nmaRemoved(NMAEvent e) {
+    }
+
+    @Override
+    public void activeNMAsChanged(NMAEvent e) {
+    }
+
+    @Override
+    public void activeNMASetsChanged() {
+    }
+
+    @Override
+    public void refreshNMAResultEvent(NMAEvent e) {
+    }
+
+    @Override
+    public IDataType getDataType() {
+        return NMADataType.CORRELATION;
+    }
+
+    @Override
+    public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
     }
 
     private class ResidueSequence {
@@ -262,7 +310,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener 
                 chCpt += 1;
             }
 
-            for (Chain ch : listAllChains) {
+            Iterable<Chain> reverse = new IteratorIterable(new ReverseListIterator(listAllChains));
+            for (Chain ch : reverse) {
                 List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
                 axis.setRange(listRes.get(0).getSequenceNumber(), listRes.get(listRes.size() - 1).getSequenceNumber());
                 axis.setLabel("Chain " + ch.getIdentifier());

@@ -27,6 +27,13 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
     private int minSeq;
     private int maxSeq;
 
+    /**
+     * Constructs an empty dataset.
+     */
+    public CorrelationDataset() {
+        this(new ArrayList<CorrelationDataItem>());
+    }
+
     public CorrelationDataset(Collection<CorrelationDataItem> data) throws IllegalArgumentException {
         super(data);
     }

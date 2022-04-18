@@ -3,6 +3,7 @@ package cz.caver.nma;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
@@ -46,7 +47,7 @@ public class Loading implements AutoCloseable {
         this.file = file;
         this.in = new BufferedReader(new FileReader(file));
         this.nmaResult = new NMAResult(nmaController.generateNMAResultId(), struct);
-        this.nmaResult.setNMAs(new NMAs(this.nmaResult));
+        this.nmaResult.setNMAs(new NMAs(this.nmaResult, ModeType.WEBNMA));
         this.struct = struct;
         if (!nmaController.getActiveModeFileStructMap().values().contains(struct)) {
             nmaController.getActiveModeFileStructMap().put(new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
@@ -386,6 +387,7 @@ public class Loading implements AutoCloseable {
             nmaController.getTempComputedForChainList().clear();
             nmaController.getTempComputedForChainList().addAll(set);
             nmaController.getComputedForChainFileListMap().put(file, chainList);
+            this.nmaResult.getNMAs().setComputedForChainList(chainList);
         } catch (NumberFormatException nfe) {
             log.error(nfe);
         }
