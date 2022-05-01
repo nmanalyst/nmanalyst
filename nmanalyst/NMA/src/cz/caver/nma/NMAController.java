@@ -371,6 +371,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isNmVecNormalized = false;
     private HashMap<Structure, Boolean> isCorrelationStickGoodStructMap = new HashMap<>();
     private HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
+    private Map<Chain, List<Integer>> sequenceIdComputedForChainMap = new HashMap<>();
+    private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
 
     private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
 
@@ -8718,7 +8720,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         precomputedCorrelationDatasetByStruct.keySet().removeIf(k -> {
-            return k.getStructure().equals(struct);});
+            return k.getStructure().equals(struct);
+        });
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
         corrListNegMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
         corrListPosMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
@@ -8744,7 +8747,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         fluctMapByStruct.keySet().removeIf(k -> k.equals(struct));
         fluctMapAllByStruct.keySet().removeIf(k -> k.equals(struct));
-        corrMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
 
         returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(struct));
         returnSortedMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -8864,11 +8867,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private float getCorrelationPercentile(List<Float> N, float percent) {
-        if (N.isEmpty()) {
-            return 0.0f;
+        if (N != null && !N.isEmpty()) {
+            int index = (int) Math.ceil(((double) percent) * (double) N.size());
+            return N.get(index - 1);
         }
-        int index = (int) Math.ceil(((double) percent) * (double) N.size());
-        return N.get(index - 1);
+
+        return 0.0f;
     }
 
     public float getCorrelationThresholdPos() {
@@ -8902,17 +8906,20 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Map<Residue, Map<Residue, Double>> getCorrMapByStruct(Structure struct) {
-        return corrMapByStruct.get(struct);
+        NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct);
+        return corrMapByStruct.get(activeNMAsCorrChartRes);
     }
 
     public double getCorrelation(Residue residue1, Residue residue2) {
-        if (corrMapByStruct.get(residue1.getStructure()) != null) {
-            if (corrMapByStruct.get(residue1.getStructure()).containsKey(residue1) && corrMapByStruct.get(residue1.getStructure()).get(residue1).containsKey(residue2)) {
-                return corrMapByStruct.get(residue1.getStructure()).get(residue1).get(residue2);
+        Structure struct = getSelectedStructure();
+        NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct);
+        if (activeNMAsCorrChartRes != null && corrMapByStruct.get(activeNMAsCorrChartRes) != null) {
+            if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue1) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).containsKey(residue2)) {
+                return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).get(residue2);
             }
             // checks the reverse order in case we would not store the values in both directions (which we do now)
-            if (corrMapByStruct.get(residue1.getStructure()).containsKey(residue2) && corrMapByStruct.get(residue1.getStructure()).get(residue2).containsKey(residue1)) {
-                return corrMapByStruct.get(residue1.getStructure()).get(residue2).get(residue1);
+            if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue2) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue2).containsKey(residue1)) {
+                return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue2).get(residue1);
             }
         }
         return 0d;
@@ -9118,6 +9125,14 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void setTempComputedForChainList(List<String> tempComputedForChainList) {
+        List<Chain> listChain = new ArrayList<>(getSelectedStructure().getChains(new HashSet(tempComputedForChainList)));
+        for (Chain ch : listChain) {
+            List<Residue> resList = ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
+            sequenceIdComputedForChainMap.put(ch, Arrays.asList(resList.get(0).getId() + 1, resList.get(resList.size() - 1).getId() + 1));
+        }
+
+        resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
+
         this.tempComputedForChainList = tempComputedForChainList;
     }
 
@@ -9144,4 +9159,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setIsColorStrategyFluctWanted(boolean isColorStrategyFluctWanted) {
         this.isColorStrategyFluctWanted = isColorStrategyFluctWanted;
     }
+
+    public Map<Chain, List<Integer>> getSequenceIdComputedForChainMap() {
+        return sequenceIdComputedForChainMap;
+    }
+
+    public List<Residue> getResdiuesFromComputedForChainList() {
+        return resdiuesFromComputedForChainList;
+    }
+
 }

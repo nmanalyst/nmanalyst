@@ -41,10 +41,10 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
     @Override
     public void removeDataItem(CorrelationDataItem item) {
         super.removeDataItem(item);
-        rowResidueCache.remove(item.getRowResidue().getResidue().resolveResidueSequenceChainNumber());
-        columnResidueCache.remove(item.getColumnResidue().getResidue().resolveResidueSequenceChainNumber());
-        columnCache.remove(item);
-        rowCache.remove(item);
+        rowResidueCache.remove((double) item.getRowResidue().getResidue().resolveResidueSequenceChainNumber());
+        columnResidueCache.remove((double) item.getColumnResidue().getResidue().resolveResidueSequenceChainNumber());
+        columnCache.remove(item.getPropertyValue(PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER).doubleValue());
+        rowCache.remove(item.getPropertyValue(PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER).doubleValue());
         // todo update min and max seq values
     }
 

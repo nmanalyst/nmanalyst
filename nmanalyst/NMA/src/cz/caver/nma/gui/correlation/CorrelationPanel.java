@@ -1,7 +1,6 @@
 package cz.caver.nma.gui.correlation;
 
 import com.caversoft.color.Color;
-import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
@@ -13,7 +12,6 @@ import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.controller.selection.StructureSelection;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.visualization.matrix.MatrixPanel;
@@ -24,15 +22,9 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
@@ -45,7 +37,6 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     StructureController structureController = StructureController.getDefault();
     NMAController nmaController = NMAController.getDefault();
     GlobalSelection globalSelection;
-    private static final Log log = new Log(Functions.class);
 
     public CorrelationPanel() {
         super(NMADataType.CORRELATION, NMAController.class);
@@ -119,14 +110,19 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     @Override
     public void mouseDragged(MouseEvent event) {
         super.mouseDragged(event);
+        
+        List<Chain> listAllChains = nmaController.getSelectedStructure().getChains().stream().filter(c -> nmaController.getTempComputedForChainList().contains(c.getIdentifier())).collect(Collectors.toList());
+        List<Residue> chainListResidues = listAllChains.stream()
+        .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+        .collect(Collectors.toList());
 
         if (selectionStartPoint != null && selectionEndPoint != null) {
             CorrelationPlot plot = (CorrelationPlot) getChart().getPlot();
             NumberAxis axis = plot.getAxis();
-            int sX = (int) Math.round(axis.java2DToValue(selectionStartPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
-            int sY = (int) Math.round(axis.java2DToValue(selectionStartPoint.getY(), plot.getDataArea(), RectangleEdge.LEFT));
-            int eX = (int) Math.round(axis.java2DToValue(selectionEndPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
-            int eY = (int) Math.round(axis.java2DToValue(selectionEndPoint.getY(), plot.getDataArea(), RectangleEdge.LEFT));
+            int sX = (int) Math.round(axis.java2DToValue(selectionStartPoint.getX() + chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.TOP));
+            int sY = (int) Math.round(axis.java2DToValue(selectionStartPoint.getY() - chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.LEFT));
+            int eX = (int) Math.round(axis.java2DToValue(selectionEndPoint.getX() + chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.TOP));
+            int eY = (int) Math.round(axis.java2DToValue(selectionEndPoint.getY() - chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.LEFT));
 
             HashSet<Residue> residues = new HashSet<>();
             Structure structure = controller.getSelectedStructure();
@@ -142,14 +138,14 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
 
                 // TODO find holes in the strucure sequence!?
                 // all residue
-                Residue r = resolveResidue(compForChainList, i);
-                if (r != null) {
+                Residue r = getPlotFromPanel().resolveResidue(compForChainList, i);
+                if (r != null && r.isBase20AminoAcid() && !r.isSolvent()) {
                     residues.add(r);
                 }
             }
             for (int i = Math.min(sY, eY); i < Math.max(sY, eY); i++) {
-                Residue r = resolveResidue(compForChainList, i);
-                if (r != null) {
+                Residue r = getPlotFromPanel().resolveResidue(compForChainList, i);
+                if (r != null && r.isBase20AminoAcid() && !r.isSolvent()) {
                     residues.add(r);
                 }
             }
@@ -164,62 +160,6 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
                 selectionController.removeSelection(globalSelection);
             }
         }
-    }
-
-    private Residue resolveResidue(List<Chain> compForChainList, int i) {
-        Map<String, List<Integer>> sequenceChainMap = new HashMap<>();
-        String chIndex = null;
-        Residue r = null;
-        // find chain identifier from i value
-        for (Chain ch : compForChainList) {
-            List<Residue> resList = ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
-            sequenceChainMap.put(ch.getIdentifier(), Arrays.asList(resList.get(0).getId() + 1, resList.get(resList.size() - 1).getId() + 1));
-        }
-        for (Map.Entry ent : sequenceChainMap.entrySet()) {
-            List<Integer> listInt = (List<Integer>) ent.getValue();
-            if ((listInt.get(0) <= i) && (i <= listInt.get(1))) {
-                chIndex = (String) ent.getKey();
-            }
-        }
-        final AtomicInteger atomici = new AtomicInteger(i);
-        boolean chainType = compForChainList.stream().allMatch(c -> {
-            List<Residue> resList = c.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
-            if ((resList.get(0).getId() <= atomici.get()) && (atomici.get() <= resList.get(resList.size() - 1).getId())) {
-                return true;
-            } else {
-                return false;
-            }
-        });
-        if (chIndex != null && chainType) {
-            try {
-                r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i));
-            } catch (java.lang.NumberFormatException e) {
-                log.error("Finding unique Residue from Correlation chart failed", e);
-                return null;
-            }
-        } else if (chIndex != null) {
-            try {
-                r = controller.getSelectedStructure().findResidueUniqueChain(String.valueOf(i));
-            } catch (java.lang.NumberFormatException e) {
-                log.error("Finding unique Residue from Correlation chart failed", e);
-                return null;
-            }
-        } else {
-            Set<Residue> resis = null;
-            try {
-                resis = nmaController.getSelectedStructure().findResidues(String.valueOf(i));
-            } catch (java.lang.NumberFormatException e) {
-                log.error("Finding unique Residue from Correlation chart failed", e);
-                return null;
-            }
-            if (resis.size() >= 1) {
-                Optional<Residue> rOpt = resis.stream().filter(res -> res.getChain().getIdentifier().equals(compForChainList.get(0).getIdentifier())).findFirst();
-                if (rOpt.isPresent()) {
-                    r = rOpt.get();
-                }
-            }
-        }
-        return r;
     }
 
     /**
