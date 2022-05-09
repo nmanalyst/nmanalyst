@@ -107,6 +107,7 @@ import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.visitlab.core.assertion.Assert;
+import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.core.controller.progress.ListenableRunnable;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.visitlab.structure.controller.IStructureActivityListener;
@@ -656,9 +657,20 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask("Computing Normal Mode trajectory.", runnable)
-                .thenApply(r -> null);
+        if (trajControler.isAsyncTaskPending()) {
+            trajControler.cancelAsyncTask();
+        }
+        return trajControler.runComputation(runnable).thenApply(r -> null);
     }
+
+    private class TrajectoryController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Normal Mode trajectory.", runnable);
+        }
+    }
+    private TrajectoryController trajControler = new TrajectoryController() {
+    };
 
     public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct) {
         tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
@@ -922,10 +934,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             throw new IncompleteDataException(e.getMessage());
         } finally {
             structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
+            // Would be on a second for loop for all the snapshots of the trajectory
+            tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
+            structureController.updateStructure(structure);
         }
-        // Would be on a second for loop for all the snapshots of the trajectory
-        tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-        structureController.updateStructure(structure);
+
         RenderingRefresher.requestRefresh();
     }
 
@@ -3116,10 +3129,20 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         };
         // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Computing Normal Modes.", runnable)
-                .thenApply(r -> null);
+        if (modeControler.isAsyncTaskPending()) {
+            modeControler.cancelAsyncTask();
+        }
+        return modeControler.runComputation(runnable).thenApply(r -> null);
     }
+
+    private class ModeController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Normal Modes.", runnable);
+        }
+    }
+    private ModeController modeControler = new ModeController() {
+    };
 
     public Promise<Void> minimizeNormalModes(Structure struct) {
         ListenableRunnable runnable;
@@ -5947,7 +5970,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void onDynamicsStateChanged(Structure structure) {
-        visualizeVoronoiDiagram(structure, structure.getCurrentKeyframe());
+        // TODO change for tunnel testing
+        //visualizeVoronoiDiagram(structure, structure.getCurrentKeyframe());
     }
 
     private class PoreLinePoint {
