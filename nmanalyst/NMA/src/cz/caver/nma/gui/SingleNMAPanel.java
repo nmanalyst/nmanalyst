@@ -184,38 +184,42 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     @Override
     protected void updateDataSpecificMenuItems(double x, double y) {
         super.updateDataSpecificMenuItems(x, y);
-
-        if (getChart().getPlot() instanceof AbstractVisPlot) {
-            AbstractVisPlot<IDataset<IDataItem_OLD>> plot = (AbstractVisPlot<IDataset<IDataItem_OLD>>) getChart().getPlot();
-            for (final AbstractDataItemShape shape : plot.getShapes()) {
-                if (shape.contains(x, y)) {
-                    if (shape.getDataItem() instanceof NMA) {
-                        dataSpecificMenuItems = new ArrayList<>();
-                        NMA nma = (NMA) shape.getDataItem();
-                        if (!NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).isEmpty()) {
-                            getPopupMenu().add(new JPopupMenu.Separator(), 0);
-                            for (Entry<NMACombination, Double> comb : NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).entrySet()) {
-                                if (comb.getKey().getNmalist().contains(nma)) {
-                                    MyJMenuItem menuItem = new MyJMenuItem(comb.getKey().getNmalist().toString());
-                                    menuItem.addActionListener(new ActionListener() {
-                                        @Override
-                                        public void actionPerformed(ActionEvent e) {
-                                            NMAController.getDefault().setActiveCombinationByStruct(nma.getNmas().getNMAResult().getStructure(), comb.getKey());
-                                            NMAController.getDefault().computeCompositionChart_Auto(nma.getNmas().getNMAResult().getStructure());
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (getChart().getPlot() instanceof AbstractVisPlot) {
+                    AbstractVisPlot<IDataset<IDataItem_OLD>> plot = (AbstractVisPlot<IDataset<IDataItem_OLD>>) getChart().getPlot();
+                    for (final AbstractDataItemShape shape : plot.getShapes()) {
+                        if (shape.contains(x, y)) {
+                            if (shape.getDataItem() instanceof NMA) {
+                                dataSpecificMenuItems = new ArrayList<>();
+                                NMA nma = (NMA) shape.getDataItem();
+                                if (!NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).isEmpty()) {
+                                    getPopupMenu().add(new JPopupMenu.Separator(), 0);
+                                    for (Entry<NMACombination, Double> comb : NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).entrySet()) {
+                                        if (comb.getKey().getNmalist().contains(nma)) {
+                                            MyJMenuItem menuItem = new MyJMenuItem(comb.getKey().getNmalist().toString());
+                                            menuItem.addActionListener(new ActionListener() {
+                                                @Override
+                                                public void actionPerformed(ActionEvent e) {
+                                                    NMAController.getDefault().setActiveCombinationByStruct(nma.getNmas().getNMAResult().getStructure(), comb.getKey());
+                                                    NMAController.getDefault().computeCompositionChart_Auto(nma.getNmas().getNMAResult().getStructure());
+                                                }
+                                            });
+                                            dataSpecificMenuItems.add(menuItem);
+                                            getPopupMenu().add(menuItem, 0);
                                         }
-                                    });
-                                    dataSpecificMenuItems.add(menuItem);
-                                    getPopupMenu().add(menuItem, 0);
+                                    }
                                 }
+                                break;
                             }
                         }
-                        break;
                     }
+                } else {
+                    // JFreeChart not supported yet
                 }
             }
-        } else {
-            // JFreeChart not supported yet
-        }
+        });
     }
 
     @Override

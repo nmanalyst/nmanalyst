@@ -113,39 +113,44 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
     @Override
     protected void onSelectionChanged() {
         super.onSelectionChanged();
-        System.out.println((isSelected() ? "selected: " : "deselected: ") + this.toString());
-        NMADataset nmaDataset = nmaController.getDataset(NMADataType.COMBINE);
-        if (nmaDataset != null) {
-            if (isSelected()) {
-                for (NMACombination nmc : selectedObj) {
-                    nmc.setSelected(false, true);
-                }
-                selectedObj.clear();
-                selectedObj.add(this);
-                for (NMADataItem d : nmaDataset.getDataItems()) {
-                    if (d.getModeCombination() == this) {
-                        d.setSelected(true, true);
-                    } else {
-                        d.setSelected(false, true);
-                    }
-                }
-                nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), this);
-                // stops the animation playback if played?
-                if (structureController.getFirstActiveDataItem().isDynamic()) {
-                    DynamicsController.getDefault().stop();
-                }
-                try {
-                    nmaController.computeCombineTrajFromChart()
-                            .whenComplete((r, t) -> {
-                                // either fnished or failed, re-enable all GUI components
+        NMACombination currentNamComb = this;
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+
+                System.out.println((isSelected() ? "selected: " : "deselected: ") + this.toString());
+                NMADataset nmaDataset = nmaController.getDataset(NMADataType.COMBINE);
+                if (nmaDataset != null) {
+                    if (isSelected()) {
+                        for (NMACombination nmc : selectedObj) {
+                            nmc.setSelected(false, true);
+                        }
+                        selectedObj.clear();
+                        selectedObj.add(currentNamComb);
+                        for (NMADataItem d : nmaDataset.getDataItems()) {
+                            if (d.getModeCombination() == currentNamComb) {
+                                d.setSelected(true, true);
+                            } else {
+                                d.setSelected(false, true);
+                            }
+                        }
+                        nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), currentNamComb);
+                        // stops the animation playback if played?
+                        if (structureController.getFirstActiveDataItem().isDynamic()) {
+                            DynamicsController.getDefault().stop();
+                        }
+                        try {
+                            nmaController.computeCombineTrajFromChart()
+                                    .whenComplete((r, t) -> {
+                                        // either fnished or failed, re-enable all GUI components
 //                                WindowManager.getDefault().invokeWhenUIReady(() -> nmaController.setActiveChart((GenericProperty) ((NMATopComponent) WindowManager.getDefault()
 //                                        .findTopComponent(NMATopComponent.UNIQUE_NAME)).chartComboBoxModel.getSelectedItem()));
-                                WindowManager.getDefault().invokeWhenUIReady(() -> ((NMATopComponent) WindowManager.getDefault()
-                                        .findTopComponent(NMATopComponent.UNIQUE_NAME)).setGUIEnabled(true, false, false));
-                            });
-                } catch (Exception ex) {
-                    Exceptions.printStackTrace(ex);
-                }
+                                        WindowManager.getDefault().invokeWhenUIReady(() -> ((NMATopComponent) WindowManager.getDefault()
+                                                .findTopComponent(NMATopComponent.UNIQUE_NAME)).setGUIEnabled(true, false, false));
+                                    });
+                        } catch (Exception ex) {
+                            Exceptions.printStackTrace(ex);
+                        }
 //                int trajectoryMidSnapshotId = nmaController.getCurrentInitialSnapshotId();
 //                nmaController.setTrajectoryMidSnapshotId(trajectoryMidSnapshotId);
 //                tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
@@ -156,23 +161,25 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 //                if (nmaController.getDataset(NMADataType.COMBINE) != null) {
 //                    nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
 //                }
-                // re-enable structure removing
-                StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
-                        .findTopComponent(StructureTopComponent.UNIQUE_ID);
-                if (stc != null) {
-                    stc.getStructurePanel(structureController.getFirstActiveDataItem()).setCloseEnabled(true);
-                }
-                nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-            } else {
-                for (NMADataItem d : nmaDataset.getDataItems()) {
-                    if (d.getModeCombination() == this) {
-                        d.setSelected(false, true);
+                        // re-enable structure removing
+                        StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
+                                .findTopComponent(StructureTopComponent.UNIQUE_ID);
+                        if (stc != null) {
+                            stc.getStructurePanel(structureController.getFirstActiveDataItem()).setCloseEnabled(true);
+                        }
+                        nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
+                    } else {
+                        for (NMADataItem d : nmaDataset.getDataItems()) {
+                            if (d.getModeCombination() == currentNamComb) {
+                                d.setSelected(false, true);
+                            }
+                        }
+                        nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
+                        nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), null);
                     }
                 }
-                nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-                nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), null);
             }
-        }
+        });
     }
 
 }
