@@ -435,10 +435,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
                             .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
                     if (nmaDataset != null) {
-                        if (isSelected()) {
-                            //nmaDataset.getDataItems().parallelStream().filter((d) -> (d.getMode() == this)).forEachOrdered((d) -> {
-                            //    d.setSelected(true, true);
-                            //});
+                        if (isSelected()) {                          
                             if (nmaController.getActiveCombinationByStruct(struct) != null) {
                                 if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
                                         && nmaController.getActiveNmaListSelMapByStruct(struct).contains(mode)) {
@@ -482,10 +479,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                 nmaController.setActiveModeByStruct(struct, mode);
                             }
                         } else {
-                            if (nmaController.getActiveNmaListSelMapByStruct(struct) != null && !nmaController.getActiveNmaListSelMapByStruct(struct).isEmpty()) {
-                                if (nmaController.getActiveNmaListSelMapByStruct(struct).size() > 1) {
+                            List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
+                            if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
+                                if (activeNmaListSel.size() > 1) {
                                     if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
-                                        nmaController.getNmaListSelIndexMapByStruct().get(struct).remove(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
+                                        nmaController.getNmaListSelIndexMapByStruct().get(struct).remove(activeNmaListSel.indexOf(mode));
                                     }
                                     nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
                                 } else {

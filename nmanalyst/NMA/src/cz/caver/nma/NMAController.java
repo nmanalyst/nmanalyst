@@ -2391,10 +2391,20 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         };
         // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Computing Single Normal Mode View.", runnable)
-                .thenApply(r -> null);
+        if (snmvControler.isAsyncTaskPending()) {
+            snmvControler.cancelAsyncTask();
+        }
+        return snmvControler.runComputation(runnable).thenApply(r -> null);
     }
+
+    private class SNMVController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Single Normal Mode View.", runnable);
+        }
+    }
+    private SNMVController snmvControler = new SNMVController() {
+    };
 
     public float getMaxDist(List<Vector3f> pos, Vector3f center) {
         float max = 0;
@@ -4182,6 +4192,31 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
+        // Particular case when loading computed Dataset, unselect all selected modes?
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (getActiveNmaListSelMapByStruct(getSelectedStructure()).size() > 0) {
+                    //&& getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null
+                    if (getActiveCombinationByStruct(getSelectedStructure()) != null
+                            && !getActiveCombinationByStruct(getSelectedStructure()).getNmalist().isEmpty()) {
+                        //&& getNmaListSelIndexMapByStruct().get(getSelectedStructure()).size() > 1
+
+                        for (NMA nm : getActiveCombinationByStruct(getSelectedStructure()).getNmalist()) {
+                            if (nm.isSelected()) {
+                                nm.setSelected(false, true);
+                            }
+                        }
+                        NMA activeMode = getActiveModeByStruct(getSelectedStructure());
+                        if (activeMode != null) {
+                            if (activeMode.isSelected()) {
+                                activeMode.setSelected(false, true);
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     class MyDijkstraNode implements Comparable<MyDijkstraNode> {
@@ -7276,9 +7311,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void removeModeInActiveModeStructMap(Structure struct) {
-        if (activeModeStructMap.containsKey(struct)){
+        if (activeModeStructMap.containsKey(struct)) {
             NMA currentNMA = activeModeStructMap.get(struct);
-            if (currentNMA.isSelected()){
+            if (currentNMA.isSelected()) {
                 currentNMA.setSelected(false, true);
             }
         }
@@ -7332,13 +7367,13 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @param NMA
      */
-     public void setActiveModeByStruct(Structure struct, NMA nma) {
+    public void setActiveModeByStruct(Structure struct, NMA nma) {
         // TODO add mode as a Selected NMA BUT also remove from selection other modes from combination?
         if (activeModeStructMap.get(struct) != null) {
             activeModeStructMap.replace(struct, nma);
         } else {
             activeModeStructMap.put(struct, nma);
-        }       
+        }
         if (getActiveCombinationByStruct(struct) != null) {
             if (getActiveCombinationByStruct(struct).getNmalist().size() > 0) {
                 for (NMA nm : getActiveCombinationByStruct(struct).getNmalist()) {
@@ -7576,14 +7611,14 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param struct
      */
     public void checkModeSelsForCombinationByStruct(Structure struct) {
-                if (getActiveCombinationByStruct(struct) != null) {
-                    // Deselect modes
-                    if (getActiveNmaListSelMapByStruct(struct) != null
-                            && !getActiveNmaListSelMapByStruct(struct).isEmpty()
-                            && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
-                        List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSelMapByStruct(struct)));
-                        // TODO Investigate here
-                        /*if (getLatestActiveModeExplorationByStruct(struct) != null) {
+        if (getActiveCombinationByStruct(struct) != null) {
+            // Deselect modes
+            if (getActiveNmaListSelMapByStruct(struct) != null
+                    && !getActiveNmaListSelMapByStruct(struct).isEmpty()
+                    && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
+                List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSelMapByStruct(struct)));
+                // TODO Investigate here
+                /*if (getLatestActiveModeExplorationByStruct(struct) != null) {
                 NMADataset nmaDataset = tunnelPrecomputedDatasets
                 .get(getTunnelChartResult(getLatestActiveModeExplorationByStruct(struct)));
                 nmaDataset.getDataItems().parallelStream().forEachOrdered((d) -> {
@@ -7598,40 +7633,40 @@ public class NMAController extends AbstractVisController implements StructureLis
                     d.setSelected(false, true);
                 });*/
 
-                        // Select modes
-                        if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()
-                                && getNmaListSelIndexMapByStruct().get(struct) != null
-                                && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
-                            for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                                if (!nmFromComb.isSelected()) {
-                                    nmFromComb.setSelected(true, true);
-                                }
-                            }
-                            // TODO Investigate here
-                            /*list.forEach(nmFromComb -> {
+                // Select modes
+                if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()
+                        && getNmaListSelIndexMapByStruct().get(struct) != null
+                        && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
+                    for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
+                        if (!nmFromComb.isSelected()) {
+                            nmFromComb.setSelected(true, true);
+                        }
+                    }
+                    // TODO Investigate here
+                    /*list.forEach(nmFromComb -> {
                         if (getActiveCombinationByStruct(struct).getNmalist().size() >= getActiveNmaListSelMapByStruct(struct).size()) {
                             nmFromComb.setSelected(true, true);
                         } else if (getActiveCombinationByStruct(struct).getNmalist().size() < getActiveNmaListSelMapByStruct(struct).size()) {
                             nmFromComb.setSelected(false, true);
                         }
                     });*/
-                        } else {
-                            getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
-                                d.setSelected(false, true);
-                            });
-                        }
-                    } else if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
-                        // Select modes
-                        if (getActiveNmaListSelMapByStruct(struct) != null
-                                && getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()) {
-                            for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                                if (!nmFromComb.isSelected()) {
-                                    nmFromComb.setSelected(true, true);
-                                }
-                            }
+                } else {
+                    getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
+                        d.setSelected(false, true);
+                    });
+                }
+            } else if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
+                // Select modes
+                if (getActiveNmaListSelMapByStruct(struct) != null
+                        && getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()) {
+                    for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
+                        if (!nmFromComb.isSelected()) {
+                            nmFromComb.setSelected(true, true);
                         }
                     }
                 }
+            }
+        }
     }
 
     public void addModeInActiveCombination(Structure struct, List<NMA> nmaList) {
