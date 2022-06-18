@@ -765,7 +765,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
-
+        refreshComboBoxes(false);
+        repaint();
     }
 
     @Override

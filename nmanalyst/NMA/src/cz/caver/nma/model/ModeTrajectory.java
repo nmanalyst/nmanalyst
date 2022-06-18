@@ -1,6 +1,7 @@
 package cz.caver.nma.model;
 
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
+import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -39,6 +40,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.TransformerUtils;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
+import org.openide.NotifyDescriptor;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
@@ -57,10 +59,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private static final Log log = new Log(Functions.class);
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private static final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-    private static NMACombination tunnelsComputedForModeComp;
+    private static final NMACombination tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
+            .getActiveCombinationByStruct(nmaController.getSelectedStructure());
     private static final NMA tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
             .getActiveModeByStruct(nmaController.getSelectedStructure());
-    private static boolean tunnelsHaveBeenComputed = false;
     private Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
     private HashMap<Integer, Integer> structureAtomsPosMap = new HashMap<>();
     protected Tunnel tunnel;
@@ -206,8 +208,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
         DoubleStream stream1 = DoubleStream.of(0);
         DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
-        tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
+        /*tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
                 .getActiveCombinationByStruct(nmaController.getSelectedStructure());
+        tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
+                .getActiveModeByStruct(nmaController.getSelectedStructure());*/
         AtomPositions ap = structure.getAtomPositions();
         int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
@@ -235,10 +239,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 && atom.getResidue().isAminoAcid()
                 && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
 
+        List<Double> coeffListDouble = new ArrayList<>();
+
         coeffList.forEach((double coeff) -> {
             if (!files.isEmpty()) {
                 files.add(new File(files.get(0).getAbsolutePath() + coeff));
             }
+            coeffListDouble.add(coeff);
 
             // Perform the snapshot computation
             Map<Atom, Vector3f> currSnapMap = null;
@@ -296,8 +303,36 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             this.computeRMSD(posi, positions);
         });
         if (nmaController.getActiveTunnel() != null || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (!tunnelsHaveBeenComputed //&& (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/)
+            // No Caver3 trajectory has been computed before this traj.
+            // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
+            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
+                    && nmaController.getActiveTunnel().getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
+                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
                     ) {
+                log.error("Computing Mode Trajectory failed");
+                Dialogs.showMessageDialog("<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
+                        + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
+                        + "<br />Your tunnel trajectory is going to be removed and recomputed.<br />"
+                        + "</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                // TODO for Caver3 computed tunnels, the base snapshot is placed on snapshotId 5?
+                int currentMidTrajId = (this.trajRangeNegPos / 2) + 1;
+                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
+                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                    while (snapIt.hasNext()) {
+                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
+                            snapIt.remove();
+                        } else {
+                            System.out.println("TEST");
+                        }
+                    }
+                }
+            } else // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
+            //if ((!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
+            //        || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) 
+            {
                 int currentMidTrajId = (this.trajRangeNegPos / 2);
                 Iterator tunnelResultsIterator = tunnelController.getTunnelResults().iterator();
                 if (tunnelResultsIterator.hasNext()) {
@@ -316,20 +351,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         }
                     }
                 }
-            } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
-                int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
-                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                    while (snapIt.hasNext()) {
-                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
-                            snapIt.remove();
-                        }
-                    }
-                }
             }
-        } else {
-            tunnelsHaveBeenComputed = true;
         }
         // When 1st loop, remove the 0 initialStruct structure 
         if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
@@ -339,9 +361,18 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         currSnapList.remove(currSnapList.size() - 1);
         Iterable<List<Vector3f>> reverse = new IteratorIterable(new ReverseListIterator(currSnapList));
 
+        coeffListDouble.remove(coeffListDouble.size() - 1);
+        Iterable<Double> reverseCoeffIterable = new IteratorIterable(new ReverseListIterator(coeffListDouble));
+        List<Double> result = new ArrayList<>();
+        for (Double coeffDouble : reverseCoeffIterable) {
+            result.add(coeffDouble);
+        }
+        int coeffListCpt = 0;
         for (List<Vector3f> currentSnap : reverse) {
             currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(allAtoms, currentSnap));
             ap.addSnapshot(currentSnap);
+            files.add(new File(files.get(0).getAbsolutePath() + "_2_" + result.get(coeffListCpt)));
+            coeffListCpt++;
         }
         if (nmaController.isTrajToAllTunnels()) {
             for (Tunnel tunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
@@ -349,273 +380,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
         } else {
             nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
-        }
-        structure.setSources(files);
-        nmaController.setActiveInitialStructureSnapshotId(structure);
-    }
-
-    @Deprecated
-    public void compCombineTrajectory() {
-        DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
-        DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
-        DoubleStream stream1 = DoubleStream.of(0);
-        DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
-        tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
-                .getActiveCombinationByStruct(nmaController.getSelectedStructure());
-        AtomPositions ap = structure.getAtomPositions();
-        int mainindex = this.trajRangeNegPos / 2;
-        int shift = 0;
-        while (ap.getSnapshotCount() > 1) {
-            if (ap.getSnapshotCount() == mainindex + 1) {
-                shift++;
-            }
-            ap.removeSnapshot(ap.getSnapshotCount() - 1 - shift);
-        }
-        nmaController.setActiveInitialStructureSnapshotId(structure);
-        // Change 02022020: Get first after removing them all
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
-        List<File> files = new ArrayList<>(structure.getSources());
-        List<List<Vector3f>> currSnapList = new ArrayList<>();
-        final List<Atom> allAtoms;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            allAtoms = structure.getAllAtoms();
-        } else {
-            allAtoms = structure.getAtoms();
-        }
-
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain())
-                && atom.isAlphaCarbon()
-                && !atom.getResidue().isSolvent()
-                && atom.getResidue().isAminoAcid()
-                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
-
-        coeffList.forEach((double coeff) -> {
-            if (!files.isEmpty()) {
-                files.add(new File(files.get(0).getAbsolutePath() + coeff));
-            }
-
-            // Perform the snapshot computation
-            Map<Atom, Vector3f> currSnapMap = null;
-            List<Vector3f> currSnapTransList = null;
-            Map<Atom, Vector3f> currSnapTransMap = null;
-            // Get the coeffs from the amplitude
-            List<Float> coeffFloatList = new ArrayList<>();
-            double divCpt = 0;
-            HashSet<NMA> nmaList = nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getNmalist();
-            for (NMA nm : nmaList) {
-                divCpt = divCpt + (coeff / nmaList.size());
-                coeffFloatList.add((float) divCpt);
-            }
-            try {
-                currSnapMap = this.computeSnapshot(calphaAtoms, new ArrayList(nmaList), coeffFloatList);
-            } catch (IOException ex) {
-                Exceptions.printStackTrace(ex);
-            } catch (IncompleteDataException ex) {
-                Exceptions.printStackTrace(ex);
-            }
-//            if (structure.getSnapshotCount() > 1 && structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRange / 2) + 1 && coeff == 0.0) {
-//                currSnapTransList = currSnapList;
-//            } else {
-//            }
-            try {
-                currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
-            } catch (NullPointerException npe) {
-                Exceptions.printStackTrace(npe);
-                return;
-            }
-            currSnapTransList = currSnapTransMap.entrySet().stream()
-                    .sorted(Comparator.comparing(Map.Entry::getKey))
-                    .map(Map.Entry::getValue)
-                    .collect(Collectors.toList());
-            // or to specify the list implementation:
-            //.collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
-
-            ap.addSnapshot(currSnapTransList);
-            currSnapList.add(currSnapTransList);
-            currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, currSnapTransMap);
-            // compute RMSD between snapshots
-            List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
-            this.computeRMSD(posi, positions);
-        });
-        if (nmaController.getActiveTunnel() != null) {
-            if (!tunnelsHaveBeenComputed //&& (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/)
-                    ) {
-                int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
-                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                    while (snapIt.hasNext()) {
-                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                        if (tun.getTunnelSnapshotCount() == 1) {
-                            ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                        } else if (ts.getSnapshotId() != currentMidTrajId && !tun.equals(nmaController.getActiveTunnel())) {
-                            snapIt.remove();
-                        }
-                    }
-                }
-            } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
-                int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
-                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                    while (snapIt.hasNext()) {
-                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
-                            snapIt.remove();
-                        }
-                    }
-                }
-            }
-        } else {
-            tunnelsHaveBeenComputed = true;
-        }
-        // When 1st loop, remove the 0 initialStruct structure 
-        if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
-            ap.removeSnapshot(0);
-        }
-        // Add the snapshots for trajectory oscillation
-        //currSnapList.remove(0);
-        currSnapList.remove(currSnapList.size() - 1);
-        Iterable<List<Vector3f>> reverse = new IteratorIterable(new ReverseListIterator(currSnapList));
-
-        for (List<Vector3f> currentSnap : reverse) {
-            currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(allAtoms, currentSnap));
-            ap.addSnapshot(currentSnap);
-        }
-        if (nmaController.getActiveTunnel() != null) {
-            for (Tunnel tunnel : nmaController.getActiveTunnel().getTunnelResult().getTunnels()) {
-                nmaController.setActiveInitialTunnelSnapshotId(tunnel);
-            }
-        }
-        structure.setSources(files);
-        nmaController.setActiveInitialStructureSnapshotId(structure);
-    }
-
-    @Deprecated
-    public void compTrajectory(NMA nma) throws IncompleteDataException, IOException {
-        DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
-        DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
-        DoubleStream stream1 = DoubleStream.of(0);
-        DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
-        tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
-                .getActiveCombinationByStruct(nmaController.getSelectedStructure());
-        AtomPositions ap = structure.getAtomPositions();
-        int mainindex = this.trajRangeNegPos / 2;
-        int shift = 0;
-        while (ap.getSnapshotCount() > 1) {
-            if (ap.getSnapshotCount() == mainindex + 1) {
-                shift++;
-            }
-            ap.removeSnapshot(ap.getSnapshotCount() - 1 - shift);
-        }
-        nmaController.setActiveInitialStructureSnapshotId(structure);
-
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
-        // Change 31082018: Empty snapshots from previous computations
-//        if (ap.getSnapshotCount() > 1){
-//            int currSnapCount = ap.getSnapshotCount();
-//            for (int ind=currSnapCount-1; ind > 0 ; ind--) {
-//                ap.removeSnapshot(ind);
-//            } 
-//        }
-        List<File> files = new ArrayList<>(structure.getSources());
-        List<List<Vector3f>> currSnapList = new ArrayList<>();
-        final List<Atom> allAtoms;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            allAtoms = structure.getAllAtoms();
-        } else {
-            allAtoms = structure.getAtoms();
-        }
-        Map<Atom, Vector3f> positionRefAtomMap = zipToMap(allAtoms, positions);
-
-        coeffList.forEach((double coeff) -> {
-            if (!files.isEmpty()) {
-                files.add(new File(files.get(0).getAbsolutePath() + coeff));
-            }
-
-//            int pdbOffset = structure.getAtom(0).getResidue().getSequenceNumber();
-//            boolean isCATrace = false;
-            // perform the snapshot computation
-            List<Vector3f> currSnapSC = null;
-            try {
-                currSnapSC = compSnapshot(nma, coeff, positionRefAtomMap);
-            } catch (IOException ex) {
-                Exceptions.printStackTrace(ex);
-            } catch (Exception e) {
-                try {
-                    throw new IncompleteDataException(e.getMessage());
-                } catch (IncompleteDataException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-            }
-
-//            ap.addSnapshot(currSnap);
-////            this.mode.getUniverse().getAtomPositions().addSnapshot(currSnap);
-//            if (structure.getSnapshotCount() > 1 && structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRange / 2) + 1 && coeff == 0.0) {
-//                currSnapTrans = currSnap;
-//            } else {
-//                currSnapTrans = this.rebuildSC(currSnap);
-//            }
-//            ap.addSnapshot(currSnap);
-            ap.addSnapshot(currSnapSC);
-            currSnapList.add(currSnapSC);
-            currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, zipToMap(allAtoms, currSnapSC));
-
-            // compute RMSD between snapshots
-            List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
-            this.computeRMSD(posi, positions);
-        });
-        if (nmaController.getActiveTunnel() != null || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (!tunnelsHaveBeenComputed) {
-                int currentMidTrajId = (this.trajRangeNegPos / 2);
-                Iterator tunnelResultsIterator = tunnelController.getTunnelResults().iterator();
-                if (tunnelResultsIterator.hasNext()) {
-                    TunnelResult myTunnelResult = (TunnelResult) tunnelResultsIterator.next();
-                    for (Tunnel tun : myTunnelResult.getTunnels()) {
-                        Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                        while (snapIt.hasNext()) {
-                            TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                            if (tun.getTunnelSnapshotCount() == 1) {
-                                ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                            } else if (ts.getSnapshotId() != currentMidTrajId
-                                    && (!tun.equals(nmaController.getActiveTunnel())
-                                    || nmaController.isTrajToAllTunnels())) {
-                                snapIt.remove();
-                            }
-                        }
-                    }
-                }
-            } else if (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) /*|| !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))*/) {
-                int currentMidTrajId = (this.trajRangeNegPos / 2);
-                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
-                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                    while (snapIt.hasNext()) {
-                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
-                            snapIt.remove();
-                        }
-                    }
-                }
-            }
-        } else {
-            tunnelsHaveBeenComputed = true;
-        }
-        // When 1st loop, remove the 0 initialStruct structure 
-        if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
-            ap.removeSnapshot(0);
-            //currSnapMapBySnapId.remove(0);
-        }
-        // Add the snapshots for trajectory oscillation
-        //currSnapList.remove(0);
-        currSnapList.remove(currSnapList.size() - 1);
-        Iterable<List<Vector3f>> reverse = new IteratorIterable(new ReverseListIterator(currSnapList));
-
-        for (List<Vector3f> currentSnap : reverse) {
-            currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(allAtoms, currentSnap));
-            ap.addSnapshot(currentSnap);
-        }
-        if (nmaController.isTrajToAllTunnels()) {
-            for (Tunnel tunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
-                nmaController.setActiveInitialTunnelSnapshotId(tunnel);
-            }
         }
         structure.setSources(files);
         nmaController.setActiveInitialStructureSnapshotId(structure);

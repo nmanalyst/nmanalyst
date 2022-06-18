@@ -1170,7 +1170,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_nmaSliderStateChanged
 
     private void chainListMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_chainListMouseClicked
-        actionChainListClick();
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                actionChainListClick();
+            }
+        });
     }//GEN-LAST:event_chainListMouseClicked
 
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
@@ -1358,22 +1363,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void modeRangeSliderMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMouseReleased
         nmaController.setModeRangeSliderValue(this.getModeRangeSliderValueLower() - 1, this.getModeRangeSliderValueUpper());
-        Set<Integer> setSelIndices = new HashSet<>();
-        if (!nmaListSelModel.isEmpty()) {
-            setSelIndices = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
-        }
-        nmaListSelCurrentIndicesNMASet = setSelIndices.stream().map(i -> {
-            if (i <= nmaListSelModel.getSize() - 1) {
-                return nmaListSelModel.getElementAt(i);
-            } else {
-                return null;
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                Set<Integer> setSelIndices = new HashSet<>();
+                if (!nmaListSelModel.isEmpty()) {
+                    setSelIndices = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
+                }
+                nmaListSelCurrentIndicesNMASet = setSelIndices.stream().map(i -> {
+                    if (i <= nmaListSelModel.getSize() - 1) {
+                        return nmaListSelModel.getElementAt(i);
+                    } else {
+                        return null;
+                    }
+                }).collect(Collectors.toSet());
+                nmaListSelModel.removeAllElements();
+                setNmaListSelWholeModeRange();
+                List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
+
+                refreshComboBoxes(true);
+
+                setGUIEnabled(true, true, false);
             }
-        }).collect(Collectors.toSet());
-        nmaListSelModel.removeAllElements();
-        setNmaListSelWholeModeRange();
-        List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-        nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
-        setGUIEnabled(true, true, true);
+        });
     }//GEN-LAST:event_modeRangeSliderMouseReleased
 
     private void nmaListSelMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_nmaListSelMousePressed
@@ -1455,9 +1468,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             }
                         }
                     }
+                    refreshGUI(false);
                 }
             });
-            refreshGUI(false);
         }
     }//GEN-LAST:event_nmaListSelMousePressed
 
@@ -1728,7 +1741,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // Chain list data
             if (refreshNma) {
-
+              
                 List<Integer> ind = new ArrayList<>();
                 List<String> selectedChains = chainList.getSelectedValuesList();
                 List<String> structListString = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
@@ -1755,20 +1768,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     NMACombination activeComb = nmaController.getActiveCombinationByStruct(getSelectedStructure());
                     if (activeComb != null) {
                         Set<NMA> activeModes = activeComb.getNmalist();
-                        //if (!activeModes.isEmpty()) {
-                        //    refreshADDModesToNmaListSel(activeModes);
-                        //}
                         if (alreadySelectedIndex.size() > 0 && alreadySelectedIndex.iterator().next() <= nmaListSelModel.getSize() - 1) {
                             SETSelectedIndicesNmaListSel(ArrayUtils.toObject(alreadySelectedIndex.stream().mapToInt(Number::intValue).toArray()));
                             List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
                             nmaController.setActiveNmaListSelMapByStruct(nmaController.getSelectedStructure(), nmaListSelContent);
+                        } else if (!activeModes.isEmpty()) {
+                            refreshADDModesToNmaListSel(activeModes);
                         } else if (nmaListSelModel.getSize() > 0) {
                             System.out.println("TEST");
                         }
                     } else {
                         removeAllElementsFromNmaListSel();
                     }
-                    setGUIEnabled(true, true, true);
+                    setGUIEnabled(true, true, false);
                 } else {
                     // TODO First refresh after adding The structure. Also from computed modes?
                     System.out.println("TEST");
@@ -1820,17 +1832,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (refreshNma) {
                 chainListModel.removeAllElements();
                 nmaListModel.removeAllElements();
-                java.awt.EventQueue.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        nmaListSelModel.removeAllElements();
-                    }
-                });
+                nmaListSelModel.removeAllElements();
             }
         }
         // enable/disable rest of GUI
         if (chainListModel.getSize() > 0) {
-            setGUIEnabled(true, true, true);
+            setGUIEnabled(true, true, false);
         } else {
             setGUIEnabled(false, true, true);
         }
@@ -2040,7 +2047,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void setGUIEnabled(boolean enabled, boolean isImportExcluded, boolean isTrajectoryExcluded) {
         setModeSelectionGUIEnabled(enabled);
         if (!isTrajectoryExcluded) {
-            setTrajectoryGUIEnabled(enabled);
+            setTrajectoryGUIEnabled();
         }
         setModeVisualizationGUIEnabled(enabled);
 
@@ -2090,24 +2097,31 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    private void setTrajectoryGUIEnabled(boolean enabled) {
+    private void setTrajectoryGUIEnabled() {
         if (computeTrajButton != null && nmaSlider != null && chainList != null && amplitude != null) {
             nmaSlider.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
-                    && !nmaListSelModel.isEmpty());
+                    && !nmaListSelModel.isEmpty()
+            );
             computeTrajButton.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
-                    && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty());
+                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
+                    && !nmaListSelModel.isEmpty()
+                    && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty()
+            );
             trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty()
+                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
+                    && !nmaListSelModel.isEmpty()
                     && nmaController.getActiveTunnel() != null);
             isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
-                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null) && !nmaListSelModel.isEmpty());
+                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
+                    && !nmaListSelModel.isEmpty()
+            );
             //isTrajMinimized.setEnabled(false);
             chainList.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             amplitude.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
-                    && !nmaListSelModel.isEmpty());
+                    && !nmaListSelModel.isEmpty()
+            );
         }
     }
 
@@ -2237,22 +2251,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (nmaController.getDataset(NMADataType.NMA) != null) {
             nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
         }
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                // force first time selection of chainList for default mode actions
+                refresh(false);
+                refreshComboBoxes(true);
+                
+                // force first time selection of chainList for default mode actions
+                if (chainList.getSelectedValuesList().isEmpty() && !chainListModel.isEmpty()) {
+                    //chainList.setSelectedIndex(0);
+                    refreshChainList(structure, chainList);
+                    actionChainListClick();
+                }
 
-        // JB: moved from controller
-        setGUIEnabled(true, false, false);
-
-        SwingUtilities.invokeLater(() -> this.refresh(false));
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
-
-        // force first time selection of chainList for default mode actions
-        if (chainList.getSelectedValuesList().isEmpty() && !chainListModel.isEmpty()
-                && nmaController.getFirstActiveNMAResultByStruct(structure) != null) {
-            chainList.setSelectedIndex(0);
-            actionChainListClick();
-        }
-
-        revalidate();
-        repaint();
+                revalidate();
+                repaint();
+            }
+        });
     }
 
     private void structureSelected(Structure structure) {
@@ -2272,11 +2288,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.setPreviousStructure(structures.get(0));
         }
 
-        // JB: moved from controller
-        setGUIEnabled(false, true, false);
-
-        SwingUtilities.invokeLater(() -> this.refresh(false));
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                // JB: moved from controller
+                setGUIEnabled(false, true, false);
+                refresh(false);
+                refreshComboBoxes(true);
+            }
+        });
     }
 
     private void structureDeselected(Structure structure) {
@@ -2295,19 +2315,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void nmaResultAdded(NMAEvent e) {
-        if (!structureController.getActiveStructures().isEmpty()) {
-            setGUIEnabled(true, false, false);
-        }
-
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
+                if (!structureController.getActiveStructures().isEmpty()) {
+                    setGUIEnabled(true, false, false);
+                }
+
                 refresh(false);
                 refreshComboBoxes(true);
-
+                
                 // force first time selection of chainList for default mode actions
                 if (chainList.getSelectedValuesList().isEmpty() && !chainListModel.isEmpty()) {
-                    chainList.setSelectedIndex(0);
+                    //chainList.setSelectedIndex(0);
+                    refreshChainList(e.getStructure(), chainList);
                     actionChainListClick();
                 }
 
@@ -2319,7 +2340,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void nmaResultRemoved(NMAEvent e) {
-        SwingUtilities.invokeLater(() -> this.refresh(false));
+        SwingUtilities.invokeLater(() -> {
+            this.refresh(false);
+            nmaController.getNmaListSelIndexMapByStruct().keySet().removeIf(k -> k.equals(nmaController.getSelectedStructure()));
+        });
         SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
     }
 
@@ -2467,6 +2491,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             List<NMA> tempNMAList = nmaController.getFirstActiveNMAResultByStruct(structure).getNMAs().getNMAList()
                     .stream()
                     .filter(NMA.class::isInstance)
+                    .filter(p -> p.getNumber() > 5)
                     .map(NMA.class::cast)
                     .collect(Collectors.toList());
 

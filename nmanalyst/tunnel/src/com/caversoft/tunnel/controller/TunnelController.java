@@ -312,6 +312,10 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
         tunnelResultIdCounter = MIN_TUNNEL_RESULT_ID;
     }
 
+    public int getTunnelResultIdCounter() {
+        return tunnelResultIdCounter;
+    }
+    
     /**
      * Determines, whether structure has any channels.
      *
@@ -1257,7 +1261,7 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                     tr.setExternalConfigFile(str.externalConfigFile);
                     tr.setFilenames(str.filenames);
                     tr.setLoadedFrames(str.loadedFrames);
-
+                    
                     boolean caver3Reloaded = false;
                     if (str.computationDirectory != null) {
                         // use CAVER 3 to reload its data
