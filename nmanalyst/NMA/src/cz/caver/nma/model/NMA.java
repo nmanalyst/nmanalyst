@@ -3,6 +3,7 @@ package cz.caver.nma.model;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataset;
@@ -380,6 +381,17 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         this.setIsVibrational(Boolean.TRUE);
     }
 
+    public boolean isModeVibrationalMapCompForChain() {
+        boolean bool = false;
+        if (getVibrationalAtomMap() != null && !getVibrationalAtomMap().isEmpty()) {
+            List<Chain> activeChainList = nmaController.getActiveChainListByStruct(this.getStructure());
+            List<String> activeChainIdentifier = activeChainList.stream().map(c -> c.getIdentifier()).collect(Collectors.toList());
+            bool = getVibrationalAtomMap().keySet().stream()
+                    .allMatch(p -> activeChainIdentifier.contains(p.getChain().getIdentifier()));
+        }
+        return bool;
+    }
+
     public double getTemperature() {
         return this.temperature;
     }
@@ -435,7 +447,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
                             .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
                     if (nmaDataset != null) {
-                        if (isSelected()) {                          
+                        if (isSelected()) {
                             if (nmaController.getActiveCombinationByStruct(struct) != null) {
                                 if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
                                         && nmaController.getActiveNmaListSelMapByStruct(struct).contains(mode)) {

@@ -534,7 +534,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 && atom.getResidue().isAminoAcid()
                 && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
         for (NMA nma : nmaList) {
-            if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)) {
+            if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE) || !nma.isModeVibrationalMapCompForChain()) {
                 nma.rawModeToVibrational();
             }
         }
@@ -561,45 +561,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return minmizedCurrSnapCAMap;
     }
 
-    @Deprecated
-    public List<Vector3f> compSnapshot(HashMap<NMA, Float> combMap, List<Vector3f> pos) throws IOException {
-        boolean isCATrace = true;
-        List<Vector3f> currSnap = new ArrayList<>();
-        List<Vector3f> currSnapTrans = null;
-        for (int i = 0; i < pos.size(); i++) {
-            Vector3f p = pos.get(i);
-            Atom atom = structure.getAtom(i);
-            float x = 0;
-            float y = 0;
-            float z = 0;
-            if (!atom.getResidue().isSolvent()) {
-                if (isCATrace && !this.chains.isEmpty()) {
-                    if (atom.isAlphaCarbon()
-                            && this.chains.contains(atom.getChain()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
-                        // Perform mode list linear combination
-                        for (Entry<NMA, Float> entry : combMap.entrySet()) {
-                            if (Objects.equals(entry.getKey().getIsVibrational(), Boolean.FALSE)) {
-                                entry.getKey().rawModeToVibrational();
-                            }
-                            x += (float) (entry.getKey().getVibrationalX(atom.getResidue().getId()) * entry.getValue());
-                            y += (float) (entry.getKey().getVibrationalY(atom.getResidue().getId()) * entry.getValue());
-                            z += (float) (entry.getKey().getVibrationalZ(atom.getResidue().getId()) * entry.getValue());
-                        }
-                    }
-                }
-                // Else deal with no chains selected
-            }
-            currSnap.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-        }
-        List<Float> list = new ArrayList<>(combMap.values());
-        if (list.stream().allMatch(val -> val == 0f)) {
-            currSnapTrans = currSnap;
-        } else {
-            //currSnapTrans = this.rebuildSC(currSnap);
-        }
-        return currSnapTrans;
-    }
-
     public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException, IncompleteDataException {
         boolean isCATrace = true;
         List<Vector3f> currSnap = new ArrayList<>();
@@ -612,7 +573,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             atoms = structure.getAtoms();
         }
 
-        if (Objects.equals(mode.getIsVibrational(), Boolean.FALSE)) {
+        if (Objects.equals(mode.getIsVibrational(), Boolean.FALSE) || !mode.isModeVibrationalMapCompForChain()) {
             mode.rawModeToVibrational();
         }
 

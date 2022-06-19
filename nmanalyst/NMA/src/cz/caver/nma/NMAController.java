@@ -7181,31 +7181,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return new Vector4f(xc, yc, zc, R);
     }
 
-    @Deprecated
-    public HashMap<Entry<NMA, Double>, List<Vector3f>> compSnapMap(ModeTrajectory m, Map<Atom, Vector3f> initialPos, NMAs nmas) {
-        if (snapMap.isEmpty()) {
-            nmas.getNMAList().stream().skip(6).limit(94).forEach((nma) -> {
-                DoubleStream.iterate(0, n -> n + 1).limit(15).forEach((double amp) -> {
-                    List<Vector3f> snap = null;
-                    try {
-                        snap = m.compSnapshot(nma, amp, initialPos);
-                    } catch (IOException ex) {
-                        Exceptions.printStackTrace(ex);
-                    } catch (Exception e) {
-                        try {
-                            throw new IncompleteDataException(e.getMessage());
-                        } catch (IncompleteDataException ex) {
-                            Exceptions.printStackTrace(ex);
-                        }
-                    }
-                    Entry<NMA, Double> pair1 = new SimpleEntry<>(nma, amp);
-                    snapMap.put(pair1, snap);
-                });
-            });
-        }
-        return snapMap;
-    }
-
     public Double compTunnelRMSD(ModeTrajectory m, NMA nma, double amp, HashMap<Atom, Vector3f> snapMap,
             HashMap<Atom, Vector3f> posInitTunnel) {
         Set<Chain> set = new HashSet(m.getChains());
