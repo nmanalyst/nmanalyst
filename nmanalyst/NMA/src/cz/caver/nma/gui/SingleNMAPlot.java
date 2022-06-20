@@ -140,6 +140,7 @@ public class SingleNMAPlot extends MatrixPlot {
         //double pixelsUp = domainAxis.valueToJava2D(cursorHorizontalUp.getValue(), cursorsPlotArea, RectangleEdge.TOP);
         //double pixelsRight = domainAxis.valueToJava2D(cursorVertRight.getValue(), cursorsPlotArea, RectangleEdge.TOP);
 
+        g2d.setColor(Color.black);
         if (cursorVertLeft.getValue() < cursorsPlotArea.getWidth() && cursorVertRight.getValue() > BLOCK_WIDTH) {
             g2d.draw(new Line2D.Double(cursorVertLeft.getValue(), cursorsPlotArea.getY(), cursorVertLeft.getValue(), cursorsPlotArea.getHeight()));
             g2d.draw(new Line2D.Double(cursorVertRight.getValue(), cursorsPlotArea.getY(), cursorVertRight.getValue(), cursorsPlotArea.getHeight()));

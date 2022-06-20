@@ -54,6 +54,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
     private HashMap<Structure, ArrayList<StickBatch>> tubeBatchesPos = new HashMap<>();
     private HashMap<Structure, ArrayList<StickBatch>> tubeBatchesNeg = new HashMap<>();
     private int tubesPerBatch;
+    private float frame = -1;
 
     SelectionController sc = SelectionController.getDefault();
 
@@ -114,6 +115,9 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         if (!tubeBatchesNeg.containsKey(structure)) { // just in case
             updateBatches();
         }
+        if(structure.getCurrentFrame() != frame){
+            updateBatches();
+       }
 
         for (StickBatch stickBatch : tubeBatchesPos.get(structure)) {
             stickBatch.renderBatch(gl);
@@ -128,6 +132,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
      * Computes the tube batches for rendering.
      */
     private void updateBatches() {
+        frame = structure.getCurrentKeyframe();
         // Clears existing batches.
         if (tubeBatchesPos.containsKey(structure)) {
             for (StickBatch stickBatch : tubeBatchesPos.get(structure)) {
@@ -167,6 +172,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
         CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
 
+        // TODO do not draw twice
         for (Residue r1 : residueSetForChain) {
             for (Residue r2 : residueSetForChain) {
                 if (r1.isAminoAcid() && r2.isAminoAcid()
