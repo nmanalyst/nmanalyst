@@ -274,6 +274,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, LinkedHashSet<ModeExploration>> activeModeExplorationStructSetMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<NMAResult>> activeNMAResultStructSetMap = new HashMap<>();
     private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
+    private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
 
     private static HashMap<Structure, List<NMA>> nmasMapByStruct;
     private static HashMap<Structure, List<NMACombination>> nmaCombinationsMapByStruct;
@@ -382,6 +383,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     boolean trajMinimized = false;
     private Map<Tunnel, Boolean> tunnelsComputedByModeTrajMap = new HashMap<>();
 
+    private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
     /**
      * Last active structure.
      */
@@ -685,7 +687,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (activeTunnel != null) {
                 tsListBase = activeTunnel.getTunnelSnapshots();
             } else {
-                tsListBase = tunnelController.getTunnelResults().iterator().next().getTunnel(0).getTunnelSnapshots();
+                tsListBase = getLatestActiveTunnelResultByStruct(struct).getTunnel(0).getTunnelSnapshots();
             }
             for (TunnelSnapshot ts : tsListBase) {
                 String[] stts = ts.getName().split(".pdb");
@@ -911,14 +913,14 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj) {
         //structureController.getFirstAmodeTraj.getTrajRange()ctiveStructure().getAtomPositions().getSnapshotCount();
         if ((isTrajToAllTunnels() && !tunnelController.getTunnelResults(previousStructure).isEmpty())) {
-            for (Tunnel currentTunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
+            for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
                 addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel);
             }
         } else if (getActiveTunnel() != null) {
             addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnel());
             // TODO fix saved mid tunnel snapshots for left over tunnels (neede only for computed tunnels?)
             int midStructureSnapshotId = getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure());
-            for (Tunnel currentTunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
+            for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
                 if (!currentTunnel.equals(getActiveTunnel())) {
                     int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnel());
                     int midId = resolveMidTunnelSnapshotId(currentTunnel, modeTraj, midStructureSnapshotId, midTunnelSnapshotId);
@@ -2168,6 +2170,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public CorrelationDataset getPrecomputedCorrelationDatasetByStruct(NMAs nmas, Structure structure) {
         return precomputedCorrelationDatasetByStruct.get(getNMAsCorrelationChartResult(nmas, structure));
+    }
+
+    public Map<Structure, Boolean> getIsCorrelationMatrixFilteredMapByStruct() {
+        return isCorrelationFilteredMapByStruct;
     }
 
     private void callLiningResiduesError(Structure struct) {
@@ -4219,6 +4225,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (Tunnel tunn : e.getTunnelResult().getTunnels()) {
             setTunnelComputedByModeTraj(tunn, false);
         }
+        LinkedHashSet<TunnelResult> newSet = new LinkedHashSet<>();
+        newSet.add(e.getTunnelResult());
+        activeTunnelResultStructSetMap.put(e.getStructure(), newSet);
     }
 
     @Override
@@ -4232,6 +4241,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 getTunnelsComputedByModeTrajMap().keySet().removeIf(k -> k.equals(tunn));
             }
         }
+        activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(e.getStructure()));
     }
 
     @Override
@@ -8227,6 +8237,35 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
+    public TunnelResult getFirstActiveTunnelResultByStruct(Structure struct) {
+        if (activeTunnelResultStructSetMap.get(struct) != null) {
+            //if (activeTunnelResultStructSetMap.get(struct).size() == 1) {
+            Iterator<TunnelResult> resIterator = activeTunnelResultStructSetMap.get(struct).iterator();
+            if (resIterator != null && resIterator.hasNext()) {
+                return resIterator.next();
+            } else {
+                return null;
+            }
+            //}
+        }
+        return null;
+    }
+
+    public TunnelResult getLatestActiveTunnelResultByStruct(Structure struct) {
+        if (activeTunnelResultStructSetMap.get(struct) != null) {
+            if (!activeTunnelResultStructSetMap.get(struct).isEmpty()) {
+                TunnelResult last = null;
+                for (TunnelResult e : activeTunnelResultStructSetMap.get(struct)) {
+                    last = e;
+                }
+                return last;
+            } else {
+                return getFirstActiveTunnelResultByStruct(struct);
+            }
+        }
+        return null;
+    }
+
     public int getActiveNMAResultNMACountByStruct(Structure struct) {
         if (activeNMAResultStructSetMap.get(struct) != null) {
             return activeNMAResultStructSetMap.get(struct).size();
@@ -8841,6 +8880,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         listMissingMap.put(e.getStructure(), Arrays.stream(StreamEx.of(serials)
                 .pairMap((a, b) -> IntStream.range(a + 1, b))
                 .flatMapToInt(Function.identity()).toArray()).boxed().collect(Collectors.toList()));
+        isCorrelationFilteredMapByStruct.put(e.getStructure(), false);
         if (e.getStructure().getAllAtoms().size() != e.getStructure().getAtoms().size()) {
             isStructAlternateMap.put(e.getStructure(), true);
         } else {
@@ -8867,6 +8907,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         listMissingMap.keySet().removeIf(k -> k.equals(struct));
         isStructAlternateMap.keySet().removeIf(k -> k.equals(struct));
+        isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
         posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnel()));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));
 

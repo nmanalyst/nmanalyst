@@ -174,6 +174,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 }
             }
 
+            nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
+            
             dataset.restoreBroadcast();
             dataset.updateRanges();
             dataset.fireDatasetItemsVisibilityModifiedEvent(items);

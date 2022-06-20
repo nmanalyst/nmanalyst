@@ -1962,9 +1962,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         @Override
         public void setSelectionInterval(int index0, int index1) {
             boolean[] enabledFlags = enabledFlagsChainByStruct.get(nmaController.getSelectedStructure());
-            if (enabledFlags[index0]) {
+            if (enabledFlags != null && enabledFlags[index0]) {
                 super.setSelectionInterval(index0, index0);
-            } else {
+            } else if (enabledFlags != null) {
                 /*
                  * The previously selected index is before this one,
                  * so walk forward to find the next selectable item.

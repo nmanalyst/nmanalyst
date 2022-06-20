@@ -302,7 +302,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
             this.computeRMSD(posi, positions);
         });
-        if (nmaController.getActiveTunnel() != null || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+        if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(structure)) || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             // No Caver3 trajectory has been computed before this traj.
             // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
             if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
@@ -318,7 +318,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         NotifyDescriptor.ERROR_MESSAGE);
                 // TODO for Caver3 computed tunnels, the base snapshot is placed on snapshotId 5?
                 int currentMidTrajId = (this.trajRangeNegPos / 2) + 1;
-                for (Tunnel tun : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
+                for (Tunnel tun : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
                     Iterator snapIt = tun.getTunnelSnapshots().iterator();
                     while (snapIt.hasNext()) {
                         TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
@@ -334,9 +334,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             //        || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) 
             {
                 int currentMidTrajId = (this.trajRangeNegPos / 2);
-                Iterator tunnelResultsIterator = tunnelController.getTunnelResults().iterator();
-                if (tunnelResultsIterator.hasNext()) {
-                    TunnelResult myTunnelResult = (TunnelResult) tunnelResultsIterator.next();
+                    TunnelResult myTunnelResult = nmaController.getLatestActiveTunnelResultByStruct(structure);
                     for (Tunnel tun : myTunnelResult.getTunnels()) {
                         Iterator snapIt = tun.getTunnelSnapshots().iterator();
                         while (snapIt.hasNext()) {
@@ -350,7 +348,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             }
                         }
                     }
-                }
             }
         }
         // When 1st loop, remove the 0 initialStruct structure 
@@ -375,7 +372,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             coeffListCpt++;
         }
         if (nmaController.isTrajToAllTunnels()) {
-            for (Tunnel tunnel : tunnelController.getTunnelResults().iterator().next().getTunnels()) {
+            for (Tunnel tunnel : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
                 nmaController.setActiveInitialTunnelSnapshotId(tunnel);
             }
         } else {

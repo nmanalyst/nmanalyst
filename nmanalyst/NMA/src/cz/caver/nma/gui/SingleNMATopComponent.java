@@ -99,7 +99,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         setToolTipText(Bundle.HINT_SingleNMATopComponent());
 
         init();
-        refresh();      
+        refresh();
     }
 
     private void init() {
@@ -628,11 +628,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 }
                 tunnelComboBoxModel.removeAllElements();
             }
-            tunnelController.getTunnelResults(structure).stream().forEach((tunnelResult) -> {
-                tunnelResult.getTunnels().stream().forEach((tunnel) -> {
+            if (nmaController.getLatestActiveTunnelResultByStruct(structure) != null) {
+                nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels().stream().forEach((tunnel) -> {
                     tunnelComboBoxModel.addElement(tunnel);
                 });
-            });
+            }
             if (nmaController.getSelTunnelChartMapByStruct().get(structure) != null) {
                 ArrayList tunnelBoxItems = new ArrayList<>();
                 for (int i = 0; i < tunnelComboBoxModel.getSize(); i++) {
