@@ -1,7 +1,6 @@
 package cz.caver.nma.model;
 
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
-import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -28,11 +27,11 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
+import javax.swing.JOptionPane;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
@@ -40,7 +39,6 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.TransformerUtils;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
-import org.openide.NotifyDescriptor;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
@@ -203,7 +201,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    public void compTrajectoryUnified(HashSet<NMA> nmaList) {
+    public boolean compTrajectoryUnified(HashSet<NMA> nmaList) {
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
         DoubleStream stream1 = DoubleStream.of(0);
@@ -215,6 +213,38 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         AtomPositions ap = structure.getAtomPositions();
         int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
+        if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(structure))
+                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
+                    && nmaController.getActiveTunnel().getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+                    // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
+                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
+                    ) {
+                log.error("Computing Mode Trajectory failed");
+
+                int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
+                        + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
+                        + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
+                        + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
+                if (reply == JOptionPane.NO_OPTION) {
+                    return true;
+                }
+                // TODO for Caver3 computed tunnels, the base snapshot is placed on snapshotId 5?
+                int currentMidTrajId = (this.trajRangeNegPos / 2) + 1;
+                for (Tunnel tun : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
+                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                    while (snapIt.hasNext()) {
+                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
+                            snapIt.remove();
+                        } else {
+                            System.out.println("TEST");
+                        }
+                    }
+                }
+            }
+        }
+
         while (ap.getSnapshotCount() > 1) {
             if (ap.getSnapshotCount() == mainindex + 1) {
                 shift++;
@@ -302,54 +332,30 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
             this.computeRMSD(posi, positions);
         });
-        if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(structure)) || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+        if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(structure))
+                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             // No Caver3 trajectory has been computed before this traj.
             // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
-            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
-                    && nmaController.getActiveTunnel().getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
-                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
-                    ) {
-                log.error("Computing Mode Trajectory failed");
-                Dialogs.showMessageDialog("<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
-                        + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
-                        + "<br />Your tunnel trajectory is going to be removed and recomputed.<br />"
-                        + "</body></html>",
-                        "NMA Computation",
-                        NotifyDescriptor.ERROR_MESSAGE);
-                // TODO for Caver3 computed tunnels, the base snapshot is placed on snapshotId 5?
-                int currentMidTrajId = (this.trajRangeNegPos / 2) + 1;
-                for (Tunnel tun : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
-                    Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                    while (snapIt.hasNext()) {
-                        TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                        if (ts.getSnapshotId() != currentMidTrajId /*&& !tun.equals(nmaController.getActiveTunnel())*/) {
-                            snapIt.remove();
-                        } else {
-                            System.out.println("TEST");
-                        }
-                    }
-                }
-            } else // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
+
             //if ((!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
             //        || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) 
-            {
-                int currentMidTrajId = (this.trajRangeNegPos / 2);
-                    TunnelResult myTunnelResult = nmaController.getLatestActiveTunnelResultByStruct(structure);
-                    for (Tunnel tun : myTunnelResult.getTunnels()) {
-                        Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                        while (snapIt.hasNext()) {
-                            TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                            if (tun.getTunnelSnapshotCount() == 1) {
-                                ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                            } else if (ts.getSnapshotId() != currentMidTrajId
-                                    && (!tun.equals(nmaController.getActiveTunnel())
-                                    || nmaController.isTrajToAllTunnels())) {
-                                snapIt.remove();
-                            }
-                        }
+            int currentMidTrajId = (this.trajRangeNegPos / 2);
+            TunnelResult myTunnelResult = nmaController.getLatestActiveTunnelResultByStruct(structure);
+            for (Tunnel tun : myTunnelResult.getTunnels()) {
+                Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                while (snapIt.hasNext()) {
+                    TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                    if (tun.getTunnelSnapshotCount() == 1) {
+                        ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
+                    } else if (ts.getSnapshotId() != currentMidTrajId
+                            && (!tun.equals(nmaController.getActiveTunnel())
+                            || nmaController.isTrajToAllTunnels())) {
+                        snapIt.remove();
                     }
+                }
             }
         }
+
         // When 1st loop, remove the 0 initialStruct structure 
         if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
             ap.removeSnapshot(0);
@@ -380,6 +386,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         structure.setSources(files);
         nmaController.setActiveInitialStructureSnapshotId(structure);
+        
+        return false;
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
