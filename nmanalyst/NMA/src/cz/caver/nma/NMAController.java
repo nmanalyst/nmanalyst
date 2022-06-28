@@ -7762,6 +7762,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             } else if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
                 // Select modes
                 if (getActiveNmaListSelMapByStruct(struct) != null
+                        && !getActiveNmaListSelMapByStruct(struct).isEmpty()
                         && getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()) {
                     for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
                         if (!nmFromComb.isSelected()) {
@@ -8991,6 +8992,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             clearDataset(NMADataType.NMA);
             clearDataset(NMADataType.COMBINE);
         }
+
         //clearActiveCombinationNmaList(structure);
         // JB: moved to the NMATopComponent to fix a problem with workspace loading
         //NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
@@ -9053,7 +9055,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (getFluctMapByStruct(struct).keySet().containsAll(getActiveCombinationByStruct(struct).getNmalist())) {
                     Double dAdd = 0d;
                     for (NMA nma : getActiveCombinationByStruct(struct).getNmalist()) {
-                        dAdd += getFluctMapByStruct(struct).get(nma).get(residue);
+                        Double fluct = getFluctMapByStruct(struct).get(nma).get(residue);
+                        if (fluct != null) {
+                            dAdd += fluct;
+                        }
                     }
                     return dAdd;
                 }

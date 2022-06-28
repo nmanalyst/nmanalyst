@@ -361,7 +361,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             ap.removeSnapshot(0);
         }
         // Add the snapshots for trajectory oscillation
-        currSnapList.remove(currSnapList.size() - 1);
+        if (!currSnapList.isEmpty()) {
+            currSnapList.remove(currSnapList.size() - 1);
+        }
         Iterable<List<Vector3f>> reverse = new IteratorIterable(new ReverseListIterator(currSnapList));
 
         coeffListDouble.remove(coeffListDouble.size() - 1);
@@ -386,7 +388,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         structure.setSources(files);
         nmaController.setActiveInitialStructureSnapshotId(structure);
-        
+
         return false;
     }
 

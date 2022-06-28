@@ -123,38 +123,43 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             mainCollection.removeAllSeries();
         }
 
-        StringBuilder sb = new StringBuilder(structure.getName() + " Mode(s): ");
-        for (NMA nma : controller.getActiveModes(structure)) {
-            sb.append(nma.getNumber() + 1).append(", ");
-        }
-        sb.setLength(sb.length() - 2);
-        sb.trimToSize();
-        getChart().setTitle(sb.toString());
+        if (structure != null) {
 
-        // Creates a new data.
-        int mainSeriesID = 0;
-        int offset = 0;
-        if (controller.getActiveChainListByStruct(structure) != null) {
-            for (Chain chain : controller.getActiveChainListByStruct(structure)) {
-                if (chain == null) {
-                    continue;
-                }
-                XYSeries series = new XYSeries(mainSeriesID);
-                int lastSequenceNumber = 0;
-                for (Residue residue : chain.getResidues()) {
-                    if (residue.isAminoAcid()) {
-                        double value = controller.getFluctuationByStruct(structure, residue);
-                        series.add(residue.getSequenceNumber() + offset, value);
-                        lastSequenceNumber = residue.getSequenceNumber();
-                    }
-                }
-                mainSeriesID++;
-                mainCollection.addSeries(series);
-                offset = lastSequenceNumber;
+            StringBuilder sb = new StringBuilder(structure.getName() + " Mode(s): ");
+            for (NMA nma : controller.getActiveModes(structure)) {
+                sb.append(nma.getNumber() + 1).append(", ");
             }
-        }
+            sb.setLength(sb.length() - 2);
+            sb.trimToSize();
+            getChart().setTitle(sb.toString());
 
-        recomputeSelections();
+            // Creates a new data.
+            int mainSeriesID = 0;
+            int offset = 0;
+            if (controller.getActiveChainListByStruct(structure) != null) {
+                for (Chain chain : controller.getActiveChainListByStruct(structure)) {
+                    if (chain == null) {
+                        continue;
+                    }
+                    XYSeries series = new XYSeries(mainSeriesID);
+                    int lastSequenceNumber = 0;
+                    for (Residue residue : chain.getResidues()) {
+                        if (residue.isAminoAcid()
+                                && !residue.isSolvent()
+                                && residue.getStructure().equals(structure)) {
+                            double value = controller.getFluctuationByStruct(structure, residue);
+                            series.add(residue.getSequenceNumber() + offset, value);
+                            lastSequenceNumber = residue.getSequenceNumber();
+                        }
+                    }
+                    mainSeriesID++;
+                    mainCollection.addSeries(series);
+                    offset = lastSequenceNumber;
+                }
+            }
+
+            recomputeSelections();
+        }
     }
 
     private void recomputeSelections() {
@@ -377,12 +382,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void nmaResultAdded(NMAEvent e) {
-        // do nothing
+        recomputeDataset();
     }
 
     @Override
     public void nmaResultRemoved(NMAEvent e) {
-        // do nothing
+        recomputeDataset();
     }
 
     @Override
@@ -449,16 +454,32 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
         recomputeDataset();
+                }
+        });
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+        recomputeDataset();
+                }
+        });
     }
 
     @Override
     public void onNMAActiveChainChanged() {
-        recomputeDataset();
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeDataset();
+            }
+        });
     }
 
 }

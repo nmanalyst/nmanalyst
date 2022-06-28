@@ -1382,21 +1382,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-                Set<Integer> setSelIndices = new HashSet<>();
-                if (!nmaListSelModel.isEmpty()) {
-                    setSelIndices = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
-                }
-                nmaListSelCurrentIndicesNMASet = setSelIndices.stream()
-                        .filter(s -> s <= nmaListSelModel.getSize() - 1)
-                        .map(i -> nmaListSelModel.getElementAt(i)).collect(Collectors.toSet());
-                nmaListSelModel.removeAllElements();
-                setNmaListSelWholeRangeAsync();
-                List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
-
-                refreshComboBoxes(true);
-
-                setGUIEnabled(true, true, false);
+                actionSetWholeModeListFromSliderAsync();
             }
         });
     }//GEN-LAST:event_modeRangeSliderMouseReleased
@@ -1649,6 +1635,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JRadioButton vectorfieldRadioButton;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
+
+    private void actionSetWholeModeListFromSliderAsync() {
+        Set<Integer> setSelIndices = new HashSet<>();
+        if (!nmaListSelModel.isEmpty()) {
+            setSelIndices = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
+        }
+        nmaListSelCurrentIndicesNMASet = setSelIndices.stream()
+                .filter(s -> s <= nmaListSelModel.getSize() - 1)
+                .map(i -> nmaListSelModel.getElementAt(i)).collect(Collectors.toSet());
+        nmaListSelModel.removeAllElements();
+        setNmaListSelWholeRangeAsync();
+        List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+        nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
+
+        refreshComboBoxes(true);
+
+        setGUIEnabled(true, true, false);
+    }
 
     private void actionChainListClick() {
         Structure struct = nmaController.getSelectedStructure();
@@ -2324,6 +2328,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     //actionChainListClick();
                 }
+                actionSetWholeModeListFromSliderAsync();
+
                 refresh(false);
 
                 revalidate();
