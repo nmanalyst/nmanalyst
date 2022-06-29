@@ -110,11 +110,13 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     @Override
     public void mouseDragged(MouseEvent event) {
         super.mouseDragged(event);
-        
-        List<Chain> listAllChains = nmaController.getSelectedStructure().getChains().stream().filter(c -> nmaController.getTempComputedForChainList().contains(c.getIdentifier())).collect(Collectors.toList());
+
+        Structure structure = controller.getSelectedStructure();
+
+        List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
         List<Residue> chainListResidues = listAllChains.stream()
-        .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
-        .collect(Collectors.toList());
+                .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+                .collect(Collectors.toList());
 
         if (selectionStartPoint != null && selectionEndPoint != null) {
             CorrelationPlot plot = (CorrelationPlot) getChart().getPlot();
@@ -125,9 +127,9 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             int eY = (int) Math.round(axis.java2DToValue(selectionEndPoint.getY() - chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.LEFT));
 
             HashSet<Residue> residues = new HashSet<>();
-            Structure structure = controller.getSelectedStructure();
+
             List<Chain> compForChainList = new ArrayList<>();
-            for (String chainLetter : nmaController.getTempComputedForChainList()) {
+            for (String chainLetter : nmaController.getTempComputedForChainListByStruct(structure)) {
                 compForChainList.add(structure.getChain(chainLetter));
             }
             //int idefInt = (int) compForChainList.get(0).getResidues().stream().filter(r

@@ -115,9 +115,9 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         if (!tubeBatchesNeg.containsKey(structure)) { // just in case
             updateBatches();
         }
-        if(structure.getCurrentFrame() != frame){
+        if (structure.getCurrentFrame() != frame) {
             updateBatches();
-       }
+        }
 
         for (StickBatch stickBatch : tubeBatchesPos.get(structure)) {
             stickBatch.renderBatch(gl);
@@ -162,11 +162,11 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         }
 
         Set<Residue> residueSetForChain = residues.stream()
-                .filter(r -> NMAController.getDefault().getTempComputedForChainList()
+                .filter(r -> NMAController.getDefault().getTempComputedForChainListByStruct(structure)
                 //.contains(c))
                 .contains(r.getChain().getIdentifier()))
                 .collect(Collectors.toSet());
-        
+
         StickBatch tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
         StickBatch tubeBatchNeg = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
         CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);

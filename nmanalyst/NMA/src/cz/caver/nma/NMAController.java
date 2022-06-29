@@ -351,7 +351,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     LinkedHashMap<Integer, Double> listVecCostMap = new LinkedHashMap<>();
     private boolean isAChainFilter = false;
     private boolean isVectorField = false;
-    private List<String> tempComputedForChainList = new ArrayList<>();
+    private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
     private HashMap<File, List<String>> computedForChainFileListMap = new HashMap<>();
     //private Map<Structure, Loading> activeLoadingByStruct = new HashMap<>();
 
@@ -511,7 +511,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     tr.setComputationDirectory(file.getParentFile());
                     tr.setNMAs(modesObj);
-                    tr.getNMAs().setComputedForChainList(tempComputedForChainList);
+                    tr.getNMAs().setComputedForChainList(getTempComputedForChainListByStruct(tr.getStructure()));
                     tr.addFilename(getActiveInitialStructureSnapshotIdByStruct(structure), file.getPath());
                     if (tr.getNMACount() == 0) {
                         Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
@@ -2109,7 +2109,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             -> {
                         return x.getTunnel() == tunnel
                                 && x.getModeTraj().getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList())
-                                        .containsAll(getTempComputedForChainList())
+                                        .containsAll(getTempComputedForChainListByStruct(tunnel.getStructure()))
                                 && x.getModeTraj().getStructure() == tunnel.getStructure()
                                 && x.getModeTraj().getAmplitude() == getAmplitude2SliderValue();
                     })
@@ -2954,7 +2954,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         List<Chain> chainList = getSelectedStructure().getChains().stream()
                 //.filter(c -> getActiveChainListByStruct(getSelectedStructure())
-                .filter(c -> getTempComputedForChainList()
+                .filter(c -> getTempComputedForChainListByStruct(getSelectedStructure())
                 //.contains(c))
                 .contains(c.getIdentifier()))
                 .collect(Collectors.toList());
@@ -3729,14 +3729,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Set the chains for which the modes have initially been computed
         List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
                 .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
-        setTempComputedForChainList(chainList);
-        Set<String> set = new HashSet<>(getTempComputedForChainList());
-        getTempComputedForChainList().clear();
-        getTempComputedForChainList().addAll(set);
-        nmaResult.getNMAs().setComputedForChainList(getTempComputedForChainList());
-        getComputedForChainFileListMap().put(new File(getSelectedStructure().getName()), chainList);
+        setTempComputedForChainListByStruct(nmaResult.getStructure(), chainList);
+        Set<String> set = new HashSet<>(getTempComputedForChainListByStruct(nmaResult.getStructure()));
+        getTempComputedForChainListByStruct(nmaResult.getStructure()).clear();
+        getTempComputedForChainListByStruct(nmaResult.getStructure()).addAll(set);
+        nmaResult.getNMAs().setComputedForChainList(getTempComputedForChainListByStruct(nmaResult.getStructure()));
+        getComputedForChainFileListMap().put(new File(nmaResult.getStructure().getName()), chainList);
 
-        setNmaListByStruct(getSelectedStructure(), modeList);
+        setNmaListByStruct(nmaResult.getStructure(), modeList);
         //loadNMAinNMAResultNMAs(nmaResult, listVal, myEigenVectors);
 
         // NMAResult have already been loaded/computed before
@@ -3744,9 +3744,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             clearActiveNMAResultSet(previousStructure);
             fireNMAResultRemovedEvent(previousStructure);
         }
-        setActiveNMAResult(getSelectedStructure(), nmaResult);
-        setFirstActiveNMAResultInStructSetMap(getSelectedStructure(), nmaResult);
-        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + getSelectedStructure() + " finished successfully.");
+        setActiveNMAResult(nmaResult.getStructure(), nmaResult);
+        setFirstActiveNMAResultInStructSetMap(nmaResult.getStructure(), nmaResult);
+        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " +nmaResult.getStructure() + " finished successfully.");
 
         fireNMAResultAddedEvent(previousStructure, nmaResult);
     }
@@ -7859,7 +7859,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (ntc != null) {
             List<Chain> structChains = getSelectedStructure().getChains().stream()
                     //.filter(c -> ntc.getChainList().getSelectedValuesList().contains(c.getIdentifier()))
-                    .filter(c -> getTempComputedForChainList().contains(c.getIdentifier()))
+                    .filter(c -> getTempComputedForChainListByStruct(getSelectedStructure()).contains(c.getIdentifier()))
                     .collect(Collectors.toList());
             modeExplorationTest.setChains((List<Chain>) structChains);
         }
@@ -9327,11 +9327,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         return trajMinimized;
     }
 
-    public List<String> getTempComputedForChainList() {
-        return tempComputedForChainList;
+    public List<String> getTempComputedForChainListByStruct(Structure structure) {
+        return tempComputedForChainListByStruct.get(structure);
     }
 
-    public void setTempComputedForChainList(List<String> tempComputedForChainList) {
+    public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {
         List<Chain> listChain = new ArrayList<>(getSelectedStructure().getChains(new HashSet(tempComputedForChainList)));
         for (Chain ch : listChain) {
             List<Residue> resList = ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
@@ -9340,7 +9340,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
 
-        this.tempComputedForChainList = tempComputedForChainList;
+        this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
     }
 
     public HashMap<File, List<String>> getComputedForChainFileListMap() {

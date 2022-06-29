@@ -382,10 +382,10 @@ public class Loading implements AutoCloseable {
             // Set the chains for which the modes have initially been computed
             List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
                     .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
-            nmaController.setTempComputedForChainList(chainList);
-            Set<String> set = new HashSet<>(nmaController.getTempComputedForChainList());
-            nmaController.getTempComputedForChainList().clear();
-            nmaController.getTempComputedForChainList().addAll(set);
+            nmaController.setTempComputedForChainListByStruct(struct, chainList);
+            Set<String> set = new HashSet<>(nmaController.getTempComputedForChainListByStruct(struct));
+            nmaController.getTempComputedForChainListByStruct(struct).clear();
+            nmaController.getTempComputedForChainListByStruct(struct).addAll(set);
             nmaController.getComputedForChainFileListMap().put(file, chainList);
             this.nmaResult.getNMAs().setComputedForChainList(chainList);
         } catch (NumberFormatException nfe) {

@@ -231,7 +231,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             if (structure != null) {
                 List<Residue> testResidueList = new ArrayList<>();
-                for (String cLetter : nmaController.getTempComputedForChainList()) {
+                for (String cLetter : nmaController.getTempComputedForChainListByStruct(structure)) {
                     testResidueList.addAll(structure.getChain(cLetter).getResidues().stream()
                             .filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
                 }
@@ -283,7 +283,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
             // correct nb of residues per chains
             //List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getActiveChainListByStruct(structure).contains(c)).collect(Collectors.toList());
-            List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainList().contains(c.getIdentifier())).collect(Collectors.toList());
+            List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
             List<Double> axisCoeffList = new ArrayList<>();
             List<Double> axisCoeffListVert = new ArrayList<>();
             axisCoeffList.add(dataArea.getX());
@@ -389,7 +389,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
         Structure structure = nmaController.getSelectedStructure();
         if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainList())));
+            List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
 
             int resdiueSequenceOffset = nmaController.getResdiuesFromComputedForChainList().get(0).getSequenceNumber() - 1;
 
@@ -409,7 +409,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             int sequence1EndFromChain;
             int sequence2EndFromChain;
 
-            if (nmaController.getTempComputedForChainList().size() == 1) {
+            if (nmaController.getTempComputedForChainListByStruct(structure).size() == 1) {
                 sequence1StartFromChain = residueSequence1Start == null ? resSequenceNumberFirst : residueSequence1Start.getSequenceNumber() /*- 1*/;
                 sequence2StartFromChain = residueSequence2Start == null ? resSequenceNumberFirst : residueSequence2Start.getSequenceNumber() /*- 1*/;
                 sequence1EndFromChain = residueSequence1End == null ? resSequenceNumberFirst : residueSequence1End.getSequenceNumber();
