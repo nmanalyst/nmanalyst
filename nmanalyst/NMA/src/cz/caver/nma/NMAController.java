@@ -6720,6 +6720,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[] atomPosArray = new double[4];
         for (Atom ato : caAtomListFilter) {
             List<Vector4f> spheresTrajectoryList = new ArrayList<>();
+            // TODO Becareful for structure with id holes!
             Vector3f atoPos = new Vector3f(positionsInit.get(ato.getId()));
             for (double pitch = 0d; pitch <= 1d; pitch = pitch + 0.1d) {
                 atomPosArray[0] = atoPos.x;

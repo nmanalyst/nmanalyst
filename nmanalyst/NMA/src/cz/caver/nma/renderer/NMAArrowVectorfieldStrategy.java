@@ -18,9 +18,17 @@ import cz.caver.renderer.glsl.GLSLProgramGenerator;
 import cz.caver.renderer.glsl.GLSLUsableProgram;
 import cz.caver.renderer.strategy.structure.StructureRenderingStrategy;
 import cz.caver.renderer.util.GLUtils;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
+import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.TransformerUtils;
 import org.openide.util.Lookup;
 
 /**
@@ -35,6 +43,8 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
     protected int amplitude;
 
     int arrowSegments = 10;
+
+    private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
 
     public NMAArrowVectorfieldStrategy() {
         registerColorable(StructureColoringGroup.ATOMS_AND_BONDS, ColoringGlobalType.STRUCTURE);
@@ -93,7 +103,15 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
         mvp.glMultMatrixf(GLUtils.asArray(structMatrix), 0);
 
         List<Vector3f> positions = getCurrentAtomPositions();
-        List<Vector3f> modePositions = getCurrentModeVector();
+        // Selecting all atoms position atom map
+        final List<Atom> atoms;
+        if (nmaController.getIsStructAlternateMap().get(structure) != null && nmaController.getIsStructAlternateMap().get(structure)) {
+            atoms = structure.getAllAtoms();
+        } else {
+            atoms = structure.getAtoms();
+        }
+        Map<Atom, Vector3f> posAtomMap = zipToMap(atoms, positions);
+        Map<Atom, Vector3f> modePositions = getCurrentModeVector();
 
         Vector3f cross = new Vector3f();
         Vector3f direction = new Vector3f();
@@ -101,9 +119,13 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
         int i = 0;
         for (Atom atom : getFilteredAtoms()) {
 
-            if (atom.isAlphaCarbon() && atom.getResidue().isAminoAcid()) {
-                Vector3f atomPosition = positions.get(atom.getId());
-                Vector3f modePosition = modePositions.get(atom.getResidue().getId());
+            if (atom.isAlphaCarbon()
+                    && atom.getResidue().isAminoAcid()
+                    && !atom.getResidue().isSolvent()
+                    && nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs()
+                            .getComputedForChainList().contains(atom.getResidue().getChain().getIdentifier())) {
+                Vector3f atomPosition = posAtomMap.get(atom);
+                Vector3f modePosition = modePositions.get(atom);
 
                 direction.set(modePosition);
                 direction.normalize();
@@ -133,10 +155,29 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
         }
     }
 
+    public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
+        Iterator<K> keyIter = keys.iterator();
+        Iterator<V> valIter = values.iterator();
+        ArrayList<Integer> statistics
+                = new ArrayList<>(CollectionUtils.collect(keys, TransformerUtils.invokerTransformer("getSerialNumber")));
+
+        if (keys.size() != values.size()) {
+            return IntStream.range(0, keys.size())
+                    //.filter(predicate -> !nmaController.getListMissingMap()
+                    //.get(this.structure).contains(predicate))
+                    .boxed()
+                    .collect(Collectors.toMap(_i -> keyIter.next(), _i -> valIter.next(), (x, y) -> y, LinkedHashMap::new));
+        } else {
+            return IntStream.range(0, keys.size())
+                    .boxed()
+                    .collect(Collectors.toMap(_i -> keyIter.next(), _i -> valIter.next(), (x, y) -> y, LinkedHashMap::new));
+        }
+    }
+
     // get current mode
-    protected List<Vector3f> getCurrentModeVector() {
+    protected Map<Atom, Vector3f> getCurrentModeVector() {
         setMode();
-        return mode.getModeArrayList();
+        return mode.getModeAtomMap();
     }
 
     public void setMode() {
