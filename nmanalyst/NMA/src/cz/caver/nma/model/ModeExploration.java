@@ -1,5 +1,6 @@
 package cz.caver.nma.model;
 
+import com.caversoft.tunnel.model.TunnelSnapshot;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 
 /**
@@ -18,6 +19,8 @@ public class ModeExploration extends ModeTrajectory implements Comparable<ModeTr
     private static int idCounter = 0;
     private final boolean isCombined;
     private int modeRange;
+
+    private TunnelSnapshot currentInitialTunnelSnapshot;
 
     public ModeExploration(boolean isCombined) {
         this.internalId = ++idCounter;
@@ -72,4 +75,13 @@ public class ModeExploration extends ModeTrajectory implements Comparable<ModeTr
     public boolean isIsCombined() {
         return isCombined;
     }
+
+    public TunnelSnapshot getCurrentInitialTunnelSnapshot() {
+        return currentInitialTunnelSnapshot;
+    }
+
+    public void setCurrentInitialTunnelSnapshot(TunnelSnapshot currentInitialTunnelSnapshot) {
+        this.currentInitialTunnelSnapshot = currentInitialTunnelSnapshot;
+    }
+
 }

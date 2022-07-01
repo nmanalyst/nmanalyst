@@ -2,6 +2,7 @@ package cz.caver.nma;
 
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
+import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
@@ -79,12 +80,14 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     public double getSphereId() {
         int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnel());
         TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnel().getTunnelSnapshotById(currentInitialSnap);
-        Tunnel latestTunnel = nmaController.getLatestActiveModeExplorationByStruct(nmaController.getSelectedStructure()).getTunnel();
-        TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
+        ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(nmaController.getSelectedStructure());
+        Tunnel latestTunnel = latestModeExpl.getTunnel();
+        //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
+        TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.getCurrentInitialTunnelSnapshot();
         if (activeTunnelSnap != null) {
             return (double) activeTunnelSnap.getSpheres().indexOf(sphere);
-        } else if (latestTunnel != null && latestTunnelSnap != null && latestTunnelSnap.getSpheres().contains(sphere)) {
-            return (double) latestTunnelSnap.getSpheres().indexOf(sphere);
+        } else if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null && modeTrajectoryMiddleTunnelSnap.getSpheres().contains(sphere)) {
+            return (double) modeTrajectoryMiddleTunnelSnap.getSpheres().indexOf(sphere);
         } else {
             throw new RuntimeException();
         }

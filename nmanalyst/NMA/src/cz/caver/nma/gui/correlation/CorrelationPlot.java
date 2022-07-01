@@ -388,7 +388,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
         Structure structure = nmaController.getSelectedStructure();
-        if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
             List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
 
             int resdiueSequenceOffset = nmaController.getResdiuesFromComputedForChainList().get(0).getSequenceNumber() - 1;
@@ -478,13 +478,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         final AtomicInteger atomici = new AtomicInteger(i);
         boolean chainType = compForChainList.stream().allMatch(c -> {
             List<Residue> resList = c.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
-            if ((resList.get(0).getId() <= atomici.get()) && (atomici.get() <= resList.get(resList.size() - 1).getId())) {
+            if ((resList.get(0).getSequenceNumber() <= atomici.get()) && (atomici.get() <= resList.get(resList.size() - 1).getSequenceNumber())) {
                 return true;
             } else {
                 return false;
             }
         });
-        if (chIndex != null && chainType) {
+        if (chIndex != null && chainType ) {
             try {
                 r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i));
             } catch (java.lang.NumberFormatException e) {

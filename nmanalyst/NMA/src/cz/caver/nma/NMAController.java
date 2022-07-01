@@ -586,7 +586,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                     tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
                     structureController.updateStructure(structureController.getFirstActiveStructure());
-                    if (activeTunnel != null) {
+                    if (getActiveTunnel() != null) {
                         try {
                             recenterTunnelTrajectory(modeTraj);
                         } catch (IndexOutOfBoundsException ex) {
@@ -629,6 +629,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Change 27082018: add NMAResult tr to the list corresponding to the Structure
                 if (getActiveCombinationByStruct(getSelectedStructure()) != null
                         || getActiveModeByStruct(struct) != null/*&& getActiveCombination().getNmalist().size() == 1*/) {
+
+                    if (getActiveTunnel() != null) {
+                        saveCurrentMidTunnelSnapshot();
+                    }
                     if (getActiveModeByStruct(struct) != null /*getActiveNmaListSel().size() == 1*/) {
                         NMA nma = getActiveModeByStruct(struct);
                         try {
@@ -683,13 +687,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct) {
         tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
         structureController.updateStructure(structureController.getFirstActiveStructure());
-        if (activeTunnel != null || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(previousStructure).isEmpty())) {
+        if (getActiveTunnel() != null || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(previousStructure).isEmpty())) {
             // detecting if the tunnels have been computed normally on a NMA trajectory
             List<TunnelSnapshot> tsList = new ArrayList<>();
             List<TunnelSnapshot> tsListBase = new ArrayList<>();
-            if (activeTunnel != null) {
-                tsListBase = activeTunnel.getTunnelSnapshots();
-            } else {
+            if (getActiveTunnel() != null) {
+                tsListBase = getActiveTunnel().getTunnelSnapshots();
+            } else if (isTrajToAllTunnels()) {
                 tsListBase = getLatestActiveTunnelResultByStruct(struct).getTunnel(0).getTunnelSnapshots();
             }
             for (TunnelSnapshot ts : tsListBase) {
@@ -782,19 +786,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (tunnelSnapCount > 1 && tunnelSnapCount < modeTraj.getTrajRange()) {
             isTrajBeingComputed = true;
         }
-        boolean isTrajAfterMidSnapshotId = false;
-        if (tunnelSnapCount >= midTunnelSnapshotId) {
-            isTrajAfterMidSnapshotId = true;
-        }
+
         boolean isTunnelModeTraj = false;
         boolean isIMidId = i == midStructureSnapshotId;
-        if (getIsTunnelComputedByModeTraj(activeTunnel)) {
+        if (getIsTunnelComputedByModeTraj(getActiveTunnel())) {
             // The Tunnel has already went through modeTraj
-            isTunnelModeTraj = getIsTunnelComputedByModeTraj(activeTunnel);
-            //isIMidId = i == midTunnelSnapshotId;
+            isTunnelModeTraj = getIsTunnelComputedByModeTraj(getActiveTunnel());
         } else {
-            isTunnelModeTraj = !getIsTunnelComputedByModeTraj(activeTunnel);
-            //isIMidId = i == midStructureSnapshotId;
+            isTunnelModeTraj = !getIsTunnelComputedByModeTraj(getActiveTunnel());
         }
 
         return isTunnelModeTraj && isTrajBeingComputed && isIMidId;
@@ -803,7 +802,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public int resolveMidTunnelSnapshotId(Tunnel tunnel, ModeTrajectory modeTraj, int midStructureSnapshotId, int midTunnelSnapshotId) {
         boolean isDynamic = modeTraj.getStructure().isDynamic() || tunnel.getTunnelSnapshotCount() >= modeTraj.getTrajRange();
 
-        return !getIsTunnelComputedByModeTraj(activeTunnel) && isDynamic ? midTunnelSnapshotId : midStructureSnapshotId;
+        return !getIsTunnelComputedByModeTraj(getActiveTunnel()) && isDynamic ? midTunnelSnapshotId : midStructureSnapshotId;
     }
 
     public TunnelSnapshot updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, int i) {
@@ -816,6 +815,10 @@ public class NMAController extends AbstractVisController implements StructureLis
             midTunnelSnapshot.setSnapshotId(i + 1, i);
             setTunnelComputedByModeTraj(getActiveTunnel(), true);
             //currentTunnel.getTunnelResult().getLoadedFrames().add(i);
+            ModeExploration latestModeExpl = getLatestActiveModeExplorationByStruct(currentTunnel.getStructure());
+            if (latestModeExpl != null) {
+                latestModeExpl.setCurrentInitialTunnelSnapshot(midTunnelSnapshot);
+            }
             return midTunnelSnapshot;
         } else {
             Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
@@ -913,13 +916,28 @@ public class NMAController extends AbstractVisController implements StructureLis
         setActiveInitialTunnelSnapshotId(currentTunnel);
     }
 
+    public void saveCurrentMidTunnelSnapshot() {
+        // getActiveTunnel() is NOT null
+        int currentMidStructureSnapshotId = getActiveInitialStructureSnapshotIdByStruct(getActiveTunnel().getStructure());
+        TunnelSnapshot currentMidTunnelSnapshot = getActiveTunnel().getTunnelSnapshotById(currentMidStructureSnapshotId);
+        if (currentMidTunnelSnapshot != null) {
+            ModeExploration latestModeExpl = getLatestActiveModeExplorationByStruct(getActiveTunnel().getStructure());
+            if (latestModeExpl != null) {
+                latestModeExpl.setCurrentInitialTunnelSnapshot(currentMidTunnelSnapshot);
+            }
+        }
+    }
+
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj) {
         //structureController.getFirstAmodeTraj.getTrajRange()ctiveStructure().getAtomPositions().getSnapshotCount();
         if ((isTrajToAllTunnels() && !tunnelController.getTunnelResults(previousStructure).isEmpty())) {
             for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
                 addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel);
             }
-        } else if (getActiveTunnel() != null) {
+        } else if (getActiveTunnel() != null && getActiveTunnel().getStructure().equals(modeTraj.getStructure())) {
+            // TODO saving current mid tunnel snapshot in modeExploration
+            saveCurrentMidTunnelSnapshot();
+
             addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnel());
             // TODO fix saved mid tunnel snapshots for left over tunnels (neede only for computed tunnels?)
             int midStructureSnapshotId = getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure());
@@ -930,6 +948,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midId + 1);
                     if (midTunnelSnapshot != null) {
                         midTunnelSnapshot.setSnapshotId(midId + 1, midId);
+                        setTunnelComputedByModeTraj(getActiveTunnel(), true);
+                    } else if (currentTunnel.getTunnelSnapshotById(midId) != null) {
+                        currentTunnel.getTunnelSnapshotById(midId).setSnapshotId(midId + 1, midId);
                         setTunnelComputedByModeTraj(getActiveTunnel(), true);
                     }
                 } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
@@ -2573,7 +2594,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         involvedTunnelsTest.add(tunnel.getName() + "_test_" + i.get());
         TunnelResult newTunResultTest = new TunnelResult(tunnelController.generateTunnelResultId(),
                 tunnel.getTunnelResult().getBindingSite(), involvedTunnelsTest);
-        sphereVecListTest = compSphereVecVoronoiSolution5(activeTunnel, posInitTunnel, snapMapTest, struct);
+        sphereVecListTest = compSphereVecVoronoiSolution5(getActiveTunnel(), posInitTunnel, snapMapTest, struct);
         TunnelSnapshot newTunSnapTest = new TunnelSnapshot(snapId1.get(), i.get());
         newTunSnapTest.setName("testSnaphot_" + i.get());
         newTunTest.addTunnelSnapshot(newTunSnapTest);
@@ -3023,14 +3044,17 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (!corrListPosMapByStruct.isEmpty()) {
                 setIsCorrelationStickGoodStructMap(struct, true);
 
+                CorrelationDataset corrDataset = new CorrelationDataset(items);
+                precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, corrDataset);
+
                 getSpecificListeners(NMACorrelationListener.class
                 ).stream().forEach((listener) -> {
                     listener.onCorrelationsComputed();
                 });
             }
 
-            CorrelationDataset corrDataset = new CorrelationDataset(items);
-            precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, corrDataset);
+            //CorrelationDataset corrDataset = new CorrelationDataset(items);
+            //precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, corrDataset);
         }
         mergedCorrelationDataset.addDataItems(precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems());
 
@@ -3746,7 +3770,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         setActiveNMAResult(nmaResult.getStructure(), nmaResult);
         setFirstActiveNMAResultInStructSetMap(nmaResult.getStructure(), nmaResult);
-        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " +nmaResult.getStructure() + " finished successfully.");
+        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + nmaResult.getStructure() + " finished successfully.");
 
         fireNMAResultAddedEvent(previousStructure, nmaResult);
     }
@@ -4240,7 +4264,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     @Override
     public void tunnelResultRemoved(TunnelEvent e) {
         Tunnel currentActiveTunnel = getActiveTunnel();
-        if (activeTunnel != null && e.getTunnelResult().getTunnels().contains(currentActiveTunnel)) {
+        if (getActiveTunnel() != null && e.getTunnelResult().getTunnels().contains(currentActiveTunnel)) {
             removeActiveTunnelFromMaps(currentActiveTunnel);
         }
         if (tunnelController.getActiveTunnelResults().isEmpty()) {
@@ -4254,7 +4278,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     @Override
     public void tunnelRemoved(TunnelEvent e) {
         Tunnel currentActiveTunnel = getActiveTunnel();
-        if (activeTunnel != null && e.getTunnel().equals(currentActiveTunnel)) {
+        if (getActiveTunnel() != null && e.getTunnel().equals(currentActiveTunnel)) {
             removeActiveTunnelFromMaps(currentActiveTunnel);
             clearDataset(NMADataType.NMA);
             //getDataset(NMADataType.NMA).repaintJFreeChart();
@@ -8429,7 +8453,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        highlightManager.setHighlightedTunnelSphere(d.intValue());
         highlightManager.addHighlightedSphere(d.intValue());
 //        highlightManager.setTunnel(activeTunnel);
-        renderManager.activateTunnelRenderingType(activeTunnel, TunnelRenderingType.TUNNEL_SPHERES);
+        renderManager.activateTunnelRenderingType(getActiveTunnel(), TunnelRenderingType.TUNNEL_SPHERES);
         selectActiveSphereResidues(sphereId);
         RenderingRefresher.requestRefresh();
     }
@@ -8438,7 +8462,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.activeSphereId.remove(Double.valueOf(sphereId));
         Double d = sphereId;
         highlightManager.removeHighlightedSphere(d.intValue());
-        renderManager.activateTunnelRenderingType(activeTunnel, TunnelRenderingType.TUNNEL_SPHERES);
+        renderManager.activateTunnelRenderingType(getActiveTunnel(), TunnelRenderingType.TUNNEL_SPHERES);
         deselectRemovedActiveSphereResidues(sphereId);
         RenderingRefresher.requestRefresh();
     }

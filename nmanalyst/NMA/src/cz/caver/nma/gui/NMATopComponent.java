@@ -2,6 +2,7 @@ package cz.caver.nma.gui;
 
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.core.utilities.file.FileUtilities;
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.color.StructureColorController;
@@ -18,6 +19,7 @@ import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -71,6 +73,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JSpinner;
@@ -150,6 +153,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private ModeTrajectory modeTrajectoryTest = null;
 
     private boolean advancedSettings = false;
+    private static final Log log = new Log(Functions.class);
 
     public NMATopComponent() {
         // The super constructors registers automatically this as a listener.
@@ -1152,29 +1156,26 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                 structureController.lockStructureWrite(getSelectedStructure());
 
-                try {
-                    nmaController.computeTraj(getSelectedStructure())
-                            .whenComplete((r, t) -> {
-                                // either fnished or failed, re-enable all GUI components
-                                WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                                TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
-                                if (!dtc.isOpened()) {
-                                    dtc.open();
-                                }
-                                dtc.requestActive();
-                                DynamicsController.getDefault().play();
-                            });
-                } catch (Exception ex) {
-                    Exceptions.printStackTrace(ex);
-                } finally {
-                    structureController.unlockStructureWrite(getSelectedStructure());
-                    // re-enable structure removing
-                    StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
-                            .findTopComponent(StructureTopComponent.UNIQUE_ID);
-                    if (stc != null) {
-                        stc.getStructurePanel(getSelectedStructure()).setCloseEnabled(true);
+                if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(struct))
+                        || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+                    if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
+                            && nmaController.getActiveTunnel().getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+                            // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
+                            // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
+                            ) {
+                        log.error("Computing Mode Trajectory failed");
+
+                        int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
+                                + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
+                                + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
+                                + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
+                        if (reply == JOptionPane.NO_OPTION) {
+                            return;
+                        }
                     }
                 }
+
+                computeTrajetory();
             }
         });
     }//GEN-LAST:event_computeTrajButtonActionPerformed
@@ -1672,6 +1673,32 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JRadioButton vectorfieldRadioButton;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
+
+    private void computeTrajetory() {
+        try {
+            nmaController.computeTraj(getSelectedStructure())
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                        TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
+                        if (!dtc.isOpened()) {
+                            dtc.open();
+                        }
+                        dtc.requestActive();
+                        DynamicsController.getDefault().play();
+                    });
+        } catch (Exception ex) {
+            Exceptions.printStackTrace(ex);
+        } finally {
+            structureController.unlockStructureWrite(getSelectedStructure());
+            // re-enable structure removing
+            StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
+                    .findTopComponent(StructureTopComponent.UNIQUE_ID);
+            if (stc != null) {
+                stc.getStructurePanel(getSelectedStructure()).setCloseEnabled(true);
+            }
+        }
+    }
 
     private void actionSetWholeModeListFromSliderAsync() {
         Set<Integer> setSelIndices = new HashSet<>();
