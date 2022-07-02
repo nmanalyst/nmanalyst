@@ -384,6 +384,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Tunnel, Boolean> tunnelsComputedByModeTrajMap = new HashMap<>();
 
     private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
+    private Map<Structure, Boolean> isCorrelationResetMapByStruct = new HashMap<>();
     /**
      * Last active structure.
      */
@@ -2204,6 +2205,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return isCorrelationFilteredMapByStruct;
     }
 
+    public Map<Structure, Boolean> getIsCorrelationResetMapByStruct() {
+        return isCorrelationResetMapByStruct;
+    }
+    
     private void callLiningResiduesError(Structure struct) {
         Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
                 "Single NMA Chart Computation",
@@ -8920,6 +8925,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .pairMap((a, b) -> IntStream.range(a + 1, b))
                 .flatMapToInt(Function.identity()).toArray()).boxed().collect(Collectors.toList()));
         isCorrelationFilteredMapByStruct.put(e.getStructure(), false);
+        isCorrelationResetMapByStruct.put(e.getStructure(), false);
         if (e.getStructure().getAllAtoms().size() != e.getStructure().getAtoms().size()) {
             isStructAlternateMap.put(e.getStructure(), true);
         } else {
@@ -8947,6 +8953,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         listMissingMap.keySet().removeIf(k -> k.equals(struct));
         isStructAlternateMap.keySet().removeIf(k -> k.equals(struct));
         isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
         activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
         posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnel()));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));

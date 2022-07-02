@@ -10,7 +10,6 @@ import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.NMAController;
-import cz.caver.nma.NMADataType;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.structure.controller.IStructureActivityListener;
@@ -98,6 +97,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         correlationPanel1 = new cz.caver.nma.gui.correlation.CorrelationPanel();
         jButton1 = new javax.swing.JButton();
         jButton2 = new javax.swing.JButton();
+        jButton3 = new javax.swing.JButton();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -109,7 +109,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         );
         correlationPanel1Layout.setVerticalGroup(
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 357, Short.MAX_VALUE)
+            .addGap(0, 358, Short.MAX_VALUE)
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton1.text")); // NOI18N
@@ -126,17 +126,26 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(jButton3, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton3.text")); // NOI18N
+        jButton3.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton3ActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 470, Short.MAX_VALUE)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                .addContainerGap(103, Short.MAX_VALUE)
+                .addGap(50, 50, 50)
                 .addComponent(jButton2)
-                .addGap(18, 18, 18)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(jButton1)
-                .addGap(107, 107, 107))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jButton3)
+                .addGap(28, 28, 28))
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -144,7 +153,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 .addGap(13, 13, 13)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(jButton1)
-                    .addComponent(jButton2))
+                    .addComponent(jButton2)
+                    .addComponent(jButton3))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 358, Short.MAX_VALUE)
                 .addGap(0, 0, 0))
@@ -153,7 +163,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
         Structure structure = nmaController.getSelectedStructure();
-        CorrelationDataset dataset =  nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
+        nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
+        correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
+
+        CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
 
         SelectionController ssc = SelectionController.getDefault();
         if (ssc.getActiveSelectionCount() > 0) {
@@ -174,8 +187,6 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 }
             }
 
-            nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
-            
             dataset.restoreBroadcast();
             dataset.updateRanges();
             dataset.fireDatasetItemsVisibilityModifiedEvent(items);
@@ -234,11 +245,34 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         }
     }//GEN-LAST:event_jButton2ActionPerformed
 
+    private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
+        Structure structure = nmaController.getSelectedStructure();
+        CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
+
+        SelectionController ssc = SelectionController.getDefault();
+        if (ssc.getActiveSelectionCount() > 0) {
+            dataset.disableBroadcast();
+            HashSet<IDataItem_OLD> items = new HashSet<>();
+
+            for (CorrelationDataItem item : dataset.getDataItems()) {
+                items.add(item);
+                item.setVisibility(true);
+            }
+
+            nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            nmaController.getIsCorrelationResetMapByStruct().put(structure, true);
+
+            dataset.restoreBroadcast();
+            dataset.updateRanges();
+            dataset.fireDatasetItemsVisibilityModifiedEvent(items);
+    }//GEN-LAST:event_jButton3ActionPerformed
+    }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private cz.caver.nma.gui.correlation.CorrelationPanel correlationPanel1;
     private javax.swing.JButton jButton1;
     private javax.swing.JButton jButton2;
+    private javax.swing.JButton jButton3;
     // End of variables declaration//GEN-END:variables
 
     /**
@@ -319,10 +353,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         return correlationPanel1;
     }
 
-    public void refreshCorrelationPanel(){
-    correlationPanel1.repaint();
-}
- 
+    public void refreshCorrelationPanel() {
+        correlationPanel1.repaint();
+    }
+
     @Override
     public void onCorrelationThresholdChanged() {
 

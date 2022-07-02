@@ -176,8 +176,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         int size = 2048;
         Rectangle2D offscreenArea = new Rectangle2D.Float(0, 0, size, size);
 
-        if (!precomputedBuffersByStruct.containsKey(nmaController.getSelectedStructure())
-                && (isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()) == null || !isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()))) {
+        if ((!precomputedBuffersByStruct.containsKey(nmaController.getSelectedStructure())
+                && (isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()) == null || !isBuffferComnputingByStruct.get(nmaController.getSelectedStructure())))
+                || nmaController.getIsCorrelationResetMapByStruct().get(nmaController.getSelectedStructure())) {
 
             // invokeLater put the runnable onto the main GUI thread, when the user is not interacting with the GUI
             // this.repaint for the CorrelationRepaint
@@ -205,6 +206,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     });
 
             isBuffferComnputingByStruct.put(nmaController.getSelectedStructure(), true);
+            nmaController.getIsCorrelationResetMapByStruct().put(nmaController.getSelectedStructure(), false);
         }
 
         if (precomputedBuffersByStruct.containsKey(nmaController.getSelectedStructure())
@@ -280,68 +282,70 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
 
             // Renders the axes.
-            CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
-            // correct nb of residues per chains
-            //List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getActiveChainListByStruct(structure).contains(c)).collect(Collectors.toList());
-            List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
-            List<Double> axisCoeffList = new ArrayList<>();
-            List<Double> axisCoeffListVert = new ArrayList<>();
-            axisCoeffList.add(dataArea.getX());
-            axisCoeffListVert.add(dataArea.getY());
-            for (int i = 1; i <= listAllChains.size(); i++) {
-                axisCoeffList.add(((i * dataArea.getWidth()) / listAllChains.size()));
-                axisCoeffListVert.add(((i * dataArea.getHeight()) / listAllChains.size()));
-            }
-            int chCpt = 0;
-            int chCptVert = 0;
+            if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
+                // correct nb of residues per chains
+                //List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getActiveChainListByStruct(structure).contains(c)).collect(Collectors.toList());
+                List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
+                List<Double> axisCoeffList = new ArrayList<>();
+                List<Double> axisCoeffListVert = new ArrayList<>();
+                axisCoeffList.add(dataArea.getX());
+                axisCoeffListVert.add(dataArea.getY());
+                for (int i = 1; i <= listAllChains.size(); i++) {
+                    axisCoeffList.add(((i * dataArea.getWidth()) / listAllChains.size()));
+                    axisCoeffListVert.add(((i * dataArea.getHeight()) / listAllChains.size()));
+                }
+                int chCpt = 0;
+                int chCptVert = 0;
 
-            for (Chain ch : listAllChains) {
-                List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList());
-                axis.setRange(listRes.get(0).getSequenceNumber(), listRes.get(listRes.size() - 1).getSequenceNumber());
-                axis.setLabel("Chain " + ch.getIdentifier());
+                for (Chain ch : listAllChains) {
+                    List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList());
+                    axis.setRange(listRes.get(0).getSequenceNumber(), listRes.get(listRes.size() - 1).getSequenceNumber());
+                    axis.setLabel("Chain " + ch.getIdentifier());
 
-                //// correctly split the axis based on the range of residues per chain
-                Rectangle2D newRectangleChainHoriz;
+                    //// correctly split the axis based on the range of residues per chain
+                    Rectangle2D newRectangleChainHoriz;
 
-                if (chCpt == 0) {
-                    g2d.translate(0, dataArea.getHeight() + 2 * insets);
-                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
-                } else {
-                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET + 1, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                    if (chCpt == 0) {
+                        g2d.translate(0, dataArea.getHeight() + 2 * insets);
+                        newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                    } else {
+                        newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET + 1, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                    }
+
+                    axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
+
+                    chCpt += 1;
                 }
 
-                axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
+                Iterable<Chain> reverse = new IteratorIterable(new ReverseListIterator(listAllChains));
+                for (Chain ch : reverse) {
+                    List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
+                    axis.setRange(listRes.get(0).getSequenceNumber(), listRes.get(listRes.size() - 1).getSequenceNumber());
+                    axis.setLabel("Chain " + ch.getIdentifier());
 
-                chCpt += 1;
-            }
+                    Rectangle2D newRectangleChainVert;
 
-            Iterable<Chain> reverse = new IteratorIterable(new ReverseListIterator(listAllChains));
-            for (Chain ch : reverse) {
-                List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
-                axis.setRange(listRes.get(0).getSequenceNumber(), listRes.get(listRes.size() - 1).getSequenceNumber());
-                axis.setLabel("Chain " + ch.getIdentifier());
+                    if (chCptVert == 0) {
+                        g2d.translate(CHAIN_OFFSET - 1, -dataArea.getHeight() - CHAIN_VERTICAL_OFFSET);
+                        newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
+                    } else {
+                        newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
 
-                Rectangle2D newRectangleChainVert;
+                    }
+                    axis.draw(g2d, 0, area, newRectangleChainVert, RectangleEdge.LEFT, null);
 
-                if (chCptVert == 0) {
-                    g2d.translate(CHAIN_OFFSET - 1, -dataArea.getHeight() - CHAIN_VERTICAL_OFFSET);
-                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
-                } else {
-                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
-
+                    chCptVert += 1;
                 }
-                axis.draw(g2d, 0, area, newRectangleChainVert, RectangleEdge.LEFT, null);
 
-                chCptVert += 1;
-            }
-
-            List<Residue> chainListResidues = listAllChains.stream()
-                    .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
-                    .collect(Collectors.toList());
-            if (listAllChains.size() != 1) {
-                axis.setRange(1/*chainListResidues.get(0).getSequenceNumber()*/, chainListResidues.get(chainListResidues.size() - 1).resolveResidueSequenceChainNumber() - chainListResidues.get(0).getSequenceNumber() - 1);
-            } else {
-                axis.setRange(1/*chainListResidues.get(0).getSequenceNumber()*/, chainListResidues.size() - chainListResidues.get(0).getSequenceNumber() - 1);
+                List<Residue> chainListResidues = listAllChains.stream()
+                        .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+                        .collect(Collectors.toList());
+                if (listAllChains.size() != 1 && !nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                    axis.setRange(1/*chainListResidues.get(0).getSequenceNumber()*/, chainListResidues.get(chainListResidues.size() - 1).resolveResidueSequenceChainNumber() - chainListResidues.get(0).getSequenceNumber() - 1);
+                } else {
+                    axis.setRange(1/*chainListResidues.get(0).getSequenceNumber()*/, chainListResidues.size() - chainListResidues.get(0).getSequenceNumber() - 1);
+                }
             }
         }
     }
@@ -484,7 +488,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 return false;
             }
         });
-        if (chIndex != null && chainType ) {
+        if (chIndex != null && chainType) {
             try {
                 r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i));
             } catch (java.lang.NumberFormatException e) {
@@ -551,4 +555,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         return BLOCK_HEIGHT;
     }
 
+    public Map<Structure, Image> getPrecomputedBuffersByStruct() {
+        return precomputedBuffersByStruct;
+    }
 }
