@@ -78,8 +78,8 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     public double getSphereId() {
-        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnel());
-        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnel().getTunnelSnapshotById(currentInitialSnap);
+        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()));
+        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()).getTunnelSnapshotById(currentInitialSnap);
         ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(nmaController.getSelectedStructure());
         Tunnel latestTunnel = latestModeExpl.getTunnel();
         //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
@@ -155,9 +155,9 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getBR() {
-        if (nmaController.getActiveTunnel() != null
-                && bottleR.containsKey(nmaController.getActiveTunnel())) {
-            return bottleR.get(nmaController.getActiveTunnel());
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
+                && bottleR.containsKey(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()))) {
+            return bottleR.get(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()));
         } else {
             return 0d;
         }
@@ -170,9 +170,9 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getTunnelRMSD() {
-        if (nmaController.getActiveTunnel() != null
-                && rmsdSel.containsKey(nmaController.getActiveTunnel())) {
-            return rmsdSel.get(nmaController.getActiveTunnel());
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
+                && rmsdSel.containsKey(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()))) {
+            return rmsdSel.get(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()));
         } else {
             return 0d;
         }
@@ -180,9 +180,9 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getTunnelRadius() {
-        if (nmaController.getActiveTunnel() != null
-                && tunnelR.containsKey(nmaController.getActiveTunnel())) {
-            return tunnelR.get(nmaController.getActiveTunnel());
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
+                && tunnelR.containsKey(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()))) {
+            return tunnelR.get(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()));
         } else {
             return 0d;
         }
@@ -190,7 +190,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getSphereRadius() {
-        if (nmaController.getActiveTunnel() != null
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
                 && sphereR.containsKey(this.sphere)) {
             double test = sphereR.get(this.sphere);
             return test;
@@ -201,7 +201,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getSphereRadiusChange() {
-        if (nmaController.getActiveTunnel() != null
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
                 && sphereD.containsKey(this.sphere)) {
             double test = sphereD.get(this.sphere);
             return test;
@@ -212,7 +212,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getSphereOverlap() {
-        if (nmaController.getActiveTunnel() != null
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
                 && sphereO.containsKey(this.sphere)) {
             double test = sphereO.get(this.sphere);
             return test;
@@ -223,7 +223,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getSphereFluctuation() {
-        if (nmaController.getActiveTunnel() != null
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
                 && sphereF.containsKey(this.sphere)) {
             double test = sphereF.get(this.sphere);
             return test;
@@ -234,7 +234,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getModeNumber() {
-        if (nmaController.getActiveTunnel() != null) {
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
             return (double) this.mode.getNumber();
         } else {
             return 0d;

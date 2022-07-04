@@ -89,8 +89,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             //setGUIEnabled(false, true);
             return;
         }
-        // single structure is selected
-        nmaController.setPreviousStructure(structure);
+
         // currently active structure is set
         setWindowTitle(structure.getName());
     }

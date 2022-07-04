@@ -335,8 +335,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             //setGUIEnabled(false, true);
             return;
         }
-        // single structure is selected
-        nmaController.setPreviousStructure(structure);
+
         // currently active structure is set
         setWindowTitle(structure.getName());
     }

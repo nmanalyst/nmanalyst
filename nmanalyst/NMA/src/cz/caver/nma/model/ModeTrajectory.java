@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
@@ -202,20 +203,30 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     public void resolveCaver3ComputedTunnelsBeforeTrajectory() {
         // TODO for Caver3 computed tunnels, the base snapshot is placed on snapshotId 5?
-        int currentMidTrajId = (this.trajRangeNegPos / 2) + 1;
-        for (Tunnel tun : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
-            // TODO check if caver3 tunnel contains snaphotId for middle initial structrure
-            if (tun.getTunnelSnapshotById(currentMidTrajId) == null){
-                currentMidTrajId = (this.trajRangeNegPos / 2);
+        List<File> sourcePdbFileList = nmaController.getSelectedStructure().getSources().stream().filter(s -> !s.getName().matches("^.*\\d$"))
+                .collect(Collectors.toList());
+        String sourcePdbFileName = "";
+        if (!sourcePdbFileList.isEmpty()) {
+            sourcePdbFileName = sourcePdbFileList.get(0).getName();
+        } else {
+            Optional<File> sourcePdbFile = nmaController.getSelectedStructure().getSources().stream().findFirst();
+            if (sourcePdbFile.isPresent()) {
+                sourcePdbFileName = sourcePdbFile.get().getName();
             }
-            Iterator snapIt = tun.getTunnelSnapshots().iterator();
-            while (snapIt.hasNext()) {
-                TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                if (ts.getSnapshotId() != currentMidTrajId //&& !tun.equals(nmaController.getActiveTunnel())
-                        ) {
-                    snapIt.remove();
-                } else {
-                    System.out.println("TEST");
+        }
+        final String sourcePdbFileNameFinal = sourcePdbFileName;
+        for (Tunnel tun : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
+            List<TunnelSnapshot> tunSnapZeroList = tun.getTunnelSnapshots().stream().filter(t -> t.getName().contains("0.0") && !t.getName().contains("_2_")).collect(Collectors.toList());
+            if (!tunSnapZeroList.isEmpty()) {
+                tun.getTunnelSnapshots().removeIf(t -> {
+                    boolean zeroBool = !t.getName().contains("0.0") || t.getName().contains("_2_");
+                    return zeroBool;
+                    //|| !t.getName().equals(sourcePdbFileNameFinal);
+                });
+            } else {
+                Optional<TunnelSnapshot> tunSnapOptional = tun.getTunnelSnapshots().stream().findFirst();
+                if (tunSnapOptional.isPresent()) {
+                    tun.getTunnelSnapshots().removeIf(t -> !t.equals(tunSnapOptional.get()));
                 }
             }
         }
@@ -233,10 +244,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         AtomPositions ap = structure.getAtomPositions();
         int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
-        if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(structure))
+        if ((nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveTunnelByStruct(structure).getStructure().equals(structure))
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
-                    && nmaController.getActiveTunnel().getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(structure))
+                    && nmaController.getActiveTunnelByStruct(structure).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
                     // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
                     // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
                     ) {
@@ -341,7 +352,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
             this.computeRMSD(posi, positions);
         });
-        if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(structure))
+        if ((nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveTunnelByStruct(structure).getStructure().equals(structure))
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             // No Caver3 trajectory has been computed before this traj.
             // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
@@ -357,7 +368,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     if (tun.getTunnelSnapshotCount() == 1) {
                         ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
                     } else if (ts.getSnapshotId() != currentMidTrajId
-                            && (!tun.equals(nmaController.getActiveTunnel())
+                            && (!tun.equals(nmaController.getActiveTunnelByStruct(structure))
                             || nmaController.isTrajToAllTunnels())) {
                         snapIt.remove();
                     }
@@ -393,7 +404,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 nmaController.setActiveInitialTunnelSnapshotId(tunnel);
             }
         } else {
-            nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnel());
+            nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnelByStruct(structure));
         }
         structure.setSources(files);
         nmaController.setActiveInitialStructureSnapshotId(structure);

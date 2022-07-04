@@ -1145,21 +1145,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Gather modeTrajectory object state
         this.testModeTrajectory();
 
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                if (nmaListSelModel.isEmpty() && nmaController.getActiveNMAResultStructSetMap().get(struct) != null) {
-                    List<NMA> wholeNMAList = new ArrayList<>(nmaController.getActiveNMAResultStructSetMap().get(struct).iterator().next()
-                            .getNMAs().getNMAList().subList(getModeRangeSliderValueLower(), getModeRangeSliderValueUpper()));
-                    nmaController.addModeInActiveCombination(struct, wholeNMAList);
-                }
-
-                structureController.lockStructureWrite(getSelectedStructure());
-
-                if ((nmaController.getActiveTunnel() != null && nmaController.getActiveTunnel().getStructure().equals(struct))
+        if ((nmaController.getActiveTunnelByStruct(struct) != null && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
                         || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-                    if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnel())
-                            && nmaController.getActiveTunnel().getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+                    if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
+                            && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
                             // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
                             // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
                             ) {
@@ -1174,6 +1163,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         }
                     }
                 }
+        
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (nmaListSelModel.isEmpty() && nmaController.getActiveNMAResultStructSetMap().get(struct) != null) {
+                    List<NMA> wholeNMAList = new ArrayList<>(nmaController.getActiveNMAResultStructSetMap().get(struct).iterator().next()
+                            .getNMAs().getNMAList().subList(getModeRangeSliderValueLower(), getModeRangeSliderValueUpper()));
+                    nmaController.addModeInActiveCombination(struct, wholeNMAList);
+                }
+
+                structureController.lockStructureWrite(getSelectedStructure());
 
                 computeTrajetory();
             }
@@ -1303,7 +1303,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.testModeExploration(false);
         Tunnel tunnelFromComp = null;
 
-        tunnelFromComp = nmaController.getActiveTunnel();
+        tunnelFromComp = nmaController.getActiveTunnelByStruct(nmaController.getPreviousStructure());
 
         nmaController.computeChart((NMAResult) nmaController.getLatestActiveNMAResultByStruct(nmaController.getPreviousStructure()), (List<String>) chainList.getSelectedValuesList(),
                 tunnelFromComp)
@@ -1315,7 +1315,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_chartButtonActionPerformed
 
     private void VoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_VoronoiButtonActionPerformed
-        Tunnel tunnel = nmaController.getActiveTunnel();
+        Tunnel tunnel = nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure());
 
         nmaController.clearVoronoiBuffers();
         GlobalSelection sel = (GlobalSelection) selectionComboBox.getSelectedItem();
@@ -1543,7 +1543,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_correlationsSpinnerNeg1StateChanged
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        nmaController.selectActiveTunnelLiningResidues(nmaController.getActiveTunnel());
+        nmaController.selectActiveTunnelLiningResidues(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()));
     }//GEN-LAST:event_jButton1ActionPerformed
 
     private void isTrajMinimizedActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isTrajMinimizedActionPerformed
@@ -2096,8 +2096,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setGUIEnabled(false, true, false);
             return;
         }
-        // single structure is selected
-        nmaController.setPreviousStructure(structure);
+
         // currently active structure is set
         setWindowTitle(structure.getName());
         setComputationEnabled(true);
@@ -2232,7 +2231,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
                     && !nmaListSelModel.isEmpty()
-                    && nmaController.getActiveTunnel() != null);
+                    && nmaController.getActiveTunnelByStruct(getSelectedStructure()) != null);
             isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
                     && !nmaListSelModel.isEmpty()
@@ -2276,7 +2275,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         modeTrajectoryTest.setAmplitude(this.getAmplitudeSliderValue());
         modeTrajectoryTest.setStructure(getSelectedStructure());
 
-        modeTrajectoryTest.setTunnel(nmaController.getActiveTunnel());
+        modeTrajectoryTest.setTunnel(nmaController.getActiveTunnelByStruct(getSelectedStructure()));
 
         modeTrajectoryTest.setChains(nmaController.getActiveChainListByStruct(getSelectedStructure()));
 
@@ -2330,17 +2329,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void structureAdded(StructureEvent e) {
-        if (getSelectedStructure() == null) {
-            nmaController.setPreviousStructure(e.getStructure());
-        }
+
     }
 
     @Override
     public void structureRemoved(StructureEvent e) {
-        // clear last structure if needed
-        if (e.getStructure() == nmaController.getPreviousStructure()) {
-            nmaController.setPreviousStructure(null);
-        }
+
         SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
     }
 
@@ -2410,14 +2404,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-        if (nmaController.getPreviousStructure() != null) {
-            // sites may not be loaded yet
-            structureDeselected(nmaController.getPreviousStructure());
-        }
-        // Keep track of previously selected structure
-        if (structures.size() == 1) {
-            nmaController.setPreviousStructure(structures.get(0));
-        }
 
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override

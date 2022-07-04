@@ -87,7 +87,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         // Initialize all components.
         initComponents();
         init();
-        
+
         refresh();
         refreshComboBoxes(true);
     }
@@ -257,7 +257,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     }
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
-        Boolean combBool = nmaController.getActiveTunnel() != null
+        Structure structure = nmaController.getSelectedStructure();
+        Boolean combBool = nmaController.getActiveTunnelByStruct(structure) != null
                 && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
                 && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2
                 && nmaController.getSelGenericPropCombinedByStruct(getSelectedStructure()) != null;
@@ -381,8 +382,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             setGUIEnabled(false, true);
             return;
         }
-        // single structure is selected
-        nmaController.setPreviousStructure(structure);
+
         // currently active structure is set
         setWindowTitle(structure.getName());
     }

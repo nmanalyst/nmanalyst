@@ -141,8 +141,8 @@ public class NMAPanel extends AbstractVisPanel<NMADataset, NMAController> implem
                     for (NMA mode : item.getMode()) {
                         maxMode = Math.max(mode.getInternalId(), maxMode);
                         minMode = Math.min(mode.getInternalId(), minMode);
-                        maxSphereId = Math.max(nmaController.getActiveTunnel().getTunnelSnapshotById(0).getSpheres().indexOf(item.getSphere()), maxSphereId);
-                        minSphereId = Math.min(nmaController.getActiveTunnel().getTunnelSnapshotById(0).getSpheres().indexOf(item.getSphere()), minSphereId);
+                        maxSphereId = Math.max(nmaController.getActiveTunnelByStruct(nmaController.getPreviousStructure()).getTunnelSnapshotById(0).getSpheres().indexOf(item.getSphere()), maxSphereId);
+                        minSphereId = Math.min(nmaController.getActiveTunnelByStruct(nmaController.getPreviousStructure()).getTunnelSnapshotById(0).getSpheres().indexOf(item.getSphere()), minSphereId);
                     }
                 }
                 yAxis.setRange(minSphereId, maxSphereId);

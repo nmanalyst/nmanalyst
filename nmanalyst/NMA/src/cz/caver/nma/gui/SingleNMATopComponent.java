@@ -568,32 +568,33 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
-        tunnelComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
-        chartComboBox.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()) != null);
+        Structure structure = getSelectedStructure();
+        tunnelComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getFirstActiveNMAResultByStruct(structure) != null);
+        chartComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getFirstActiveNMAResultByStruct(structure) != null);
 
-        spheresButton.setEnabled(nmaController.getActiveTunnel() != null && tunnelComboBoxModel.getSize() > 0
-                && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
-                && nmaController.getActiveChainListByStruct(getSelectedStructure()) != null
-                && !nmaController.getActiveChainListByStruct(getSelectedStructure()).isEmpty());
+        spheresButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && tunnelComboBoxModel.getSize() > 0
+                && nmaController.getLatestActiveNMAResultByStruct(structure) != null
+                && nmaController.getActiveChainListByStruct(structure) != null
+                && !nmaController.getActiveChainListByStruct(structure).isEmpty());
 
-        amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        nmaSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        modeLabel.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-        amplitudeSlider2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
+        nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
+        modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
     }
 
     public void setSingleModeChartGUIEnabled(boolean enabled) {
+        Structure structure = getSelectedStructure();
+        computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveModeByStruct(structure) != null
+                && nmaController.getActiveNmaListSelMapByStruct(structure) != null
+                && !nmaController.getActiveNmaListSelMapByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
 
-        computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveModeByStruct(getSelectedStructure()) != null
-                && nmaController.getActiveNmaListSelMapByStruct(getSelectedStructure()) != null
-                && !nmaController.getActiveNmaListSelMapByStruct(getSelectedStructure()).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
-
-        computeSuggestButton.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getDataset(NMADataType.NMA) != null);
-        sortCheckBox3.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+        computeSuggestButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getDataset(NMADataType.NMA) != null);
+        sortCheckBox3.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
                 && nmaController.getDataset(NMADataType.NMA) != null);
-        sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+        sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
                 && nmaController.getDataset(NMADataType.NMA) != null);
-        colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnel() != null && nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
+        colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
                 && nmaController.getDataset(NMADataType.NMA) != null);
     }
 
@@ -619,7 +620,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 tunnelComboBox.removeActionListener(listener);
             }
             if (tunnelComboBoxModel.getSize() > 0) {
-                if (nmaController.getActiveTunnel() != null) {
+                if (nmaController.getActiveTunnelByStruct(structure) != null) {
                     if (nmaController.getSelTunnelChartMapByStruct().containsKey(nmaController.getPreviousStructure())) {
                         nmaController.getSelTunnelChartMapByStruct().replace(nmaController.getPreviousStructure(), (Tunnel) tunnelComboBox.getSelectedItem());
                     } else {
@@ -673,8 +674,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             setGUIEnabled(false, true);
             return;
         }
-        // single structure is selected
-        nmaController.setPreviousStructure(structure);
+
         // currently active structure is set
         setWindowTitle(structure.getName());
     }

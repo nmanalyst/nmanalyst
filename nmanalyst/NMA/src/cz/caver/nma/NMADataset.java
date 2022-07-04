@@ -120,7 +120,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     @Override
     public double getYValue(int series, int item) {
         if (NMAController.getDefault().getBoolSR()) {
-            return NMAController.getDefault().getActiveTunnel().getTunnelSnapshotById(0).getSpheres().indexOf(getDataItem(item).sphere);
+            return NMAController.getDefault().getActiveTunnelByStruct(nmaController.getSelectedStructure()).getTunnelSnapshotById(0).getSpheres().indexOf(getDataItem(item).sphere);
         } else {
             return getDataItem(item).amplitude;
         }
