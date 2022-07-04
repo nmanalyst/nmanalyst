@@ -9118,13 +9118,19 @@ public class NMAController extends AbstractVisController implements StructureLis
     public float getCorrelationThresholdPos() {
         // Add percentile handling based on the slider value
         Structure struct = getSelectedStructure();
-        return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct)), correlationThreshold);
+        if (struct != null) {
+            return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct)), correlationThreshold);
+        }
+        return 0f;
     }
 
     public float getCorrelationThresholdNeg() {
         // Add percentile handling based on the slider value
         Structure struct = getSelectedStructure();
-        return getCorrelationPercentile(corrListNegMapByStruct.get(getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct)), correlationThresholdNeg);
+        if (struct != null) {
+            return getCorrelationPercentile(corrListNegMapByStruct.get(getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct)), correlationThresholdNeg);
+        }
+        return 0f;
     }
 
     public void setCorrelationThreshold(float threshold) {
@@ -9152,14 +9158,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public double getCorrelation(Residue residue1, Residue residue2) {
         Structure struct = getSelectedStructure();
-        NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct);
-        if (activeNMAsCorrChartRes != null && corrMapByStruct.get(activeNMAsCorrChartRes) != null) {
-            if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue1) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).containsKey(residue2)) {
-                return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).get(residue2);
-            }
-            // checks the reverse order in case we would not store the values in both directions (which we do now)
-            if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue2) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue2).containsKey(residue1)) {
-                return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue2).get(residue1);
+        if (struct != null) {
+            NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(getLatestActiveNMAResultByStruct(struct).getNMAs(), struct);
+            if (activeNMAsCorrChartRes != null && corrMapByStruct.get(activeNMAsCorrChartRes) != null) {
+                if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue1) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).containsKey(residue2)) {
+                    return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).get(residue2);
+                }
+                // checks the reverse order in case we would not store the values in both directions (which we do now)
+                if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue2) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue2).containsKey(residue1)) {
+                    return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue2).get(residue1);
+                }
             }
         }
         return 0d;

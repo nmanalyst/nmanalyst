@@ -200,10 +200,12 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         if (ssc.getActiveSelectionCount() == 1) {
             Set<Residue> residues = new HashSet<>();
             Set<Atom> atoms = new HashSet<>();
-            for (GlobalSelection selection : ssc.getActiveSelections()) {
-                residues.addAll(selection.getResidues());
-                atoms.addAll(selection.getAtoms());
-            }
+
+            GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
+            residues.addAll(activeSelection.getResidues());
+            atoms.addAll(activeSelection.getAtoms());
+            ssc.deactivateSelection(activeSelection);
+
             Structure struct = residues.iterator().next().getStructure();
             List<Vector3f> atomPositions = struct.getCurrentAtomPositions();
             Vector3f centroid = null;

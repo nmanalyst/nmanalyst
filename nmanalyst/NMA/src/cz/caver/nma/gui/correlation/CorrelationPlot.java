@@ -479,10 +479,16 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 chIndex = ch.getIdentifier();
             }
         }
+        
+        final String finalChIndex = chIndex;
+        boolean chainIndexInComputed = compForChainList.stream().anyMatch(c -> c.getIdentifier().equals(finalChIndex));
+        
         final AtomicInteger atomici = new AtomicInteger(i);
         boolean chainType = compForChainList.stream().allMatch(c -> {
             List<Residue> resList = c.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
-            if ((resList.get(0).getSequenceNumber() <= atomici.get()) && (atomici.get() <= resList.get(resList.size() - 1).getSequenceNumber())) {
+            if ((resList.get(0).getSequenceNumber() <= atomici.get())
+                    && (atomici.get() <= resList.get(resList.size() - 1).getSequenceNumber())
+                    && resList.get(0).getChain().equals(c)) {
                 return true;
             } else {
                 return false;
@@ -495,7 +501,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 log.error("Finding unique Residue from Correlation chart failed", e);
                 return null;
             }
-        } else if (chIndex != null) {
+        } else if (chIndex != null && chainIndexInComputed) {
             try {
                 r = nmaController.getSelectedStructure().findResidueUniqueChain(String.valueOf(i));
             } catch (java.lang.NumberFormatException e) {
