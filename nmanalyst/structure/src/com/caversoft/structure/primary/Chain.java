@@ -48,6 +48,10 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      */
     private final List<Residue> residues;
     /**
+     * The list of amino acid residues.
+     */
+    private final List<Residue> aminoAcidResidues;
+    /**
      * The secondary structure computed for the chain in every snapshot.
      */
     private final Map<Integer, SecondaryStructure> secondaryStructures;
@@ -79,6 +83,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
         bonds = new HashSet<>();
         residues = new ArrayList<>();
         secondaryStructures = new HashMap<>();
+        aminoAcidResidues = new ArrayList<>();
     }
 
 //==============================================================================
@@ -228,6 +233,22 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     }
 
     /**
+     * Gets list of all amino acid residues which belong to the chain.
+     *
+     * @return list of all amino acid residues which belong to the chain
+     */
+    public List<Residue> getAminoAcidResidues() {
+        if (aminoAcidResidues.isEmpty() && !residues.isEmpty()) {
+            for (Residue r : getResidues()) {
+                if (r.isAminoAcid() && !r.isSolvent()) {
+                    aminoAcidResidues.add(r);
+                }
+            }
+        }
+        return Collections.unmodifiableList(aminoAcidResidues);
+    }
+
+    /**
      * Gets residue by its sequence identifier (from PDB).
      * <p>
      * TODO change name to find* and return type to Optional<...>
@@ -314,12 +335,14 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
 
         getStructure().addResidue(residue);
         residues.add(residue);
+        aminoAcidResidues.clear(); // have to refresh amino acid residues
     }
 
     public void removeResidue(Residue residue) {
         residues.remove(residue);
         // have to refresh alpha carbons list
         alphaCarbons = null;
+        aminoAcidResidues.clear(); // have to refresh amino acid residues
     }
 
     public void removeResidueBySequnceNumber(int sequenceNumber) {
@@ -330,6 +353,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
                 return;
             }
         }
+        aminoAcidResidues.clear(); // have to refresh amino acid residues
     }
 
     /**

@@ -1500,7 +1500,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         } else {
             correlationStrategyButton1.setSelected(true);
         }
-        nmaController.computeCorrelations((NMAResult) nmaController.getLatestActiveNMAResultByStruct(nmaController.getPreviousStructure()), (List<String>) chainList.getSelectedValuesList())
+        nmaController.computeCorrelations((NMAResult) nmaController.getLatestActiveNMAResultByStruct(nmaController.getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
                     WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));

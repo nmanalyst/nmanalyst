@@ -352,6 +352,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isAChainFilter = false;
     private boolean isVectorField = false;
     private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
+    //private HashMap<Structure, ArrayList<Chain>> tempComputedForChainListByStruct_Chain = new HashMap<>();
+    //private HashMap<Structure, ArrayList<Residue>> tempComputedForChainListByStruct_Residue = new HashMap<>();
+    
     private HashMap<File, List<String>> computedForChainFileListMap = new HashMap<>();
     //private Map<Structure, Loading> activeLoadingByStruct = new HashMap<>();
 
@@ -755,9 +758,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 double BLOCK_WIDTH = offscreenArea.getWidth() / (float) columnKeys.size();
                 double BLOCK_HEIGHT = offscreenArea.getHeight() / (float) rowKeys.size();
 
-                int i = 0;
+                int i = 1;
                 for (PropertyValue_OLD columnKey : columnKeys) {
-                    int j = 0;
+                    int j = 1;
                     for (PropertyValue_OLD rowKey : rowKeys) {
                         IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
                         Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getMaxX() - i * BLOCK_WIDTH, offscreenArea.getMaxY() - j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
@@ -9371,7 +9374,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public List<String> getTempComputedForChainListByStruct(Structure structure) {
         return tempComputedForChainListByStruct.get(structure);
     }
-
+    
     public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {
         List<Chain> listChain = new ArrayList<>(getSelectedStructure().getChains(new HashSet(tempComputedForChainList)));
         for (Chain ch : listChain) {
@@ -9380,14 +9383,21 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
-
         this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
+//         //Find out what chanins we have available
+//            for (String chainLetter : tempComputedForChainList) {
+//                Chain chain = structure.getChain(chainLetter);
+//                cz.visitlab.core.collections.CollectionUtils.addToMapOfArrayLists(tempComputedForChainListByStruct_Chain, structure, chain);
+//                cz.visitlab.core.collections.CollectionUtils.addToMapOfArrayLists(tempComputedForChainListByStruct_Residue, structure, chain.getResidues());
+//                
+//            }
     }
 
     public HashMap<File, List<String>> getComputedForChainFileListMap() {
         return computedForChainFileListMap;
     }
-
+    
+   
     public void setComputedForChainFileListMap(HashMap<File, List<String>> computedForChainFileListMap) {
         this.computedForChainFileListMap = computedForChainFileListMap;
     }

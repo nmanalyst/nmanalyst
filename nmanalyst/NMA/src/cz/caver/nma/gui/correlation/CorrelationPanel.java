@@ -107,58 +107,67 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
         repaint();
     }
 
+    // TODO put into controller.
+    List<String> compForChainListStrings = null;
+    List<Residue> res = new ArrayList<>();
+
     @Override
     public void mouseDragged(MouseEvent event) {
         super.mouseDragged(event);
 
         Structure structure = controller.getSelectedStructure();
 
-        List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
-        List<Residue> chainListResidues = listAllChains.stream()
-                .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
-                .collect(Collectors.toList());
-
+//        List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
+//        List<Residue> chainListResidues = listAllChains.stream()
+//                .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+//                .collect(Collectors.toList());
         if (selectionStartPoint != null && selectionEndPoint != null) {
             CorrelationPlot plot = (CorrelationPlot) getChart().getPlot();
             NumberAxis axis = plot.getAxis();
-            int sX = (int) Math.round(axis.java2DToValue(selectionStartPoint.getX() + chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.TOP));
-            int sY = (int) Math.round(axis.java2DToValue(selectionStartPoint.getY() - chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.LEFT));
-            int eX = (int) Math.round(axis.java2DToValue(selectionEndPoint.getX() + chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.TOP));
-            int eY = (int) Math.round(axis.java2DToValue(selectionEndPoint.getY() - chainListResidues.get(0).getSequenceNumber(), plot.getDataArea(), RectangleEdge.LEFT));
 
-            HashSet<Residue> residues = new HashSet<>();
+            int sX = (int) Math.floor(axis.java2DToValue(selectionStartPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
+            int sY = (int) Math.floor(axis.java2DToValue(selectionStartPoint.getY(), plot.getDataArea(), RectangleEdge.LEFT));
+            int eX = (int) Math.floor(axis.java2DToValue(selectionEndPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
+            int eY = (int) Math.floor(axis.java2DToValue(selectionEndPoint.getY(), plot.getDataArea(), RectangleEdge.LEFT));
 
-            List<Chain> compForChainList = new ArrayList<>();
-            for (String chainLetter : nmaController.getTempComputedForChainListByStruct(structure)) {
-                compForChainList.add(structure.getChain(chainLetter));
+            //Find out what chanins we have available
+            if (compForChainListStrings != nmaController.getTempComputedForChainListByStruct(structure)) {
+                compForChainListStrings = nmaController.getTempComputedForChainListByStruct(structure);
+                res.clear();
+
+                List<Chain> compForChainList = new ArrayList<>();
+                for (String chainLetter : nmaController.getTempComputedForChainListByStruct(structure)) {
+                    compForChainList.add(structure.getChain(chainLetter));
+                }
+                // Get ordered list of residues from chains.
+                for (Chain chain : compForChainList) {
+                    for (Residue r : chain.getResidues()) {
+                        if (r.isAminoAcid() && r.isBase20AminoAcid() && !r.isSolvent()) {
+                            res.add(r);
+                        }
+                    }
+                }
             }
             //int idefInt = (int) compForChainList.get(0).getResidues().stream().filter(r
             //        -> r.isAminoAcid() && !r.isSolvent()).count();
 
-            for (int i = Math.min(sX, eX); i < Math.max(sX, eX); i++) {
-                //Residue r = structure.findResidueUniqueChain(String.valueOf(i));
-
-                // TODO find holes in the strucure sequence!?
-                // all residue
-                Residue r = getPlotFromPanel().resolveResidue(compForChainList, i);
-                if (r != null && r.isBase20AminoAcid() && !r.isSolvent()) {
-                    residues.add(r);
-                }
-            }
-            for (int i = Math.min(sY, eY); i < Math.max(sY, eY); i++) {
-                Residue r = getPlotFromPanel().resolveResidue(compForChainList, i);
-                if (r != null && r.isBase20AminoAcid() && !r.isSolvent()) {
-                    residues.add(r);
-                }
-            }
-
             if (selectionController.getSelection(globalSelection.getName()) == null) {
                 selectionController.addSelection(globalSelection.getName(), globalSelection);
             }
+
+            HashSet<Residue> residues_add = new HashSet<>();
+           for (int i = Math.max(1, Math.min(sX, eX)); i <= Math.min(res.size(), Math.max(sX, eX)); i++) {
+                Residue r = res.get(i-1);
+                residues_add.add(r);
+            }
+            for (int i = Math.max(1, Math.min(sY, eY)); i <= Math.min(res.size(), Math.max(sY, eY)); i++) {
+                Residue r = res.get(i-1);
+                residues_add.add(r);
+            }
             globalSelection.clear();
-            globalSelection.select(residues);
+            globalSelection.select(residues_add);
             selectionController.fireSelectionChanged(globalSelection);
-            if (residues.isEmpty()) {
+            if (globalSelection.isEmpty()) {
                 selectionController.removeSelection(globalSelection);
             }
         }
@@ -176,8 +185,7 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     /**
      * {@inheritDoc}
      * <p>
-     * Returns the line if the selection started in tunnel profile area
-     * rectangle otherwise.
+     * Returns the line if the selection started in tunnel profile area rectangle otherwise.
      */
     @Override
     public AbstractSelectionShape generateSelectionShape(Point2D selectionStartPoint, Point2D selectionEndPoint) {
