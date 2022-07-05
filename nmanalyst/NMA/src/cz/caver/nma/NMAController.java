@@ -352,11 +352,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isAChainFilter = false;
     private boolean isVectorField = false;
     private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
-    //private HashMap<Structure, ArrayList<Chain>> tempComputedForChainListByStruct_Chain = new HashMap<>();
-    //private HashMap<Structure, ArrayList<Residue>> tempComputedForChainListByStruct_Residue = new HashMap<>();
     
     private HashMap<File, List<String>> computedForChainFileListMap = new HashMap<>();
-    //private Map<Structure, Loading> activeLoadingByStruct = new HashMap<>();
 
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
@@ -9384,13 +9381,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
         this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
-//         //Find out what chanins we have available
-//            for (String chainLetter : tempComputedForChainList) {
-//                Chain chain = structure.getChain(chainLetter);
-//                cz.visitlab.core.collections.CollectionUtils.addToMapOfArrayLists(tempComputedForChainListByStruct_Chain, structure, chain);
-//                cz.visitlab.core.collections.CollectionUtils.addToMapOfArrayLists(tempComputedForChainListByStruct_Residue, structure, chain.getResidues());
-//                
-//            }
     }
 
     public HashMap<File, List<String>> getComputedForChainFileListMap() {

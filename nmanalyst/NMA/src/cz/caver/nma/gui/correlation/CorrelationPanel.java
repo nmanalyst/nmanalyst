@@ -117,10 +117,6 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
 
         Structure structure = controller.getSelectedStructure();
 
-//        List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
-//        List<Residue> chainListResidues = listAllChains.stream()
-//                .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
-//                .collect(Collectors.toList());
         if (selectionStartPoint != null && selectionEndPoint != null) {
             CorrelationPlot plot = (CorrelationPlot) getChart().getPlot();
             NumberAxis axis = plot.getAxis();
@@ -148,8 +144,6 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
                     }
                 }
             }
-            //int idefInt = (int) compForChainList.get(0).getResidues().stream().filter(r
-            //        -> r.isAminoAcid() && !r.isSolvent()).count();
 
             if (selectionController.getSelection(globalSelection.getName()) == null) {
                 selectionController.addSelection(globalSelection.getName(), globalSelection);
