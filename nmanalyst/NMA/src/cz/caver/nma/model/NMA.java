@@ -452,7 +452,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                 if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
                                         && nmaController.getActiveNmaListSelMapByStruct(struct).contains(mode)) {
                                     nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
-                                } else if (nmaController.getActiveNmaListSelMapByStruct(struct) != null) {
+                                } else if (nmaController.getActiveNmaListSelMapByStruct(struct) != null
+                                        && !nmaController.getActiveNmaListSelMapByStruct(struct).isEmpty()) {
                                     // This selected mode was not in the the active NmaListSel (Removed)
                                     int firstModeInListId = nmaController.getActiveNmaListSelMapByStruct(struct).get(0).getNumber();
                                     int positioninList = mode.getNumber() - firstModeInListId;
