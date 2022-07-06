@@ -1146,24 +1146,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         this.testModeTrajectory();
 
         if ((nmaController.getActiveTunnelByStruct(struct) != null && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
-                        || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-                    if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
-                            && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
-                            // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
-                            // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
-                            ) {
-                        log.error("Computing Mode Trajectory failed");
+                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
+                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+                    // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
+                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
+                    ) {
+                log.error("Computing Mode Trajectory failed");
 
-                        int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
-                                + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
-                                + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
-                                + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
-                        if (reply == JOptionPane.NO_OPTION) {
-                            return;
-                        }
-                    }
+                int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
+                        + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
+                        + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
+                        + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
+                if (reply == JOptionPane.NO_OPTION) {
+                    return;
                 }
-        
+            }
+        }
+
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
@@ -2454,6 +2454,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     //refreshDefaultSelectionChainList();
                     //actionChainListClick();
                 }
+                actionSetWholeModeListFromSliderAsync();
+
+                refresh(false);
 
                 revalidate();
                 repaint();

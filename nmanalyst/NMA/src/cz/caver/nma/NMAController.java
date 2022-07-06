@@ -352,7 +352,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isAChainFilter = false;
     private boolean isVectorField = false;
     private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
-    
+
     private HashMap<File, List<String>> computedForChainFileListMap = new HashMap<>();
 
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
@@ -927,7 +927,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         Structure structure = modeTraj.getStructure();
         if ((isTrajToAllTunnels() && !tunnelController.getTunnelResults(structure).isEmpty())) {
             for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
+                saveCurrentMidTunnelSnapshot(structure);
                 addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel);
+                if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
+                    duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
+                }
             }
         } else if (getActiveTunnelByStruct(structure) != null && getActiveTunnelByStruct(structure).getStructure().equals(modeTraj.getStructure())) {
             // TODO saving current mid tunnel snapshot in modeExploration
@@ -948,20 +952,24 @@ public class NMAController extends AbstractVisController implements StructureLis
                         setTunnelComputedByModeTraj(getActiveTunnelByStruct(structure), true);
                     }
                 } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
-                    // TODO Tunnels have been computed by caver3, last duplicated snapshot is needed?
-                    TunnelSnapshot lastTs = currentTunnel.getTunnelSnapshotById(currentTunnel.getTunnelSnapshotCount() - 1);
-                    TunnelSnapshot newTunSnapTest = new TunnelSnapshot(lastTs.getId() + 1, lastTs.getSnapshotId() + 1);
-                    newTunSnapTest.setName("testSnaphot_" + String.valueOf(lastTs.getSnapshotId() + 1));
-                    for (Vector4f sph : lastTs.getSpheres()) {
-                        newTunSnapTest.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
-                    }
-                    currentTunnel.addTunnelSnapshot(newTunSnapTest);
-                    resolveTunnelLoadedFrames(currentTunnel);
+                    duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
                 }
             }
         }
 
         setActiveInitialStructureSnapshotId(modeTraj.getStructure());
+    }
+
+    private void duplicatingLastTunnelSnapshotForTrajectory(Tunnel currentTunnel) {
+        // TODO Tunnels have been computed by caver3, last duplicated snapshot is needed?
+        TunnelSnapshot lastTs = currentTunnel.getTunnelSnapshotById(currentTunnel.getTunnelSnapshotCount() - 1);
+        TunnelSnapshot newTunSnapTest = new TunnelSnapshot(lastTs.getId() + 1, lastTs.getSnapshotId() + 1);
+        newTunSnapTest.setName("testSnaphot_" + String.valueOf(lastTs.getSnapshotId() + 1));
+        for (Vector4f sph : lastTs.getSpheres()) {
+            newTunSnapTest.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
+        }
+        currentTunnel.addTunnelSnapshot(newTunSnapTest);
+        resolveTunnelLoadedFrames(currentTunnel);
     }
 
     private void computeCombineFromChart(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
@@ -4338,22 +4346,22 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (getSelectedStructure() != null) { // TODO fix
                     List<NMA> listSelNma = getActiveNmaListSelMapByStruct(getSelectedStructure());
                     if (listSelNma.size() > 0) {
-                        //&& getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null
-                        LinkedHashSet<NMA> activeCombNmas = getActiveCombinationByStruct(getSelectedStructure()).getNmalist();
-                        if (getActiveCombinationByStruct(getSelectedStructure()) != null
-                                && !activeCombNmas.isEmpty()) {
-                            //&& getNmaListSelIndexMapByStruct().get(getSelectedStructure()).size() > 1
-                            if (activeCombNmas.containsAll(listSelNma)) {
-                                for (NMA nm : activeCombNmas) {
-                                    if (nm.isSelected()) {
-                                        nm.setSelected(false, true);
+                        if (getActiveCombinationByStruct(getSelectedStructure()) != null) {
+                            LinkedHashSet<NMA> activeCombNmas = getActiveCombinationByStruct(getSelectedStructure()).getNmalist();
+                            if (!activeCombNmas.isEmpty()) {
+                                //&& getNmaListSelIndexMapByStruct().get(getSelectedStructure()).size() > 1
+                                if (activeCombNmas.containsAll(listSelNma)) {
+                                    for (NMA nm : activeCombNmas) {
+                                        if (nm.isSelected()) {
+                                            nm.setSelected(false, true);
+                                        }
                                     }
-                                }
-                                /*NMA activeMode = getActiveModeByStruct(getSelectedStructure());
+                                    /*NMA activeMode = getActiveModeByStruct(getSelectedStructure());
                         if (activeMode != null) {
                             if (activeMode.isSelected()) {
                                 activeMode.setSelected(false, true);
                         }*/
+                                }
                             }
                         }
                     }
@@ -7575,12 +7583,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 } else {
                     activeInitialStructureSnapshotIdMapByStruct.put(struct, 0);
                 }
-            } else {
-                if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange()) {
-                    activeInitialStructureSnapshotIdMapByStruct.put(struct, (int) Math.ceil((double) modeTraj.getTrajRange() / 4));
-                } else {
-                    activeInitialStructureSnapshotIdMapByStruct.put(struct, 0);
-                }
             }
         }
     }
@@ -9371,7 +9373,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public List<String> getTempComputedForChainListByStruct(Structure structure) {
         return tempComputedForChainListByStruct.get(structure);
     }
-    
+
     public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {
         List<Chain> listChain = new ArrayList<>(getSelectedStructure().getChains(new HashSet(tempComputedForChainList)));
         for (Chain ch : listChain) {
@@ -9386,8 +9388,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public HashMap<File, List<String>> getComputedForChainFileListMap() {
         return computedForChainFileListMap;
     }
-    
-   
+
     public void setComputedForChainFileListMap(HashMap<File, List<String>> computedForChainFileListMap) {
         this.computedForChainFileListMap = computedForChainFileListMap;
     }
