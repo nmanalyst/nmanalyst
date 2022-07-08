@@ -65,7 +65,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     public int axis_offset = 30;
 
     int CHAIN_OFFSET = 2 * insets + axis_offset;
-    int CHAIN_VERTICAL_OFFSET = (axis_offset / 2) + 2;
+    int CHAIN_VERTICAL_OFFSET = (axis_offset / 2);
 
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
@@ -276,6 +276,11 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 }
             }
 
+            //g2d.setColor(java.awt.Color.black);
+            //g2d.setStroke(new BasicStroke(2f,
+            //        BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            //g2d.draw(new Rectangle2D.Double(dataArea.getX(), dataArea.getY(), dataArea.getWidth(), dataArea.getHeight()));
+
             // Renders the axes.
             if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
                 CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
@@ -322,7 +327,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     Rectangle2D newRectangleChainVert;
 
                     if (chCptVert == 0) {
-                        g2d.translate(CHAIN_OFFSET - 1, -dataArea.getHeight() - CHAIN_VERTICAL_OFFSET);
+                        g2d.translate(dataArea.getX() - insets / 2, -dataArea.getHeight() - insets * 2);
                         newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
                     } else {
                         newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));

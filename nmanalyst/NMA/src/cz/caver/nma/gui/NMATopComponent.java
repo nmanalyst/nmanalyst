@@ -1766,12 +1766,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (nmaController.getActiveCombinationByStruct(getSelectedStructure()) != null
                     && (!wholeNMAList.containsAll(nmaListSelCurrentIndicesNMASet) || nmaListSelCurrentIndicesNMASet.isEmpty())) {
                 // Code to obtain the new selection indices. Not propagated down the active mode combination yet.
-                /*Set<NMA> intersection = new HashSet<>(wholeNMAList);
+                Set<NMA> intersection = new HashSet<>(wholeNMAList);
                 intersection.retainAll(nmaListSelCurrentIndicesNMASet);
                 nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>(
-                        intersection.stream().map(i -> wholeNMAList.indexOf(i)).collect(Collectors.toSet())));*/
+                        intersection.stream().map(i -> wholeNMAList.indexOf(i)).collect(Collectors.toSet())));
 
-                nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>());
+                //nmaController.getNmaListSelIndexMapByStruct().put(getSelectedStructure(), new HashSet<>());
             }
             if (nmaController.getActiveModeByStruct(getSelectedStructure()) != null) {
                 if (nmaController.getNmaListSelIndexMapByStruct().get(getSelectedStructure()) != null) {
@@ -1874,11 +1874,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     setGUIEnabled(true, true, false);
                 } else {
                     // TODO First refresh after adding The structure. Also from computed modes?
-                    System.out.println("TEST");
-                    /*nmaListSelModel.removeAllElements();
+                    nmaListSelModel.removeAllElements();
                     setNmaListSelWholeRangeAsync();
                     List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                    nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);*/
+                    nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
                 }
                 //}
                 //});
@@ -2884,6 +2883,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void onDatasetReplaced(IDataType dataType, IDataset<? extends IDataItem_OLD> dataset
     ) {
 //        nMAPanel1.getChart().fireChartChanged();
+        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
     }
 
     @Override

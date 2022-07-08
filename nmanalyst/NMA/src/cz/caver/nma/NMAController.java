@@ -585,11 +585,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                     } catch (InterruptedException | IOException | IncompleteDataException ex) {
                         Exceptions.printStackTrace(ex);
                     }
-                    tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
-                    structureController.updateStructure(structureController.getFirstActiveStructure());
-                    if (getActiveTunnelByStruct(modeTraj.getStructure()) != null) {
+                    //tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
+                    //structureController.updateStructure(structureController.getFirstActiveStructure());
+                    if (getActiveTunnelByStruct(modeTraj.getStructure()) != null
+                            || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(modeTraj.getStructure()).isEmpty())) {
                         try {
-                            recenterTunnelTrajectory(modeTraj);
+                            fixTunnelSnapshotOnTrajectory(modeTraj, getSelectedStructure());
                         } catch (IndexOutOfBoundsException ex) {
                             Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
                                     + "Please, try again.</body></html>",
@@ -998,16 +999,15 @@ public class NMAController extends AbstractVisController implements StructureLis
             return;
         } finally {
             structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
+            // Would be on a second for loop for all the snapshots of the trajectory
+            tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
+            structureController.updateStructure(structure);
         }
-        // Would be on a second for loop for all the snapshots of the trajectory
-        tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-        structureController.updateStructure(structure);
+
         RenderingRefresher.requestRefresh();
         if (getDataset(NMADataType.COMBINE) != null) {
             getDataset(NMADataType.COMBINE).repaintJFreeChart();
         }
-
-        fixTunnelSnapshotOnTrajectory(modeTraj, structureController.getFirstActiveStructure());
     }
 
     public boolean computeCombine(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {

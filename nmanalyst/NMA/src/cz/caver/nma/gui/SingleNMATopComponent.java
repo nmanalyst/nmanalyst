@@ -44,6 +44,7 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionListener;
+import javax.swing.SwingUtilities;
 
 /**
  * The normal mode analysis example top component.
@@ -370,13 +371,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     .addComponent(colorByAverageOverlapCheckBox2)
                     .addComponent(computeSuggestButton))
                 .addGap(45, 45, 45)
+                .addComponent(computeSuggestEnhanceButton)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
-                        .addComponent(computeSuggestEnhanceButton)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(sortCheckBox3))
-                    .addComponent(sortByAverageOverlapCheckBox4))
-                .addContainerGap())
+                    .addComponent(sortCheckBox3)
+                    .addComponent(sortByAverageOverlapCheckBox4)))
         );
         nmaSingleChartPanelLayout.setVerticalGroup(
             nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -591,11 +590,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         computeSuggestButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getDataset(NMADataType.NMA) != null);
         sortCheckBox3.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
-                && nmaController.getDataset(NMADataType.NMA) != null);
+                && nmaController.getDataset(NMADataType.NMA) != null
+                && nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null);
         sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
-                && nmaController.getDataset(NMADataType.NMA) != null);
+                && nmaController.getDataset(NMADataType.NMA) != null
+                && nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null);
         colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
-                && nmaController.getDataset(NMADataType.NMA) != null);
+                && nmaController.getDataset(NMADataType.NMA) != null
+                && nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null);
     }
 
     public void refreshComboBoxes(boolean refreshNmaProperty) {
@@ -765,7 +767,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
-        refreshComboBoxes(false);
+        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
         repaint();
     }
 
