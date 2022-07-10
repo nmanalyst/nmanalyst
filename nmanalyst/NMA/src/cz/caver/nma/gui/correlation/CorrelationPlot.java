@@ -280,7 +280,6 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             //g2d.setStroke(new BasicStroke(2f,
             //        BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             //g2d.draw(new Rectangle2D.Double(dataArea.getX(), dataArea.getY(), dataArea.getWidth(), dataArea.getHeight()));
-
             // Renders the axes.
             if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
                 CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
@@ -327,7 +326,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     Rectangle2D newRectangleChainVert;
 
                     if (chCptVert == 0) {
-                        g2d.translate(dataArea.getX() - insets / 2, -dataArea.getHeight() - insets * 2);
+                        g2d.translate(dataArea.getX() - /*insets /*/ 2, -dataArea.getHeight() - insets * 2);
                         newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
                     } else {
                         newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
@@ -421,7 +420,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.setColor(color2.toColor());
             g2d.drawLine(minX, minY, minX, maxY);
             g2d.drawLine(maxX, minY, maxX, maxY);
-            g2d.drawLine(CHAIN_OFFSET - 1, minY, CHAIN_OFFSET - 1, maxY);
+            g2d.drawLine((int) dataArea.getX() - /*insets /*/ 2, minY, (int) dataArea.getX() - /*insets /*/ 2, maxY);
         }
     }
 
