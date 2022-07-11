@@ -302,10 +302,12 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     private void setSelectionGUIEnabled(boolean enabled) {
-        if (jButton1 != null && jButton2 != null) {
+        if (jButton1 != null && jButton2 != null && jButton3 != null) {
             jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
             jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+            jButton3.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
         }
     }
