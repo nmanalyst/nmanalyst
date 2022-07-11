@@ -442,7 +442,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.testModeExploration(false);
 
-        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
+        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()),
                 (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
@@ -589,15 +589,21 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 && !nmaController.getActiveNmaListSelMapByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
 
         computeSuggestButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getDataset(NMADataType.NMA) != null);
-        sortCheckBox3.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
+        sortCheckBox3.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null
+                && (nmaController.getActiveCombinationByStruct(structure) != null || nmaController.getActiveModeByStruct(structure) != null)
                 && nmaController.getDataset(NMADataType.NMA) != null
-                && nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null);
-        sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
+                && (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null
+                || nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure()) != null));
+        sortByAverageOverlapCheckBox4.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null
+                && (nmaController.getActiveCombinationByStruct(structure) != null || nmaController.getActiveModeByStruct(structure) != null)
                 && nmaController.getDataset(NMADataType.NMA) != null
-                && nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null);
-        colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveCombinationByStruct(structure) != null
+                && (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null
+                || nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure()) != null));
+        colorByAverageOverlapCheckBox2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null
+                && (nmaController.getActiveCombinationByStruct(structure) != null || nmaController.getActiveModeByStruct(structure) != null)
                 && nmaController.getDataset(NMADataType.NMA) != null
-                && nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null);
+                && (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null
+                || nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure()) != null));
     }
 
     public void refreshComboBoxes(boolean refreshNmaProperty) {

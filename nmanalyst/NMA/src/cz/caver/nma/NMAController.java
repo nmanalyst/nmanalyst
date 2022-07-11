@@ -1147,6 +1147,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     public LinkedHashMap<NMA, Double> computeSuggestOverlapMode(NMA selectedMode, List<NMA> allModes, List<Float> floatList, ModeTrajectory modeTraj) throws IOException {
         AtomPositions ap = modeTraj.getStructure().getAtomPositions();
         List<Atom> calphaAtomList = modeTraj.getStructure().getCAlphaAtoms().stream().filter(a -> a.getResidue().isAminoAcid()
+                && !a.getResidue().isSolvent()
+                && getTempComputedForChainListByStruct(a.getStructure()).contains(a.getResidue().getChain().getIdentifier())
                 && a.getAlternateLocation() == a.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
         HashMap<NMA, Double> modeOverlapMap = new HashMap<>();
         if (selectedMode != null) {
@@ -1533,7 +1535,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Promise<Void> suggestEnhanceChartTunnel(@NonNull NMAResult nmaRes, List<Chain> chains, Tunnel tunnel) throws IllegalArgumentException {
-        ModeTrajectory modeTraj = getFirstActiveModeExplorationByStruct(nmaRes.getStructure());
+        ModeTrajectory modeTraj = getLatestActiveModeExplorationByStruct(nmaRes.getStructure());
         ListenableRunnable runnable;
         runnable = new ListenableRunnable(1) {
             @Override
