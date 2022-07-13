@@ -2362,12 +2362,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
                     && !nmaListSelModel.isEmpty()
             );
-            //isTrajMinimized.setEnabled(false);
+            isTrajMinimized.setEnabled(false);
             chainList.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             amplitude.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(getSelectedStructure()) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(getSelectedStructure()) != null)
                     && !nmaListSelModel.isEmpty()
             );
+            jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveTunnelByStruct(getSelectedStructure()) != null);
         }
     }
 
