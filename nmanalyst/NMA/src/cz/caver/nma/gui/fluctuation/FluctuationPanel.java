@@ -179,6 +179,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             boolean isAminoSolvent = selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()));
             // boolean isFromStructure = 
             if (!selection.getResidues().isEmpty()
+                    && controller.getActiveChainListByStruct(structure) != null
                     && controller.getActiveChainListByStruct(structure).containsAll(ResidueChainListSet)
                     && isAminoSolvent) {
                 XYSeries series = new XYSeries(selectionSeriesID);

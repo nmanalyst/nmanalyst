@@ -38,7 +38,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
@@ -390,10 +392,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
             List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
 
-            Residue residueSequence1Start = resolveResidue(testChainList, sequence1.start);
-            Residue residueSequence2Start = resolveResidue(testChainList, sequence2.start);
-            Residue residueSequence1End = resolveResidue(testChainList, sequence1.end);
-            Residue residueSequence2End = resolveResidue(testChainList, sequence2.end);
+            Residue residueSequence1Start = resolveUniqueResidue(testChainList, sequence1.start);
+            Residue residueSequence2Start = resolveUniqueResidue(testChainList, sequence2.start);
+            Residue residueSequence1End = resolveUniqueResidue(testChainList, sequence1.end);
+            Residue residueSequence2End = resolveUniqueResidue(testChainList, sequence2.end);
 
             if ((residueSequence1Start == null && residueSequence1End == null) || (residueSequence2Start == null
                     && residueSequence2End == null)) {
@@ -401,9 +403,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
 
             int x1 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1Start) - 1 /* we need to strat on the left*/) * spaceX));
-            int x2 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1End)) * spaceX));
+            int x2 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1End) /*+ 1*/) * spaceX));
             int y1 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2Start) - 1 /* we need to move one down as we render from bottom up*/) * spaceY));
-            int y2 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2End)) * spaceY));
+            int y2 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2End) /*+ 1*/) * spaceY));
 
             int minX = Math.min(x1, x2);
             int minY = Math.min(y1, y2);
@@ -420,19 +422,23 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.setColor(color2.toColor());
             g2d.drawLine(minX, minY, minX, maxY);
             g2d.drawLine(maxX, minY, maxX, maxY);
-            g2d.drawLine((int) dataArea.getX() - /*insets /*/ 2, minY, (int) dataArea.getX() - /*insets /*/ 2, maxY);
+            g2d.drawLine((int) dataArea.getX() - 2, minY, (int) dataArea.getX() - 2, maxY);
         }
     }
 
     public int resolveResidueSequence(Residue residue) {
         Structure s = residue.getStructure();
         int offset = 0;
-        for (Chain otherChain : s.getChains()) {
-            if (residue.getChain() != otherChain) {
-                offset += otherChain.getAminoAcidResidues().size();
-            } else {
-                return offset + residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+        if (nmaController.getTempComputedForChainListByStruct(s).size() > 1) {
+            for (Chain otherChain : s.getChains()) {
+                if (residue.getChain() != otherChain) {
+                    offset += otherChain.getAminoAcidResidues().size();
+                } else {
+                    return offset + residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+                }
             }
+        } else {
+            return residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
         }
         throw new IllegalArgumentException("The chain was not found in the structure for given residue.");
     }
@@ -450,7 +456,65 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         Residue r = res.get(i - 1);
 
         return r;
+    }
 
+    public Residue resolveUniqueResidue(List<Chain> compForChainList, int i) {
+        String chIndex = null;
+        Residue r = null;
+
+        for (Map.Entry ent : nmaController.getSequenceIdComputedForChainMapByStruct(compForChainList.get(0).getStructure()).entrySet()) {
+            List<Integer> listInt = (List<Integer>) ent.getValue();
+            if ((listInt.get(0) <= i) && (i <= listInt.get(1))) {
+                Chain ch = (Chain) ent.getKey();
+                chIndex = ch.getIdentifier();
+            }
+        }
+
+        final String finalChIndex = chIndex;
+        boolean chainIndexInComputed = compForChainList.stream().anyMatch(c -> c.getIdentifier().equals(finalChIndex));
+
+        final AtomicInteger atomici = new AtomicInteger(i);
+        boolean chainType = compForChainList.stream().allMatch(c -> {
+            List<Residue> resList = c.getAminoAcidResidues();
+            if ((resList.get(0).getSequenceNumber() <= atomici.get() + resList.get(0).getSequenceNumber() - 1)
+                    && (atomici.get() <= resList.get(resList.size() - 1).getSequenceNumber())
+                    && resList.get(0).getChain().equals(c)) {
+                return true;
+            } else {
+                return false;
+            }
+        });
+        if (chIndex != null && chainType) {
+            try {
+                List<Residue> resList = nmaController.getSelectedStructure().getChain(chIndex).getAminoAcidResidues();
+                r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i + resList.get(0).getSequenceNumber() - 1));
+            } catch (java.lang.NumberFormatException e) {
+                log.error("Finding unique Residue from Correlation chart failed", e);
+                return null;
+            }
+        } else if (chIndex != null && chainIndexInComputed) {
+            try {
+                r = nmaController.getSelectedStructure().findResidueUniqueChain(String.valueOf(i));
+            } catch (java.lang.NumberFormatException e) {
+                log.error("Finding unique Residue from Correlation chart failed", e);
+                return null;
+            }
+        } else {
+            Set<Residue> resis = null;
+            try {
+                resis = nmaController.getSelectedStructure().findResidues(String.valueOf(i));
+            } catch (java.lang.NumberFormatException e) {
+                log.error("Finding unique Residue from Correlation chart failed", e);
+                return null;
+            }
+            if (resis.size() >= 1) {
+                Optional<Residue> rOpt = resis.stream().filter(res -> res.getChain().getIdentifier().equals(compForChainList.get(0).getIdentifier())).findFirst();
+                if (rOpt.isPresent()) {
+                    r = rOpt.get();
+                }
+            }
+        }
+        return r;
     }
 
 //==============================================================================

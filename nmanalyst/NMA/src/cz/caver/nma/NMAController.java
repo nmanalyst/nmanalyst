@@ -374,7 +374,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean isNmVecNormalized = false;
     private HashMap<Structure, Boolean> isCorrelationStickGoodStructMap = new HashMap<>();
     private HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
-    private Map<Chain, List<Integer>> sequenceIdComputedForChainMap = new HashMap<>();
+    private Map<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct = new HashMap<>();
     private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
 
     private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
@@ -9377,11 +9377,19 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {
-        List<Chain> listChain = new ArrayList<>(getSelectedStructure().getChains(new HashSet(tempComputedForChainList)));
+        List<Chain> listChain = new ArrayList<>(structure.getChains(new HashSet(tempComputedForChainList)));
+        Map<Chain, List<Integer>> sequenceIdComputedForChainMap = null;
+        if (getSequenceIdComputedForChainMapByStruct(structure) != null) {
+            sequenceIdComputedForChainMap = getSequenceIdComputedForChainMapByStruct(structure);
+        } else {
+            sequenceIdComputedForChainMap = new HashMap<>();
+        }
         for (Chain ch : listChain) {
             List<Residue> resList = ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
             sequenceIdComputedForChainMap.put(ch, Arrays.asList(resList.get(0).getId() + 1, resList.get(resList.size() - 1).getId() + 1));
         }
+
+        putSequenceIdComputedForChainMapByStruct(structure, sequenceIdComputedForChainMap);
 
         resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
         this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
@@ -9411,8 +9419,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.isColorStrategyFluctWanted = isColorStrategyFluctWanted;
     }
 
-    public Map<Chain, List<Integer>> getSequenceIdComputedForChainMap() {
-        return sequenceIdComputedForChainMap;
+    public Map<Chain, List<Integer>> getSequenceIdComputedForChainMapByStruct(Structure structure) {
+        return sequenceIdComputedForChainMapByStruct.get(structure);
+    }
+
+    public void putSequenceIdComputedForChainMapByStruct(Structure structure, Map<Chain, List<Integer>> inputMap) {
+        sequenceIdComputedForChainMapByStruct.put(structure, inputMap);
     }
 
     public List<Residue> getResdiuesFromComputedForChainList() {
