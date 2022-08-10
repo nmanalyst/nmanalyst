@@ -383,7 +383,7 @@ public class Compnma {
 //            launcher.initializeLogging();
 //
 //            List<File> sources = new ArrayList<>(
-//                    NMAController.getSnapshotSources(structure, snapIDs).values());
+//                    NMAController.GetSnapshotSources(structure, snapIDs).values());
 //            
 //            // replace by your own class
 //            //MovingAtomsProvider rmd = new MultipleFrameProvider(structure.getSources(), structure.getAllAtoms(), snapIDs, cs);
@@ -991,7 +991,7 @@ public class Compnma {
 //        
 //        // get sources for included snapshots
 //        List<File> sources = new ArrayList<>(
-//                NMAController.getSnapshotSources(structure, snapIDs).values());
+//                NMAController.GetSnapshotSources(structure, snapIDs).values());
 //
 //        MultipleFrameProvider rmd = new MultipleFrameProvider(sources, atoms, snapIDs, cs);
 //
@@ -1130,7 +1130,7 @@ public class Compnma {
 //            // determines all snapshots
             List<Integer> snapIds = getIncludedSnapshots(cs, structure);
             List<File> sources = new ArrayList<>(
-                    NMAController.getSnapshotSources(structure, snapIds).values());
+                    NMAController.GetSnapshotSources(structure, snapIds).values());
 
             // initiate the launcher
             CompnmaLauncher launcher = new CompnmaLauncher(cs);

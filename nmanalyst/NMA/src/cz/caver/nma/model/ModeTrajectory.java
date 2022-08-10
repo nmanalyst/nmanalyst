@@ -38,7 +38,11 @@ import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.TransformerUtils;
 import org.apache.commons.collections4.iterators.IteratorIterable;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
+import org.ojalgo.matrix.decomposition.Eigenvalue;
+import org.ojalgo.matrix.store.MatrixStore;
+import org.ojalgo.matrix.store.Primitive64Store;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 
@@ -336,6 +340,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             } catch (NullPointerException npe) {
                 Exceptions.printStackTrace(npe);
                 return;
+            } catch (IOException ex) {
+                Exceptions.printStackTrace(ex);
             }
             currSnapTransList = currSnapTransMap.entrySet().stream()
                     .sorted(Comparator.comparing(Map.Entry::getKey))
@@ -815,7 +821,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      *
      * @return HashMap[Atom, VectorNormalMode>
      */
-    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList) {
+    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList) throws IOException {
         // Local variables
         Atom[] refs;
         Atom[] refs2;
@@ -890,7 +896,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     }
                     Vector3f translationA = sa.getTranslationA();
                     Vector3f translationB = sa.getTranslationB();
-                    Matrix4f rotationB = sa.getRotationMatrix();
+                    
+                    //Matrix4f rotationB = sa.getRotationMatrix();
+                    Matrix4f rotationB = calculateTransformationSC(refs2, refs, ref2, ref);
 
                     List<Atom> allResidueAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(structure)) {
@@ -961,6 +969,197 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
         }
         return returnVecMap;
+    }
+
+    /**
+     * Transformation matrix to apply to coordinates to get the mass weighted
+     * min RMS
+     */
+    public Matrix4f calculateTransformationSC(Atom[] refsA, Atom[] refsB, Vector3f[] coordsA, Vector3f[] coordsB) throws IOException {
+        int nbOfAtoms = coordsA.length;
+
+        // Calculate mass weighting for the atoms to transform
+        HashMap<Residue, Double> massesOfAtomsToTransformMap = nmaController.getMassesData();
+        double[] massesOfAtomsToTransform = new double[nbOfAtoms];
+        double[] massesWeightedOfAtomsToTransform = new double[nbOfAtoms];
+        int cpt = 0;
+        double massesSum = 0d;
+        for (Atom atom : refsA) {
+            double mass = massesOfAtomsToTransformMap.get(atom.getResidue());
+            massesOfAtomsToTransform[cpt] = mass;
+            massesSum += mass;
+            cpt++;
+        }
+        // repeat mass array 4* to upsample to 20
+        for (int i = 0; i < myWeightValuesArray.length; i++) {
+            for (int j = 0; j < 3; j++) {
+                myWeightValuesArray3[m++] = myWeightValuesArray[i];
+            }
+        }
+        cpt = 0;
+        for (double mass : massesOfAtomsToTransform) {
+            massesWeightedOfAtomsToTransform[cpt] = massesOfAtomsToTransform[cpt] / massesSum;
+            cpt++;
+        }
+
+        // Calculate the center of mass for the mass wighted atoms for B
+        Vector3f[] tempResult = new Vector3f[nbOfAtoms];
+        Vector3f tempVecSumResult = new Vector3f();
+        for (int i = 0; i < nbOfAtoms; i++) {
+            Vector3f tempVec = coordsB[i];
+            tempVec.scale((float) massesOfAtomsToTransform[i]);
+            tempResult[i] = tempVec;
+        }
+        for (Vector3f vec : tempResult) {
+            tempVecSumResult.add(vec);
+        }
+        Vector3f centerOfMass = tempVecSumResult;
+        centerOfMass.scale(1f / (float) massesSum);
+
+        // B reference points
+        Vector3f[] refB = new Vector3f[nbOfAtoms];
+        for (int i = 0; i < nbOfAtoms; i++) {
+            Vector3f tempRefB = coordsB[i];
+            tempRefB.sub(centerOfMass);
+            refB[i] = tempRefB;
+        }
+
+        // coordinates A 
+        ////pos = sum(P * mass_w[:, np.newaxis])
+        Vector3f coordsAPosition = NMAController.SumOfVectorProductMass(coordsA, nbOfAtoms, massesWeightedOfAtomsToTransform);
+
+        double[][] coordsA2d = NMAController.TransformArrayVector3fTo2DArray(coordsA);
+        Primitive64Store mtrxA = Primitive64Store.FACTORY.columns(coordsA2d);
+        double[][] refB2d = NMAController.TransformArrayVector3fTo2DArray(refB);
+        Primitive64Store mtrxRefB = Primitive64Store.FACTORY.columns(refB2d);
+
+        ////possq = sum(sum((P**2 + Q_ref**2) * mass_w[:, np.newaxis]))
+        MatrixStore<Double> mtrxA2refB2 = mtrxA.multiply(mtrxA).add(mtrxRefB.multiply(mtrxRefB));
+        double[][] arrayA2refB2Data = mtrxA2refB2.toRawCopy2D();
+        Vector3f sumArrayMassWA2refB2 = NMAController.SumOf2DArrayProductMass(arrayA2refB2Data, nbOfAtoms, massesWeightedOfAtomsToTransform);
+        double distArrayMassWA2refB2 = sumArrayMassWA2refB2.x
+                + sumArrayMassWA2refB2.y + sumArrayMassWA2refB2.z;
+
+        //cross = (mass_w[:, np.newaxis] * P).transpose() @ Q_ref
+        Primitive64Store mtrxRowMassWeighted = Primitive64Store.FACTORY.row(massesWeightedOfAtomsToTransform);
+        MatrixStore<Double> mtrxRowMassWMtrxATranspose = mtrxRowMassWeighted.multiply(mtrxA).transpose();
+        MatrixStore<Double> crossProductRowMassW_AT_refB = mtrxRowMassWMtrxATranspose.multiply(mtrxRefB);
+        double[][] cross = crossProductRowMassW_AT_refB.toRawCopy2D();
+
+        // k matrix
+        double[][] k = new double[3][3];
+        k[0][0] = -cross[0][0] - cross[1][1] - cross[2][2];
+        k[0][1] = cross[1][2] - cross[2][1];
+        k[0][2] = cross[2][0] - cross[0][2];
+        k[0][3] = cross[0][1] - cross[1][0];
+        k[1][1] = -cross[0][0] + cross[1][1] + cross[2][2];
+        k[1][2] = -cross[0][1] - cross[1][0];
+        k[1][3] = -cross[0][2] - cross[2][0];
+        k[2][2] = cross[0][0] - cross[1][1] + cross[2][2];
+        k[2][3] = -cross[1][2] - cross[2][1];
+        k[3][3] = cross[0][0] + cross[1][1] - cross[2][2];
+
+        for (int l = 1; l < 4; l++) {
+            for (int m = 1; m < 4; m++) {
+                k[l][m] = k[m][l];
+            }
+        }
+
+        k = NMAController.Multiply2DArrayByScalar(k, 2d);
+
+        //for i in range(4):
+        //k[i, i] = k[i, i] + possq - sum(pos*pos)
+        double test = coordsAPosition.x * coordsAPosition.x
+                + coordsAPosition.y * coordsAPosition.y
+                + coordsAPosition.z * coordsAPosition.z;
+        for (int n = 0; n < 4; n++) {
+            k[n][n] = k[n][n] + distArrayMassWA2refB2 - test;
+        }
+
+        Primitive64Store mtrxK = Primitive64Store.FACTORY.columns(k);
+        Eigenvalue.Generalised<Double> generalisedEvD = Eigenvalue.PRIMITIVE.makeGeneralised(mtrxK);
+        // Generalisation: [A][V] = [B][V][D]
+
+        generalisedEvD.decompose(mtrxK);
+        MatrixStore<Double> mtrxV = generalisedEvD.getV();
+        // Eigenvectors in the columns
+        double[][] myEigenVectors = mtrxV.toRawCopy2D();
+        // Revert rows of eigenvector 2d array
+        for (int i = 0; i < myEigenVectors.length; i++) {
+            ArrayUtils.reverse(myEigenVectors[i]);
+        }
+
+        MatrixStore<Double> mtrxD = generalisedEvD.getD();
+        // Eigenvalues on the diagonal
+        double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
+        ArrayUtils.reverse(myEigenValues);
+
+        //v = v[:,0]     # minimum eigenvalue's vector
+        //if v[0] < 0: v = -v
+        double[] v = NMAController.GetColumn(myEigenVectors, 0);
+        if (v[0] < 0) {
+            v = NMAController.MultiplyArrayByScalar(v, -1d);
+        }
+
+        double rms;
+        if (myEigenValues[0] <= 0d) {
+            rms = 0d;
+        } else {
+            rms = Math.sqrt(myEigenValues[0]);
+        }
+
+        //rot = quaternion_rot()
+        double[][][][] quatRot = new double[3][3][4][4];
+        quatRot[0][0][0][0] = 1;
+        quatRot[0][0][1][1] = 1;
+        quatRot[0][0][2][2] = -1;
+        quatRot[0][0][3][3] = -1;
+        quatRot[1][1][0][0] = 1;
+        quatRot[1][1][1][1] = -1;
+        quatRot[1][1][2][2] = 1;
+        quatRot[1][1][3][3] = -1;
+        quatRot[2][2][0][0] = 1;
+        quatRot[2][2][1][1] = -1;
+        quatRot[2][2][2][2] = -1;
+        quatRot[2][2][3][3] = 1;
+        quatRot[0][1][1][2] = 2;
+        quatRot[0][1][0][3] = -2;
+        quatRot[0][2][0][2] = 2;
+        quatRot[0][2][1][3] = 2;
+        quatRot[1][0][0][3] = 2;
+        quatRot[1][0][1][2] = 2;
+        quatRot[1][2][0][1] = -2;
+        quatRot[1][2][2][3] = 2;
+        quatRot[2][0][0][2] = -2;
+        quatRot[2][0][1][3] = 2;
+        quatRot[2][1][0][1] = 2;
+        quatRot[2][1][2][3] = 2;
+
+        
+        //return np.dot(np.dot(rot, v), v)
+        // compute tensor dot procuct between quatRot (3,3,4,4) and v (4)
+        double[][][] compRot = new double[3][3][4];
+        double[] vTest = new double[4];
+        vTest[0] = 1;
+        vTest[1] = 1;
+        vTest[2] = 1;
+        vTest[3] = 1;
+        for (double vd : vTest){
+            for(int s0 = 0; s0 < quatRot.length; s0 ++){
+                for(int s1 = 0; s1 < quatRot[0].length; s1 ++){
+                    for(int s2 = 0; s2 < quatRot[0][0].length; s2 ++){
+                        for(int s3 = 0; s3 < quatRot[0][0][0].length; s3 ++){
+                            compRot[s0][s1][s2] += quatRot[s0][s1][s2][s3] * v[s3];
+                        }  
+                    }  
+                }  
+            }
+        }
+        
+        
+        //double[] translationVector = rot_tensor @ (-ref_cms) + pos
+
+        return new Matrix4f();
     }
 
     @Deprecated
@@ -1081,6 +1280,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return returnVecMap;
     }
 
+    @Deprecated
     private List<Vector3f> rebuildSC(List<Vector3f> atomModePos) {
         int[] refs;
         int[] refs2;
@@ -1229,6 +1429,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultVecList;
     }
 
+    /**
+     * repeats an array on ints times times
+     */
     public static int[] repeat(int[] arr, int times) {
         int newLength = arr.length * times;
         int[] dup = new int[newLength];

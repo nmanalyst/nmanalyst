@@ -1075,7 +1075,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return isTrajectoryAborted;
     }
 
-    public static SortedMap<Integer, File> getSnapshotSources(Structure structure, List<Integer> snapshotIds) {
+    public static SortedMap<Integer, File> GetSnapshotSources(Structure structure, List<Integer> snapshotIds) {
         SortedMap<Integer, File> sources = new TreeMap<>();
 
         for (Integer sid : snapshotIds) {
@@ -3416,7 +3416,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public List<Vector3f> projectStructure(List<Vector3f> currentCaModeDeformed, double[] hNR) {
-        double[] hNRnm = _multiplyArrayByScalar(hNR, 10d);
+        double[] hNRnm = MultiplyArrayByScalar(hNR, 10d);
 
         List<Vector3f> newCAs = new ArrayList<>();
         for (int i = 0; i < currentCaModeDeformed.size(); i++) {
@@ -3435,13 +3435,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][] gProjVe = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
         double[] gProjVeSum = null;
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
-            setColumnArray(gProjVe, _divideArrayByScalar(_multiplyArrays(getColumn(gProj, j - 6), getColumn(eVectorsSlice, j)), eValuesSlice[j]), j - 6);
+            setColumnArray(gProjVe, _divideArrayByScalar(MultiplyArrays(GetColumn(gProj, j - 6), GetColumn(eVectorsSlice, j)), eValuesSlice[j]), j - 6);
         }
-        gProjVeSum = _multiplyArrayByScalar(rowSumArray(gProjVe), -1d);
+        gProjVeSum = MultiplyArrayByScalar(RowSumArray(gProjVe), -1d);
         return gProjVeSum;
     }
 
-    public static double[] columnSumArray(double[][] array) {
+    public static double[] ColumnSumArray(double[][] array) {
         int size = array[0].length;
         double temp[] = new double[size];
         for (int i = 0; i < array.length; i++) {
@@ -3452,7 +3452,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return temp;
     }
 
-    public static double[] rowSumArray(double[][] array) {
+    public static double[] RowSumArray(double[][] array) {
         int size = array.length;
         double temp[] = new double[size];
         for (int i = 0; i < array.length; i++) {
@@ -3463,7 +3463,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return temp;
     }
 
-    public static double[] _multiplyArrays(double[] array1, double[] array2) {
+    public static double[] MultiplyArrays(double[] array1, double[] array2) {
         double[] g = new double[array1.length];
         for (int i = 0; i < array1.length; i++) {
             g[i] = array1[i] * array2[i];
@@ -3479,10 +3479,20 @@ public class NMAController extends AbstractVisController implements StructureLis
         return g;
     }
 
-    public static double[] _multiplyArrayByScalar(double[] array1, double scalar) {
+    public static double[] MultiplyArrayByScalar(double[] array1, double scalar) {
         double[] g = new double[array1.length];
         for (int i = 0; i < array1.length; i++) {
             g[i] = array1[i] * scalar;
+        }
+        return g;
+    }
+
+    public static double[][] Multiply2DArrayByScalar(double[][] array1, double scalar) {
+        double[][] g = new double[array1.length][array1.length];
+        for (int i = 0; i < array1.length; i++) {
+            for (int j = 0; j < array1.length; j++) {
+                g[i][j] = array1[i][j] * scalar;
+            }
         }
         return g;
     }
@@ -3509,7 +3519,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // TODO: ERROR would be in mass normalizing g
         double[] gMassNormalized = _mass_weight_normalize_array(g, myWeightValuesArray3);
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
-            double[] mode = _mass_weight_normalize_array(getColumn(eVectorsSlice, j), myWeightValuesArray3);
+            double[] mode = _mass_weight_normalize_array(GetColumn(eVectorsSlice, j), myWeightValuesArray3);
             double massWeightedDotProduct = _mass_weighted_dot_product_other(mode, gMassNormalized, myWeightValuesArray3);
             setScalarColumnArray(gProj, massWeightedDotProduct, j - 6);
         }
@@ -3528,7 +3538,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    public static double[] getColumn(double[][] array, int index) {
+    public static double[] GetColumn(double[][] array, int index) {
         double[] column = new double[array[0].length];
         for (int i = 0; i < column.length; i++) {
             column[i] = array[i][index];
@@ -8890,6 +8900,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         return sum;
     }
+
 //    public static float massWeightedDotProduct(NMA mode, HashMap<Atom, Vector3f> mode1, HashMap<Atom, Vector3f> mode2) {
 //        float returnFloat = 0f;
 //        HashMap<Atom, Vector3f> tempMap = new HashMap<>();
@@ -8913,6 +8924,50 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        }
 //        return returnFloat;
 //    }
+    
+    public static double[][] TransformArrayVector3fTo2DArray(Vector3f[] vectorArray) {
+        double[][] outputArray = new double[vectorArray.length][3];
+        for (int i = 0; i < vectorArray.length; i++) {
+            outputArray[i][0] = vectorArray[i].x;
+            outputArray[i][1] = vectorArray[i].y;
+            outputArray[i][2] = vectorArray[i].z;
+        }
+        return outputArray;
+    }
+    
+    public static Vector3f SumOfVectorProductMass(Vector3f[] coordsB, int nbOfAtoms, double[] massOfAtoms) {
+        Vector3f[] tempResultA = new Vector3f[nbOfAtoms];
+        Vector3f tempVecSumResultA = new Vector3f();
+        for (int i = 0; i < nbOfAtoms; i++) {
+            Vector3f tempVec = coordsB[i];
+            tempVec.scale((float) massOfAtoms[i]);
+            tempResultA[i] = tempVec;
+        }
+        for (Vector3f vec : tempResultA) {
+            tempVecSumResultA.add(vec);
+        }
+
+        return tempVecSumResultA;
+    }
+
+    public static Vector3f SumOf2DArrayProductMass(double[][] coordsA, int nbOfAtoms, double[] massOfAtoms) {
+        Vector3f[] tempResultA = new Vector3f[nbOfAtoms];
+        Vector3f tempVecSumResultA = new Vector3f();
+        for (int i = 0; i < nbOfAtoms; i++) {
+            double[] tempArray = coordsA[i];
+            for (int j = 0; j < tempArray.length; j++) {
+                tempArray[j] = tempArray[j] * ((float) massOfAtoms[i]);
+            }
+            tempResultA[i].x = (float) tempArray[0];
+            tempResultA[i].y = (float) tempArray[1];
+            tempResultA[i].z = (float) tempArray[2];
+        }
+        for (Vector3f vec : tempResultA) {
+            tempVecSumResultA.add(vec);
+        }
+
+        return tempVecSumResultA;
+    }
 
     @Override
     public void structureAdded(StructureEvent e) {
@@ -9441,6 +9496,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setTunnelComputedByModeTraj(Tunnel tunnel, boolean isTunnelComputedByModeTraj) {
         this.tunnelsComputedByModeTrajMap.put(tunnel, isTunnelComputedByModeTraj);
+    }
+
+    public double[] getMyMassValuesArray() {
+        return myMassValuesArray;
     }
 
     public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
