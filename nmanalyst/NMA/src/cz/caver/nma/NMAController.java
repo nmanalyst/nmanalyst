@@ -8924,22 +8924,22 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        }
 //        return returnFloat;
 //    }
-    
     public static double[][] TransformArrayVector3fTo2DArray(Vector3f[] vectorArray) {
         double[][] outputArray = new double[vectorArray.length][3];
         for (int i = 0; i < vectorArray.length; i++) {
-            outputArray[i][0] = vectorArray[i].x;
-            outputArray[i][1] = vectorArray[i].y;
-            outputArray[i][2] = vectorArray[i].z;
+            Vector3f vec = new Vector3f(vectorArray[i]);
+            outputArray[i][0] = vec.x;
+            outputArray[i][1] = vec.y;
+            outputArray[i][2] = vec.z;
         }
         return outputArray;
     }
-    
+
     public static Vector3f SumOfVectorProductMass(Vector3f[] coordsB, int nbOfAtoms, double[] massOfAtoms) {
         Vector3f[] tempResultA = new Vector3f[nbOfAtoms];
         Vector3f tempVecSumResultA = new Vector3f();
         for (int i = 0; i < nbOfAtoms; i++) {
-            Vector3f tempVec = coordsB[i];
+            Vector3f tempVec = new Vector3f(coordsB[i]);
             tempVec.scale((float) massOfAtoms[i]);
             tempResultA[i] = tempVec;
         }
@@ -8958,6 +8958,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             for (int j = 0; j < tempArray.length; j++) {
                 tempArray[j] = tempArray[j] * ((float) massOfAtoms[i]);
             }
+            tempResultA[i] = new Vector3f();
             tempResultA[i].x = (float) tempArray[0];
             tempResultA[i].y = (float) tempArray[1];
             tempResultA[i].z = (float) tempArray[2];
@@ -8967,6 +8968,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         return tempVecSumResultA;
+    }
+
+    public static double[][] Multiply1D2Darrays(double[] array1, double[][] array2) {
+        double[][] array2Mod = new double[array2.length][array2[0].length];
+        for (int i = 0; i < array1.length; i++) {
+            double mul = array1[i];
+            for (int j = 0; j < array2[i].length; j++) {
+                array2Mod[i][j] = array2[i][j] * mul;
+            }
+        }
+        return array2Mod;
     }
 
     @Override
