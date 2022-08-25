@@ -916,7 +916,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
                     RotationTransformationMatrix rotationTransMtrx = calculateTransformationSC(refs2, refs, ref2, ref);
 
-                    try {
+                    /*try {
                         sa = ce.align(ref2, ref);
                     } catch (NullPointerException ex) {
                         // If atoms are selected correctly, it shouldn't happen
@@ -927,35 +927,53 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     Vector3f translationA = sa.getTranslationA();
                     Vector3f translationB = sa.getTranslationB();
 
-                    Matrix4f rotationB = sa.getRotationMatrix();
-
+                    Matrix4f rotationB = sa.getRotationMatrix();*/
                     List<Atom> allResidueAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(structure)) {
                         allResidueAtoms = new ArrayList<>(res.getAllAtoms());
                     } else {
                         allResidueAtoms = new ArrayList<>(res.getAtoms());
                     }
+                    int atomCpt = 0;
+                    List<Atom> allResidueCalphas = allResidueAtoms.stream().filter(a -> !a.isAlphaCarbon()).collect(Collectors.toList());
+                    Vector3f[] tempVectorsToTransform = new Vector3f[allResidueCalphas.size()];
                     for (Atom atRes : allResidueAtoms) {
                         if (!atRes.isAlphaCarbon()) {
                             //  Translating the position by translationB
-                            Vector3f tempVec = new Vector3f(atRes.getPosition(initialSnapId).x + translationB.x,
-                                    atRes.getPosition(initialSnapId).y + translationB.y,
-                                    atRes.getPosition(initialSnapId).z + translationB.z);
+                            Vector3f tempVec = new Vector3f(atRes.getPosition(initialSnapId).x /*+ translationB.x*/,
+                                    atRes.getPosition(initialSnapId).y /*+ translationB.y*/,
+                                    atRes.getPosition(initialSnapId).z /*+ translationB.z*/);
+
+                            tempVectorsToTransform[atomCpt] = tempVec;
 
                             // Rotating the vector by rotationB
-                            rotationB.transform(tempVec);
-
+                            //rotationB.transform(tempVec);
                             // Translating the vector by inverse translationA
-                            tempVec.x -= translationA.x;
-                            tempVec.y -= translationA.y;
-                            tempVec.z -= translationA.z;
-                            returnVecMap.put(atRes, tempVec);
+                            //tempVec.x -= translationA.x;
+                            //tempVec.y -= translationA.y;
+                            //tempVec.z -= translationA.z;
+                            //returnVecMap.put(atRes, tempVec);
+                            atomCpt++;
                         } else if (atRes.getAlternateLocation() == res.getPreferredAlternateLocation()) {
                             returnVecMap.put(atRes, new Vector3f(calphaModePosMap.get(atRes).x,
                                     calphaModePosMap.get(atRes).y,
                                     calphaModePosMap.get(atRes).z));
                         }
                     }
+
+                    // perform the transformation on all coordinates                    
+                    double[][] returnedTransfo = applyTransformationSC(rotationTransMtrx.getCompRotVRotV(), rotationTransMtrx.getTranslationV(),
+                            tempVectorsToTransform);
+
+                    Iterator it1 = Arrays.asList(NMAController.Transform2DArrayToArrayVector3f(returnedTransfo)).iterator();
+                    Iterator it2 = allResidueCalphas.iterator();
+                    while (it1.hasNext() && it2.hasNext()) {
+                        Vector3f tempVec = (Vector3f) it1.next();
+                        Atom atRes = (Atom) it2.next();
+
+                        returnVecMap.put(atRes, tempVec);
+                    }
+
                 } else if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation()) {
                     List<Atom> allResAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(structure)) {
@@ -998,6 +1016,35 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
         }
         return returnVecMap;
+    }
+
+    public double[][] applyTransformationSC(double[][] rotation, double[] translation, Vector3f[] coordsA) {
+        // scale atom coords for nanometers
+        Vector3f[] coordsAMod = new Vector3f[coordsA.length];
+        for (int i = 0; i < coordsA.length; i++) {
+            Vector3f tempAvec = new Vector3f(coordsA[i]);
+            tempAvec.scale(1 / 10f);
+            coordsAMod[i] = tempAvec;
+        }
+
+        Primitive64Store mtrxRot = Primitive64Store.FACTORY.rows(rotation);
+
+        double[][] pos2DArray = NMAController.TransformArrayVector3fTo2DArray(coordsAMod);
+        Primitive64Store mtrxCoordsA = Primitive64Store.FACTORY.rows(pos2DArray);
+
+        MatrixStore<Double> mtrxCoordsARot = mtrxCoordsA.multiply(mtrxRot.transpose());
+        double[][] coordsARot2dArray = mtrxCoordsARot.toRawCopy2D();
+
+        double[][] resultAppliedTransfo = new double[coordsARot2dArray.length][coordsARot2dArray[0].length];
+
+        // adding translation vector
+        for (int i = 0; i < coordsARot2dArray.length; i++) {
+            for (int j = 0; j < coordsARot2dArray[i].length; j++) {
+                resultAppliedTransfo[i][j] = (coordsARot2dArray[i][j] + translation[j]) * 10;
+            }
+        }
+
+        return resultAppliedTransfo;
     }
 
     /**

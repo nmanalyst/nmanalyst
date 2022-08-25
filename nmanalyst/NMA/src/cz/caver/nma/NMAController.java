@@ -8935,6 +8935,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         return outputArray;
     }
 
+    public static Vector3f[] Transform2DArrayToArrayVector3f(double[][] vectorArray) {
+        Vector3f[] outputArray = new Vector3f[vectorArray.length];
+        for (int i = 0; i < vectorArray.length; i++) {
+            Vector3f vec = new Vector3f((float) vectorArray[i][0], (float) vectorArray[i][1], (float) vectorArray[i][2]);
+            outputArray[i] = vec;
+        }
+        return outputArray;
+    }
+
     public static Vector3f SumOfVectorProductMass(Vector3f[] coordsB, int nbOfAtoms, double[] massOfAtoms) {
         Vector3f[] tempResultA = new Vector3f[nbOfAtoms];
         Vector3f tempVecSumResultA = new Vector3f();
