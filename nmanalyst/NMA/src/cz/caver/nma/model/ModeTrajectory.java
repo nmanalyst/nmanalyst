@@ -363,7 +363,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
 
             try {
-                currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+                currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms, 1, 1);
             } catch (NullPointerException npe) {
                 Exceptions.printStackTrace(npe);
                 return;
@@ -698,7 +698,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             Map<Atom, Vector3f> testMap;
             try {
-                testMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+                testMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms, 1, 1);
             } catch (NullPointerException npe) {
                 Exceptions.printStackTrace(npe);
                 log.error("NMA Trajectory Computation error");
@@ -848,12 +848,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      *
      * @return HashMap[Atom, VectorNormalMode>
      */
-    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList) throws IOException {
+    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList, int atomSpanFromMiddle, int atomRepeat) throws IOException {
         // Local variables
         Atom[] refs;
         Atom[] refs2;
-        Vector3f[] ref = new Vector3f[20];
-        Vector3f[] ref2 = new Vector3f[20];
+
+        int totalNumberAtomsInSpan = 1 + (2 * atomSpanFromMiddle);
+        List<Integer> listOfIdNbAtoms = IntStream.range(0, totalNumberAtomsInSpan).boxed().collect(Collectors.toList());
+
+        Vector3f[] ref = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+        Vector3f[] ref2 = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+
         int cptAtom;
         Residue res;
         HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
@@ -877,57 +882,80 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         && res.getId() != resPrev.getId()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                     id = cAlphaAtomList.indexOf(atom);
-                    if (id == 0 || id == 1 /*|| id == 2*/) {
-                        refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                    } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) /*|| (id == cAlphaAtomList.size() - 3)*/) {
-                        refs = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 4),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 3),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 2),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 4),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 3),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 2),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
+
+                    List<Integer> spanListEdgeStart = IntStream.rangeClosed(0, atomSpanFromMiddle - 1).boxed().collect(Collectors.toList());
+                    int end = cAlphaAtomList.size() /*- 1*/;
+                    int start = end - atomSpanFromMiddle;
+                    List<Integer> spanListEdgeEnd = IntStream.range(start, end).map(i -> start + (end - 1 - i)).boxed().collect(Collectors.toList());
+
+                    refs = new Atom[totalNumberAtomsInSpan];
+                    refs2 = new Atom[totalNumberAtomsInSpan];
+
+                    // Start edge case
+                    if (spanListEdgeStart.contains(id)) {
+                        List<Integer> listFirstEdge = new ArrayList<>();
+                        listFirstEdge.addAll(spanListEdgeStart);
+                        listFirstEdge.add(atomSpanFromMiddle);
+                        listFirstEdge.addAll(IntStream.rangeClosed(atomSpanFromMiddle + 1, 2 * atomSpanFromMiddle).boxed().collect(Collectors.toList()));
+                        for (int i : listFirstEdge) {
+                            refs[i] = cAlphaAtomList.get(i);
+                            refs2[i] = cAlphaAtomList.get(i);
+                        }
+
+                        // End edge case
+                    } else if (spanListEdgeEnd.contains(id)) {
+                        List<Integer> listLastEdge = new ArrayList<>();
+                        int idMiddleSpanFromEnd = spanListEdgeEnd.get(spanListEdgeEnd.size() - 1) - 1;
+                        int startEdgeEnd = idMiddleSpanFromEnd - atomSpanFromMiddle;
+                        int endEdgeEnd = idMiddleSpanFromEnd - 1;
+                        listLastEdge.addAll(IntStream.rangeClosed(startEdgeEnd, endEdgeEnd).map(i -> startEdgeEnd + (endEdgeEnd - i)).boxed().collect(Collectors.toList()));
+                        listLastEdge.add(idMiddleSpanFromEnd);
+                        listLastEdge.addAll(spanListEdgeEnd);
+
+                        Iterator it1 = listLastEdge.iterator();
+                        Iterator it2 = listOfIdNbAtoms.iterator();
+                        while (it1.hasNext() && it2.hasNext()) {
+                            int value1 = (int) it1.next();
+                            int value2 = (int) it2.next();
+
+                            refs[value2] = cAlphaAtomList.get(value1);
+                            refs2[value2] = cAlphaAtomList.get(value1);
+                        }
+
+                        // Common case inside the protein sequence
                     } else {
-                        refs = new Atom[]{cAlphaAtomList.get(id - 2), cAlphaAtomList.get(id - 1), atom, cAlphaAtomList.get(id + 1), cAlphaAtomList.get(id + 2)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(id - 2), cAlphaAtomList.get(id - 1), atom, cAlphaAtomList.get(id + 1), cAlphaAtomList.get(id + 2)};
-                    }
-                    CombinatorialExtensions ce = new CombinatorialExtensions();
-                    cptAtom = 0;
-                    for (Atom a : refs) {
-                        ref[cptAtom] = new Vector3f(a.getPosition(initialSnapId));
-                        ref[cptAtom + 1] = new Vector3f(a.getPosition(initialSnapId));
-                        ref[cptAtom + 2] = new Vector3f(a.getPosition(initialSnapId));
-                        ref[cptAtom + 3] = new Vector3f(a.getPosition(initialSnapId));
-                        cptAtom += 4;
-                    }
-                    cptAtom = 0;
-                    for (Atom a : refs2) {
-                        ref2[cptAtom] = new Vector3f(calphaModePosMap.get(a));
-                        ref2[cptAtom + 1] = new Vector3f(calphaModePosMap.get(a));
-                        ref2[cptAtom + 2] = new Vector3f(calphaModePosMap.get(a));
-                        ref2[cptAtom + 3] = new Vector3f(calphaModePosMap.get(a));
-                        cptAtom += 4;
-                    }
-                    StructureAlignment sa = null;
+                        List<Integer> listCommonCasePos = IntStream.rangeClosed(id + 1, id + atomSpanFromMiddle).boxed().collect(Collectors.toList());
+                        int startNeg = id - atomSpanFromMiddle;
+                        int endNeg = id - 1;
+                        List<Integer> listCommonCaseNeg = IntStream.rangeClosed(startNeg, endNeg).map(i -> startNeg + (endNeg - i)).boxed().collect(Collectors.toList());
+                        List<Integer> listCommonEdge = new ArrayList<>();
+                        listCommonEdge.addAll(listCommonCaseNeg);
+                        listCommonEdge.add(id);
+                        listCommonEdge.addAll(listCommonCasePos);
 
-                    RotationTransformationMatrix rotationTransMtrx = calculateTransformationSC(refs2, refs, ref2, ref);
+                        Iterator it1 = listCommonEdge.iterator();
+                        Iterator it2 = listOfIdNbAtoms.iterator();
+                        while (it1.hasNext() && it2.hasNext()) {
+                            int value1 = (int) it1.next();
+                            int value2 = (int) it2.next();
 
-                    /*try {
-                        sa = ce.align(ref2, ref);
-                    } catch (NullPointerException ex) {
-                        // If atoms are selected correctly, it shouldn't happen
-                        // For some edge cases
-                        log.error("NMA Trajectory Computation error");
-                        throw new NullPointerException(ex.getMessage());
+                            refs[value2] = cAlphaAtomList.get(value1);
+                            refs2[value2] = cAlphaAtomList.get(value1);
+                        }
                     }
-                    Vector3f translationA = sa.getTranslationA();
-                    Vector3f translationB = sa.getTranslationB();
 
-                    Matrix4f rotationB = sa.getRotationMatrix();*/
+                    Iterator itRefs = Arrays.asList(refs).iterator();
+                    Iterator itListOfIdNbAtoms = listOfIdNbAtoms.iterator();
+                    while (itRefs.hasNext() && itListOfIdNbAtoms.hasNext()) {
+                        Atom value1 = (Atom) itRefs.next();
+                        int value2 = (int) itListOfIdNbAtoms.next();
+
+                        ref[value2] = new Vector3f(value1.getPosition(initialSnapId));
+                        ref2[value2] = new Vector3f(calphaModePosMap.get(value1));
+                    }
+
+                    RotationTransformationMatrix rotationTransMtrx = calculateTransformationSC(atomRepeat, totalNumberAtomsInSpan, refs2, refs, ref2, ref);
+
                     List<Atom> allResidueAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(structure)) {
                         allResidueAtoms = new ArrayList<>(res.getAllAtoms());
@@ -946,13 +974,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
                             tempVectorsToTransform[atomCpt] = tempVec;
 
-                            // Rotating the vector by rotationB
-                            //rotationB.transform(tempVec);
-                            // Translating the vector by inverse translationA
-                            //tempVec.x -= translationA.x;
-                            //tempVec.y -= translationA.y;
-                            //tempVec.z -= translationA.z;
-                            //returnVecMap.put(atRes, tempVec);
                             atomCpt++;
                         } else if (atRes.getAlternateLocation() == res.getPreferredAlternateLocation()) {
                             returnVecMap.put(atRes, new Vector3f(calphaModePosMap.get(atRes).x,
@@ -965,11 +986,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     double[][] returnedTransfo = applyTransformationSC(rotationTransMtrx.getCompRotVRotV(), rotationTransMtrx.getTranslationV(),
                             tempVectorsToTransform);
 
-                    Iterator it1 = Arrays.asList(NMAController.Transform2DArrayToArrayVector3f(returnedTransfo)).iterator();
-                    Iterator it2 = allResidueCalphas.iterator();
-                    while (it1.hasNext() && it2.hasNext()) {
-                        Vector3f tempVec = (Vector3f) it1.next();
-                        Atom atRes = (Atom) it2.next();
+                    Iterator itReturnedTransfo = Arrays.asList(NMAController.Transform2DArrayToArrayVector3f(returnedTransfo)).iterator();
+                    Iterator itAllResidueCalphas = allResidueCalphas.iterator();
+                    while (itReturnedTransfo.hasNext() && itAllResidueCalphas.hasNext()) {
+                        Vector3f tempVec = (Vector3f) itReturnedTransfo.next();
+                        Atom atRes = (Atom) itAllResidueCalphas.next();
 
                         returnVecMap.put(atRes, tempVec);
                     }
@@ -1051,7 +1072,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * Transformation matrix to apply to coordinates to get the mass weighted
      * min RMS
      */
-    public RotationTransformationMatrix calculateTransformationSC(Atom[] refsA, Atom[] refsB, Vector3f[] coordsA, Vector3f[] coordsB) throws IOException {
+    public RotationTransformationMatrix calculateTransformationSC(int atomRepeat, int totalNumberAtomsInSpan, Atom[] refsA, Atom[] refsB, Vector3f[] coordsA, Vector3f[] coordsB) throws IOException {
         int nbOfAtoms = coordsA.length;
 
         // scale atom coords for nanometers
@@ -1082,8 +1103,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // repeat mass array 4* to upsample to 20
         int o = 0;
         double[] myMassValuesArray = new double[massesOfAtomsToTransform.length];
-        for (int i = 0; i < 5; i++) {
-            for (int j = 0; j < 4; j++) {
+        for (int i = 0; i < totalNumberAtomsInSpan; i++) {
+            for (int j = 0; j < atomRepeat; j++) {
                 myMassValuesArray[o++] = massesOfAtomsToTransform[i];
                 massesSum += massesOfAtomsToTransform[i];
             }
@@ -1117,7 +1138,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // coordinates A 
-        ////pos = sum(P * mass_w[:, np.newaxis])
         Vector3f coordsAPosition = NMAController.SumOfVectorProductMass(coordsAMod, nbOfAtoms, massesWeightedOfAtomsToTransform);
 
         double[][] coordsA2d = NMAController.TransformArrayVector3fTo2DArray(coordsAMod);
@@ -1125,7 +1145,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         double[][] refB2d = NMAController.TransformArrayVector3fTo2DArray(refB);
         Primitive64Store mtrxRefB = Primitive64Store.FACTORY.rows(refB2d);
 
-        ////possq = sum(sum((P**2 + Q_ref**2) * mass_w[:, np.newaxis]))
         UnaryFunction<Double> modifier = PrimitiveMath.POW.by(2);
         MatrixStore<Double> mtrxA2 = mtrxA.operateOnAll(modifier).get();
         MatrixStore<Double> mtrxRefB2 = mtrxRefB.operateOnAll(modifier).get();
@@ -1136,8 +1155,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         double distArrayMassWA2refB2 = sumArrayMassWA2refB2.x
                 + sumArrayMassWA2refB2.y + sumArrayMassWA2refB2.z;
 
-        //cross = (mass_w[:, np.newaxis] * P).transpose() @ Q_ref
-        //Primitive64Store mtrxRowMassWeighted = Primitive64Store.FACTORY.column(massesWeightedOfAtomsToTransform);
         double[][] massWarray2DA = NMAController.Multiply1D2Darrays(massesWeightedOfAtomsToTransform, coordsA2d);
         Primitive64Store mtrxMassWarray2DA = Primitive64Store.FACTORY.rows(massWarray2DA);
         MatrixStore<Double> mtrxRowMassWMtrxATranspose = mtrxMassWarray2DA.transpose();
@@ -1165,8 +1182,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         k = NMAController.Multiply2DArrayByScalar(k, 2d);
 
-        //for i in range(4):
-        //k[i, i] = k[i, i] + possq - sum(pos*pos)
         double test = coordsAPosition.x * coordsAPosition.x
                 + coordsAPosition.y * coordsAPosition.y
                 + coordsAPosition.z * coordsAPosition.z;
@@ -1192,8 +1207,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
         ArrayUtils.reverse(myEigenValues);
 
-        //v = v[:,0]     # minimum eigenvalue's vector
-        //if v[0] < 0: v = -v
         double[] v = NMAController.GetColumn(myEigenVectors, 0);
         if (v[0] < 0) {
             v = NMAController.MultiplyArrayByScalar(v, -1d);
@@ -1206,7 +1219,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             rms = Math.sqrt(myEigenValues[0]);
         }
 
-        //rot = quaternion_rot()
         double[][][][] quatRot = new double[3][3][4][4];
         quatRot[0][0][0][0] = 1;
         quatRot[0][0][1][1] = 1;
@@ -1233,7 +1245,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         quatRot[2][1][0][1] = 2;
         quatRot[2][1][2][3] = 2;
 
-        //return np.dot(np.dot(rot, v), v)
         // compute tensor dot procuct between quatRot (3,3,4,4) and v (4)
         double[][][] compRotV = new double[3][3][4];
         for (int s0 = 0; s0 < quatRot.length; s0++) {
@@ -1254,7 +1265,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
         }
 
-        //double[] translationVector = rot_tensor @ (-ref_cms) + pos
         double[] centerOfMassArray = new double[3];
         centerOfMassArray[0] = centerOfMass.x;
         centerOfMassArray[1] = centerOfMass.y;
