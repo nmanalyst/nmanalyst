@@ -255,6 +255,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jButton1 = new javax.swing.JButton();
         advancedSettingsCheckBox = new javax.swing.JCheckBox();
         trajToAllTunnelsCheckBox = new javax.swing.JCheckBox();
+        isScRebuildRMS = new javax.swing.JCheckBox();
         jPanel7 = new javax.swing.JPanel();
         jScrollPane1 = new javax.swing.JScrollPane();
         chainList = new javax.swing.JList<>();
@@ -508,7 +509,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         nmaTrajectoryPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaTrajectoryPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
         nmaTrajectoryPanel.setPreferredSize(new java.awt.Dimension(175, 205));
-        nmaTrajectoryPanel.setLayout(new java.awt.GridBagLayout());
+
+        jPanel6.setLayout(new java.awt.GridBagLayout());
 
         org.openide.awt.Mnemonics.setLocalizedText(isTrajMinimized, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isTrajMinimized.text")); // NOI18N
         isTrajMinimized.addActionListener(new java.awt.event.ActionListener() {
@@ -516,6 +518,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 isTrajMinimizedActionPerformed(evt);
             }
         });
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridx = 0;
+        gridBagConstraints.gridy = 2;
+        gridBagConstraints.gridwidth = 4;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
+        gridBagConstraints.insets = new java.awt.Insets(0, 10, 0, 0);
+        jPanel6.add(isTrajMinimized, gridBagConstraints);
 
         org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jButton1.text")); // NOI18N
         jButton1.addActionListener(new java.awt.event.ActionListener() {
@@ -523,6 +532,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 jButton1ActionPerformed(evt);
             }
         });
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridx = 0;
+        gridBagConstraints.gridy = 4;
+        gridBagConstraints.gridwidth = 2;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
+        gridBagConstraints.insets = new java.awt.Insets(33, 10, 30, 0);
+        jPanel6.add(jButton1, gridBagConstraints);
 
         org.openide.awt.Mnemonics.setLocalizedText(advancedSettingsCheckBox, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.advancedSettingsCheckBox.text")); // NOI18N
         advancedSettingsCheckBox.addActionListener(new java.awt.event.ActionListener() {
@@ -530,6 +546,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 advancedSettingsCheckBoxActionPerformed(evt);
             }
         });
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridx = 0;
+        gridBagConstraints.gridy = 0;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
+        gridBagConstraints.insets = new java.awt.Insets(7, 10, 0, 0);
+        jPanel6.add(advancedSettingsCheckBox, gridBagConstraints);
 
         org.openide.awt.Mnemonics.setLocalizedText(trajToAllTunnelsCheckBox, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.trajToAllTunnelsCheckBox.text")); // NOI18N
         trajToAllTunnelsCheckBox.addActionListener(new java.awt.event.ActionListener() {
@@ -537,42 +559,27 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 trajToAllTunnelsCheckBoxActionPerformed(evt);
             }
         });
-
-        javax.swing.GroupLayout jPanel6Layout = new javax.swing.GroupLayout(jPanel6);
-        jPanel6.setLayout(jPanel6Layout);
-        jPanel6Layout.setHorizontalGroup(
-            jPanel6Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel6Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(jPanel6Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(advancedSettingsCheckBox)
-                    .addComponent(trajToAllTunnelsCheckBox)
-                    .addComponent(isTrajMinimized)
-                    .addComponent(jButton1))
-                .addContainerGap())
-        );
-        jPanel6Layout.setVerticalGroup(
-            jPanel6Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel6Layout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(advancedSettingsCheckBox)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(trajToAllTunnelsCheckBox)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(isTrajMinimized)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jButton1)
-                .addContainerGap())
-        );
-
         gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.gridheight = 2;
-        gridBagConstraints.ipady = 56;
+        gridBagConstraints.gridx = 0;
+        gridBagConstraints.gridy = 1;
+        gridBagConstraints.gridwidth = 5;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(16, 6, 0, 10);
-        nmaTrajectoryPanel.add(jPanel6, gridBagConstraints);
+        gridBagConstraints.insets = new java.awt.Insets(3, 10, 0, 6);
+        jPanel6.add(trajToAllTunnelsCheckBox, gridBagConstraints);
+
+        org.openide.awt.Mnemonics.setLocalizedText(isScRebuildRMS, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isScRebuildRMS.text")); // NOI18N
+        isScRebuildRMS.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                isScRebuildRMSActionPerformed(evt);
+            }
+        });
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridx = 0;
+        gridBagConstraints.gridy = 3;
+        gridBagConstraints.gridwidth = 3;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
+        gridBagConstraints.insets = new java.awt.Insets(0, 10, 0, 0);
+        jPanel6.add(isScRebuildRMS, gridBagConstraints);
 
         jPanel7.setLayout(new java.awt.GridBagLayout());
 
@@ -606,16 +613,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(11, 16, 0, 10);
         jPanel7.add(nmaChainSelectionLabel, gridBagConstraints);
-
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.gridheight = 3;
-        gridBagConstraints.ipadx = 7;
-        gridBagConstraints.ipady = 78;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(16, 18, 7, 0);
-        nmaTrajectoryPanel.add(jPanel7, gridBagConstraints);
 
         jPanel8.setLayout(new java.awt.GridBagLayout());
 
@@ -689,13 +686,33 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.insets = new java.awt.Insets(11, 10, 0, 0);
         jPanel8.add(computeTrajButton, gridBagConstraints);
 
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.ipadx = 9;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(45, 6, 0, 0);
-        nmaTrajectoryPanel.add(jPanel8, gridBagConstraints);
+        javax.swing.GroupLayout nmaTrajectoryPanelLayout = new javax.swing.GroupLayout(nmaTrajectoryPanel);
+        nmaTrajectoryPanel.setLayout(nmaTrajectoryPanelLayout);
+        nmaTrajectoryPanelLayout.setHorizontalGroup(
+            nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                .addGap(20, 20, 20)
+                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, 187, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, 18)
+                .addComponent(jPanel7, javax.swing.GroupLayout.PREFERRED_SIZE, 109, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(6, 6, 6)
+                .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+        );
+        nmaTrajectoryPanelLayout.setVerticalGroup(
+            nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                .addGroup(nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                        .addGap(35, 35, 35)
+                        .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, 96, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
+                        .addGap(6, 6, 6)
+                        .addComponent(jPanel7, javax.swing.GroupLayout.PREFERRED_SIZE, 182, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaTrajectoryPanelLayout.createSequentialGroup()
+                .addComponent(jPanel6, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addContainerGap())
+        );
 
         nmaSelectionPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSelectionPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
         nmaSelectionPanel.setLayout(new java.awt.GridBagLayout());
@@ -1150,7 +1167,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
                 .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, 597, Short.MAX_VALUE)
                     .addGroup(nmaComputationPanelLayout.createSequentialGroup()
                         .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 285, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(18, 18, 18)
@@ -1187,7 +1204,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1200, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1000, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1720,6 +1737,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }//GEN-LAST:event_importButtonActionPerformed
 
+    private void isScRebuildRMSActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isScRebuildRMSActionPerformed
+        nmaController.setScRebuildRMS(isScRebuildRMS.isSelected());
+    }//GEN-LAST:event_isScRebuildRMSActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
     private javax.swing.JButton VoronoiButton;
@@ -1745,6 +1766,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JRadioButton isNmVecNormalizedRadioButton;
     private javax.swing.JRadioButton isOnlyCalphasRadioButton;
     private javax.swing.JRadioButton isRawModesRadioButton;
+    private javax.swing.JCheckBox isScRebuildRMS;
     private javax.swing.JCheckBox isTrajMinimized;
     private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JButton jButton1;

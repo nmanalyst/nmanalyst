@@ -381,6 +381,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     boolean trajToAllTunnels = false;
     boolean trajMinimized = false;
+    boolean isScRebuildRMS = false;
     private Map<Tunnel, Boolean> tunnelsComputedByModeTrajMap = new HashMap<>();
 
     private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
@@ -9446,6 +9447,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public boolean isTrajMinimized() {
         return trajMinimized;
+    }
+
+    public void setScRebuildRMS(boolean selected) {
+        isScRebuildRMS = selected;
+    }
+
+    public boolean isScRebuildRMS() {
+        return isScRebuildRMS;
     }
 
     public List<String> getTempComputedForChainListByStruct(Structure structure) {
