@@ -366,7 +366,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 if (nmaController.isScRebuildRMS()) {
                     currSnapTransMap = this.rebuildSCReloadedRMS(currSnapMap, calphaAtoms, 1, 1);
                 } else {
-                    currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms);
+                    currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtoms, 2, 4);
                 }
             } catch (NullPointerException npe) {
                 Exceptions.printStackTrace(npe);
@@ -844,13 +844,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultVecMap;
     }
 
-    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList) {
+    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList, int atomSpanFromMiddle, int atomRepeat) {
         // Local variables
         Atom[] refs;
         Atom[] refs2;
-        Vector3f[] ref = new Vector3f[20];
-        Vector3f[] ref2 = new Vector3f[20];
-        int cptAtom;
+
+        int totalNumberAtomsInSpan = 1 + (2 * atomSpanFromMiddle);
+        List<Integer> listOfIdNbAtoms = IntStream.range(0, totalNumberAtomsInSpan).boxed().collect(Collectors.toList());
+
+        Vector3f[] ref = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+        Vector3f[] ref2 = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+
         Residue res;
         HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
         // Iiterate over all Atoms and then filter Calpha atoms
@@ -873,44 +877,94 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         && res.getId() != resPrev.getId()
                         && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()) {
                     id = cAlphaAtomList.indexOf(atom);
-                    if (id == 0 || id == 1 /*|| id == 2*/) {
-                        refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                    } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) /*|| (id == cAlphaAtomList.size() - 3)*/) {
-                        refs = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 4),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 3),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 2),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(cAlphaAtomList.size() - 5),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 4),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 3),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 2),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
+
+                    List<Integer> spanListEdgeStart = IntStream.rangeClosed(0, atomSpanFromMiddle - 1).boxed().collect(Collectors.toList());
+                    int end = cAlphaAtomList.size() /*- 1*/;
+                    int start = end - atomSpanFromMiddle;
+                    List<Integer> spanListEdgeEnd = IntStream.range(start, end).map(i -> start + (end - 1 - i)).boxed().collect(Collectors.toList());
+
+                    refs = new Atom[totalNumberAtomsInSpan];
+                    refs2 = new Atom[totalNumberAtomsInSpan];
+
+                    // Start edge case
+                    if (spanListEdgeStart.contains(id)) {
+                        List<Integer> listFirstEdge = new ArrayList<>();
+                        listFirstEdge.addAll(spanListEdgeStart);
+                        listFirstEdge.add(atomSpanFromMiddle);
+                        listFirstEdge.addAll(IntStream.rangeClosed(atomSpanFromMiddle + 1, 2 * atomSpanFromMiddle).boxed().collect(Collectors.toList()));
+                        for (int i : listFirstEdge) {
+                            refs[i] = cAlphaAtomList.get(i);
+                            refs2[i] = cAlphaAtomList.get(i);
+                        }
+
+                        // End edge case
+                    } else if (spanListEdgeEnd.contains(id)) {
+                        List<Integer> listLastEdge = new ArrayList<>();
+                        int idMiddleSpanFromEnd = spanListEdgeEnd.get(spanListEdgeEnd.size() - 1) - 1;
+                        int startEdgeEnd = idMiddleSpanFromEnd - atomSpanFromMiddle;
+                        int endEdgeEnd = idMiddleSpanFromEnd - 1;
+                        listLastEdge.addAll(IntStream.rangeClosed(startEdgeEnd, endEdgeEnd).map(i -> startEdgeEnd + (endEdgeEnd - i)).boxed().collect(Collectors.toList()));
+                        listLastEdge.add(idMiddleSpanFromEnd);
+                        listLastEdge.addAll(spanListEdgeEnd);
+
+                        Iterator it1 = listLastEdge.iterator();
+                        Iterator it2 = listOfIdNbAtoms.iterator();
+                        while (it1.hasNext() && it2.hasNext()) {
+                            int value1 = (int) it1.next();
+                            int value2 = (int) it2.next();
+
+                            refs[value2] = cAlphaAtomList.get(value1);
+                            refs2[value2] = cAlphaAtomList.get(value1);
+                        }
+
+                        // Common case inside the protein sequence
                     } else {
-                        refs = new Atom[]{cAlphaAtomList.get(id - 2), cAlphaAtomList.get(id - 1), atom, cAlphaAtomList.get(id + 1), cAlphaAtomList.get(id + 2)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(id - 2), cAlphaAtomList.get(id - 1), atom, cAlphaAtomList.get(id + 1), cAlphaAtomList.get(id + 2)};
+                        List<Integer> listCommonCasePos = IntStream.rangeClosed(id + 1, id + atomSpanFromMiddle).boxed().collect(Collectors.toList());
+                        int startNeg = id - atomSpanFromMiddle;
+                        int endNeg = id - 1;
+                        List<Integer> listCommonCaseNeg = IntStream.rangeClosed(startNeg, endNeg).map(i -> startNeg + (endNeg - i)).boxed().collect(Collectors.toList());
+                        List<Integer> listCommonEdge = new ArrayList<>();
+                        listCommonEdge.addAll(listCommonCaseNeg);
+                        listCommonEdge.add(id);
+                        listCommonEdge.addAll(listCommonCasePos);
+
+                        Iterator it1 = listCommonEdge.iterator();
+                        Iterator it2 = listOfIdNbAtoms.iterator();
+                        while (it1.hasNext() && it2.hasNext()) {
+                            int value1 = (int) it1.next();
+                            int value2 = (int) it2.next();
+
+                            refs[value2] = cAlphaAtomList.get(value1);
+                            refs2[value2] = cAlphaAtomList.get(value1);
+                        }
                     }
+
+                    Iterator itRefs = Arrays.asList(refs).iterator();
+                    Iterator itListOfIdNbAtoms = listOfIdNbAtoms.iterator();
+                    while (itRefs.hasNext() && itListOfIdNbAtoms.hasNext()) {
+                        Atom value1 = (Atom) itRefs.next();
+                        int value2 = (int) itListOfIdNbAtoms.next();
+
+                        ref[value2] = new Vector3f(value1.getPosition(initialSnapId));
+                        ref2[value2] = new Vector3f(calphaModePosMap.get(value1));
+                    }
+
+                    // repeat array 4* to upsample to 20
+                    int o = 0;
+                    Vector3f[] refUpsampled = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+                    Vector3f[] ref2Upsampled = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+                    for (int i = 0; i < totalNumberAtomsInSpan; i++) {
+                        for (int j = 0; j < atomRepeat; j++) {
+                            refUpsampled[o] = ref[i];
+                            ref2Upsampled[o] = ref2[i];
+                            o += 1;
+                        }
+                    }
+
                     CombinatorialExtensions ce = new CombinatorialExtensions();
-                    cptAtom = 0;
-                    for (Atom a : refs) {
-                        ref[cptAtom] = new Vector3f(a.getPosition(initialSnapId));
-                        ref[cptAtom + 1] = new Vector3f(a.getPosition(initialSnapId));
-                        ref[cptAtom + 2] = new Vector3f(a.getPosition(initialSnapId));
-                        ref[cptAtom + 3] = new Vector3f(a.getPosition(initialSnapId));
-                        cptAtom += 4;
-                    }
-                    cptAtom = 0;
-                    for (Atom a : refs2) {
-                        ref2[cptAtom] = new Vector3f(calphaModePosMap.get(a));
-                        ref2[cptAtom + 1] = new Vector3f(calphaModePosMap.get(a));
-                        ref2[cptAtom + 2] = new Vector3f(calphaModePosMap.get(a));
-                        ref2[cptAtom + 3] = new Vector3f(calphaModePosMap.get(a));
-                        cptAtom += 4;
-                    }
                     StructureAlignment sa = null;
                     try {
-                        sa = ce.align(ref2, ref);
+                        sa = ce.align(ref2Upsampled, refUpsampled);
                     } catch (NullPointerException ex) {
                         // If atoms are selected correctly, it shouldn't happen
                         // For some edge cases
