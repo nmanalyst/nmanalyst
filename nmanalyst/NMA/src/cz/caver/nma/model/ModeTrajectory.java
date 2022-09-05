@@ -1059,6 +1059,33 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Atom[] refs;
         Atom[] refs2;
 
+        // Quaternion tensor from K. Hinsen
+        double[][][][] quatRot = new double[3][3][4][4];
+        quatRot[0][0][0][0] = 1;
+        quatRot[0][0][1][1] = 1;
+        quatRot[0][0][2][2] = -1;
+        quatRot[0][0][3][3] = -1;
+        quatRot[1][1][0][0] = 1;
+        quatRot[1][1][1][1] = -1;
+        quatRot[1][1][2][2] = 1;
+        quatRot[1][1][3][3] = -1;
+        quatRot[2][2][0][0] = 1;
+        quatRot[2][2][1][1] = -1;
+        quatRot[2][2][2][2] = -1;
+        quatRot[2][2][3][3] = 1;
+        quatRot[0][1][1][2] = 2;
+        quatRot[0][1][0][3] = -2;
+        quatRot[0][2][0][2] = 2;
+        quatRot[0][2][1][3] = 2;
+        quatRot[1][0][0][3] = 2;
+        quatRot[1][0][1][2] = 2;
+        quatRot[1][2][0][1] = -2;
+        quatRot[1][2][2][3] = 2;
+        quatRot[2][0][0][2] = -2;
+        quatRot[2][0][1][3] = 2;
+        quatRot[2][1][0][1] = 2;
+        quatRot[2][1][2][3] = 2;
+
         int totalNumberAtomsInSpan = 1 + (2 * atomSpanFromMiddle);
         List<Integer> listOfIdNbAtoms = IntStream.range(0, totalNumberAtomsInSpan).boxed().collect(Collectors.toList());
 
@@ -1159,7 +1186,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         ref2[value2] = new Vector3f(calphaModePosMap.get(value1));
                     }
 
-                    RotationTransformationMatrix rotationTransMtrx = calculateTransformationSC(atomRepeat, totalNumberAtomsInSpan, refs2, refs, ref2, ref);
+                    RotationTransformationMatrix rotationTransMtrx = calculateTransformationSC(atomRepeat, totalNumberAtomsInSpan, refs2, refs, ref2, ref, quatRot);
 
                     List<Atom> allResidueAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(structure)) {
@@ -1277,7 +1304,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * Transformation matrix to apply to coordinates to get the mass weighted
      * min RMS
      */
-    public RotationTransformationMatrix calculateTransformationSC(int atomRepeat, int totalNumberAtomsInSpan, Atom[] refsA, Atom[] refsB, Vector3f[] coordsA, Vector3f[] coordsB) throws IOException {
+    public RotationTransformationMatrix calculateTransformationSC(int atomRepeat, int totalNumberAtomsInSpan, Atom[] refsA, Atom[] refsB, Vector3f[] coordsA, Vector3f[] coordsB, double[][][][] quatRot) throws IOException {
         int nbOfAtoms = coordsA.length;
 
         // scale atom coords for nanometers
@@ -1295,7 +1322,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // Calculate mass weighting for the atoms to transform
-        HashMap<Residue, Double> massesOfAtomsToTransformMap = nmaController.getMassesData();
+        HashMap<Residue, Double> massesOfAtomsToTransformMap = null;
+        if (nmaController.getMyMassValuesMap().size() == 0) {
+            massesOfAtomsToTransformMap = nmaController.getMassesData();
+        } else {
+            massesOfAtomsToTransformMap = nmaController.getMyMassValuesMap();
+        }
         double[] massesOfAtomsToTransform = new double[nbOfAtoms];
         double[] massesWeightedOfAtomsToTransform = new double[nbOfAtoms];
         int cpt = 0;
@@ -1342,12 +1374,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             refB[i] = tempRefB;
         }
 
+        // Tranforming array of Vectors to 2D arrays
+        double[][] coordsA2d = NMAController.TransformArrayVector3fTo2DArray(coordsAMod);
+        double[][] refB2d = NMAController.TransformArrayVector3fTo2DArray(refB);
+
         // coordinates A 
         Vector3f coordsAPosition = NMAController.SumOfVectorProductMass(coordsAMod, nbOfAtoms, massesWeightedOfAtomsToTransform);
 
-        double[][] coordsA2d = NMAController.TransformArrayVector3fTo2DArray(coordsAMod);
         Primitive64Store mtrxA = Primitive64Store.FACTORY.rows(coordsA2d);
-        double[][] refB2d = NMAController.TransformArrayVector3fTo2DArray(refB);
         Primitive64Store mtrxRefB = Primitive64Store.FACTORY.rows(refB2d);
 
         UnaryFunction<Double> modifier = PrimitiveMath.POW.by(2);
@@ -1423,32 +1457,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         } else {
             rms = Math.sqrt(myEigenValues[0]);
         }
-
-        double[][][][] quatRot = new double[3][3][4][4];
-        quatRot[0][0][0][0] = 1;
-        quatRot[0][0][1][1] = 1;
-        quatRot[0][0][2][2] = -1;
-        quatRot[0][0][3][3] = -1;
-        quatRot[1][1][0][0] = 1;
-        quatRot[1][1][1][1] = -1;
-        quatRot[1][1][2][2] = 1;
-        quatRot[1][1][3][3] = -1;
-        quatRot[2][2][0][0] = 1;
-        quatRot[2][2][1][1] = -1;
-        quatRot[2][2][2][2] = -1;
-        quatRot[2][2][3][3] = 1;
-        quatRot[0][1][1][2] = 2;
-        quatRot[0][1][0][3] = -2;
-        quatRot[0][2][0][2] = 2;
-        quatRot[0][2][1][3] = 2;
-        quatRot[1][0][0][3] = 2;
-        quatRot[1][0][1][2] = 2;
-        quatRot[1][2][0][1] = -2;
-        quatRot[1][2][2][3] = 2;
-        quatRot[2][0][0][2] = -2;
-        quatRot[2][0][1][3] = 2;
-        quatRot[2][1][0][1] = 2;
-        quatRot[2][1][2][3] = 2;
 
         // compute tensor dot procuct between quatRot (3,3,4,4) and v (4)
         double[][][] compRotV = new double[3][3][4];

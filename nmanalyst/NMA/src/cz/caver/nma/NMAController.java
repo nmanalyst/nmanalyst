@@ -242,6 +242,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     protected double[][] myEigenVectorsNOSlice = null;
     protected double[] myEigenValuesNOSlice = null;
     protected double[] myMassValuesArray = null;
+    protected HashMap<Residue, Double> myMassValuesMap = null;
 
     public double singleBlockHeight = 0d;
     public double singleBlockWidth = 0d;
@@ -3956,7 +3957,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public HashMap<Residue, Double> getMassesData() throws FileNotFoundException, IOException {
 //        String myDir = System.getProperty("user.dir");
-        HashMap<Residue, Double> residueMassHashMap = new HashMap<>();
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
         List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
@@ -3970,6 +3970,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         int fileCpt = 0;
         int i = 0;
         myMassValuesArray = new double[getSelectedStructure().getAminoAcidResidues().size()];
+        myMassValuesMap = new HashMap<>();
         if (directoryListing != null) {
             for (Residue res : getSelectedStructure().getAminoAcidResidues()) {
                 for (File child : directoryListing) {
@@ -3981,7 +3982,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 // process the line.
                                 if (line.startsWith("mass")) {
                                     Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
-                                    residueMassHashMap.put(res, sub);
+                                    myMassValuesMap.put(res, sub);
                                     myMassValuesArray[i] = sub;
                                     fileCpt += 1;
                                     i += 1;
@@ -3999,7 +4000,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             // dir is not a directory.
             // Checking dir.isDirectory() not be sufficient to avoid race conditions
         }
-        return residueMassHashMap;
+        return myMassValuesMap;
     }
 
     @Deprecated
@@ -9532,6 +9533,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return myMassValuesArray;
     }
 
+    public HashMap<Residue, Double> getMyMassValuesMap() {
+        return myMassValuesMap;
+    }
+    
     public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
         Boolean isTunnelComputedByModeTraj = this.tunnelsComputedByModeTrajMap.get(tunnel);
         this.tunnelsComputedByModeTrajMap.put(tunnel, !isTunnelComputedByModeTraj);
