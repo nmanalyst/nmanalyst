@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import javax.vecmath.Vector3f;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -98,6 +100,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         jButton1 = new javax.swing.JButton();
         jButton2 = new javax.swing.JButton();
         jButton3 = new javax.swing.JButton();
+        jLabel1 = new javax.swing.JLabel();
+        computedForChainsjLabel = new javax.swing.JLabel();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -105,7 +109,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         correlationPanel1.setLayout(correlationPanel1Layout);
         correlationPanel1Layout.setHorizontalGroup(
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 470, Short.MAX_VALUE)
+            .addGap(0, 0, Short.MAX_VALUE)
         );
         correlationPanel1Layout.setVerticalGroup(
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -133,28 +137,43 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jLabel1.text")); // NOI18N
+
+        computedForChainsjLabel.setBackground(new java.awt.Color(255, 255, 255));
+        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.text")); // NOI18N
+        computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 470, Short.MAX_VALUE)
+            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 557, Short.MAX_VALUE)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                .addGap(50, 50, 50)
+                .addGap(23, 23, 23)
                 .addComponent(jButton2)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jLabel1)
+                .addGap(18, 18, 18)
+                .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(jButton1)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jButton3)
-                .addGap(28, 28, 28))
+                .addContainerGap())
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
                 .addGap(13, 13, 13)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jButton1)
-                    .addComponent(jButton2)
-                    .addComponent(jButton3))
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(jButton1)
+                        .addComponent(jButton2)
+                        .addComponent(jButton3))
+                    .addGroup(layout.createSequentialGroup()
+                        .addGap(4, 4, 4)
+                        .addComponent(jLabel1))
+                    .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 358, Short.MAX_VALUE)
                 .addGap(0, 0, 0))
@@ -271,10 +290,12 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JLabel computedForChainsjLabel;
     private cz.caver.nma.gui.correlation.CorrelationPanel correlationPanel1;
     private javax.swing.JButton jButton1;
     private javax.swing.JButton jButton2;
     private javax.swing.JButton jButton3;
+    private javax.swing.JLabel jLabel1;
     // End of variables declaration//GEN-END:variables
 
     /**
@@ -284,6 +305,18 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         // window title with current structure is cleared
         setWindowTitle(null);
 
+        
+        if (nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null) {
+                    StringBuilder sb = new StringBuilder();
+                    List<String> computedForChainList = nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()).getNMAs().getComputedForChainList();
+
+                    if (!computedForChainList.isEmpty()) {
+                        computedForChainList.forEach(s -> sb.append(s).append(", "));
+                        sb.setLength(sb.length() - 2);
+                        computedForChainsjLabel.setText(sb.toString());
+                    }
+        }
+        
         revalidate();
         setGUIEnabled(false);
     }

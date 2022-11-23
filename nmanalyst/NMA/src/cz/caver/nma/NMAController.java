@@ -7923,7 +7923,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return activeCombinationStructMap.get(struct);
     }
 
-    public TreeSet<NMA> getActiveModes(Structure struct) {
+     public TreeSet<NMA> getActiveModes(Structure struct) {
         TreeSet<NMA> result = new TreeSet<>();
         if (getActiveModeByStruct(struct) != null) {
             result.add(getActiveModeByStruct(struct));

@@ -365,6 +365,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 chainCompSelListMousePressed(evt);
             }
         });
+        chainCompSelList.addListSelectionListener(new javax.swing.event.ListSelectionListener() {
+            public void valueChanged(javax.swing.event.ListSelectionEvent evt) {
+                chainCompSelListValueChanged(evt);
+            }
+        });
         jScrollPane5.setViewportView(chainCompSelList);
 
         gridBagConstraints = new java.awt.GridBagConstraints();
@@ -590,6 +595,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         chainList.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseClicked(java.awt.event.MouseEvent evt) {
                 chainListMouseClicked(evt);
+            }
+        });
+        chainList.addListSelectionListener(new javax.swing.event.ListSelectionListener() {
+            public void valueChanged(javax.swing.event.ListSelectionEvent evt) {
+                chainListValueChanged(evt);
             }
         });
         jScrollPane1.setViewportView(chainList);
@@ -1204,7 +1214,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1000, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 900, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1266,12 +1276,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_nmaSliderStateChanged
 
     private void chainListMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_chainListMouseClicked
-        java.awt.EventQueue.invokeLater(new Runnable() {
+        /*java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
                 actionChainListClick();
             }
-        });
+        });*/
     }//GEN-LAST:event_chainListMouseClicked
 
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
@@ -1675,8 +1685,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_nmaListSelValueChanged
 
     private void chainCompSelListMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_chainCompSelListMousePressed
-        nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
-        setGUIEnabled(true, false, false);
+        //nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
+        //setGUIEnabled(true, false, false);
     }//GEN-LAST:event_chainCompSelListMousePressed
 
     private void modeWizardButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_modeWizardButtonActionPerformed
@@ -1740,6 +1750,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void isScRebuildRMSActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isScRebuildRMSActionPerformed
         nmaController.setScRebuildRMS(isScRebuildRMS.isSelected());
     }//GEN-LAST:event_isScRebuildRMSActionPerformed
+
+    private void chainListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainListValueChanged
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                actionChainListClick();
+            }
+        });        
+    }//GEN-LAST:event_chainListValueChanged
+
+    private void chainCompSelListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainCompSelListValueChanged
+        nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
+        setGUIEnabled(true, false, false);
+    }//GEN-LAST:event_chainCompSelListValueChanged
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;

@@ -37,6 +37,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.NumberAxis;
@@ -124,12 +125,27 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         if (structure != null) {
-
-            StringBuilder sb = new StringBuilder(structure.getName() + " Mode(s): ");
-            for (NMA nma : controller.getActiveModes(structure)) {
-                sb.append(nma.getNumber() + 1).append(", ");
+            StringBuilder sb = new StringBuilder(structure.getName());
+            List<String> listChains = controller.getTempComputedForChainListByStruct(structure);
+            if (listChains != null) {
+                sb.append(" Chain(s): ");
+                for (String chain : listChains) {
+                    sb.append(chain).append(", ");
+                }
+                sb.setLength(sb.length() - 2);
+                sb.append(" ");
             }
-            sb.setLength(sb.length() - 2);
+            sb.append(" Mode(s): ");
+            TreeSet<NMA> activeModeSet = controller.getActiveModes(structure);
+            if (!activeModeSet.isEmpty() && activeModeSet.size() > 5) {
+                sb.append(activeModeSet.first().getNumber() + 1)/*.append(", ")*/.append(" to ");
+                sb.append(activeModeSet.last().getNumber() + 1);
+            } else {
+                for (NMA nma : controller.getActiveModes(structure)) {
+                    sb.append(nma.getNumber() + 1).append(", ");
+                }
+                sb.setLength(sb.length() - 2);
+            }
             sb.trimToSize();
             getChart().setTitle(sb.toString());
 
@@ -458,8 +474,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-        recomputeDataset();
-                }
+                recomputeDataset();
+            }
         });
     }
 
@@ -468,8 +484,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-        recomputeDataset();
-                }
+                recomputeDataset();
+            }
         });
     }
 
