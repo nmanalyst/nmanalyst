@@ -2345,9 +2345,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
-        if (fluctButton != null && corrButton1 != null && correlationStrategyButton1 != null && correlationsSpinner1 != null && vectorfieldRadioButton != null) {
-            fluctButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
-            restoreColoringButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
+        if (jToggleFluctuation != null && corrButton1 != null && correlationStrategyButton1 != null && correlationsSpinner1 != null && vectorfieldRadioButton != null) {
+            jToggleFluctuation.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             corrButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null);
             correlationStrategyButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
