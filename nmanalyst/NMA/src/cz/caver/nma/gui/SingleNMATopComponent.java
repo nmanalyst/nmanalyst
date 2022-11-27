@@ -152,9 +152,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaSingleChartPanel = new javax.swing.JPanel();
         computeSuggestButton = new javax.swing.JButton();
         computeSuggestEnhanceButton = new javax.swing.JButton();
-        sortCheckBox3 = new javax.swing.JCheckBox();
         sortByAverageOverlapCheckBox4 = new javax.swing.JCheckBox();
         colorByAverageOverlapCheckBox2 = new javax.swing.JCheckBox();
+        jToggleSortingButton = new javax.swing.JToggleButton();
 
         setBackground(new java.awt.Color(0, 255, 0));
         setMaximumSize(new java.awt.Dimension(360, 2147483647));
@@ -339,13 +339,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         });
 
-        org.openide.awt.Mnemonics.setLocalizedText(sortCheckBox3, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.sortCheckBox3.text")); // NOI18N
-        sortCheckBox3.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                sortCheckBox3ActionPerformed(evt);
-            }
-        });
-
         sortByAverageOverlapCheckBox4.setSelected(true);
         org.openide.awt.Mnemonics.setLocalizedText(sortByAverageOverlapCheckBox4, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.sortByAverageOverlapCheckBox4.text")); // NOI18N
         sortByAverageOverlapCheckBox4.addActionListener(new java.awt.event.ActionListener() {
@@ -362,6 +355,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(jToggleSortingButton, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jToggleSortingButton.text")); // NOI18N
+        jToggleSortingButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jToggleSortingButtonActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout nmaSingleChartPanelLayout = new javax.swing.GroupLayout(nmaSingleChartPanel);
         nmaSingleChartPanel.setLayout(nmaSingleChartPanelLayout);
         nmaSingleChartPanelLayout.setHorizontalGroup(
@@ -375,8 +375,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 .addComponent(computeSuggestEnhanceButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(sortCheckBox3)
-                    .addComponent(sortByAverageOverlapCheckBox4)))
+                    .addComponent(sortByAverageOverlapCheckBox4)
+                    .addComponent(jToggleSortingButton)))
         );
         nmaSingleChartPanelLayout.setVerticalGroup(
             nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -384,8 +384,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 .addGap(5, 5, 5)
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(computeSuggestButton)
-                    .addComponent(sortCheckBox3)
-                    .addComponent(computeSuggestEnhanceButton))
+                    .addComponent(computeSuggestEnhanceButton)
+                    .addComponent(jToggleSortingButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(colorByAverageOverlapCheckBox2)
@@ -452,10 +452,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 });
     }//GEN-LAST:event_computeSuggestEnhanceButtonActionPerformed
 
-    private void sortCheckBox3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortCheckBox3ActionPerformed
-        nmaController.setSorting(sortCheckBox3.isSelected());
-    }//GEN-LAST:event_sortCheckBox3ActionPerformed
-
     private void sortByAverageOverlapCheckBox4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortByAverageOverlapCheckBox4ActionPerformed
         nmaController.setSortingByAverageOverlap(sortByAverageOverlapCheckBox4.isSelected());
     }//GEN-LAST:event_sortByAverageOverlapCheckBox4ActionPerformed
@@ -514,6 +510,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
     }//GEN-LAST:event_amplitudeSlider2StateChanged
 
+    private void jToggleSortingButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleSortingButtonActionPerformed
+
+        nmaController.setSorting(jToggleSortingButton.isSelected());
+
+    }//GEN-LAST:event_jToggleSortingButtonActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel amplitudeLabel2;
     private javax.swing.JSlider amplitudeSlider2;
@@ -525,13 +527,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JLabel jLabel4;
+    private javax.swing.JToggleButton jToggleSortingButton;
     private javax.swing.JLabel modeLabel;
     private javax.swing.JPanel nmaSingleChartPanel;
     private javax.swing.JSlider nmaSlider2;
     private javax.swing.JPanel nmaTunnelPanel;
     private cz.caver.nma.gui.SingleNMAPanel singleNMAPanel2;
     private javax.swing.JCheckBox sortByAverageOverlapCheckBox4;
-    private javax.swing.JCheckBox sortCheckBox3;
     private javax.swing.JButton spheresButton;
     private javax.swing.JLabel tunnelAmplitudeLabel;
     private javax.swing.JComboBox<Tunnel> tunnelComboBox;
@@ -590,7 +592,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 && !nmaController.getActiveNmaListSelMapByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
 
         computeSuggestButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getDataset(NMADataType.NMA) != null);
-        sortCheckBox3.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null
+        jToggleSortingButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null
                 && (nmaController.getActiveCombinationByStruct(structure) != null || nmaController.getActiveModeByStruct(structure) != null)
                 && nmaController.getDataset(NMADataType.NMA) != null
                 && (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null

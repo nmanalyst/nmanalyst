@@ -278,9 +278,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaAvailableLabel = new javax.swing.JLabel();
         nmaNMAPanel = new javax.swing.JPanel();
         nmaVisualizationPanel = new javax.swing.JPanel();
-        fluctButton = new javax.swing.JButton();
         vectorfieldRadioButton = new javax.swing.JRadioButton();
-        restoreColoringButton1 = new javax.swing.JButton();
+        jToggleFluctuation = new javax.swing.JToggleButton();
         nmaVisualizationPanel1 = new javax.swing.JPanel();
         corrButton1 = new javax.swing.JButton();
         correlationStrategyButton1 = new javax.swing.JToggleButton();
@@ -828,20 +827,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaVisualizationPanel.setPreferredSize(new java.awt.Dimension(440, 81));
         nmaVisualizationPanel.setLayout(new java.awt.GridBagLayout());
 
-        org.openide.awt.Mnemonics.setLocalizedText(fluctButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.fluctButton.text")); // NOI18N
-        fluctButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                fluctButtonActionPerformed(evt);
-            }
-        });
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.ipadx = 50;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(16, 18, 0, 38);
-        nmaVisualizationPanel.add(fluctButton, gridBagConstraints);
-
         org.openide.awt.Mnemonics.setLocalizedText(vectorfieldRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.vectorfieldRadioButton.text")); // NOI18N
         vectorfieldRadioButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -856,19 +841,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.insets = new java.awt.Insets(7, 18, 10, 38);
         nmaVisualizationPanel.add(vectorfieldRadioButton, gridBagConstraints);
 
-        org.openide.awt.Mnemonics.setLocalizedText(restoreColoringButton1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.restoreColoringButton1.text")); // NOI18N
-        restoreColoringButton1.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(jToggleFluctuation, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jToggleFluctuation.text")); // NOI18N
+        jToggleFluctuation.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                restoreColoringButton1ActionPerformed(evt);
+                jToggleFluctuationActionPerformed(evt);
             }
         });
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.ipadx = 30;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(6, 18, 0, 38);
-        nmaVisualizationPanel.add(restoreColoringButton1, gridBagConstraints);
+        nmaVisualizationPanel.add(jToggleFluctuation, new java.awt.GridBagConstraints());
 
         nmaVisualizationPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel1.border.title"))); // NOI18N
         nmaVisualizationPanel1.setPreferredSize(new java.awt.Dimension(440, 81));
@@ -1348,36 +1327,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
     }//GEN-LAST:event_removeModeButtonActionPerformed
 
-    private void fluctButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_fluctButtonActionPerformed
-        // disable all GUI components
-        setGUIEnabled(false, false, false);
-        structureController.lockStructureWrite(getSelectedStructure());
-        nmaController.computeFluctuations((NMAResult) nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                        setGUIEnabled(true, false, false);
-                        // Color change for FLuctuations
-                        ColoringStrategy nmaColoringStrategy = structureColorController
-                                .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
-                        try {
-                            structureColorController.applyColoringStrategy(nmaColoringStrategy);
-                        } catch (NullPointerException ex) {
-                            /*ColorSchemeManager cSM = Lookup.getDefault().lookup(ColorSchemeManager.class);
-                            cSM.addColorScheme(new ColorScheme.Builder("TEST").build());
-                            ColorProfile cpf = new ColorProfile(Lookup.getDefault().lookup(ColorController.class), structureColorController.getColoringGroups().iterator().next());
-                            nmaColoringStrategy.setColorScheme(cSM.getColorScheme(nmaColoringStrategy, "TEST"), cpf);
-                            structureColorController.setColoringStrategy(nmaColoringStrategy, nmaController.getPreviousStructure());
-                            structureColorController.applyColoringStrategy(nmaColoringStrategy);*/
-                        } finally {
-                            structureController.unlockStructureWrite(getSelectedStructure());
-                        }
-                        nmaController.setIsColorStrategyFluctWanted(true);
-                        structureColorController.fireColoringChanged();
-                    });
-                });
-    }//GEN-LAST:event_fluctButtonActionPerformed
-
     private void vectorfieldRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_vectorfieldRadioButtonActionPerformed
         if (vectorfieldRadioButton.isSelected()) {
             renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
@@ -1616,19 +1565,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         NMAController.getDefault().setCorrelationThreshold((float) getPreciseDoubleValue(correlationsSpinner1) / 100f);
     }//GEN-LAST:event_correlationsSpinner1StateChanged
 
-    private void restoreColoringButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_restoreColoringButton1ActionPerformed
-        ColoringStrategy atomColoringStrategy = structureColorController
-                .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE, "Atom element (structure)");
-        structureColorController.applyColoringStrategy(atomColoringStrategy);
-        try {
-            structureColorController.fireColoringChanged();
-        } catch (NullPointerException ex) {
-            RenderingRefresher.requestRefresh();
-            nmaController.setIsColorStrategyFluctWanted(false);
-        }
-        nmaController.setIsColorStrategyFluctWanted(false);
-    }//GEN-LAST:event_restoreColoringButton1ActionPerformed
-
     private void correlationsSpinnerNeg1StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationsSpinnerNeg1StateChanged
         NMAController.getDefault().setCorrelationThresholdNeg((float) getPreciseDoubleValue(correlationsSpinnerNeg1) / 100f);
     }//GEN-LAST:event_correlationsSpinnerNeg1StateChanged
@@ -1697,22 +1633,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // disable all GUI components
         setGUIEnabled(false, false, false);
         nmaController.computeNormalModes()
-        .whenComplete((r, t) -> {
-            setNmaListSelWholeModeRangeSync();
-            java.awt.EventQueue.invokeLater(new Runnable() {
-                @Override
-                public void run() {
-                    List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                    if (!nmaListSelModel.isEmpty()) {
-                        nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
-                    }
-                }
-            });
-            // either fnished or failed, re-enable all GUI components
-            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                setGUIEnabled(true, false, false);
-            });
-        });
+                .whenComplete((r, t) -> {
+                    setNmaListSelWholeModeRangeSync();
+                    java.awt.EventQueue.invokeLater(new Runnable() {
+                        @Override
+                        public void run() {
+                            List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                            if (!nmaListSelModel.isEmpty()) {
+                                nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
+                            }
+                        }
+                    });
+                    // either fnished or failed, re-enable all GUI components
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        setGUIEnabled(true, false, false);
+                    });
+                });
     }//GEN-LAST:event_computeModesActionPerformed
 
     private void importButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_importButtonActionPerformed
@@ -1729,21 +1665,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
 
             nmaController.loadFile(structure, chooser.getSelectedFile())
-            .whenComplete((r, t) -> {
-                setNmaListSelWholeModeRangeSync();
-                java.awt.EventQueue.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                        nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
-                        setGUIEnabled(true, true, false);
-                    }
-                });
-                // either fnished or failed, re-enable all GUI components
-                if (stp != null) {
-                    stp.getStructurePanel(structure).setCloseEnabled(true);
-                }
-            });
+                    .whenComplete((r, t) -> {
+                        setNmaListSelWholeModeRangeSync();
+                        java.awt.EventQueue.invokeLater(new Runnable() {
+                            @Override
+                            public void run() {
+                                List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                                nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
+                                setGUIEnabled(true, true, false);
+                            }
+                        });
+                        // either fnished or failed, re-enable all GUI components
+                        if (stp != null) {
+                            stp.getStructurePanel(structure).setCloseEnabled(true);
+                        }
+                    });
         }
     }//GEN-LAST:event_importButtonActionPerformed
 
@@ -1757,13 +1693,56 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             public void run() {
                 actionChainListClick();
             }
-        });        
+        });
     }//GEN-LAST:event_chainListValueChanged
 
     private void chainCompSelListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainCompSelListValueChanged
         nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
         setGUIEnabled(true, false, false);
     }//GEN-LAST:event_chainCompSelListValueChanged
+
+    private void jToggleFluctuationActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleFluctuationActionPerformed
+        if (jToggleFluctuation.isSelected()) {
+            // disable all GUI components
+            setGUIEnabled(false, false, false);
+            structureController.lockStructureWrite(getSelectedStructure());
+            nmaController.computeFluctuations((NMAResult) nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()), (List<String>) chainList.getSelectedValuesList())
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            setGUIEnabled(true, false, false);
+                            // Color change for FLuctuations
+                            ColoringStrategy nmaColoringStrategy = structureColorController
+                                    .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+                            try {
+                                structureColorController.applyColoringStrategy(nmaColoringStrategy);
+                            } catch (NullPointerException ex) {
+                                /*ColorSchemeManager cSM = Lookup.getDefault().lookup(ColorSchemeManager.class);
+                            cSM.addColorScheme(new ColorScheme.Builder("TEST").build());
+                            ColorProfile cpf = new ColorProfile(Lookup.getDefault().lookup(ColorController.class), structureColorController.getColoringGroups().iterator().next());
+                            nmaColoringStrategy.setColorScheme(cSM.getColorScheme(nmaColoringStrategy, "TEST"), cpf);
+                            structureColorController.setColoringStrategy(nmaColoringStrategy, nmaController.getPreviousStructure());
+                            structureColorController.applyColoringStrategy(nmaColoringStrategy);*/
+                            } finally {
+                                structureController.unlockStructureWrite(getSelectedStructure());
+                            }
+                            nmaController.setIsColorStrategyFluctWanted(true);
+                            structureColorController.fireColoringChanged();
+                        });
+                    });
+        } else {
+            ColoringStrategy atomColoringStrategy = structureColorController
+                    .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE, "Atom element (structure)");
+            structureColorController.applyColoringStrategy(atomColoringStrategy);
+            try {
+                structureColorController.fireColoringChanged();
+            } catch (NullPointerException ex) {
+                RenderingRefresher.requestRefresh();
+                nmaController.setIsColorStrategyFluctWanted(false);
+            }
+            nmaController.setIsColorStrategyFluctWanted(false);
+        }
+    }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
@@ -1783,7 +1762,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JSpinner correlationsSpinner1;
     private javax.swing.JSpinner correlationsSpinnerNeg1;
     private javax.swing.JSpinner firstSnapshotJSpinner;
-    private javax.swing.JButton fluctButton;
     private javax.swing.JButton importButton;
     private javax.swing.JRadioButton isAChainFilterRadioButton;
     private javax.swing.JRadioButton isMassWeightedRadioButton;
@@ -1818,6 +1796,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JScrollPane jScrollPane3;
     private javax.swing.JScrollPane jScrollPane4;
     private javax.swing.JScrollPane jScrollPane5;
+    private javax.swing.JToggleButton jToggleFluctuation;
     private javax.swing.JLabel modeRangeLowerJLabel;
     private cz.caver.gui.rangeslider.RangeSlider modeRangeSlider;
     private javax.swing.JLabel modeRangeUpperJLabel;
@@ -1837,7 +1816,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JPanel nmaVisualizationPanel;
     private javax.swing.JPanel nmaVisualizationPanel1;
     private javax.swing.JButton removeModeButton;
-    private javax.swing.JButton restoreColoringButton1;
     private javax.swing.JSpinner secondSnapshotJSpinner;
     private javax.swing.JComboBox<GlobalSelection> selectionComboBox;
     private javax.swing.JLabel snapshotChoiceJLabel;
