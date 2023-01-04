@@ -1101,7 +1101,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return newMapSortedByKey;
     }
 
-    private static List<HashMap<NMA, Float>> associateInAll(List<HashMap<NMA, Float>> orig, NMA key, Float val) {
+    private static List<HashMap<NMA, Float>> AssociateInAll(List<HashMap<NMA, Float>> orig, NMA key, Float val) {
         LinkedList<HashMap<NMA, Float>> result = new LinkedList<>();
         for (HashMap<NMA, Float> m : orig) {
             HashMap<NMA, Float> mCopy = new HashMap<>(m);
@@ -1111,7 +1111,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return result;
     }
 
-    private static List<HashMap<NMA, Float>> combinations2(List<HashMap<NMA, Float>> acc, List<Entry<NMA, List<Float>>> pairs) {
+    private static List<HashMap<NMA, Float>> Combinations2(List<HashMap<NMA, Float>> acc, List<Entry<NMA, List<Float>>> pairs) {
         if (!pairs.isEmpty()) {
             Entry<NMA, List<Float>> first = pairs.get(0);
             NMA myKey = first.getKey();
@@ -1120,8 +1120,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             rest.removeFirst();
             LinkedList<HashMap<NMA, Float>> results = new LinkedList<>();
             for (Float myVal : myVals) {
-                List<HashMap<NMA, Float>> newBaseMaps = associateInAll(acc, myKey, myVal);
-                List<HashMap<NMA, Float>> subcombinations = combinations2(newBaseMaps, rest);
+                List<HashMap<NMA, Float>> newBaseMaps = AssociateInAll(acc, myKey, myVal);
+                List<HashMap<NMA, Float>> subcombinations = Combinations2(newBaseMaps, rest);
                 results.addAll(subcombinations);
             }
             return results;
@@ -1129,11 +1129,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         return acc;
     }
 
-    private static List<HashMap<NMA, Float>> combinations(HashMap<NMA, List<Float>> map) {
+    private static List<HashMap<NMA, Float>> Combinations(HashMap<NMA, List<Float>> map) {
         LinkedList<HashMap<NMA, Float>> baseMaps = new LinkedList<>();
         baseMaps.add(new HashMap<>());
         LinkedList<Entry<NMA, List<Float>>> pairs = new LinkedList<>(map.entrySet());
-        return combinations2(baseMaps, pairs);
+        return Combinations2(baseMaps, pairs);
     }
 
     public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
@@ -1518,10 +1518,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return atomInitTunnelList;
     }
 
-    static void permutingArray(List<Float> arrayList, int element) {
+    static void PermutingArray(List<Float> arrayList, int element) {
         for (int i = element; i < arrayList.size(); i++) {
             Collections.swap(arrayList, i, element);
-            permutingArray(arrayList, element + 1);
+            PermutingArray(arrayList, element + 1);
             Collections.swap(arrayList, element, i);
         }
         if (element == arrayList.size() - 1) {
@@ -1789,7 +1789,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     for (NMA nm : getActiveCombinationByStruct(struct).getNmalist()) {
                         input.put(nm, Arrays.asList(coeffArrayInit));
                     }
-                    List<HashMap<NMA, Float>> out = combinations(input);
+                    List<HashMap<NMA, Float>> out = Combinations(input);
                     TunnelChartResult tunnelChartResult = getTunnelChartResult(modeTraj);
                     tunnelChartResult.setOut(out);
                     if (!combinationPrecomputedDatasets.containsKey(tunnelChartResult)) {
@@ -2018,7 +2018,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 for (NMA nm : getActiveCombinationByStruct(struct).getNmalist()) {
                     input.put(nm, Arrays.asList(coeffArrayInit));
                 }
-                List<HashMap<NMA, Float>> out = combinations(input);
+                List<HashMap<NMA, Float>> out = Combinations(input);
                 TunnelChartResult tunnelChartResult = getTunnelChartResult(modeExpl);
                 tunnelChartResult.setOut(out);
                 // Compute snapshot per combination
@@ -3437,7 +3437,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][] gProjVe = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
         double[] gProjVeSum = null;
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
-            setColumnArray(gProjVe, _divideArrayByScalar(MultiplyArrays(GetColumn(gProj, j - 6), GetColumn(eVectorsSlice, j)), eValuesSlice[j]), j - 6);
+            SetColumnArray(gProjVe, DivideArrayByScalar(MultiplyArrays(GetColumn(gProj, j - 6), GetColumn(eVectorsSlice, j)), eValuesSlice[j]), j - 6);
         }
         gProjVeSum = MultiplyArrayByScalar(RowSumArray(gProjVe), -1d);
         return gProjVeSum;
@@ -3473,7 +3473,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return g;
     }
 
-    public static double[] _divideArrayByScalar(double[] array1, double scalar) {
+    public static double[] DivideArrayByScalar(double[] array1, double scalar) {
         double[] g = new double[array1.length];
         for (int i = 0; i < array1.length; i++) {
             g[i] = array1[i] / scalar;
@@ -3523,18 +3523,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (int j = 6; j < eVectorsSlice[0].length; j++) {
             double[] mode = _mass_weight_normalize_array(GetColumn(eVectorsSlice, j), myWeightValuesArray3);
             double massWeightedDotProduct = _mass_weighted_dot_product_other(mode, gMassNormalized, myWeightValuesArray3);
-            setScalarColumnArray(gProj, massWeightedDotProduct, j - 6);
+            SetScalarColumnArray(gProj, massWeightedDotProduct, j - 6);
         }
         return gProj;
     }
 
-    public static void setColumnArray(double[][] array, double[] inputArray, int index) {
+    public static void SetColumnArray(double[][] array, double[] inputArray, int index) {
         for (int i = 0; i < array[0].length; i++) {
             array[i][index] = inputArray[i];
         }
     }
 
-    public static void setScalarColumnArray(double[][] array, double inputScalar, int index) {
+    public static void SetScalarColumnArray(double[][] array, double inputScalar, int index) {
         for (int i = 0; i < array[0].length; i++) {
             array[i][index] = inputScalar;
         }
@@ -6743,6 +6743,25 @@ public class NMAController extends AbstractVisController implements StructureLis
         return new Vector4f((float) eigVec2.getEntry(0), (float) eigVec2.getEntry(1), (float) eigVec2.getEntry(2), (float) radius);
     }
 
+    public motionModellingOjAlgo() {
+        NMA mode = getActiveModeByStruct(getSelectedStructure());
+        List<Atom> caAtomListFilter = filterManager.filterAtoms(structureController.getFirstStructure());
+        // filter Calpha
+        caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
+                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()
+                && atom.getResidue().getSequenceNumber() >= 400 && atom.getResidue().getSequenceNumber() <= 600).collect(Collectors.toList());
+        
+        double[][] caAtomListFilterArray = TransformListAtomTo2DArray(caAtomListFilter, 
+                getActiveInitialStructureSnapshotIdByStruct(structureController.getFirstActiveStructure()));
+                
+        List<Vector3f> positionsInit = structureController.getFirstStructure().getCurrentAtomPositions();
+        double[][] positionsInitArray = TransformListVector3fTo2DArray(positionsInit);
+        
+        double[][] AjM = motionModelAjMOjAlgo(mode, caAtomListFilterArray, positionsInitArray);
+        
+        // Primitive64Store mtrxatomPos = Primitive64Store.FACTORY.rows(atomPosArray);
+    }
+    
     public void motionModelling() {
         NMA mode = getActiveModeByStruct(getSelectedStructure());
         List<Atom> caAtomListFilter = filterManager.filterAtoms(structureController.getFirstStructure());
@@ -6965,21 +6984,74 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Math.pow(mySum, 1.0 / p);
     }
 
-    public RealMatrix motionModelAjM(/*Set<Atom> caAtomSet, NMA mode)*/NMA mode, List<Atom> caAtomListFilter, List<Vector3f> positionsInit) {
-        Set<Integer> serialNumbers = new HashSet();
-        for (int i = 400; i < 430; i++) {
-            serialNumbers.add(i);
+    public double[][] motionModelAjMOjAlgo(NMA mode, double[][] caAtomListFilter,
+            double[][] positionsInit){
+        
+        double[][] modeVecArray = TransformListVector3fTo2DArray(mode.getModeArrayList());
+        
+        // compute the right hand side for 0 (x)
+        double[][] scaledXi2DArray = new double[caAtomListFilter.length][4];
+        double[] posArrayXi = new double[4];
+        double[] xi = new double[4];
+        
+        for (int i=0; i < caAtomListFilter[0].length; i++) {
+        for (int j=0; j < caAtomListFilter.length; j++) {
+            double modeVecX = modeVecArray[j][i];
+            
+            double[] atomPosX = caAtomListFilter[j];
+            posArrayXi[0] = atomPosX[0];
+            posArrayXi[1] = atomPosX[1];
+            posArrayXi[2] = atomPosX[2];
+            posArrayXi[3] = 1d;
+            
+            xi[0] = posArrayXi[0] * modeVecX;
+            xi[1] = posArrayXi[1] * modeVecX;
+            xi[2] = posArrayXi[2] * modeVecX;
+            xi[3] = posArrayXi[3] * modeVecX;
+            
+            scaledXi2DArray[i][0] = scaledXi2DArray[i][0] + xi[0];
+            scaledXi2DArray[i][1] = scaledXi2DArray[i][1] + xi[1];
+            scaledXi2DArray[i][2] = scaledXi2DArray[i][2] + xi[2]; 
+            scaledXi2DArray[i][3] = scaledXi2DArray[i][3] + xi[3]; 
         }
-        Set<Atom> caAtomSet = new HashSet(getSelectedStructure().getAtoms(serialNumbers));
-
-//        caAtomSet.stream().forEach(a -> {
-//            assert (a.isAlphaCarbon()) : String.format("atom %s is not calpha", a.toString());
-//        });
-//        for (Atom atomAll : caAtomSet) {
-//            if (atomAll.isAlphaCarbon()) {
-//                caAtomSetFilter.add(atomAll);
-//            }
-//        }
+        }
+        
+        // compute the position outer product: 4x4 Matrix
+        double[] vecArray = new double[4];
+        double[][] Xi = new double[4][4];
+        Primitive64Store mtrxOuterXi = Primitive64Store.FACTORY.rows(Xi);
+        for (int j=0; j < caAtomListFilter.length; j++) {
+            
+            double[] atomPosX = caAtomListFilter[j];
+            vecArray[0] = atomPosX[0];
+            vecArray[1] = atomPosX[1];
+            vecArray[2] = atomPosX[2];
+            vecArray[3] = 1d;
+            
+            Primitive64Store vecXi = Primitive64Store.FACTORY.row(vecArray);
+            
+        }
+        
+        
+        for (Vector3f atomPosVec : atomPosList) {
+            vecArray[0] = atomPosVec.x;
+            vecArray[1] = atomPosVec.y;
+            vecArray[2] = atomPosVec.z;
+            vecArray[3] = 1d;
+            RealVector xi = new ArrayRealVector(vecArray);
+            RealMatrix xiOuterMartix = xi.outerProduct(xi);
+            outerXi = outerXi.add(xiOuterMartix);
+        }
+        
+        
+        // Primitive64Store mtrxatomPos = Primitive64Store.FACTORY.rows(atomPosArray);
+        
+        //MatrixStore<Double> mtrxCompRotVRotV_centerOfMassNeg = mtrxCompRotVRotV.multiply(mtrxCenterOfMassNeg);
+        //double[] compRotVRotV_centerOfMassNeg = mtrxCompRotVRotV_centerOfMassNeg.toRawCopy1D();
+    }
+    
+    public RealMatrix motionModelAjM(/*Set<Atom> caAtomSet, NMA mode)*/NMA mode, List<Atom> caAtomListFilter, List<Vector3f> positionsInit) {
+        
         List<Vector3f> atomPosList = new ArrayList<>();
         List<Vector3f> modeVecList = new ArrayList<>(mode.getModeArrayList());
 
@@ -8567,27 +8639,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return activeModeFileStructMap;
     }
 
-    /*public static NMAs getNMAsByNMA(NMA m) {
-        if (!NMAbyNMAsMap.isEmpty()) {
-            for (NMAs ms : NMAbyNMAsMap.keySet()) {
-                if (NMAbyNMAsMap.get(ms).contains(m)) {
-                    return ms;
-                }
-            }
-        }
-        return null;
-    }
-
-    public NMAResult getNMAResultbyNMAs(NMAs nmas) {
-        if (!NMAsbyNMAResultMap.isEmpty()) {
-            for (NMAResult nmaRes : NMAsbyNMAResultMap.keySet()) {
-                if (NMAsbyNMAResultMap.get(nmaRes).contains(nmas)) {
-                    return nmaRes;
-                }
-            }
-        }
-        return null;
-    }*/
     public static List<NMA> getNmaListByStruct(Structure struct) {
         return nmasMapByStruct.get(struct);
     }
@@ -8926,6 +8977,30 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        }
 //        return returnFloat;
 //    }
+    
+    public static double[][] TransformListVector3fTo2DArray(List<Vector3f> listVector3f) {
+        double[][] outputArray = new double[listVector3f.size()][3];
+        for (int i = 0; i < listVector3f.size(); i++) {
+            Vector3f vec = new Vector3f(listVector3f.get(i));
+            outputArray[i][0] = vec.x;
+            outputArray[i][1] = vec.y;
+            outputArray[i][2] = vec.z;
+        }
+        return outputArray;
+    }
+    
+    public static double[][] TransformListAtomTo2DArray(List<Atom> listAtom, int snapshotId) {
+        double[][] outputArray = new double[listAtom.size()][3];
+        for (int i = 0; i < listAtom.size(); i++) {
+            Vector3f vec = new Vector3f(listAtom.get(i)
+                    .getPosition(snapshotId));
+            outputArray[i][0] = vec.x;
+            outputArray[i][1] = vec.y;
+            outputArray[i][2] = vec.z;
+        }
+        return outputArray;
+    }
+    
     public static double[][] TransformArrayVector3fTo2DArray(Vector3f[] vectorArray) {
         double[][] outputArray = new double[vectorArray.length][3];
         for (int i = 0; i < vectorArray.length; i++) {
@@ -9253,17 +9328,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
         return 0d;
-    }
-
-    public int getCurrentInitialKeyframeId(Structure struct) {
-        int referenceKeyframeCount;
-        ModeTrajectory modeTraj = getTopCompModeTrajectory(struct);
-        if (modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1) {
-            referenceKeyframeCount = (int) Math.ceil((double) modeTraj.getTrajRange() / 4) + 1;
-        } else {
-            referenceKeyframeCount = 0;
-        }
-        return referenceKeyframeCount;
     }
 
     public HashMap<Integer, HashMap<Structure, List<Vector4f>>> getVoronoiSpheresSnapMap() {
