@@ -253,6 +253,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public boolean isColorStrategyFluctWanted = false;
 
+    public boolean isComparativeModeFlucts = false;
+
     /**
      * Active modes.
      */
@@ -523,15 +525,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                         StatusDisplayer.getDefault().setStatusText("No results loaded.");
                     } else {
                         // NMAResult have already been loaded/computed before
-                        if (activeNMAResultStructSetMap.get(previousStructure) != null) {
-                            clearActiveNMAResultSet(previousStructure);
-                            fireNMAResultRemovedEvent(previousStructure);
+                        if (activeNMAResultStructSetMap.get(tr.getStructure()) != null) {
+                            clearActiveNMAResultSet(tr.getStructure());
+                            fireNMAResultRemovedEvent(tr.getStructure());
                         }
-                        setActiveNMAResult(previousStructure, tr);
+                        setActiveNMAResult(tr.getStructure(), tr);
                         setFirstActiveNMAResultInStructSetMap(structure, tr);
                         StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + structure + " finished successfully.");
 
-                        fireNMAResultAddedEvent(previousStructure, tr);
+                        fireNMAResultAddedEvent(tr.getStructure(), tr);
                     }
 
                 } catch (Exception ex) {
@@ -3784,15 +3786,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         //loadNMAinNMAResultNMAs(nmaResult, listVal, myEigenVectors);
 
         // NMAResult have already been loaded/computed before
-        if (activeNMAResultStructSetMap.get(previousStructure) != null) {
-            clearActiveNMAResultSet(previousStructure);
-            fireNMAResultRemovedEvent(previousStructure);
+        if (activeNMAResultStructSetMap.get(getSelectedStructure()) != null) {
+            clearActiveNMAResultSet(getSelectedStructure());
+            fireNMAResultRemovedEvent(getSelectedStructure());
         }
         setActiveNMAResult(nmaResult.getStructure(), nmaResult);
         setFirstActiveNMAResultInStructSetMap(nmaResult.getStructure(), nmaResult);
         StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + nmaResult.getStructure() + " finished successfully.");
 
-        fireNMAResultAddedEvent(previousStructure, nmaResult);
+        fireNMAResultAddedEvent(getSelectedStructure(), nmaResult);
     }
 
     public void loadNMAinNMAResultNMAs(NMAResult nmaResult, List<Double> myEigenValues, double[][] myEigenVec) {
@@ -7738,14 +7740,14 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param NMACombination
      */
     public void setActiveCombinationByStruct(Structure struct, NMACombination nmaCombination) {
-        if (activeCombinationStructMap.get(struct) != null) {
-            activeCombinationStructMap.replace(struct, nmaCombination);
+        if (getActiveCombinationByStruct(struct) != null) {
+            getActiveCombinationStructMap().replace(struct, nmaCombination);
         } else {
-            activeCombinationStructMap.put(struct, nmaCombination);
+            getActiveCombinationStructMap().put(struct, nmaCombination);
         }
         checkModeSelsForCombinationByStruct(struct);
         removeModeInActiveModeStructMap(struct);
-        fireActiveNMACombinationsChangedEvent(struct, activeCombinationStructMap.get(struct));
+        fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct));
     }
 
     /**
@@ -7923,7 +7925,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return activeCombinationStructMap.get(struct);
     }
 
-     public TreeSet<NMA> getActiveModes(Structure struct) {
+    public TreeSet<NMA> getActiveModes(Structure struct) {
         TreeSet<NMA> result = new TreeSet<>();
         if (getActiveModeByStruct(struct) != null) {
             result.add(getActiveModeByStruct(struct));
@@ -9058,7 +9060,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         tunnelPrecomputedDatasets.keySet().removeIf(k -> k.equals(getTunnelChartResult(getLatestActiveModeExplorationByStruct(struct))));
         combinationPrecomputedDatasets.keySet().removeIf(k -> k.equals(getTunnelChartResult(getLatestActiveModeExplorationByStruct(struct))));
         activeModeStructMap.keySet().removeIf(k -> k.equals(struct));
-        activeCombinationStructMap.keySet().removeIf(k -> k.equals(struct));
+        getActiveCombinationStructMap().keySet().removeIf(k -> k.equals(struct));
         activeModeTrajectoryStructSetMap.keySet().removeIf(k -> k.equals(struct));
         activeModeExplorationStructSetMap.keySet().removeIf(k -> k.equals(struct));
 
@@ -9477,8 +9479,23 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         putSequenceIdComputedForChainMapByStruct(structure, sequenceIdComputedForChainMap);
 
-        resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
+        if (!listChain.isEmpty()) {
+            resdiuesFromComputedForChainList = listChain.get(0).getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
+        }
+
         this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
+    }
+
+    public boolean isIsComparativeModeFlucts() {
+        return isComparativeModeFlucts;
+    }
+
+    public void setIsComparativeModeFlucts(boolean isComparativeModeFlucts) {
+        this.isComparativeModeFlucts = isComparativeModeFlucts;
+        getSpecificListeners(NMAFluctuationListener.class
+        ).stream().forEach((listener) -> {
+            listener.onComparativeModeActivated();
+        });
     }
 
     public HashMap<File, List<String>> getComputedForChainFileListMap() {
@@ -9536,7 +9553,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public HashMap<Residue, Double> getMyMassValuesMap() {
         return myMassValuesMap;
     }
-    
+
     public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
         Boolean isTunnelComputedByModeTraj = this.tunnelsComputedByModeTrajMap.get(tunnel);
         this.tunnelsComputedByModeTrajMap.put(tunnel, !isTunnelComputedByModeTraj);
