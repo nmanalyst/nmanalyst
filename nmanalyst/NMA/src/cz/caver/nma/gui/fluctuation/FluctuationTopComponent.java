@@ -75,7 +75,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
 
-        fluctuationPanel1.recomputeDataset();
+        fluctuationPanel1.recomputeDataset(false);
     }
 
     public void refresh() {
