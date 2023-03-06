@@ -363,7 +363,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         int i = 0;
         Set<ResidueSequence> sequences = new HashSet<>();
-        if (!orderedResidues.isEmpty()) {
+        if (!orderedResidues.isEmpty() && orderedResidues.stream().allMatch(res -> res.isAminoAcid())) {
             while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
                 i++;
             }

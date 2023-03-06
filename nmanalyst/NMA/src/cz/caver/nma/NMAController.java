@@ -9163,6 +9163,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public double getFluctuationByStruct(Structure struct, Residue residue) {
         if (residue.isAminoAcid()
                 && !residue.isSolvent()
+                && getActiveChainListByStruct(struct) != null
                 && getActiveChainListByStruct(struct).contains(residue.getChain())) {
             if (getActiveModeByStruct(struct) != null && getFluctMapByStruct(struct).containsKey(getActiveModeByStruct(struct))) {
                 Double d = getFluctMapByStruct(struct).get(getActiveModeByStruct(struct)).get(residue);
