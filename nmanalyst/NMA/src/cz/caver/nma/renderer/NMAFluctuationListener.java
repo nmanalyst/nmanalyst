@@ -17,4 +17,6 @@ public interface NMAFluctuationListener extends IGenericEventListener {
      * Invoked when correlation threshold is changed via controller.
      */
     public void onFluctuationsComputed();
+    
+    public void onComparativeModeActivated();
 }

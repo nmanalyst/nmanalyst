@@ -3,9 +3,12 @@ package cz.caver.nma.gui.fluctuation;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.color.strategy.ColoringStrategy;
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
@@ -17,12 +20,15 @@ import cz.caver.controller.selection.StructureSelection;
 import cz.caver.controller.selection.color.SelectionColorController;
 import cz.caver.controller.selection.color.SelectionColoringGroup;
 import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.gui.correlation.CorrelationPlot;
+import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.renderer.NMAActiveChainListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
@@ -30,15 +36,26 @@ import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.gui.AbstractVisPanel;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.awt.BasicStroke;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+import java.util.AbstractMap.SimpleEntry;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.NonNull;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
@@ -56,20 +73,30 @@ import org.openide.util.Lookup;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener,
-        SelectionActivityListener, SelectionChangeListener, NMAListener, NMACombinationListener, NMAFluctuationListener, IStructureActivityListener,
+        SelectionActivityListener, SelectionChangeListener, NMAListener, NMACombinationListener, NMAFluctuationListener, IStructureActivityListener, StructureListener,
         NMAActiveChainListener {
+
+    private static final Log log = new Log(Functions.class);
 
 //==============================================================================
 // Variables
 //==============================================================================
     GlobalSelection globalSelection;
     SelectionController selectionController = SelectionController.getDefault();
-    StructureController structureController = StructureController.getDefault();
+    StructureController structureController;
 
     XYSeriesCollection mainCollection;
     XYSeriesCollection selectedCollection;
 
+    // Collections by active structures
+    //HashMap<Structure,XYSeriesCollection> mainCollectionByStruct = new HashMap<>();
+    //HashMap<Structure, XYSeriesCollection> selectedCollectionByStruct;
+    HashMap<Structure, ArrayList<Map.Entry<Long, XYSeries>>> seriesByStruct = new HashMap<>();
+
     SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
+
+    public int insets = 10;
+    public int axis_offset = 30;
 
 //==============================================================================
 // Constructors
@@ -80,12 +107,30 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public FluctuationPanel() {
         super(NMADataType.FLUCTUATION, NMAController.class);
         initComponents();
+
+        structureController = Lookup.getDefault().lookup(StructureController.class);
+
+        initSelectedCollection();
+
         if (selectionController != null) {
             selectionController.addSelectionListener(this);
             selectionController.addSelectionActivityListener(this);
             selectionController.addSelectionChangeListener(this);
             structureController.addStructureActivityListener(this);
         }
+    }
+
+    private void initSelectedCollection() {
+        /*if (selectedCollectionByStruct == null) {
+            selectedCollectionByStruct = new HashMap<>();
+            if (structureController != null && structureController.getStructures() != null) {
+                for (Structure struct : structureController.getStructures()) {
+                    selectedCollectionByStruct.put(struct, new XYSeriesCollection());
+                }
+            }
+        }*/
+
+        structureController.addStructureListener(this);
     }
 
     /**
@@ -110,21 +155,72 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (globalSelection == null) {
             Structure structure = NMAController.getDefault().getSelectedStructure();
             globalSelection = new GlobalSelection(selectionController.generateSelectionId(), "NMA Global Selection #" + selectionController.generateSelectionId());
-            StructureSelection selection = new StructureSelection(structure, globalSelection);
-            globalSelection.addStructureSelection(structure, selection);
-            selectionController.addSelection(globalSelection.getName(), globalSelection);
+            if (globalSelection != null) {
+                StructureSelection selection = new StructureSelection(structure, globalSelection);
+                globalSelection.addStructureSelection(structure, selection);
+                selectionController.addSelection(globalSelection.getName(), globalSelection);
+            }
         }
     }
 
-    public void recomputeDataset() {
+    private StringBuilder getActiveModeStringBuider(Structure structure, StringBuilder sb) {
+        TreeSet<NMA> activeModeSet = controller.getActiveModes(structure);
+        if (!activeModeSet.isEmpty() && activeModeSet.size() > 5) {
+            sb.append(activeModeSet.first().getNumber() + 1).append(" to ");
+            sb.append(activeModeSet.last().getNumber() + 1);
+        } else {
+            for (NMA nma : controller.getActiveModes(structure)) {
+                sb.append(nma.getNumber() + 1).append(", ");
+            }
+            sb.setLength(sb.length() - 2);
+        }
+        return sb;
+    }
+
+    public void recomputeDataset(Boolean isActiveModeChanged) {
         Structure structure = controller.getSelectedStructure();
 
         // Removes the old data.
         if (mainCollection.getSeriesCount() > 0) {
             mainCollection.removeAllSeries();
         }
+        if (controller.isComparativeModeFlucts) {
+            StringBuilder sb = new StringBuilder("Comparative:");
 
-        if (structure != null) {
+            for (Structure struct : structureController.getStructures()) {
+                sb.append(" ").append(struct.getName());
+                sb.append(" Mode(s): ");
+                sb = getActiveModeStringBuider(struct, sb);
+            }
+            sb.trimToSize();
+            // set the chart title
+            if (getChart() != null) {
+                getChart().setTitle(sb.toString());
+            }
+            // create the data for comparative mode
+            for (Structure struct : structureController.getStructures()) {
+                createData(struct, isActiveModeChanged);
+            }
+
+            // customize line thickness based on controller.isComparativeModeFlucts
+            XYPlot plot = (XYPlot) getChart().getPlot();
+            XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+            }
+            if (structure != null && seriesByStruct.get(structure) != null) {
+                int structureIndex = structureController.getStructures().indexOf(structure);
+                if (structureIndex >= 0) {
+                    int chainCount = structure.getChainCount();
+                    for (int i = 0; i < chainCount; i++) {
+                        int seriesIndex = structureIndex + i;
+                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(2.0f));
+                    }
+                }
+            }
+            recomputeSelections();
+        } else if (structure != null) {
+            // Set chains and title strings
             StringBuilder sb = new StringBuilder(structure.getName());
             List<String> listChains = controller.getTempComputedForChainListByStruct(structure);
             if (listChains != null) {
@@ -136,46 +232,90 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 sb.append(" ");
             }
             sb.append(" Mode(s): ");
-            TreeSet<NMA> activeModeSet = controller.getActiveModes(structure);
-            if (!activeModeSet.isEmpty() && activeModeSet.size() > 5) {
-                sb.append(activeModeSet.first().getNumber() + 1)/*.append(", ")*/.append(" to ");
-                sb.append(activeModeSet.last().getNumber() + 1);
-            } else {
-                for (NMA nma : controller.getActiveModes(structure)) {
-                    sb.append(nma.getNumber() + 1).append(", ");
-                }
-                sb.setLength(sb.length() - 2);
-            }
-            sb.trimToSize();
-            getChart().setTitle(sb.toString());
 
-            // Creates a new data.
-            int mainSeriesID = 0;
-            int offset = 0;
-            if (controller.getActiveChainListByStruct(structure) != null) {
-                for (Chain chain : controller.getActiveChainListByStruct(structure)) {
-                    if (chain == null) {
-                        continue;
-                    }
-                    XYSeries series = new XYSeries(mainSeriesID);
-                    int lastSequenceNumber = 0;
-                    for (Residue residue : chain.getResidues()) {
-                        if (residue.isAminoAcid()
-                                && !residue.isSolvent()
-                                && residue.getStructure().equals(structure)) {
-                            double value = controller.getFluctuationByStruct(structure, residue);
-                            series.add(residue.getSequenceNumber() + offset, value);
-                            lastSequenceNumber = residue.getSequenceNumber();
-                        }
-                    }
-                    mainSeriesID++;
-                    mainCollection.addSeries(series);
-                    offset = lastSequenceNumber;
-                }
+            sb = getActiveModeStringBuider(structure, sb);
+            sb.trimToSize();
+            // set the chart title
+            if (getChart() != null) {
+                getChart().setTitle(sb.toString());
+            }
+
+            createData(structure, isActiveModeChanged);
+
+            XYPlot plot = (XYPlot) getChart().getPlot();
+            XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                renderer.setSeriesStroke(i, new BasicStroke(1.0f));
             }
 
             recomputeSelections();
         }
+    }
+
+    private void createData(Structure structure, Boolean isActiveModeChange) {
+        // Creates a new data.
+        if (controller.getActiveChainListByStruct(structure) != null) {
+            if (seriesByStruct.get(structure) == null) {
+                computeSeriesData(structure);
+            } else if (seriesByStruct.get(structure) != null) {
+                //try {
+                //
+                //} catch (UnknownKeyException e) {
+                //    log.error("Unknown XYSeries Key error");
+                //}
+
+                if (!isActiveModeChange) {
+                    for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
+                        if (seriesMapEntry != null) {
+                            mainCollection.addSeries(seriesMapEntry.getValue());
+                        } else {
+                            // do nothing?
+                        }
+                    }
+                } else {
+                    computeSeriesData(structure);
+                }
+            }
+        }
+    }
+
+    private void computeSeriesData(Structure structure) {
+        int offset = 0;
+        // Extract all Keys to access mainSeriesId
+        // Get all keys from the map, sorted
+        List<Long> sortedKeys = seriesByStruct.values().stream()
+                .flatMap(List::stream)
+                .map(Map.Entry::getKey)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+        // Store the last key in a variable
+        Long lastKey = sortedKeys.isEmpty() ? -1L : sortedKeys.get(sortedKeys.size() - 1);
+
+        XYSeries series = null;
+        ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
+        for (Chain chain : controller.getActiveChainListByStruct(structure)) {
+            if (chain == null) {
+                continue;
+            }
+            series = new XYSeries(lastKey + 1);
+            int lastSequenceNumber = 0;
+            for (Residue residue : chain.getResidues()) {
+                if (residue.isAminoAcid()
+                        && !residue.isSolvent()
+                        && residue.getStructure().equals(structure)) {
+                    double value = controller.getFluctuationByStruct(structure, residue);
+                    series.add(residue.getSequenceNumber() + offset, value);
+                    lastSequenceNumber = residue.getSequenceNumber();
+                }
+            }
+            // Increased per current structurec chain
+            seriesList.add(new SimpleEntry(lastKey + 1, series));
+            lastKey++;
+            mainCollection.addSeries(series);
+            offset = lastSequenceNumber;
+        }
+        seriesByStruct.put(structure, seriesList);
     }
 
     private void recomputeSelections() {
@@ -194,27 +334,253 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             Set<Chain> ResidueChainListSet = selection.getResidues().stream().map(r -> r.getChain()).collect(Collectors.toSet());
             boolean isAminoSolvent = selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()));
             // boolean isFromStructure = 
-            if (!selection.getResidues().isEmpty()
-                    && controller.getActiveChainListByStruct(structure) != null
-                    && controller.getActiveChainListByStruct(structure).containsAll(ResidueChainListSet)
-                    && isAminoSolvent) {
-                XYSeries series = new XYSeries(selectionSeriesID);
-                for (Residue residue : selection.getStructureSelections().get(structure).getResidues()) {
-                    if (residue.getStructure() == structure) {
-                        double fluctuation = controller.getFluctuationByStruct(structure, residue);
-                        series.add(residue.getSequenceNumber(), fluctuation);
+            if (!controller.isComparativeModeFlucts) {
+                if (!selection.getResidues().isEmpty()
+                        && controller.getActiveChainListByStruct(structure) != null
+                        && controller.getActiveChainListByStruct(structure).containsAll(ResidueChainListSet)
+                        && isAminoSolvent) {
+                    XYSeries series = new XYSeries(selectionSeriesID);
+                    for (Residue residue : selection.getStructureSelections().get(structure).getResidues()) {
+                        if (residue.getStructure() == structure) {
+                            double fluctuation = controller.getFluctuationByStruct(structure, residue);
+                            series.add(residue.getSequenceNumber(), fluctuation);
+                        }
+                    }
+
+                    selectedCollection.addSeries(series);
+
+                    ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+                    ColorProfile profile = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection);
+                    Color color = uniform.getColor(selection.getId(), profile);
+                    selectionRenderer.setSeriesPaint(selectionSeriesID, color.toColor());
+                    selectionRenderer.setSeriesShape(selectionSeriesID, ShapeUtilities.createDiamond(3f));
+                    selectionSeriesID++;
+                }
+            } else {
+                for (Structure struct : structureController.getStructures()) {
+                    if (!selection.getResidues().isEmpty()
+                            && controller.getActiveChainListByStruct(struct) != null
+                            && ResidueChainListSet.stream().anyMatch(controller.getActiveChainListByStruct(struct)::contains)
+                            && isAminoSolvent) {
+                        XYSeries series = new XYSeries(selectionSeriesID);
+                        for (Residue residue : selection.getStructureSelections().get(struct).getResidues()) {
+                            //if (residue.getStructure() == struct) {
+                            double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                            series.add(residue.getSequenceNumber(), fluctuation);
+                            //}
+                        }
+
+                        selectedCollection.addSeries(series);
+
+                        ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+                        ColorProfile profile = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection);
+                        Color color = uniform.getColor(selection.getId(), profile);
+                        selectionRenderer.setSeriesPaint(selectionSeriesID, color.toColor());
+                        selectionRenderer.setSeriesShape(selectionSeriesID, ShapeUtilities.createDiamond(3f));
+                        selectionSeriesID++;
                     }
                 }
-                selectedCollection.addSeries(series);
+            }
 
-                ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
-                ColorProfile profile = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection);
-                Color color = uniform.getColor(selection.getId(), profile);
-                selectionRenderer.setSeriesPaint(selectionSeriesID, color.toColor());
-                selectionRenderer.setSeriesShape(selectionSeriesID, ShapeUtilities.createDiamond(3f));
-                selectionSeriesID++;
+        }
+    }
+
+    @Override
+    public void paintComponent(@NonNull Graphics g) {
+        Graphics2D g2d = (Graphics2D) g;
+        super.paintComponent(g);
+
+        /*ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+
+        Structure structure = controller.getSelectedStructure();
+
+        if (structure != null && this.getChartRenderingInfo().getPlotInfo().getPlotArea() != null) {
+
+            Rectangle2D area = this.getChartRenderingInfo().getPlotInfo().getPlotArea().getBounds();
+
+            // Updates the area excluding the legend.
+            Rectangle2D dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets, area.getWidth() - 2 * insets - axis_offset, area.getHeight() - 2 * insets - axis_offset);
+
+            List<Residue> testResidueList = new ArrayList<>();
+            if (controller.getTempComputedForChainListByStruct(structure) != null) {
+                for (String cLetter : controller.getTempComputedForChainListByStruct(structure)) {
+                    testResidueList.addAll(structure.getChain(cLetter).getResidues().stream()
+                            .filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
+                }
+            }
+            double spaceX = dataArea.getWidth() / testResidueList.size();
+            double spaceY = dataArea.getHeight() / testResidueList.size();
+
+            g2d.setStroke(new BasicStroke(2));
+
+            for (GlobalSelection selection1 : selectionController.getActiveSelections()) {
+                if (selection1.isEmpty()) {
+                    continue;
+                }
+                ColorProfile profile1 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection1);
+                Color color1 = uniform.getColor(selection1.getId(), profile1);
+                for (GlobalSelection selection2 : selectionController.getActiveSelections()) {
+                    // finds continuous intervals
+                    if (selection2.isEmpty()) {
+                        continue;
+                    }
+                    ColorProfile profile2 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection2);
+                    Color color2 = uniform.getColor(selection2.getId(), profile2);
+
+                    Set<ResidueSequence> sequences1 = getSequences(selection1.getResidues());
+                    Set<ResidueSequence> sequences2 = getSequences(selection2.getResidues());
+
+                    // one selection with just one sequence
+                    if (selectionController.getActiveSelectionCount() == 1 && sequences1.size() == 1) {
+                        for (ResidueSequence sequence : sequences1) {
+                            drawSelection(dataArea, g2d, sequence, sequence, color1, color2, spaceX, spaceY);
+                        }
+
+                    } else if ((selectionController.getActiveSelectionCount() == 1 && sequences1.size() > 1) || (sequences1 != sequences2)) {
+                        // one selection with multiple sequences OR multiple selections  
+                        for (ResidueSequence sequence1 : sequences1) {
+                            for (ResidueSequence sequence2 : sequences2) {
+                                if (!sequence1.equals(sequence2)) {
+                                    drawSelection(dataArea, g2d, sequence1, sequence2, color1, color2, spaceX, spaceY);
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+         */
+    }
+
+    private void drawSelection(Rectangle2D dataArea, Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
+        Structure structure = controller.getSelectedStructure();
+        if (!controller.getIsCorrelationMatrixFilteredMapByStruct().get(structure) && controller.getTempComputedForChainListByStruct(structure) != null
+                && !controller.getTempComputedForChainListByStruct(structure).isEmpty()) {
+            List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(controller.getTempComputedForChainListByStruct(structure))));
+
+            Residue residueSequence1Start = resolveUniqueResidue(testChainList, sequence1.start);
+            Residue residueSequence2Start = resolveUniqueResidue(testChainList, sequence2.start);
+            Residue residueSequence1End = resolveUniqueResidue(testChainList, sequence1.end);
+            Residue residueSequence2End = resolveUniqueResidue(testChainList, sequence2.end);
+
+            if ((residueSequence1Start == null && residueSequence1End == null) || (residueSequence2Start == null
+                    && residueSequence2End == null)) {
+                return;
+            }
+
+            int x1 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1Start) - 1 /* we need to strat on the left*/) * spaceX));
+            int x2 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1End) /*+ 1*/) * spaceX));
+            int y1 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2Start) - 1 /* we need to move one down as we render from bottom up*/) * spaceY));
+            int y2 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2End) /*+ 1*/) * spaceY));
+
+            int minX = Math.min(x1, x2);
+            int minY = Math.min(y1, y2);
+            int maxX = Math.max(x1, x2);
+            int maxY = Math.max(y1, y2);
+
+            // horizontal
+            g2d.setColor(color1.toColor());
+            //g2d.drawLine(minX, minY, maxX, minY);
+            //g2d.drawLine(minX, maxY, maxX, maxY);
+            g2d.drawLine(minX, (int) dataArea.getHeight() + 20, maxX, (int) dataArea.getHeight() + 20);
+
+            // vertical
+            //g2d.setColor(color2.toColor());
+            //g2d.drawLine(minX, minY, minX, maxY);
+            //g2d.drawLine(maxX, minY, maxX, maxY);
+            //g2d.drawLine((int) dataArea.getX() - 2, minY, (int) dataArea.getX() - 2, maxY);
+        }
+    }
+
+    private class ResidueSequence {
+
+        public int start;
+        public int end;
+
+        public ResidueSequence(int start, int end) {
+            this.start = start;
+            this.end = end;
+        }
+
+        @Override
+        public int hashCode() {
+            int hash = this.start * 31 + this.end * 17;
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (obj == null) {
+                return false;
+            }
+            if (getClass() != obj.getClass()) {
+                return false;
+            }
+            final ResidueSequence other = (ResidueSequence) obj;
+            if (this.start != other.start) {
+                return false;
+            }
+            if (this.end != other.end) {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    private Set<ResidueSequence> getSequences(Set<Residue> residues) {
+        List<Residue> orderedResidues = new ArrayList<>(residues);
+        Collections.sort(orderedResidues, new Comparator<Residue>() {
+            @Override
+            public int compare(Residue o1, Residue o2) {
+                // Change to int for the method
+                return Integer.compare(resolveResidueSequence(o1), resolveResidueSequence(o2));
+            }
+        });
+
+        int i = 0;
+        Set<ResidueSequence> sequences = new HashSet<>();
+        if (!orderedResidues.isEmpty()) {
+            while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
+                i++;
+            }
+
+            int startSeq = resolveResidueSequence(orderedResidues.get(i));
+            int currentSeq = resolveResidueSequence(orderedResidues.get(i));
+
+            for (i = i + 1; i < orderedResidues.size(); i++) {
+                if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
+
+                    int prevSeq = resolveResidueSequence(orderedResidues.get(i - 1));
+                    currentSeq = resolveResidueSequence(orderedResidues.get(i));
+                    if (currentSeq - prevSeq != 1) {
+                        sequences.add(new ResidueSequence(startSeq, prevSeq));
+                        startSeq = currentSeq;
+                    }
+                }
+            }
+            sequences.add(new ResidueSequence(startSeq, currentSeq));
+        }
+        return sequences;
+    }
+
+    public int resolveResidueSequence(Residue residue) {
+        Structure s = residue.getStructure();
+        int offset = 0;
+        if (controller.getTempComputedForChainListByStruct(s) != null && controller.getTempComputedForChainListByStruct(s).size() > 1) {
+            for (Chain otherChain : s.getChains()) {
+                if (residue.getChain() != otherChain) {
+                    offset += otherChain.getAminoAcidResidues().size();
+                } else {
+                    return offset + residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+                }
+            }
+        } else {
+            return residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+        }
+        throw new IllegalArgumentException("The chain was not found in the structure for given residue.");
     }
 
 //==============================================================================
@@ -227,6 +593,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     protected Plot generatePlot(DefaultDataset<DefaultDataItem_OLD> dataset) {
         NumberAxis xAxis = new NumberAxis("Residue ID");
         NumberAxis yAxis = new NumberAxis("Fluctuation");
+        Structure structure = controller.getSelectedStructure();
 
         mainCollection = new XYSeriesCollection();
         selectedCollection = new XYSeriesCollection();
@@ -247,6 +614,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Selection renderer.
         XYLineAndShapeRenderer selectionRenderer = new XYLineAndShapeRenderer(false, true);
         plot.setRenderer(1, selectionRenderer);
+
         plot.setDataset(1, selectedCollection);
 
         return plot;
@@ -334,7 +702,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             Point2D start = getPointInXYPlot((int) selectionStartPoint.getX(), (int) selectionStartPoint.getY());
             Point2D end = getPointInXYPlot((int) selectionEndPoint.getX(), (int) selectionEndPoint.getY());
 
-            Structure structure = NMAController.getDefault().getSelectedStructure();
+            Structure structure = controller.getSelectedStructure();
 
             double minFluct = Math.min(start.getY(), end.getY());
             double maxFluct = Math.max(start.getY(), end.getY());
@@ -342,12 +710,59 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             int maxRes = (int) Math.max(start.getX(), end.getX());
 
             Set<Residue> residues = new HashSet<>();
-            for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
-                Residue residue = structure.findResidue(String.valueOf(sequence));
-                if (residue != null) {
-                    double fluctuation = controller.getFluctuationByStruct(structure, residue);
-                    if (fluctuation > minFluct && fluctuation < maxFluct) {
-                        residues.add(residue);
+
+            if (!controller.isComparativeModeFlucts) {
+                List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(controller.getTempComputedForChainListByStruct(structure))));
+                for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
+                    Residue residue = null;
+                    if (testChainList.get(0).equals(structure.getChains().get(0))) {
+                        try {
+                            String resString = String.valueOf(sequence);
+                            if (!resString.equals("")) {
+                                residue = structure.findResidue(resString);
+                            }
+                        } catch (IllegalArgumentException e) {
+                            // do nothing 
+                        }
+                    } else {
+                        residue = CorrelationPlot.resolveUniqueResidue(testChainList, sequence);
+                    }
+                    if (residue != null) {
+                        double fluctuation = controller.getFluctuationByStruct(structure, residue);
+                        if (fluctuation > minFluct && fluctuation < maxFluct) {
+                            residues.add(residue);
+                        }
+                    }
+                }
+            } else {
+                for (Structure struct : structureController.getStructures()) {
+                    List<Chain> testChainList = new ArrayList<>(struct.getChains(new HashSet(controller.getTempComputedForChainListByStruct(struct))));
+                    List<Residue> resList = new ArrayList<>();
+                    for (Chain ch : testChainList) {
+                        resList.addAll(ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList()));
+                    }
+                    for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
+                        Residue residue = null;
+                        if (testChainList.get(0).equals(struct.getChains().get(0))) {
+                            try {
+                                String resString = String.valueOf(sequence);
+                                if (!resString.equals("")) {
+                                    residue = struct.findResidue(resString);
+                                }
+                            } catch (IllegalArgumentException e) {
+                                // do nothing 
+                            }
+                        } else if (!resList.isEmpty()
+                                && resList.get(0).getSequenceNumber() <= sequence
+                                && sequence <= resList.get(resList.size() - 1).getSequenceNumber()) {
+                            residue = CorrelationPlot.resolveUniqueResidue(testChainList, sequence);
+                        }
+                        if (residue != null) {
+                            double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                            if (fluctuation > minFluct && fluctuation < maxFluct) {
+                                residues.add(residue);
+                            }
+                        }
                     }
                 }
             }
@@ -399,12 +814,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void nmaResultAdded(NMAEvent e) {
-        recomputeDataset();
+        recomputeDataset(true);
     }
 
     @Override
     public void nmaResultRemoved(NMAEvent e) {
-        recomputeDataset();
+        recomputeDataset(true);
     }
 
     @Override
@@ -414,7 +829,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-        recomputeDataset();
+        recomputeDataset(true);
     }
 
     @Override
@@ -431,7 +846,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
-        recomputeDataset();
+        recomputeDataset(true);
     }
 
     @Override
@@ -466,7 +881,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void onFluctuationsComputed() {
-        recomputeDataset();
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                Structure struct = NMAController.getDefault().getSelectedStructure();
+                if (seriesByStruct.get(struct) != null) {
+                    seriesByStruct.remove(struct);
+                }
+                recomputeDataset(false);
+            }
+        });
     }
 
     @Override
@@ -474,7 +898,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-                recomputeDataset();
+                XYPlot plot = (XYPlot) getChart().getPlot();
+                XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+                for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                    renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                }
+                recomputeDataset(false);
             }
         });
     }
@@ -484,7 +913,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-                recomputeDataset();
+                XYPlot plot = (XYPlot) getChart().getPlot();
+                XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+                for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                    renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                }
+                recomputeDataset(false);
             }
         });
     }
@@ -494,9 +928,59 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-                recomputeDataset();
+                recomputeDataset(false);
             }
         });
+    }
+
+    @Override
+    public void onComparativeModeActivated() {
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeDataset(false);
+            }
+        });
+    }
+
+    @Override
+    public void structureAdded(StructureEvent e) {
+        /*if (selectedCollectionByStruct == null ) {
+            selectedCollectionByStruct = new HashMap<>();
+            if (structureController != null && structureController.getStructures() != null) {
+                for (Structure struct : structureController.getStructures()) {
+                    selectedCollectionByStruct.put(struct, new XYSeriesCollection());
+                }
+            }
+        } else if(selectedCollectionByStruct.isEmpty()){
+            if (structureController != null && structureController.getStructures() != null) {
+                for (Structure struct : structureController.getStructures()) {
+                    selectedCollectionByStruct.put(struct, new XYSeriesCollection());
+                }
+            }
+        }*/
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (controller.getSelectedStructure() == null) {
+                    XYPlot plot = (XYPlot) getChart().getPlot();
+                    XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+                    for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                        renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                    }
+                }
+            }
+        });
+    }
+
+    @Override
+    public void structureRemoved(StructureEvent e) {
+        // do nothing
+    }
+
+    @Override
+    public void structureChanged(StructureEvent e) {
+        // do nothing
     }
 
 }

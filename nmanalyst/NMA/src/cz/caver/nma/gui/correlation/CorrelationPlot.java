@@ -51,7 +51,7 @@ import org.openide.util.Lookup;
 public class CorrelationPlot extends MatrixPlot implements DatasetEventListener, NMAListener {
 
     SelectionController sc = SelectionController.getDefault();
-    NMAController nmaController = NMAController.getDefault();
+    static NMAController nmaController = NMAController.getDefault();
     SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
     private final NumberAxis axis = new NumberAxis();
     Rectangle2D dataArea;
@@ -363,7 +363,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         int i = 0;
         Set<ResidueSequence> sequences = new HashSet<>();
-        if (!orderedResidues.isEmpty()) {
+        if (!orderedResidues.isEmpty() && orderedResidues.stream().allMatch(res -> res.isAminoAcid())) {
             while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
                 i++;
             }
@@ -443,7 +443,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         throw new IllegalArgumentException("The chain was not found in the structure for given residue.");
     }
 
-    public Residue resolveResidue(List<Chain> compForChainList, int i) {
+    public static Residue resolveResidue(List<Chain> compForChainList, int i) {
 
         List<Residue> res = new ArrayList<>();
         for (Chain chain : compForChainList) {
@@ -458,7 +458,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         return r;
     }
 
-    public Residue resolveUniqueResidue(List<Chain> compForChainList, int i) {
+    public static Residue resolveUniqueResidue(List<Chain> compForChainList, int i) {
         String chIndex = null;
         Residue r = null;
 

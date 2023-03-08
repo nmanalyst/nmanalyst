@@ -75,7 +75,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
 
-        fluctuationPanel1.recomputeDataset();
+        fluctuationPanel1.recomputeDataset(false);
     }
 
     public void refresh() {
@@ -123,6 +123,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         fluctuationPanel1 = new cz.caver.nma.gui.fluctuation.FluctuationPanel();
         newSelectionButton = new javax.swing.JButton();
+        comparativeToggleButton = new javax.swing.JToggleButton();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -130,6 +131,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         newSelectionButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 newSelectionButtonActionPerformed(evt);
+            }
+        });
+
+        org.openide.awt.Mnemonics.setLocalizedText(comparativeToggleButton, org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.comparativeToggleButton.text")); // NOI18N
+        comparativeToggleButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                comparativeToggleButtonActionPerformed(evt);
             }
         });
 
@@ -141,13 +149,17 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             .addGroup(layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(newSelectionButton)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(comparativeToggleButton)
+                .addContainerGap())
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(newSelectionButton)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(newSelectionButton)
+                    .addComponent(comparativeToggleButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 366, Short.MAX_VALUE))
         );
@@ -157,8 +169,17 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         fluctuationPanel1.createSelection();
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
+    private void comparativeToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comparativeToggleButtonActionPerformed
+        if (comparativeToggleButton.isSelected()) {
+            nmaController.setIsComparativeModeFlucts(true);
+        } else {
+            nmaController.setIsComparativeModeFlucts(false);
+        }
+    }//GEN-LAST:event_comparativeToggleButtonActionPerformed
+
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JToggleButton comparativeToggleButton;
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
     private javax.swing.JButton newSelectionButton;
     // End of variables declaration//GEN-END:variables

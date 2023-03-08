@@ -81,76 +81,78 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
      */
     @Override
     public void render(GL2GL3 gl) {
+        setMode();
+        if (mode != null) {
+            generateGeomBuffers(gl);
 
-        generateGeomBuffers(gl);
+            atomRadiusScale = 1.0f;// TODO FIX
 
-        atomRadiusScale = 1.0f;// TODO FIX
+            prepareRendering(gl);
 
-        prepareRendering(gl);
+            Camera camera = Lookup.getDefault().lookup(DisplayManager.class).getCamera(DisplayType.DEFAULT);
+            Matrix4f view = new Matrix4f(camera.getMatrix());
+            Matrix4f structMatrix = new Matrix4f(renderableStructure.getTransformation());
+            view.transpose();
+            structMatrix.transpose();
+            float[] mvpData = new float[16];
 
-        Camera camera = Lookup.getDefault().lookup(DisplayManager.class).getCamera(DisplayType.DEFAULT);
-        Matrix4f view = new Matrix4f(camera.getMatrix());
-        Matrix4f structMatrix = new Matrix4f(renderableStructure.getTransformation());
-        view.transpose();
-        structMatrix.transpose();
-        float[] mvpData = new float[16];
+            PMVMatrix mvp = new PMVMatrix();
+            mvp.glMatrixMode(GLMatrixFunc.GL_PROJECTION);
+            mvp.glMultMatrixf(GLUtils.asArray(camera.getProjectionMatrix2()), 0);
+            mvp.glMatrixMode(GLMatrixFunc.GL_MODELVIEW);
+            mvp.glMultMatrixf(GLUtils.asArray(view), 0);
+            mvp.glMultMatrixf(GLUtils.asArray(structMatrix), 0);
 
-        PMVMatrix mvp = new PMVMatrix();
-        mvp.glMatrixMode(GLMatrixFunc.GL_PROJECTION);
-        mvp.glMultMatrixf(GLUtils.asArray(camera.getProjectionMatrix2()), 0);
-        mvp.glMatrixMode(GLMatrixFunc.GL_MODELVIEW);
-        mvp.glMultMatrixf(GLUtils.asArray(view), 0);
-        mvp.glMultMatrixf(GLUtils.asArray(structMatrix), 0);
+            List<Vector3f> positions = getCurrentAtomPositions();
+            // Selecting all atoms position atom map
+            final List<Atom> atoms;
+            if (nmaController.getIsStructAlternateMap().get(structure) != null && nmaController.getIsStructAlternateMap().get(structure)) {
+                atoms = structure.getAllAtoms();
+            } else {
+                atoms = structure.getAtoms();
+            }
+            Map<Atom, Vector3f> posAtomMap = zipToMap(atoms, positions);
+            Map<Atom, Vector3f> modePositions = getCurrentModeVector();
 
-        List<Vector3f> positions = getCurrentAtomPositions();
-        // Selecting all atoms position atom map
-        final List<Atom> atoms;
-        if (nmaController.getIsStructAlternateMap().get(structure) != null && nmaController.getIsStructAlternateMap().get(structure)) {
-            atoms = structure.getAllAtoms();
-        } else {
-            atoms = structure.getAtoms();
-        }
-        Map<Atom, Vector3f> posAtomMap = zipToMap(atoms, positions);
-        Map<Atom, Vector3f> modePositions = getCurrentModeVector();
+            Vector3f cross = new Vector3f();
+            Vector3f direction = new Vector3f();
+            Vector3f arrow = new Vector3f(1, 0, 0);
+            int i = 0;
+            for (Atom atom : getFilteredAtoms()) {
 
-        Vector3f cross = new Vector3f();
-        Vector3f direction = new Vector3f();
-        Vector3f arrow = new Vector3f(1, 0, 0);
-        int i = 0;
-        for (Atom atom : getFilteredAtoms()) {
+                if (atom.isAlphaCarbon()
+                        && atom.getResidue().isAminoAcid()
+                        && !atom.getResidue().isSolvent()
+                        && nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs()
+                                .getComputedForChainList().contains(atom.getResidue().getChain().getIdentifier())) {
+                    Vector3f atomPosition = posAtomMap.get(atom);
+                    Vector3f modePosition = modePositions.get(atom);
 
-            if (atom.isAlphaCarbon()
-                    && atom.getResidue().isAminoAcid()
-                    && !atom.getResidue().isSolvent()
-                    && nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs()
-                            .getComputedForChainList().contains(atom.getResidue().getChain().getIdentifier())) {
-                Vector3f atomPosition = posAtomMap.get(atom);
-                Vector3f modePosition = modePositions.get(atom);
+                    direction.set(modePosition);
+                    direction.normalize();
+                    cross.cross(arrow, direction);
+                    cross.normalize();
 
-                direction.set(modePosition);
-                direction.normalize();
-                cross.cross(arrow, direction);
-                cross.normalize();
+                    float scale = modePosition.length() * -100.0f;
 
-                float scale = modePosition.length() * -100.0f;
+                    mvp.glPushMatrix();
+                    mvp.glTranslatef(atomPosition.x, atomPosition.y, atomPosition.z);
+                    float angle = direction.angle(arrow);
+                    mvp.glRotatef((float) (angle * 180 / Math.PI), cross.x, cross.y, cross.z);
+                    mvp.glScalef(scale, scale, scale);
 
-                mvp.glPushMatrix();
-                mvp.glTranslatef(atomPosition.x, atomPosition.y, atomPosition.z);
-                float angle = direction.angle(arrow);
-                mvp.glRotatef((float) (angle * 180 / Math.PI), cross.x, cross.y, cross.z);
-                mvp.glScalef(scale, scale, scale);
+                    mvp.multPMvMatrixf(mvpData, 0);
+                    mvp.glPopMatrix();
 
-                mvp.multPMvMatrixf(mvpData, 0);
-                mvp.glPopMatrix();
+                    GLSLProgram program = GLSLUsableProgram.getCurrent();
+                    program.setUniformMatrix4("mvpMatrix", mvpData);
 
-                GLSLProgram program = GLSLUsableProgram.getCurrent();
-                program.setUniformMatrix4("mvpMatrix", mvpData);
+                    // arrow tails
+                    gl.glDrawArrays(GL.GL_LINES, 0, 2);
 
-                // arrow tails
-                gl.glDrawArrays(GL.GL_LINES, 0, 2);
-
-                // arrow heads
-                gl.glDrawArrays(GL.GL_TRIANGLE_FAN, 1, arrowSegments + 3);
+                    // arrow heads
+                    gl.glDrawArrays(GL.GL_TRIANGLE_FAN, 1, arrowSegments + 3);
+                }
             }
         }
     }
@@ -176,7 +178,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
     // get current mode
     protected Map<Atom, Vector3f> getCurrentModeVector() {
-        setMode();
+        //setMode();
         return mode.getModeAtomMap();
     }
 
