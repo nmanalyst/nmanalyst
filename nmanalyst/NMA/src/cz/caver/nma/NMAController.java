@@ -3967,7 +3967,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         myPathList.add("cz.caver.nma");
         myPath = String.join(File.separator, myPathList);
-        File dir = new File(myPath + File.separator + "Data" + File.separator + "residues");
+        File dir = new File(myPath + File.separator + "data" + File.separator + "residues");
         File[] directoryListing = dir.listFiles();
         int fileCpt = 0;
         int i = 0;
@@ -6745,7 +6745,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return new Vector4f((float) eigVec2.getEntry(0), (float) eigVec2.getEntry(1), (float) eigVec2.getEntry(2), (float) radius);
     }
 
-    public motionModellingOjAlgo() {
+    public void motionModellingOjAlgo() {
         NMA mode = getActiveModeByStruct(getSelectedStructure());
         List<Atom> caAtomListFilter = filterManager.filterAtoms(structureController.getFirstStructure());
         // filter Calpha
@@ -6759,7 +6759,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Vector3f> positionsInit = structureController.getFirstStructure().getCurrentAtomPositions();
         double[][] positionsInitArray = TransformListVector3fTo2DArray(positionsInit);
         
-        double[][] AjM = motionModelAjMOjAlgo(mode, caAtomListFilterArray, positionsInitArray);
+        /*double[][] AjM =*/ motionModelAjMOjAlgo(mode, caAtomListFilterArray, positionsInitArray);
         
         // Primitive64Store mtrxatomPos = Primitive64Store.FACTORY.rows(atomPosArray);
     }
@@ -6986,9 +6986,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Math.pow(mySum, 1.0 / p);
     }
 
-    public double[][] motionModelAjMOjAlgo(NMA mode, double[][] caAtomListFilter,
+    public void motionModelAjMOjAlgo(NMA mode, double[][] caAtomListFilter,
             double[][] positionsInit){
-        
+        // TODO double[][] return statement
         double[][] modeVecArray = TransformListVector3fTo2DArray(mode.getModeArrayList());
         
         // compute the right hand side for 0 (x)
@@ -7034,14 +7034,18 @@ public class NMAController extends AbstractVisController implements StructureLis
             
         }
         
+        // TODO change the atomPsoList, XI, outerXi variables here
+        List<Vector3f> atomPosList = new ArrayList<>();
+        double[][] XI = new double[4][4];
+        RealMatrix outerXi = MatrixUtils.createRealMatrix(XI);
         
         for (Vector3f atomPosVec : atomPosList) {
             vecArray[0] = atomPosVec.x;
             vecArray[1] = atomPosVec.y;
             vecArray[2] = atomPosVec.z;
             vecArray[3] = 1d;
-            RealVector xi = new ArrayRealVector(vecArray);
-            RealMatrix xiOuterMartix = xi.outerProduct(xi);
+            RealVector xiVec = new ArrayRealVector(vecArray);
+            RealMatrix xiOuterMartix = xiVec.outerProduct(xiVec);
             outerXi = outerXi.add(xiOuterMartix);
         }
         

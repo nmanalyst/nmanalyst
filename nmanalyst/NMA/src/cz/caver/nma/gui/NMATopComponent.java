@@ -20,6 +20,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.MustangWrapper;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -51,6 +52,8 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
+import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -256,6 +259,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         advancedSettingsCheckBox = new javax.swing.JCheckBox();
         trajToAllTunnelsCheckBox = new javax.swing.JCheckBox();
         isScRebuildRMS = new javax.swing.JCheckBox();
+        jButton2 = new javax.swing.JButton();
         jPanel7 = new javax.swing.JPanel();
         jScrollPane1 = new javax.swing.JScrollPane();
         chainList = new javax.swing.JList<>();
@@ -584,6 +588,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(0, 10, 0, 0);
         jPanel6.add(isScRebuildRMS, gridBagConstraints);
+
+        org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jButton2.text")); // NOI18N
+        jButton2.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton2ActionPerformed(evt);
+            }
+        });
+        jPanel6.add(jButton2, new java.awt.GridBagConstraints());
 
         jPanel7.setLayout(new java.awt.GridBagLayout());
 
@@ -1193,7 +1205,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 2000, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 900, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1746,6 +1758,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
+    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
+        List<Structure> structList = structureController.getStructures();
+        MustangWrapper mustangWrapper = new MustangWrapper(
+                structList.get(0).getSources().get(0).getAbsolutePath(),
+                structList.get(1).getSources().get(0).getAbsolutePath(),
+                new File("testMustang").getAbsolutePath()
+        );
+        try {
+            mustangWrapper.runAlignment();
+        } catch (IOException ex) {
+            Exceptions.printStackTrace(ex);
+        } catch (InterruptedException ex) {
+            Exceptions.printStackTrace(ex);
+        }
+    }//GEN-LAST:event_jButton2ActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
     private javax.swing.JButton VoronoiButton;
@@ -1774,6 +1802,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JCheckBox isTrajMinimized;
     private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JButton jButton1;
+    private javax.swing.JButton jButton2;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel10;
     private javax.swing.JLabel jLabel12;
