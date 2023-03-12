@@ -6,8 +6,10 @@
 package cz.caver.nma;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -16,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -24,18 +27,17 @@ import java.util.regex.Pattern;
  */
 public class MustangWrapper {
 
-    private String inputFile1; // path to input structure 1
-    private String inputFile2; // path to input structure 2
+    private String[] absolutPathPdbs;
+
     private String outputFile; // path to output file for alignment results
 
-    public MustangWrapper(String inputFile1, String inputFile2, String outputFile) {
-        this.inputFile1 = inputFile1;
-        this.inputFile2 = inputFile2;
+    public MustangWrapper(String[] inputAbsolutPathPdbs, String outputFile) {
+        this.absolutPathPdbs = inputAbsolutPathPdbs;
         this.outputFile = outputFile;
     }
 
     public List<String> runAlignment() throws IOException, InterruptedException {
-        List<String> output = new ArrayList<String>();
+        List<String> output = new ArrayList<>();
 
         // Create Mustang path
         File currentDirectory = new File("");
@@ -68,8 +70,9 @@ public class MustangWrapper {
         if (mustangPath != null) {
             command.add(mustangPath);
             command.add("-i");
-            command.add(inputFile1);
-            command.add(inputFile2);
+            for (String inputFile : absolutPathPdbs) {
+                command.add(inputFile);
+            }
             // RMSD
             command.add("-R");
             command.add("ON");
@@ -127,6 +130,109 @@ public class MustangWrapper {
         return alignment;
     }
 
+    /**
+     * Split of testMustang.pdb file containing all results as chains
+     */
+    public void splitMustangResultPdb() throws FileNotFoundException, IOException {
+        String identifier = "example";
+        int numChunks = absolutPathPdbs.length - 2;
+        String inputFile = identifier + ".pdb";
+        String outputPrefix = "profile/visualization/str";
+
+        Pattern pattern = Pattern.compile("TER\\*\\+/1");
+        BufferedReader reader = new BufferedReader(new FileReader(inputFile));
+        String line = reader.readLine();
+        int chunkNumber = 0;
+        BufferedWriter writer = null;
+
+        while (line != null) {
+            if (chunkNumber == numChunks) {
+                if (writer != null) {
+                    writer.write(line);
+                    writer.newLine();
+                }
+                break;
+            }
+
+            if (writer == null) {
+                String outputFilename = outputPrefix + String.format("%02d", chunkNumber);
+                writer = new BufferedWriter(new FileWriter(outputFilename));
+            }
+
+            writer.write(line);
+            writer.newLine();
+
+            Matcher matcher = pattern.matcher(line);
+            if (matcher.find()) {
+                writer.close();
+                writer = null;
+                chunkNumber++;
+            }
+
+            line = reader.readLine();
+        }
+
+        reader.close();
+    }
+
+    /**
+     * This code reads in a PDB file (identifier + ".pdb") and replaces any line
+     * starting with "TER" with that line followed by "END". The output file is
+     * named "identifier_END_sep.pdb".
+     *
+     * @throws IOException
+     */
+    public void replaceEndSeparator() throws IOException {
+        String identifier = "example";
+        String inputFile = identifier + ".pdb";
+        String outputFile = identifier + "_END_sep.pdb";
+
+        BufferedReader reader = new BufferedReader(new FileReader(inputFile));
+        BufferedWriter writer = new BufferedWriter(new FileWriter(outputFile));
+
+        String line = reader.readLine();
+        while (line != null) {
+            if (line.startsWith("TER")) {
+                writer.write(line);
+                writer.newLine();
+                writer.write("END");
+                writer.newLine();
+            } else {
+                writer.write(line);
+                writer.newLine();
+            }
+            line = reader.readLine();
+        }
+
+        reader.close();
+        writer.close();
+    }
+
+    /**
+     * This command simply renames the file "identifier_END_sep.pdb" to
+     * "identifier.pdb".
+     */
+    public void renameToPdb() {
+        String identifier = "example";
+        String oldFilename = identifier + "_END_sep.pdb";
+        String newFilename = identifier + ".pdb";
+
+        File oldFile = new File(oldFilename);
+        File newFile = new File(newFilename);
+
+        boolean success = oldFile.renameTo(newFile);
+
+        if (success) {
+            System.out.println("File renamed successfully.");
+        } else {
+            System.out.println("Failed to rename file.");
+        }
+    }
+
+    /**
+     * filename = outputFile name default: testMustang+".rms_rot" pdbs= absolute
+     * path list for all the pdbs
+     */
     public static void rmsdCluster(String filename, String[] pdbs) throws IOException {
         List<String> pdbList = new ArrayList<>(Arrays.asList(pdbs));
         pdbList.replaceAll(p -> p.endsWith(".ent") || p.endsWith(".pdb") || p.endsWith(".cif") ? p.substring(0, p.length() - 4) : p);

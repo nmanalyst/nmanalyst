@@ -34,7 +34,6 @@ import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMARenderingType;
-import cz.caver.nma.renderer.WaterArrowsRenderingType;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.StructureRenderingEvent;
@@ -1421,7 +1420,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         nmaController.motionModelling();
-        
+
         //renderManager.activateStructureRenderingType(WaterArrowsRenderingType.WATER_ARROW_3D);
         renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI_VERTICES);
         renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI);
@@ -1761,8 +1760,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
         List<Structure> structList = structureController.getStructures();
         MustangWrapper mustangWrapper = new MustangWrapper(
-                structList.get(0).getSources().get(0).getAbsolutePath(),
-                structList.get(1).getSources().get(0).getAbsolutePath(),
+                new String[]{structList.get(0).getSources().get(0).getAbsolutePath(),
+                    structList.get(1).getSources().get(0).getAbsolutePath()},
                 new File("testMustang").getAbsolutePath()
         );
         try {
