@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -48,16 +49,27 @@ public class MustangWrapper {
         }
         myPathList.add("cz.caver.nma");
         myPath = String.join(File.separator, myPathList);
-        File dir = new File(myPath + File.separator + "lib" + File.separator + "mustang");
+        String mainMustangFolderAbs = myPath + File.separator + "lib" + File.separator + "mustang";
+        File dir = new File(mainMustangFolderAbs);
         File[] directoryListing = dir.listFiles();
         int fileCpt = 0;
         int i = 0;
 
-        String mustangPath = null;
+        String osName = System.getProperty("os.name").toLowerCase();
+        String mustangPathMacOs = null;
+        String mustangPathWin = null;
         if (directoryListing != null) {
-            for (File child : directoryListing) {
-                mustangPath = child.getPath();
-                break;
+            if (osName.contains("win")) {
+                File subDir = new File(mainMustangFolderAbs + File.separator + "windows");
+                for (File subChild : subDir.listFiles()) {
+                    mustangPathWin = subChild.getPath();
+                    break;
+                }
+            } else {
+                for (File child : directoryListing) {
+                    mustangPathMacOs = child.getPath();
+                    break;
+                }
             }
         }
 
@@ -67,20 +79,25 @@ public class MustangWrapper {
         //chain, just edit the PDB by removing the TER. The chains will then be treated as contiguous
         //mustang -i 1cqw.pdb 1bn6.pdb -o testMustang -F fasta ====> WORKED
         List<String> command = new ArrayList<>();
-        if (mustangPath != null) {
-            command.add(mustangPath);
+        if (mustangPathMacOs != null || mustangPathWin
+                != null) {
+            if (osName.contains("win")) {
+                command.add(mustangPathWin);
+            } else {
+                command.add(mustangPathMacOs);
+            }
             command.add("-i");
             for (String inputFile : absolutPathPdbs) {
                 command.add(inputFile);
             }
             // RMSD
-            command.add("-R");
+            command.add("-r");
             command.add("ON");
             // Format
             command.add("-F");
             command.add("fasta");
-            command.add("-F");
-            command.add("html");
+            //command.add("-F");
+            //command.add("html");
             // Output
             command.add("-o");
             command.add(outputFile);
@@ -88,6 +105,9 @@ public class MustangWrapper {
 
         // Create a ProcessBuilder object to run Mustang as a subprocess
         ProcessBuilder processBuilder = new ProcessBuilder(command);
+        Map<String, String> env = processBuilder.environment();
+        String path = "C:\\cygwin64\\bin;" + env.get("PATH");
+        processBuilder.environment().put("PATH", path);
         Process process = processBuilder.start();
 
         // Read Mustang output and error streams
@@ -109,6 +129,13 @@ public class MustangWrapper {
 
         // Read the alignment results from the output file
         List<String> alignment = readAlignmentFromFile(outputFile);
+
+        splitMustangResultPdb("testMustang.pdb");
+
+        replaceEndSeparator("testMustang");
+
+        renameToPdb("testMustang");
+
         return alignment;
     }
 
@@ -133,10 +160,8 @@ public class MustangWrapper {
     /**
      * Split of testMustang.pdb file containing all results as chains
      */
-    public void splitMustangResultPdb() throws FileNotFoundException, IOException {
-        String identifier = "example";
+    public void splitMustangResultPdb(String inputFile) throws FileNotFoundException, IOException {
         int numChunks = absolutPathPdbs.length - 2;
-        String inputFile = identifier + ".pdb";
         String outputPrefix = "profile/visualization/str";
 
         Pattern pattern = Pattern.compile("TER\\*\\+/1");
@@ -182,8 +207,7 @@ public class MustangWrapper {
      *
      * @throws IOException
      */
-    public void replaceEndSeparator() throws IOException {
-        String identifier = "example";
+    public void replaceEndSeparator(String identifier) throws IOException {
         String inputFile = identifier + ".pdb";
         String outputFile = identifier + "_END_sep.pdb";
 
@@ -212,8 +236,7 @@ public class MustangWrapper {
      * This command simply renames the file "identifier_END_sep.pdb" to
      * "identifier.pdb".
      */
-    public void renameToPdb() {
-        String identifier = "example";
+    public void renameToPdb(String identifier) {
         String oldFilename = identifier + "_END_sep.pdb";
         String newFilename = identifier + ".pdb";
 

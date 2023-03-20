@@ -1,9 +1,9 @@
 REMARK  Produced by MUSTANG v3.2.4
 REMARK  Authors: A S Konagurthu, J C Whisstock, P J Stuckey, and A M Lesk
 REMARK
-REMARK  Structures: 1cqw.pdb 1bn6.pdb 
+REMARK  Structures: C:\Users\Pierre\caver\1cqw.pdb C:\Users\Pierre\caver\1bn6.pdb 
 REMARK
-REMARK All structures were superposed on the coordinate frame of: 1cqw.pdb
+REMARK All structures were superposed on the coordinate frame of: C:\Users\Pierre\caver\1cqw.pdb
 REMARK
 ATOM      1  N   ILE A  15      11.749  81.774  51.160  1.00 13.80
 ATOM      2  CA  ILE A  15      11.701  82.518  49.867  1.00 13.69
