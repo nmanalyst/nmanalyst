@@ -18,7 +18,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -62,8 +61,10 @@ public class MustangWrapper {
             if (osName.contains("win")) {
                 File subDir = new File(mainMustangFolderAbs + File.separator + "windows");
                 for (File subChild : subDir.listFiles()) {
-                    mustangPathWin = subChild.getPath();
-                    break;
+                    if (subChild.getName().contains("mustang")) {
+                        mustangPathWin = subChild.getPath();
+                        break;
+                    }
                 }
             } else {
                 for (File child : directoryListing) {
@@ -105,9 +106,9 @@ public class MustangWrapper {
 
         // Create a ProcessBuilder object to run Mustang as a subprocess
         ProcessBuilder processBuilder = new ProcessBuilder(command);
-        Map<String, String> env = processBuilder.environment();
-        String path = "C:\\cygwin64\\bin;" + env.get("PATH");
-        processBuilder.environment().put("PATH", path);
+        //Map<String, String> env = processBuilder.environment();
+        //String path = "C:\\cygwin64\\bin;" + env.get("PATH");
+        //processBuilder.environment().put("PATH", path);
         Process process = processBuilder.start();
 
         // Read Mustang output and error streams
