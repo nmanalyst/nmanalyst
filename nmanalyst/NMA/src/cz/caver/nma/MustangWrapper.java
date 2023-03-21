@@ -36,7 +36,7 @@ public class MustangWrapper {
         this.outputFile = outputFile;
     }
 
-    public List<String> runAlignment() throws IOException, InterruptedException {
+    public List<List<String>> runAlignment() throws IOException, InterruptedException {
         List<String> output = new ArrayList<>();
 
         // Create Mustang path
@@ -129,29 +129,32 @@ public class MustangWrapper {
         }
 
         // Read the alignment results from the output file
-        List<String> alignment = readAlignmentFromFile(outputFile);
+        List<List<String>> alignment = readAlignmentFromFile(outputFile + ".afasta");
 
-        splitMustangResultPdb("testMustang.pdb");
+        String outputPrefix = "profile/visualization/str";
+        splitMustangResultPdb(outputPrefix, "testMustang.pdb");
 
-        replaceEndSeparator("testMustang");
-
-        renameToPdb("testMustang");
-
+        replaceEndSeparator(outputPrefix);
+        //renameToPdb("testMustang");
         return alignment;
     }
 
-    private List<String> readAlignmentFromFile(String filepath) throws IOException {
-        List<String> alignment = new ArrayList<>();
+    private List<List<String>> readAlignmentFromFile(String filepath) throws IOException {
+        List<List<String>> alignment = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(filepath)))) {
             String line;
             boolean readingAlignment = false;
+            List<String> newAlignmnt = new ArrayList<>();
             while ((line = reader.readLine()) != null) {
-                if (line.startsWith("# Sequence alignment:")) {
-                    readingAlignment = true;
-                    continue;
-                }
+                readingAlignment = !line.contains(".pdb") && !line.contains(System.lineSeparator()) && !line.equals("");
                 if (readingAlignment) {
-                    alignment.add(line);
+                    newAlignmnt.add(line);
+                } else if (!newAlignmnt.isEmpty()) {
+                    alignment.add(newAlignmnt);
+                    newAlignmnt = new ArrayList<>();
+                }
+                if (!reader.ready()) {
+                    alignment.add(newAlignmnt);
                 }
             }
         }
@@ -161,11 +164,10 @@ public class MustangWrapper {
     /**
      * Split of testMustang.pdb file containing all results as chains
      */
-    public void splitMustangResultPdb(String inputFile) throws FileNotFoundException, IOException {
-        int numChunks = absolutPathPdbs.length - 2;
-        String outputPrefix = "profile/visualization/str";
+    public void splitMustangResultPdb(String outputPrefix, String inputFile) throws FileNotFoundException, IOException {
+        int numChunks = absolutPathPdbs.length;
 
-        Pattern pattern = Pattern.compile("TER\\*\\+/1");
+        Pattern pattern = Pattern.compile("^TER");
         BufferedReader reader = new BufferedReader(new FileReader(inputFile));
         String line = reader.readLine();
         int chunkNumber = 0;
@@ -179,10 +181,13 @@ public class MustangWrapper {
                 }
                 break;
             }
-
             if (writer == null) {
-                String outputFilename = outputPrefix + String.format("%02d", chunkNumber);
-                writer = new BufferedWriter(new FileWriter(outputFilename));
+                File directory = new File(outputPrefix);
+                if (!directory.exists()) {
+                    directory.mkdirs();
+                }
+                File splitFile = directory.toPath().resolve(String.format("%02d", chunkNumber)).toFile();
+                writer = new BufferedWriter(new FileWriter(splitFile));
             }
 
             writer.write(line);
@@ -194,7 +199,6 @@ public class MustangWrapper {
                 writer = null;
                 chunkNumber++;
             }
-
             line = reader.readLine();
         }
 
@@ -209,28 +213,35 @@ public class MustangWrapper {
      * @throws IOException
      */
     public void replaceEndSeparator(String identifier) throws IOException {
-        String inputFile = identifier + ".pdb";
-        String outputFile = identifier + "_END_sep.pdb";
+        // input files from previous steps
+        File dir = new File(identifier);
+        File[] directoryListing = dir.listFiles();
 
-        BufferedReader reader = new BufferedReader(new FileReader(inputFile));
-        BufferedWriter writer = new BufferedWriter(new FileWriter(outputFile));
+        if (directoryListing != null) {
+            for (File subChild : directoryListing) {
+                String outputFileWithEnd = identifier + File.separator + subChild.getName() + "_END_sep.pdb";
 
-        String line = reader.readLine();
-        while (line != null) {
-            if (line.startsWith("TER")) {
-                writer.write(line);
-                writer.newLine();
-                writer.write("END");
-                writer.newLine();
-            } else {
-                writer.write(line);
-                writer.newLine();
+                BufferedReader reader = new BufferedReader(new FileReader(subChild));
+                BufferedWriter writer = new BufferedWriter(new FileWriter(outputFileWithEnd));
+
+                String line = reader.readLine();
+                while (line != null) {
+                    if (line.startsWith("TER")) {
+                        writer.write(line);
+                        writer.newLine();
+                        writer.write("END");
+                        writer.newLine();
+                    } else {
+                        writer.write(line);
+                        writer.newLine();
+                    }
+                    line = reader.readLine();
+                }
+
+                reader.close();
+                writer.close();
             }
-            line = reader.readLine();
         }
-
-        reader.close();
-        writer.close();
     }
 
     /**
