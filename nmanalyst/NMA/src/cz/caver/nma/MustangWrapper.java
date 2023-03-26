@@ -29,11 +29,14 @@ public class MustangWrapper {
 
     private String[] absolutPathPdbs;
 
-    private String outputFile; // path to output file for alignment results
+    private File outputFile; // path to output file for alignment results
 
-    public MustangWrapper(String[] inputAbsolutPathPdbs, String outputFile) {
+    String outputPrefix;
+
+    public MustangWrapper(String[] inputAbsolutPathPdbs, File outputFile, String outputPrefix) {
         this.absolutPathPdbs = inputAbsolutPathPdbs;
         this.outputFile = outputFile;
+        this.outputPrefix = outputPrefix;
     }
 
     public List<List<String>> runAlignment() throws IOException, InterruptedException {
@@ -51,8 +54,6 @@ public class MustangWrapper {
         String mainMustangFolderAbs = myPath + File.separator + "lib" + File.separator + "mustang";
         File dir = new File(mainMustangFolderAbs);
         File[] directoryListing = dir.listFiles();
-        int fileCpt = 0;
-        int i = 0;
 
         String osName = System.getProperty("os.name").toLowerCase();
         String mustangPathMacOs = null;
@@ -101,7 +102,7 @@ public class MustangWrapper {
             //command.add("html");
             // Output
             command.add("-o");
-            command.add(outputFile);
+            command.add(outputFile.getAbsolutePath());
         }
 
         // Create a ProcessBuilder object to run Mustang as a subprocess
@@ -129,13 +130,11 @@ public class MustangWrapper {
         }
 
         // Read the alignment results from the output file
-        List<List<String>> alignment = readAlignmentFromFile(outputFile + ".afasta");
+        List<List<String>> alignment = readAlignmentFromFile(outputFile.getAbsolutePath() + ".afasta");
 
-        String outputPrefix = "profile/visualization/str";
-        splitMustangResultPdb(outputPrefix, "testMustang.pdb");
+        splitMustangResultPdb(outputPrefix, outputFile.getName() + ".pdb");
 
         replaceEndSeparator(outputPrefix);
-        //renameToPdb("testMustang");
         return alignment;
     }
 
@@ -245,26 +244,6 @@ public class MustangWrapper {
     }
 
     /**
-     * This command simply renames the file "identifier_END_sep.pdb" to
-     * "identifier.pdb".
-     */
-    public void renameToPdb(String identifier) {
-        String oldFilename = identifier + "_END_sep.pdb";
-        String newFilename = identifier + ".pdb";
-
-        File oldFile = new File(oldFilename);
-        File newFile = new File(newFilename);
-
-        boolean success = oldFile.renameTo(newFile);
-
-        if (success) {
-            System.out.println("File renamed successfully.");
-        } else {
-            System.out.println("Failed to rename file.");
-        }
-    }
-
-    /**
      * filename = outputFile name default: testMustang+".rms_rot" pdbs= absolute
      * path list for all the pdbs
      */
@@ -322,6 +301,14 @@ public class MustangWrapper {
                 writer.write("\n");
             }
         }
+    }
+
+    public File getOutputFile() {
+        return outputFile;
+    }
+
+    public void setOutputFile(File outputFile) {
+        this.outputFile = outputFile;
     }
 
 }

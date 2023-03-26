@@ -165,6 +165,8 @@ import java.util.stream.Collectors;
 import static java.util.stream.Collectors.toCollection;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
+import javafx.util.Pair;
+import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;
 import lombok.NonNull;
@@ -6752,18 +6754,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
                 && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()
                 && atom.getResidue().getSequenceNumber() >= 400 && atom.getResidue().getSequenceNumber() <= 600).collect(Collectors.toList());
-        
-        double[][] caAtomListFilterArray = TransformListAtomTo2DArray(caAtomListFilter, 
+
+        double[][] caAtomListFilterArray = TransformListAtomTo2DArray(caAtomListFilter,
                 getActiveInitialStructureSnapshotIdByStruct(structureController.getFirstActiveStructure()));
-                
+
         List<Vector3f> positionsInit = structureController.getFirstStructure().getCurrentAtomPositions();
         double[][] positionsInitArray = TransformListVector3fTo2DArray(positionsInit);
-        
+
         /*double[][] AjM =*/ motionModelAjMOjAlgo(mode, caAtomListFilterArray, positionsInitArray);
-        
+
         // Primitive64Store mtrxatomPos = Primitive64Store.FACTORY.rows(atomPosArray);
     }
-    
+
     public void motionModelling() {
         NMA mode = getActiveModeByStruct(getSelectedStructure());
         List<Atom> caAtomListFilter = filterManager.filterAtoms(structureController.getFirstStructure());
@@ -6987,58 +6989,58 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void motionModelAjMOjAlgo(NMA mode, double[][] caAtomListFilter,
-            double[][] positionsInit){
+            double[][] positionsInit) {
         // TODO double[][] return statement
         double[][] modeVecArray = TransformListVector3fTo2DArray(mode.getModeArrayList());
-        
+
         // compute the right hand side for 0 (x)
         double[][] scaledXi2DArray = new double[caAtomListFilter.length][4];
         double[] posArrayXi = new double[4];
         double[] xi = new double[4];
-        
-        for (int i=0; i < caAtomListFilter[0].length; i++) {
-        for (int j=0; j < caAtomListFilter.length; j++) {
-            double modeVecX = modeVecArray[j][i];
-            
-            double[] atomPosX = caAtomListFilter[j];
-            posArrayXi[0] = atomPosX[0];
-            posArrayXi[1] = atomPosX[1];
-            posArrayXi[2] = atomPosX[2];
-            posArrayXi[3] = 1d;
-            
-            xi[0] = posArrayXi[0] * modeVecX;
-            xi[1] = posArrayXi[1] * modeVecX;
-            xi[2] = posArrayXi[2] * modeVecX;
-            xi[3] = posArrayXi[3] * modeVecX;
-            
-            scaledXi2DArray[i][0] = scaledXi2DArray[i][0] + xi[0];
-            scaledXi2DArray[i][1] = scaledXi2DArray[i][1] + xi[1];
-            scaledXi2DArray[i][2] = scaledXi2DArray[i][2] + xi[2]; 
-            scaledXi2DArray[i][3] = scaledXi2DArray[i][3] + xi[3]; 
+
+        for (int i = 0; i < caAtomListFilter[0].length; i++) {
+            for (int j = 0; j < caAtomListFilter.length; j++) {
+                double modeVecX = modeVecArray[j][i];
+
+                double[] atomPosX = caAtomListFilter[j];
+                posArrayXi[0] = atomPosX[0];
+                posArrayXi[1] = atomPosX[1];
+                posArrayXi[2] = atomPosX[2];
+                posArrayXi[3] = 1d;
+
+                xi[0] = posArrayXi[0] * modeVecX;
+                xi[1] = posArrayXi[1] * modeVecX;
+                xi[2] = posArrayXi[2] * modeVecX;
+                xi[3] = posArrayXi[3] * modeVecX;
+
+                scaledXi2DArray[i][0] = scaledXi2DArray[i][0] + xi[0];
+                scaledXi2DArray[i][1] = scaledXi2DArray[i][1] + xi[1];
+                scaledXi2DArray[i][2] = scaledXi2DArray[i][2] + xi[2];
+                scaledXi2DArray[i][3] = scaledXi2DArray[i][3] + xi[3];
+            }
         }
-        }
-        
+
         // compute the position outer product: 4x4 Matrix
         double[] vecArray = new double[4];
         double[][] Xi = new double[4][4];
         Primitive64Store mtrxOuterXi = Primitive64Store.FACTORY.rows(Xi);
-        for (int j=0; j < caAtomListFilter.length; j++) {
-            
+        for (int j = 0; j < caAtomListFilter.length; j++) {
+
             double[] atomPosX = caAtomListFilter[j];
             vecArray[0] = atomPosX[0];
             vecArray[1] = atomPosX[1];
             vecArray[2] = atomPosX[2];
             vecArray[3] = 1d;
-            
+
             Primitive64Store vecXi = Primitive64Store.FACTORY.row(vecArray);
-            
+
         }
-        
+
         // TODO change the atomPsoList, XI, outerXi variables here
         List<Vector3f> atomPosList = new ArrayList<>();
         double[][] XI = new double[4][4];
         RealMatrix outerXi = MatrixUtils.createRealMatrix(XI);
-        
+
         for (Vector3f atomPosVec : atomPosList) {
             vecArray[0] = atomPosVec.x;
             vecArray[1] = atomPosVec.y;
@@ -7048,16 +7050,14 @@ public class NMAController extends AbstractVisController implements StructureLis
             RealMatrix xiOuterMartix = xiVec.outerProduct(xiVec);
             outerXi = outerXi.add(xiOuterMartix);
         }
-        
-        
+
         // Primitive64Store mtrxatomPos = Primitive64Store.FACTORY.rows(atomPosArray);
-        
         //MatrixStore<Double> mtrxCompRotVRotV_centerOfMassNeg = mtrxCompRotVRotV.multiply(mtrxCenterOfMassNeg);
         //double[] compRotVRotV_centerOfMassNeg = mtrxCompRotVRotV_centerOfMassNeg.toRawCopy1D();
     }
-    
+
     public RealMatrix motionModelAjM(/*Set<Atom> caAtomSet, NMA mode)*/NMA mode, List<Atom> caAtomListFilter, List<Vector3f> positionsInit) {
-        
+
         List<Vector3f> atomPosList = new ArrayList<>();
         List<Vector3f> modeVecList = new ArrayList<>(mode.getModeArrayList());
 
@@ -7462,6 +7462,69 @@ public class NMAController extends AbstractVisController implements StructureLis
 //            result.add(new NMADataItem(rmsd, rmsdTunnel, entry.getKey().getKey(), entry.getKey().getValue()));
         }
         return result;
+    }
+
+    public Promise<List<List<String>>> applyMustangMultipleStructureAlignment() throws IOException {
+
+        // Prepare the structures and wrapping of mustang
+        List<Structure> structList = structureController.getStructures();
+
+        ListenableRunnable runnable = new ListenableRunnable(firstSnapshot) {
+            @Override
+            public void run() throws Exception {
+                compAlign(structList);
+            }
+        };
+        return computeAsyncTask(
+                "Computing Normal Mode fluctuations.", runnable)
+                .thenApply(r -> null);
+
+    }
+
+    public List<List<String>> compAlign(List<Structure> inputStructList) throws IOException {
+        List<List<String>> returnAlignment = new ArrayList<>();
+
+        for (Iterator<Structure> it = inputStructList.iterator(); it.hasNext();) {
+            Structure struc = it.next();
+            structureController.lockStructureRead(struc);
+        }
+
+        String[] absPathStructArray = inputStructList.stream()
+                .map(inputStruct -> inputStruct.getSources().get(0).getAbsolutePath())
+                .collect(Collectors.toList()).toArray(new String[0]);
+
+        MustangWrapper mustangWrapper = new MustangWrapper(
+                absPathStructArray,
+                new File("testMustang"),
+                "profile/visualization/str"
+        );
+
+        try {
+            mustangWrapper.runAlignment();
+        } catch (IOException | InterruptedException ex) {
+            Exceptions.printStackTrace(ex);
+        }
+
+        // parse mustang output files
+        MustangParser mustangParser = new MustangParser();
+        mustangParser.parse(mustangWrapper.getOutputFile().getName() + ".rms_rot");
+
+        List<double[][]> rotationMatrices = mustangParser.getRotations();
+        List<double[][]> translationMatrices = mustangParser.getTranslations();
+
+        // output of RMSD
+        Map<Pair<Integer, Integer>, Double> rmsd = mustangParser.getRmsds();
+        // align visualized molecules
+        Vector3f vecTransA = new Vector3f();
+        Vector3f vecTransB = new Vector3f();
+        Matrix4f rotationMatrix = new Matrix4f();
+        renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
+                            sa.getRotationMatrix(), s1, s2*/
+                vecTransA, vecTransB, rotationMatrix, getSelectedStructure(), getSelectedStructure());
+
+        StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
+
+        return returnAlignment;
     }
 
     public HashMap<Structure, List<Integer>> getListMissingMap() {
@@ -8983,7 +9046,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        }
 //        return returnFloat;
 //    }
-    
     public static double[][] TransformListVector3fTo2DArray(List<Vector3f> listVector3f) {
         double[][] outputArray = new double[listVector3f.size()][3];
         for (int i = 0; i < listVector3f.size(); i++) {
@@ -8994,7 +9056,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         return outputArray;
     }
-    
+
     public static double[][] TransformListAtomTo2DArray(List<Atom> listAtom, int snapshotId) {
         double[][] outputArray = new double[listAtom.size()][3];
         for (int i = 0; i < listAtom.size(); i++) {
@@ -9006,7 +9068,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         return outputArray;
     }
-    
+
     public static double[][] TransformArrayVector3fTo2DArray(Vector3f[] vectorArray) {
         double[][] outputArray = new double[vectorArray.length][3];
         for (int i = 0; i < vectorArray.length; i++) {
