@@ -98,9 +98,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public int insets = 10;
     public int axis_offset = 30;
 
+    private static final java.awt.Color[] COLORS = new java.awt.Color[]{
+        java.awt.Color.BLACK, java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.GREEN, java.awt.Color.ORANGE
+    };
+
+    private static Map<Structure, Boolean> comparativeHasBeenChangedByStruct = new HashMap<>();
 //==============================================================================
 // Constructors
 //==============================================================================
+
     /**
      * Creates a new visualization of the fluctuation.
      */
@@ -199,7 +205,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
             // create the data for comparative mode
             for (Structure struct : structureController.getStructures()) {
-                createData(struct, isActiveModeChanged);
+                int structureIndex = structureController.getStructures().indexOf(struct);
+                List<String> residuesWithGaps = controller.getReturnAlignment().get(structureIndex);
+                String resWithGapsConcat = String.join("", residuesWithGaps);
+                createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
             }
 
             // customize line thickness based on controller.isComparativeModeFlucts
@@ -208,16 +217,30 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                 renderer.setSeriesStroke(i, new BasicStroke(1.0f));
             }
+
+            // Set unique color for each structure's series
+            int structureIndex = 0;
+            for (Structure struct : structureController.getStructures()) {
+                if (seriesByStruct.get(struct) != null) {
+                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
+                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                        renderer.setSeriesPaint(seriesIndex, COLORS[structureIndex % COLORS.length]);
+                    }
+                }
+                structureIndex++;
+            }
+
+            // Update line thickness for the selected structure
             if (structure != null && seriesByStruct.get(structure) != null) {
-                int structureIndex = structureController.getStructures().indexOf(structure);
-                if (structureIndex >= 0) {
-                    int chainCount = structure.getChainCount();
-                    for (int i = 0; i < chainCount; i++) {
-                        int seriesIndex = structureIndex + i;
-                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(2.0f));
+                int structureSelectedIndex = structureController.getStructures().indexOf(structure);
+                if (structureSelectedIndex >= 0) {
+                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
+                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(3.0f));
                     }
                 }
             }
+
             recomputeSelections();
         } else if (structure != null) {
             // Set chains and title strings
@@ -264,7 +287,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 //    log.error("Unknown XYSeries Key error");
                 //}
 
-                if (!isActiveModeChange) {
+                if (!isActiveModeChange && comparativeHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)) {
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
                         if (seriesMapEntry != null) {
                             mainCollection.addSeries(seriesMapEntry.getValue());
@@ -274,9 +297,96 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     }
                 } else {
                     computeSeriesData(structure);
+                    comparativeHasBeenChangedByStruct.put(structure, false);
                 }
             }
         }
+    }
+
+    private void createDataComparative(Structure structure, Boolean isActiveModeChange, String residuesWithGaps) {
+        // Creates a new data.
+        if (controller.getActiveChainListByStruct(structure) != null) {
+            if (seriesByStruct.get(structure) == null) {
+                computeSeriesDataComparative(structure, residuesWithGaps);
+            } else if (seriesByStruct.get(structure) != null) {
+                //try {
+                //
+                //} catch (UnknownKeyException e) {
+                //    log.error("Unknown XYSeries Key error");
+                //}
+
+                if (!isActiveModeChange && !controller.isComparativeModeFlucts) {
+                    for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
+                        if (seriesMapEntry != null) {
+                            mainCollection.addSeries(seriesMapEntry.getValue());
+                        } else {
+                            // do nothing?
+                        }
+                    }
+                } else {
+                    computeSeriesDataComparative(structure, residuesWithGaps);
+                }
+            }
+        }
+    }
+
+    private void computeSeriesDataComparative(Structure structure, String alignedResidues) {
+        int residueIndex = 0;
+        ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
+
+        // Extract all Keys to access mainSeriesId
+        List<Long> sortedKeys = seriesByStruct.values().stream()
+                .flatMap(List::stream)
+                .map(Map.Entry::getKey)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+        // Store the last key in a variable
+        Long lastKey = sortedKeys.isEmpty() ? -1L : sortedKeys.get(sortedKeys.size() - 1);
+
+        for (Chain chain : controller.getActiveChainListByStruct(structure)) {
+            if (chain == null) {
+                continue;
+            }
+
+            XYSeries series = new XYSeries(lastKey + 1); // Initialize the series variable here
+
+            List<Residue> chainResidues = chain.getResidues();
+            int chainResidueIndex = 0;
+
+            for (int i = 0; i < alignedResidues.length(); i++) {
+                char alignedResidue = alignedResidues.charAt(i);
+
+                if (chainResidueIndex < chainResidues.size()) {
+                    Residue residue = chainResidues.get(chainResidueIndex);
+
+                    if (residue.isAminoAcid()
+                            && !residue.isSolvent()
+                            && residue.getStructure().equals(structure)
+                            && residue.getType().getShortcut().charAt(0) == alignedResidue) {
+
+                        // Add data point for this residue
+                        double value = controller.getFluctuationByStruct(structure, residue);
+                        series.add(residueIndex, value);
+                        chainResidueIndex++;
+                    } else if (alignedResidue == '-') {
+                        // Gap found, add the current series to the list and create a new one
+                        seriesList.add(new SimpleEntry(lastKey + 1, series));
+                        lastKey++;
+                        mainCollection.addSeries(series);
+                        series = new XYSeries(lastKey + 1);
+                    }
+                }
+                residueIndex++;
+            }
+
+            if (series != null) {
+                seriesList.add(new SimpleEntry(lastKey + 1, series));
+                lastKey++;
+                mainCollection.addSeries(series);
+            }
+        }
+        seriesByStruct.put(structure, seriesList);
     }
 
     private void computeSeriesData(Structure structure) {
@@ -315,6 +425,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             mainCollection.addSeries(series);
             offset = lastSequenceNumber;
         }
+        /**
+         * We get here first when we compute the mode for each structure
+         * (listener) The double values are 0 and then put again at Toggle
+         * Fluctuations
+         */
         seriesByStruct.put(structure, seriesList);
     }
 
@@ -938,6 +1053,18 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
+                structureController.getStructures().stream().forEach(s -> comparativeHasBeenChangedByStruct.put(s, true));
+                recomputeDataset(false);
+            }
+        });
+    }
+
+    @Override
+    public void onComparativeModeDeactivated() {
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                structureController.getStructures().stream().forEach(s -> comparativeHasBeenChangedByStruct.put(s, true));
                 recomputeDataset(false);
             }
         });

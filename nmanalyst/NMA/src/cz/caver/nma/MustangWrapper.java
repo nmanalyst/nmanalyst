@@ -218,27 +218,29 @@ public class MustangWrapper {
 
         if (directoryListing != null) {
             for (File subChild : directoryListing) {
-                String outputFileWithEnd = identifier + File.separator + subChild.getName() + "_END_sep.pdb";
+                if (!subChild.getName().contains("_END_sep.pdb")) {
+                    String outputFileWithEnd = identifier + File.separator + subChild.getName() + "_END_sep.pdb";
 
-                BufferedReader reader = new BufferedReader(new FileReader(subChild));
-                BufferedWriter writer = new BufferedWriter(new FileWriter(outputFileWithEnd));
+                    BufferedReader reader = new BufferedReader(new FileReader(subChild));
+                    BufferedWriter writer = new BufferedWriter(new FileWriter(outputFileWithEnd));
 
-                String line = reader.readLine();
-                while (line != null) {
-                    if (line.startsWith("TER")) {
-                        writer.write(line);
-                        writer.newLine();
-                        writer.write("END");
-                        writer.newLine();
-                    } else {
-                        writer.write(line);
-                        writer.newLine();
+                    String line = reader.readLine();
+                    while (line != null) {
+                        if (line.startsWith("TER")) {
+                            writer.write(line);
+                            writer.newLine();
+                            writer.write("END");
+                            writer.newLine();
+                        } else {
+                            writer.write(line);
+                            writer.newLine();
+                        }
+                        line = reader.readLine();
                     }
-                    line = reader.readLine();
-                }
 
-                reader.close();
-                writer.close();
+                    reader.close();
+                    writer.close();
+                }
             }
         }
     }

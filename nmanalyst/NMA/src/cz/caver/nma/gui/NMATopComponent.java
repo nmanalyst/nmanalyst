@@ -20,7 +20,6 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.gui.functions.Functions;
-import cz.caver.nma.MustangWrapper;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -51,8 +50,6 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
-import java.io.File;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1197,7 +1194,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1000, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 900, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1752,15 +1749,28 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void mustangAlignButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_mustangAlignButtonActionPerformed
 
+        List<Structure> structList = structureController.getStructures();
+
+        for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
+            Structure struc = it.next();
+            structureController.lockStructureRead(struc);
+        }
+
         try {
             // Run mustang multiple structure alignment and the actual visual structure alignment
-            nmaController.applyMustangMultipleStructureAlignment()
+            nmaController.applyMustangMultipleStructureAlignment(structList)
                     .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
+                        // either fnished or failed, re-enable all GUI components                         
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                     });
-        } catch (IOException ex) {
+        } catch (Exception ex) {
             Exceptions.printStackTrace(ex);
+        } finally {
+            // TODO Better manage the exceptions?
+            for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
+                Structure struc = it.next();
+                structureController.unlockStructureRead(struc);
+            }
         }
 
     }//GEN-LAST:event_mustangAlignButtonActionPerformed

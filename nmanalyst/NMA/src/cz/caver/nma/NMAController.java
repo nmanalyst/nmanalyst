@@ -381,6 +381,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
     private Map<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct = new HashMap<>();
     private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
+    private List<List<String>> returnAlignment = new ArrayList<>();
 
     private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
 
@@ -3168,7 +3169,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Promise<Void> computeFluctuations(@NonNull NMAResult nmaRes, List<String> chains) {
-        ListenableRunnable runnable = new ListenableRunnable(firstSnapshot) {
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws Exception {
                 compFlucts(nmaRes);
@@ -7464,33 +7465,27 @@ public class NMAController extends AbstractVisController implements StructureLis
         return result;
     }
 
-    public Promise<List<List<String>>> applyMustangMultipleStructureAlignment() throws IOException {
+    public Promise<List<List<String>>> applyMustangMultipleStructureAlignment(List<Structure> structList) throws IOException {
 
-        // Prepare the structures and wrapping of mustang
-        List<Structure> structList = structureController.getStructures();
-
-        ListenableRunnable runnable = new ListenableRunnable(firstSnapshot) {
+        // Prepare the wrapping of mustang
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws Exception {
                 compAlign(structList);
             }
         };
         return computeAsyncTask(
-                "Computing Normal Mode fluctuations.", runnable)
+                "Apply Mustang Multiple Structure Alignment.", runnable)
                 .thenApply(r -> null);
 
     }
 
     public List<List<String>> compAlign(List<Structure> inputStructList) throws IOException {
-        List<List<String>> returnAlignment = new ArrayList<>();
-
-        for (Iterator<Structure> it = inputStructList.iterator(); it.hasNext();) {
-            Structure struc = it.next();
-            structureController.lockStructureRead(struc);
-        }
 
         String[] absPathStructArray = inputStructList.stream()
-                .map(inputStruct -> inputStruct.getSources().get(0).getAbsolutePath())
+                .map(inputStruct -> {
+                    return inputStruct.getSources().get(0).getAbsolutePath();
+                })
                 .collect(Collectors.toList()).toArray(new String[0]);
 
         MustangWrapper mustangWrapper = new MustangWrapper(
@@ -7500,7 +7495,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         );
 
         try {
-            mustangWrapper.runAlignment();
+            returnAlignment = mustangWrapper.runAlignment();
         } catch (IOException | InterruptedException ex) {
             Exceptions.printStackTrace(ex);
         }
@@ -7514,16 +7509,50 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // output of RMSD
         Map<Pair<Integer, Integer>, Double> rmsd = mustangParser.getRmsds();
-        // align visualized molecules
-        Vector3f vecTransA = new Vector3f();
-        Vector3f vecTransB = new Vector3f();
-        Matrix4f rotationMatrix = new Matrix4f();
-        renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
-                            sa.getRotationMatrix(), s1, s2*/
-                vecTransA, vecTransB, rotationMatrix, getSelectedStructure(), getSelectedStructure());
 
+        // align visualized molecules
+        int structCpt = 0;
+        Structure prevStruct = null;
+        for (Structure struct : structureController.getStructures()) {
+            if (struct.equals(structureController.getStructures().get(0))) {
+                structCpt++;
+                prevStruct = struct;
+                continue;
+            }
+            double[] doubleArrayTrans1 = translationMatrices.get(structCpt - 1)[0];
+            double[] doubleArrayTrans2 = translationMatrices.get(structCpt)[0];
+            float[] floatArrayTrans1 = new float[doubleArrayTrans1.length];
+            for (int i = 0; i < doubleArrayTrans1.length; i++) {
+                floatArrayTrans1[i] = (float) doubleArrayTrans1[i];
+            }
+            float[] floatArrayTrans2 = new float[doubleArrayTrans2.length];
+            for (int i = 0; i < doubleArrayTrans2.length; i++) {
+                floatArrayTrans2[i] = (float) doubleArrayTrans2[i];
+            }
+            Vector3f vecTransA = new Vector3f(floatArrayTrans1);
+            Vector3f vecTransB = new Vector3f(floatArrayTrans2);
+
+            double[][] rotationMatrixAB = rotationMatrices.get(structCpt);
+            Matrix4f matrix4fAB = new Matrix4f(
+                    (float) rotationMatrixAB[0][0], (float) rotationMatrixAB[0][1], (float) rotationMatrixAB[0][2], 0.0f,
+                    (float) rotationMatrixAB[1][0], (float) rotationMatrixAB[1][1], (float) rotationMatrixAB[1][2], 0.0f,
+                    (float) rotationMatrixAB[2][0], (float) rotationMatrixAB[2][1], (float) rotationMatrixAB[2][2], 0.0f,
+                    0.0f, 0.0f, 0.0f, 1.0f
+            );
+
+            renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
+                            sa.getRotationMatrix(), s1, s2*/
+                    vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
+
+            structCpt++;
+            prevStruct = struct;
+        }
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
+        return returnAlignment;
+    }
+
+    public List<List<String>> getReturnAlignment() {
         return returnAlignment;
     }
 
@@ -9623,10 +9652,17 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setIsComparativeModeFlucts(boolean isComparativeModeFlucts) {
         this.isComparativeModeFlucts = isComparativeModeFlucts;
-        getSpecificListeners(NMAFluctuationListener.class
-        ).stream().forEach((listener) -> {
-            listener.onComparativeModeActivated();
-        });
+        if (isComparativeModeFlucts) {
+            getSpecificListeners(NMAFluctuationListener.class
+            ).stream().forEach((listener) -> {
+                listener.onComparativeModeActivated();
+            });
+        } else {
+            getSpecificListeners(NMAFluctuationListener.class
+            ).stream().forEach((listener) -> {
+                listener.onComparativeModeDeactivated();
+            });
+        }
     }
 
     public HashMap<File, List<String>> getComputedForChainFileListMap() {

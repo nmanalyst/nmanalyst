@@ -19,4 +19,6 @@ public interface NMAFluctuationListener extends IGenericEventListener {
     public void onFluctuationsComputed();
     
     public void onComparativeModeActivated();
+    
+    public void onComparativeModeDeactivated();
 }
