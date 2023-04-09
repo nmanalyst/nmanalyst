@@ -21,4 +21,6 @@ public interface NMAFluctuationListener extends IGenericEventListener {
     public void onComparativeModeActivated();
     
     public void onComparativeModeDeactivated();
+    
+    public void onStructuralAlignmentModeActivated();
 }

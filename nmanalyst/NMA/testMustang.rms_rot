@@ -4,17 +4,17 @@ RMSD matrix (based on multiple superpostion):
   1|  ---  3.6
   2|  3.6  ---
 
-Traslation vector for struct 1 (C:\Users\Pierre\caver\4u9v.pdb):
+Traslation vector for struct 1 (C:\Users\Pierre\caver\2x7b.pdb):
    0.000   0.000   0.000
-Rotation matrix for struct 1 (C:\Users\Pierre\caver\4u9v.pdb):
+Rotation matrix for struct 1 (C:\Users\Pierre\caver\2x7b.pdb):
    1.000   0.000   0.000
    0.000   1.000   0.000
    0.000   0.000   1.000
 
-Traslation vector for struct 2 (C:\Users\Pierre\caver\2x7b.pdb):
- -16.311 -31.838   1.784
-Rotation matrix for struct 2 (C:\Users\Pierre\caver\2x7b.pdb):
-  -0.866   0.481   0.134
-  -0.159  -0.011  -0.987
-  -0.473  -0.877   0.086
+Traslation vector for struct 2 (C:\Users\Pierre\caver\4u9v.pdb):
+  16.311  31.838  -1.784
+Rotation matrix for struct 2 (C:\Users\Pierre\caver\4u9v.pdb):
+  -0.866  -0.159  -0.473
+   0.481  -0.011  -0.877
+   0.134  -0.987   0.086
 

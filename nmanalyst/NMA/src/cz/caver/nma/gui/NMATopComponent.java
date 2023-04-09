@@ -280,6 +280,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         vectorfieldRadioButton = new javax.swing.JRadioButton();
         mustangAlignButton = new javax.swing.JButton();
         jToggleFluctuation = new javax.swing.JToggleButton();
+        structuralAlignmentToggleButton = new javax.swing.JToggleButton();
         nmaVisualizationPanel1 = new javax.swing.JPanel();
         corrButton1 = new javax.swing.JButton();
         correlationStrategyButton1 = new javax.swing.JToggleButton();
@@ -849,6 +850,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
         nmaVisualizationPanel.add(jToggleFluctuation);
+
+        org.openide.awt.Mnemonics.setLocalizedText(structuralAlignmentToggleButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.structuralAlignmentToggleButton.text")); // NOI18N
+        structuralAlignmentToggleButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                structuralAlignmentToggleButtonActionPerformed(evt);
+            }
+        });
+        nmaVisualizationPanel.add(structuralAlignmentToggleButton);
 
         nmaVisualizationPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel1.border.title"))); // NOI18N
         nmaVisualizationPanel1.setPreferredSize(new java.awt.Dimension(440, 81));
@@ -1775,6 +1784,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     }//GEN-LAST:event_mustangAlignButtonActionPerformed
 
+    private void structuralAlignmentToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_structuralAlignmentToggleButtonActionPerformed
+        if (structuralAlignmentToggleButton.isSelected()) {
+            nmaController.setIsStructuralAlignmentToggle(true);
+        } else {
+            nmaController.setIsStructuralAlignmentToggle(false);
+        }
+    }//GEN-LAST:event_structuralAlignmentToggleButtonActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
     private javax.swing.JButton VoronoiButton;
@@ -1852,6 +1869,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JComboBox<GlobalSelection> selectionComboBox;
     private javax.swing.JLabel snapshotChoiceJLabel;
     private javax.swing.JComboBox<String> solutionComboBox;
+    private javax.swing.JToggleButton structuralAlignmentToggleButton;
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
     private javax.swing.JRadioButton vectorfieldRadioButton;
     private javax.swing.JSpinner vertexThresholdSpinner;

@@ -256,6 +256,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public boolean isColorStrategyFluctWanted = false;
 
     public boolean isComparativeModeFlucts = false;
+    public boolean isStructuralAlignmentToggle = false;
 
     /**
      * Active modes.
@@ -9646,6 +9647,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
     }
 
+    public boolean isStructuralAlignmentToggle() {
+        return isStructuralAlignmentToggle;
+    }
+    
+    public void setIsStructuralAlignmentToggle(boolean isStructuralAlignmentToggle) {
+        this.isStructuralAlignmentToggle = isStructuralAlignmentToggle;
+        
+            getSpecificListeners(NMAFluctuationListener.class
+            ).stream().forEach((listener) -> {
+                listener.onStructuralAlignmentModeActivated();
+            });
+        }
+    
     public boolean isIsComparativeModeFlucts() {
         return isComparativeModeFlucts;
     }
