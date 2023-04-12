@@ -91,6 +91,7 @@ import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.TunnelRenderingType;
 import cz.caver.renderer.filter.StructureFilterManager;
+import cz.caver.renderer.renderable.RenderableStructure;
 import cz.caver.renderer.settings.RenderingOptionsPanelController;
 import cz.caver.renderer.util.HighlightManager;
 import cz.caver.visualization.IDataType;
@@ -7541,16 +7542,110 @@ public class NMAController extends AbstractVisController implements StructureLis
                     0.0f, 0.0f, 0.0f, 1.0f
             );
 
-            renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
-                            sa.getRotationMatrix(), s1, s2*/
-                    vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
+            //renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
+            //                sa.getRotationMatrix(), s1, s2*/
+            //        vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
+            applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct);
 
             structCpt++;
-            prevStruct = struct;
+            //prevStruct = struct;
         }
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         return returnAlignment;
+    }
+
+    public Vector3f calculateCenterOfMass(Structure protein) {
+        Vector3f centerOfMass = new Vector3f();
+        int atomCount = 0;
+
+        for (Atom atom : protein.getAtoms()) {
+            Vector3f atomCoords = new Vector3f(atom.getPosition());
+            centerOfMass.add(atomCoords);
+            atomCount++;
+        }
+
+        if (atomCount > 0) {
+            centerOfMass.scale(1.0f / atomCount);
+        }
+
+        return centerOfMass;
+    }
+
+    public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) {
+        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
+        RenderableStructure rs1 = rm.getRenderableStructure(s1);
+        RenderableStructure rs2 = rm.getRenderableStructure(s2);
+
+        // Calculate the center of mass of structures A and B
+        Vector3f comA = calculateCenterOfMass(s1);
+        Vector3f comB = calculateCenterOfMass(s2);
+
+        // Create translation vector for structure B
+        Vector3f translationBTransformed = new Vector3f(translationB);
+        rs1.getRotation().transform(translationBTransformed);
+
+        // Apply translation to structure B
+        Vector3f newTranslation = new Vector3f(rs1.getTranslation());
+        newTranslation.add(translationBTransformed);
+        rs2.setCenteringTranslation(newTranslation);
+
+        // Apply rotation to structure B
+        Matrix4f newRotation = new Matrix4f(rs1.getRotation());
+        newRotation.mul(rotationB);
+        rs2.setRotation(newRotation);
+
+        RenderingRefresher.requestRefresh();
+    }
+
+    public void applyStructuralMustangStructuralAlignment(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) {
+        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
+        RenderableStructure rs1 = rm.getRenderableStructure(s1);
+        RenderableStructure rs2 = rm.getRenderableStructure(s2);
+
+        // Step 1: Calculate the center of mass for both structures A and B
+        Vector3f centerOfMassA = calculateCenterOfMass(s1);
+        Vector3f centerOfMassB = calculateCenterOfMass(s2);
+
+        // Step 2: Create a new translation vector for protein B
+        Vector3f translationToOriginB = new Vector3f(centerOfMassB);
+        translationToOriginB.negate();
+
+        // Step 3: Apply the rotation matrix and the translation vector for protein B
+        for (Atom atom : s2.getAtoms()) {
+            Vector3f atomCoords = new Vector3f(atom.getPosition());
+
+            // Translate the atom to the origin
+            atomCoords.add(translationToOriginB);
+
+            // Apply the rotation matrix
+            rotationB.transform(atomCoords);
+
+            // Apply the translation vector from Mustang
+            atomCoords.add(translationB);
+
+            // Update the atom coordinates in protein B
+            atom.setPosition(atomCoords);
+        }
+
+        // Step 4: Calculate the new center of mass for protein B
+        Vector3f newCenterOfMassB = calculateCenterOfMass(s2);
+
+        // Step 5: Translate the new center of mass of protein B to match the center of mass of protein A
+        Vector3f translationToMatchA = new Vector3f(centerOfMassA);
+        translationToMatchA.sub(newCenterOfMassB);
+
+        for (Atom atom : s2.getAtoms()) {
+            Vector3f atomCoords = new Vector3f(atom.getPosition());
+
+            // Translate the atom to match the center of mass of protein A
+            atomCoords.add(translationToMatchA);
+
+            // Update the atom coordinates in protein B
+            atom.setPosition(atomCoords);
+        }
+
+        RenderingRefresher.requestRefresh();
     }
 
     public List<List<String>> getReturnAlignment() {
@@ -9472,7 +9567,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void clearVoronoiBuffers() {
-        getSpecificListeners(NMAVoronoiListener.class).stream().forEach((listener) -> {
+        getSpecificListeners(NMAVoronoiListener.class
+        ).stream().forEach((listener) -> {
             listener.onVoronoiDiagramComputed();
         });
     }
@@ -9650,16 +9746,16 @@ public class NMAController extends AbstractVisController implements StructureLis
     public boolean isStructuralAlignmentToggle() {
         return isStructuralAlignmentToggle;
     }
-    
+
     public void setIsStructuralAlignmentToggle(boolean isStructuralAlignmentToggle) {
         this.isStructuralAlignmentToggle = isStructuralAlignmentToggle;
-        
-            getSpecificListeners(NMAFluctuationListener.class
-            ).stream().forEach((listener) -> {
-                listener.onStructuralAlignmentModeActivated();
-            });
-        }
-    
+
+        getSpecificListeners(NMAFluctuationListener.class
+        ).stream().forEach((listener) -> {
+            listener.onStructuralAlignmentModeActivated();
+        });
+    }
+
     public boolean isIsComparativeModeFlucts() {
         return isComparativeModeFlucts;
     }

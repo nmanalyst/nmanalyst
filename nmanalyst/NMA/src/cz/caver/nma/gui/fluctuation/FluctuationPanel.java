@@ -39,6 +39,7 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.BasicStroke;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.event.MouseEvent;
@@ -60,13 +61,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import lombok.NonNull;
 import org.jfree.chart.JFreeChart;
+import org.jfree.chart.axis.AxisSpace;
+import org.jfree.chart.axis.AxisState;
 import org.jfree.chart.axis.NumberAxis;
+import org.jfree.chart.axis.ValueAxis;
 import org.jfree.chart.plot.Plot;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.data.xy.XYSeries;
 import org.jfree.data.xy.XYSeriesCollection;
+import org.jfree.ui.RectangleEdge;
+import org.jfree.ui.RectangleInsets;
 import org.jfree.util.ShapeUtilities;
 import org.openide.util.Lookup;
 
@@ -99,9 +105,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     HashMap<Structure, List<Map.Entry<Integer, Residue>>> mappingResidueSequResidueIndexComparativeByStruct = new HashMap<>();
 
     SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
-
-    public int insets = 10;
-    public int axis_offset = 30;
 
     private static final java.awt.Color[] COLORS = new java.awt.Color[]{
         java.awt.Color.BLACK, java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.GREEN, java.awt.Color.ORANGE
@@ -218,6 +221,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // create the data for comparative mode
             for (Structure struct : structureController.getStructures()) {
                 int structureIndex = structureController.getStructures().indexOf(struct);
+                // TODO will through NPE if Align Structures has not been run
                 List<String> residuesWithGaps = controller.getReturnAlignment().get(structureIndex);
                 String resWithGapsConcat = String.join("", residuesWithGaps);
                 createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
@@ -634,7 +638,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         Graphics2D g2d = (Graphics2D) g;
         super.paintComponent(g);
 
-        /*ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+        ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
 
         Structure structure = controller.getSelectedStructure();
 
@@ -642,18 +646,27 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             Rectangle2D area = this.getChartRenderingInfo().getPlotInfo().getPlotArea().getBounds();
 
-            // Updates the area excluding the legend.
-            Rectangle2D dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets, area.getWidth() - 2 * insets - axis_offset, area.getHeight() - 2 * insets - axis_offset);
+            // Get the chart panel's insets
+            Insets chartInsets = this.getInsets();
 
-            List<Residue> testResidueList = new ArrayList<>();
-            if (controller.getTempComputedForChainListByStruct(structure) != null) {
-                for (String cLetter : controller.getTempComputedForChainListByStruct(structure)) {
-                    testResidueList.addAll(structure.getChain(cLetter).getResidues().stream()
-                            .filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
-                }
-            }
-            double spaceX = dataArea.getWidth() / testResidueList.size();
-            double spaceY = dataArea.getHeight() / testResidueList.size();
+            XYPlot plot = (XYPlot) this.getChart().getPlot();
+            RectangleInsets axisOffset = plot.getAxisOffset();
+
+            // Updates the area excluding the legend.
+            Rectangle2D dataArea = new Rectangle2D.Double(
+                    area.getX() + chartInsets.left + axisOffset.getLeft(),
+                    area.getY() + chartInsets.top,
+                    area.getWidth() - (chartInsets.left + chartInsets.right + axisOffset.getLeft() + axisOffset.getRight()),
+                    area.getHeight() - (chartInsets.top + chartInsets.bottom + axisOffset.getTop() + axisOffset.getBottom())
+            );
+            ValueAxis domainAxis = plot.getDomainAxis();
+            double axisLowerBound = domainAxis.getLowerBound();
+            double axisUpperBound = domainAxis.getUpperBound();
+
+            List ticks = domainAxis.refreshTicks(g2d, new AxisState(), dataArea, RectangleEdge.BOTTOM);
+            int numberOfTicks = ticks.size();
+            double domainAxisLength = domainAxis.valueToJava2D(axisUpperBound, dataArea, RectangleEdge.BOTTOM) - domainAxis.valueToJava2D(axisLowerBound, dataArea, RectangleEdge.BOTTOM);
+            double spaceX = domainAxisLength / (numberOfTicks - 1);
 
             g2d.setStroke(new BasicStroke(2));
 
@@ -677,7 +690,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     // one selection with just one sequence
                     if (selectionController.getActiveSelectionCount() == 1 && sequences1.size() == 1) {
                         for (ResidueSequence sequence : sequences1) {
-                            drawSelection(dataArea, g2d, sequence, sequence, color1, color2, spaceX, spaceY);
+                            drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
                         }
 
                     } else if ((selectionController.getActiveSelectionCount() == 1 && sequences1.size() > 1) || (sequences1 != sequences2)) {
@@ -685,7 +698,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         for (ResidueSequence sequence1 : sequences1) {
                             for (ResidueSequence sequence2 : sequences2) {
                                 if (!sequence1.equals(sequence2)) {
-                                    drawSelection(dataArea, g2d, sequence1, sequence2, color1, color2, spaceX, spaceY);
+                                    drawSelection(dataArea, g2d, sequence1, sequence2, color1, spaceX);
                                 }
                             }
                         }
@@ -693,46 +706,57 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 }
             }
         }
-         */
+
     }
 
-    private void drawSelection(Rectangle2D dataArea, Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
+    private void drawSelection(Rectangle2D dataArea, Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, double spaceX) {
         Structure structure = controller.getSelectedStructure();
         if (!controller.getIsCorrelationMatrixFilteredMapByStruct().get(structure) && controller.getTempComputedForChainListByStruct(structure) != null
                 && !controller.getTempComputedForChainListByStruct(structure).isEmpty()) {
             List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(controller.getTempComputedForChainListByStruct(structure))));
 
             Residue residueSequence1Start = resolveUniqueResidue(testChainList, sequence1.start);
-            Residue residueSequence2Start = resolveUniqueResidue(testChainList, sequence2.start);
             Residue residueSequence1End = resolveUniqueResidue(testChainList, sequence1.end);
-            Residue residueSequence2End = resolveUniqueResidue(testChainList, sequence2.end);
 
-            if ((residueSequence1Start == null && residueSequence1End == null) || (residueSequence2Start == null
-                    && residueSequence2End == null)) {
+            if ((residueSequence1Start == null && residueSequence1End == null)) {
                 return;
             }
 
-            int x1 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1Start) - 1 /* we need to strat on the left*/) * spaceX));
-            int x2 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1End) /*+ 1*/) * spaceX));
-            int y1 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2Start) - 1 /* we need to move one down as we render from bottom up*/) * spaceY));
-            int y2 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2End) /*+ 1*/) * spaceY));
+            XYPlot plot = (XYPlot) this.getChart().getPlot();
+            ValueAxis domainAxis = plot.getDomainAxis();
 
+            ValueAxis rangeAxis = plot.getRangeAxis();
+
+            // Obtain the axis space for the domain and range axes
+            AxisSpace domainAxisSpace = domainAxis.reserveSpace(g2d, plot, dataArea, RectangleEdge.BOTTOM, new AxisSpace());
+            AxisSpace rangeAxisSpace = rangeAxis.reserveSpace(g2d, plot, dataArea, RectangleEdge.LEFT, new AxisSpace());
+
+            // Create a new data area that ensures the correct position of the domain axis
+            Rectangle2D adjustedDataArea = new Rectangle2D.Double(
+                    dataArea.getX() + rangeAxisSpace.getLeft(),
+                    dataArea.getY(),
+                    dataArea.getWidth() - rangeAxisSpace.getLeft() - rangeAxisSpace.getRight(),
+                    dataArea.getHeight() - domainAxisSpace.getTop() - domainAxisSpace.getBottom()
+            );
+
+            // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
+            int x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
+            int x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
+
+            // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis and considering the range axis space
+            //int x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber() - 1, dataArea, RectangleEdge.BOTTOM) + (int) rangeAxisSpace.getLeft();
+            //int x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber() - 1, dataArea, RectangleEdge.BOTTOM) + (int) rangeAxisSpace.getLeft();
             int minX = Math.min(x1, x2);
-            int minY = Math.min(y1, y2);
             int maxX = Math.max(x1, x2);
-            int maxY = Math.max(y1, y2);
 
             // horizontal
             g2d.setColor(color1.toColor());
-            //g2d.drawLine(minX, minY, maxX, minY);
-            //g2d.drawLine(minX, maxY, maxX, maxY);
-            g2d.drawLine(minX, (int) dataArea.getHeight() + 20, maxX, (int) dataArea.getHeight() + 20);
 
-            // vertical
-            //g2d.setColor(color2.toColor());
-            //g2d.drawLine(minX, minY, minX, maxY);
-            //g2d.drawLine(maxX, minY, maxX, maxY);
-            //g2d.drawLine((int) dataArea.getX() - 2, minY, (int) dataArea.getX() - 2, maxY);
+            // Calculate the y-coordinate for the test point
+            int y1 = (int) (dataArea.getY() + dataArea.getHeight() - domainAxisSpace.getBottom());
+
+            // Draw the test point at the lower x-axis line
+            g2d.drawLine(minX, y1, maxX, y1);
         }
     }
 
