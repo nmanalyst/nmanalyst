@@ -7579,23 +7579,53 @@ public class NMAController extends AbstractVisController implements StructureLis
         RenderableStructure rs1 = rm.getRenderableStructure(s1);
         RenderableStructure rs2 = rm.getRenderableStructure(s2);
 
-        // Calculate the center of mass of structures A and B
-        Vector3f comA = calculateCenterOfMass(s1);
-        Vector3f comB = calculateCenterOfMass(s2);
-
-        // Create translation vector for structure B
-        Vector3f translationBTransformed = new Vector3f(translationB);
-        rs1.getRotation().transform(translationBTransformed);
-
-        // Apply translation to structure B
-        Vector3f newTranslation = new Vector3f(rs1.getTranslation());
-        newTranslation.add(translationBTransformed);
-        rs2.setCenteringTranslation(newTranslation);
-
-        // Apply rotation to structure B
-        Matrix4f newRotation = new Matrix4f(rs1.getRotation());
-        newRotation.mul(rotationB);
-        rs2.setRotation(newRotation);
+        Matrix4f centerA = new Matrix4f();
+        centerA.setIdentity();
+        centerA.setTranslation(rs1.getCenteringTranslation());
+        Matrix4f centerB = new Matrix4f();
+        centerB.setIdentity();
+        centerB.setTranslation(rs2.getCenteringTranslation());
+        
+        Matrix4f mat1 = new Matrix4f();
+        mat1.setIdentity();
+        
+        Matrix4f mat2 = new Matrix4f();
+        mat2.setIdentity();
+        
+        Matrix4f translation = new Matrix4f();
+        translation.setIdentity();
+        translation.setTranslation(translationB);
+        
+        mat2.mul(rotationB);
+        
+        mat1.mul(centerA);
+        mat2.mul(centerA);
+        
+        mat2.mul(translation);
+        
+        mat1.transpose();
+        mat2.transpose();
+        
+        rs1.setTransformation(mat1);
+        rs2.setTransformation(mat2);
+        
+//        // Calculate the center of mass of structures A and B
+//        Vector3f comA = calculateCenterOfMass(s1);
+//        Vector3f comB = calculateCenterOfMass(s2);
+//
+//        // Create translation vector for structure B
+//        Vector3f translationBTransformed = new Vector3f(translationB);
+//        rs1.getRotation().transform(translationBTransformed);
+//
+//        // Apply translation to structure B
+//        Vector3f newTranslation = new Vector3f(rs1.getTranslation());
+//        newTranslation.add(translationBTransformed);
+//        rs2.setCenteringTranslation(newTranslation);
+//
+//        // Apply rotation to structure B
+//        Matrix4f newRotation = new Matrix4f(rs1.getRotation());
+//        newRotation.mul(rotationB);
+//        rs2.setRotation(newRotation);
 
         RenderingRefresher.requestRefresh();
     }
