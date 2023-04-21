@@ -398,6 +398,8 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Last active structure.
      */
     private Structure previousStructure;
+    private Structure structureWithShortestResidueSeq = null;
+    private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -8078,6 +8080,54 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    private Structure findStructureWithLongestResidueSequence() {
+        return structureController.getStructures().stream()
+                .max(Comparator.comparingInt(Structure::getResidueCount))
+                .orElse(null);
+    }
+
+    private Structure findStructureWithShortestResidueSequence() {
+        return structureController.getStructures().stream()
+                .min(Comparator.comparingInt(Structure::getResidueCount))
+                .orElse(null);
+    }
+
+    public Structure getStructureWithShortestResidueSeq() {
+        if (structureWithShortestResidueSeq == null) {
+            structureWithShortestResidueSeq = findStructureWithShortestResidueSequence();
+        }
+        return structureWithShortestResidueSeq;
+    }
+
+    public void setStructuresMinAndMaxResSeq() {
+        int minRes = Integer.MAX_VALUE;
+        int maxRes = Integer.MIN_VALUE;
+
+        for (Structure struct : structureController.getStructures()) {
+            for (Chain chain : struct.getChains()) {
+                for (Residue residue : chain.getResidues()) {
+                    if (residue.isAminoAcid() && !residue.isSolvent()) {
+                        if (residue.getSequenceNumber() < minRes) {
+                            minRes = residue.getSequenceNumber();
+                        }
+                        if (residue.getSequenceNumber() > maxRes) {
+                            maxRes = residue.getSequenceNumber();
+                        }
+                    }
+                }
+            }
+        }
+
+        structuresMinAndMaxResSeq = new Pair(minRes, maxRes);
+    }
+
+    public Pair<Integer, Integer> getStructuresMinAndMaxResSeq() {
+        if (structuresMinAndMaxResSeq == null) {
+            setStructuresMinAndMaxResSeq();
+        }
+        return structuresMinAndMaxResSeq;
+    }
+
     public void addModeInActiveCombination(Structure struct, List<NMA> nmaList) {
         List<NMA> nmaListForStruct = nmaList.stream().filter(p -> p.getStructure().equals(struct)).collect(Collectors.toList());
         if (!nmaListForStruct.isEmpty()) {
@@ -9284,6 +9334,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         HashMap<Structure, List<com.caversoft.color.Color>> myColorMap = new HashMap<>();
         myColorMap.put(e.getStructure(), myColorList);
         voronoiSphereColorMap.put(e.getStructure().getCurrentKeyframe(), myColorMap);
+        structureWithShortestResidueSeq = null;
     }
 
     @Override
@@ -9294,6 +9345,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         removeFromModeDataMapsByStruct(e.getStructure());
         removeFromStructureDataMapsByStruct(e.getStructure());
+        structureWithShortestResidueSeq = null;
     }
 
     public void removeFromStructureDataMapsByStruct(Structure struct) {

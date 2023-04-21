@@ -458,6 +458,41 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         return r;
     }
 
+    public static List<Residue> resolveUniqueResiduesFromChainList(Set<Structure> structList, int i) {
+        List<Residue> residues = new ArrayList<>();
+
+        for (Structure structure : structList) {
+            String chIndex = null;
+            Residue r = null;
+
+            for (Map.Entry ent : nmaController.getSequenceIdComputedForChainMapByStruct(structure).entrySet()) {
+                List<Integer> listInt = (List<Integer>) ent.getValue();
+                if ((listInt.get(0) <= i) && (i <= listInt.get(1))) {
+                    Chain ch = (Chain) ent.getKey();
+                    chIndex = ch.getIdentifier();
+                }
+            }
+
+            if (chIndex != null) {
+                try {
+                    List<Residue> resList = structure.getChain(chIndex).getAminoAcidResidues();
+                    r = structure.findResidue(chIndex + ":" + String.valueOf(i + resList.get(0).getSequenceNumber() - 1));
+                    residues.add(r);
+                } catch (java.lang.NumberFormatException e) {
+                    log.error("Finding unique Residue from Correlation chart failed", e);
+                    continue;
+                }
+            }
+
+        }
+
+        if (residues.isEmpty()) {
+            return null;
+        }
+
+        return residues;
+    }
+
     public static Residue resolveUniqueResidue(List<Chain> compForChainList, int i) {
         String chIndex = null;
         Residue r = null;
