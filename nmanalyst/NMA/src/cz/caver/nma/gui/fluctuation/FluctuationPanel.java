@@ -522,7 +522,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         for (GlobalSelection selection : selectionController.getActiveSelections()) {
             Set<Chain> ResidueChainListSet = selection.getResidues().stream().map(r -> r.getChain()).collect(Collectors.toSet());
             boolean isAminoSolvent = selection.getResidues().stream().allMatch(i -> (i.isAminoAcid() && !i.isSolvent()));
-            // boolean isFromStructure = 
+
             if (!controller.isComparativeModeFlucts) {
                 if (!selection.getResidues().isEmpty()
                         && controller.getActiveChainListByStruct(structure) != null
@@ -703,7 +703,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                      * - Manage multiple selections (after New selection
                      * button))
                      */
-                    List<Residue> orderedResidues = new ArrayList<>(selection1.getResidues());
+                    // Make sure we have all the residues selected from all the structures
+                    Set<Residue> allStructResidues = structureController.getStructures().stream()
+                            .flatMap(m -> selection1.getStructureSelections().get(m).getResidues().stream())
+                            .collect(Collectors.toSet());
+
+                    List<Residue> orderedResidues = new ArrayList<>(allStructResidues);
                     /*Collections.sort(orderedResidues, new Comparator<Residue>() {
                     @Override
                     public int compare(Residue o1, Residue o2) {
@@ -1143,7 +1148,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         for (Chain ch : testChainList) {
                             resList.addAll(ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList()));
                         }
-                        for (int sequence = 11; sequence <= maxRes; sequence++) {
+                        for (int sequence = minRes; sequence <= maxRes; sequence++) {
                             Residue residue = null;
                             if (testChainList.get(0).equals(struct.getChains().get(0))) {
                                 try {
