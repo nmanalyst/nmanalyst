@@ -29,7 +29,6 @@ import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.correlation.CorrelationPlot;
 import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
-import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResiduesFromChainList;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.renderer.NMAActiveChainListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
@@ -119,6 +118,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private static Map<Structure, Boolean> comparativeHasBeenChangedByStruct = new HashMap<>();
     private static Map<Structure, Boolean> alignmentToggleHasBeenChangedByStruct = new HashMap<>();
+    private static Map<Residue, Integer> alignedResdiuesByAlignmentIndex = new HashMap<>();
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -440,6 +440,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         // Add data point for this residue
                         double value = controller.getFluctuationByStruct(structure, residue);
                         series.add(residueIndex, value);
+
+                        // store the Residue object for its given alignmentIndex!
+                        alignedResdiuesByAlignmentIndex.put(residue, i);
+
                         listIntResEntry.add(new SimpleEntry(residueIndex, residue));
                         chainResidueIndex++;
                     } else if (alignedResidue == '-') {
@@ -714,11 +718,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                      * - Manage multiple selections (after New selection
                      * button))
                      */
+                    // Comparative Mode Flucts + NOT Structure alignment
                     // Make sure we have all the residues selected from all the structures
                     Set<Residue> allStructResidues = structureController.getStructures().stream()
                             .flatMap(m -> selection1.getStructureSelections().get(m).getResidues().stream())
                             .collect(Collectors.toSet());
-
                     List<Residue> orderedResidues = new ArrayList<>(allStructResidues);
                     /*Collections.sort(orderedResidues, new Comparator<Residue>() {
                     @Override
@@ -729,39 +733,74 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     });*/
                     orderedResidues.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier())
                             .thenComparingInt(res -> res.getSequenceNumber()));
+                    if (!controller.isStructuralAlignmentToggle) {
 
-                    int i = 0;
-                    sequences1 = new HashSet<>();
-                    if (!orderedResidues.isEmpty()) {
-                        while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
-                            i++;
+                        int i = 0;
+                        sequences1 = new HashSet<>();
+                        if (!orderedResidues.isEmpty()) {
+                            while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
+                                i++;
+                            }
+
+                            int startSeq = orderedResidues.get(i).getSequenceNumber();
+                            int currentSeq = orderedResidues.get(i).getSequenceNumber();
+
+                            for (i = i + 1; i < orderedResidues.size(); i++) {
+                                if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
+
+                                    int prevSeq = orderedResidues.get(i - 1).getSequenceNumber();
+                                    currentSeq = orderedResidues.get(i).getSequenceNumber();
+                                    if (currentSeq - prevSeq != 1) {
+                                        sequences1.add(new ResidueSequence(startSeq, prevSeq));
+                                        startSeq = currentSeq;
+                                    }
+                                }
+                            }
+                            sequences1.add(new ResidueSequence(startSeq, currentSeq));
+
+                            if (selectionController.getActiveSelectionCount() == 1) {
+                                for (ResidueSequence sequence : sequences1) {
+                                    drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
+                                }
+                            }
+
                         }
+                        // Comparative Mode Flucts + Structure alignment
+                        /**
+                         * Alignment Index starts at 0
+                         */
+                    } else {
+                        int i = 0;
+                        sequences1 = new HashSet<>();
+                        if (!orderedResidues.isEmpty()) {
+                            while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
+                                i++;
+                            }
 
-                        int startSeq = orderedResidues.get(i).getSequenceNumber();
-                        int currentSeq = orderedResidues.get(i).getSequenceNumber();
+                            int startSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
+                            int currentSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
 
-                        for (i = i + 1; i < orderedResidues.size(); i++) {
-                            if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
+                            for (i = i + 1; i < orderedResidues.size(); i++) {
+                                if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
 
-                                int prevSeq = orderedResidues.get(i - 1).getSequenceNumber();
-                                currentSeq = orderedResidues.get(i).getSequenceNumber();
-                                if (currentSeq - prevSeq != 1) {
-                                    sequences1.add(new ResidueSequence(startSeq, prevSeq));
-                                    startSeq = currentSeq;
+                                    int prevSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i - 1));
+                                    currentSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
+                                    if (currentSeq - prevSeq != 1) {
+                                        sequences1.add(new ResidueSequence(startSeq, prevSeq));
+                                        startSeq = currentSeq;
+                                    }
+                                }
+                            }
+                            sequences1.add(new ResidueSequence(startSeq, currentSeq));
+
+                            if (selectionController.getActiveSelectionCount() == 1) {
+                                for (ResidueSequence sequence : sequences1) {
+                                    drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
                                 }
                             }
                         }
-                        sequences1.add(new ResidueSequence(startSeq, currentSeq));
-
-                        if (selectionController.getActiveSelectionCount() == 1) {
-                            for (ResidueSequence sequence : sequences1) {
-                                drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
-                            }
-                        }
-
                     }
                 }
-
             }
         }
     }
@@ -794,6 +833,23 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         List<Chain> testChainList = null;
         Residue residueSequence1Start = null;
         Residue residueSequence1End = null;
+        int x1 = 0;
+        int x2 = 0;
+        XYPlot plot = (XYPlot) this.getChart().getPlot();
+        ValueAxis domainAxis = plot.getDomainAxis();
+        ValueAxis rangeAxis = plot.getRangeAxis();
+
+        // Obtain the axis space for the domain and range axes
+        AxisSpace domainAxisSpace = domainAxis.reserveSpace(g2d, plot, dataArea, RectangleEdge.BOTTOM, new AxisSpace());
+        AxisSpace rangeAxisSpace = rangeAxis.reserveSpace(g2d, plot, dataArea, RectangleEdge.LEFT, new AxisSpace());
+
+        // Create a new data area that ensures the correct position of the domain axis
+        Rectangle2D adjustedDataArea = new Rectangle2D.Double(
+                dataArea.getX() + rangeAxisSpace.getLeft(),
+                dataArea.getY(),
+                dataArea.getWidth() - rangeAxisSpace.getLeft() - rangeAxisSpace.getRight(),
+                dataArea.getHeight() - domainAxisSpace.getTop() - domainAxisSpace.getBottom()
+        );
         if (/*structureActiveList.size() == 1*/!controller.isComparativeModeFlucts) {
             // NOT Comparative Mode
             Structure structure = controller.getSelectedStructure();
@@ -808,18 +864,23 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 residueSequence1Start = resolveUniqueResidue(testChainList, sequence1.start);
                 residueSequence1End = resolveUniqueResidue(testChainList, sequence1.end);
 
+                // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
+                x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
+                x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
             }
         } else {
             // Comparative Mode (several structures)
             if (structureActiveList.stream().allMatch(s -> controller.getTempComputedForChainListByStruct(s) != null
                     && !controller.getTempComputedForChainListByStruct(s).isEmpty())) {
 
-                List<Residue> returnedChainsResidueStartList = null;
-                List<Residue> returnedChainsResidueEndList = null;
+                List<Residue> returnedChainsResidueStartList = new ArrayList<>();
+                List<Residue> returnedChainsResidueEndList = new ArrayList<>();
                 // Comparative Mode + structural alignment
                 if (controller.isStructuralAlignmentToggle) {
-                    returnedChainsResidueStartList = resolveUniqueResiduesFromChainList(structureActiveList, sequence1.start);
-                    returnedChainsResidueEndList = resolveUniqueResiduesFromChainList(structureActiveList, sequence1.end);
+
+                    // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
+                    x1 = (int) domainAxis.valueToJava2D(sequence1.start, adjustedDataArea, RectangleEdge.BOTTOM);
+                    x2 = (int) domainAxis.valueToJava2D(sequence1.end, adjustedDataArea, RectangleEdge.BOTTOM);
 
                     // Comparative Mode + NOT structural alignment
                 } else {
@@ -836,44 +897,25 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             .map(structure -> findResidueCompModeStructures(structure, sequence1.end))
                             .filter(r -> r != null)
                             .collect(Collectors.toList());
-                }
-                returnedChainsResidueStartList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier())
-                        .thenComparingInt(res -> res.getSequenceNumber()));
-                returnedChainsResidueEndList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier()).reversed()
-                        .thenComparingInt(res -> res.getSequenceNumber()).reversed());
-                residueSequence1Start = returnedChainsResidueStartList.get(0);
-                if (returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1).getStructure().equals(controller.getStructureWithShortestResidueSeq())) {
-                    residueSequence1End = returnedChainsResidueEndList.get(0);
-                } else {
-                    residueSequence1End = returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1);
+
+                    returnedChainsResidueStartList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier())
+                            .thenComparingInt(res -> res.getSequenceNumber()));
+                    returnedChainsResidueEndList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier()).reversed()
+                            .thenComparingInt(res -> res.getSequenceNumber()).reversed());
+                    residueSequence1Start = returnedChainsResidueStartList.get(0);
+                    if (returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1).getStructure().equals(controller.getStructureWithShortestResidueSeq())) {
+                        residueSequence1End = returnedChainsResidueEndList.get(0);
+                    } else {
+                        residueSequence1End = returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1);
+                    }
+
+                    // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
+                    x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
+                    x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
+
                 }
             }
         }
-
-        if ((residueSequence1Start == null && residueSequence1End == null)) {
-            return;
-        }
-
-        XYPlot plot = (XYPlot) this.getChart().getPlot();
-        ValueAxis domainAxis = plot.getDomainAxis();
-
-        ValueAxis rangeAxis = plot.getRangeAxis();
-
-        // Obtain the axis space for the domain and range axes
-        AxisSpace domainAxisSpace = domainAxis.reserveSpace(g2d, plot, dataArea, RectangleEdge.BOTTOM, new AxisSpace());
-        AxisSpace rangeAxisSpace = rangeAxis.reserveSpace(g2d, plot, dataArea, RectangleEdge.LEFT, new AxisSpace());
-
-        // Create a new data area that ensures the correct position of the domain axis
-        Rectangle2D adjustedDataArea = new Rectangle2D.Double(
-                dataArea.getX() + rangeAxisSpace.getLeft(),
-                dataArea.getY(),
-                dataArea.getWidth() - rangeAxisSpace.getLeft() - rangeAxisSpace.getRight(),
-                dataArea.getHeight() - domainAxisSpace.getTop() - domainAxisSpace.getBottom()
-        );
-
-        // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
-        int x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
-        int x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
 
         // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis and considering the range axis space
         //int x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber() - 1, dataArea, RectangleEdge.BOTTOM) + (int) rangeAxisSpace.getLeft();
