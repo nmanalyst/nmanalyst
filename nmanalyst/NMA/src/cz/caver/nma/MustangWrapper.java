@@ -14,6 +14,11 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
@@ -90,6 +95,8 @@ public class MustangWrapper {
             }
             command.add("-i");
             for (String inputFile : absolutPathPdbs) {
+                addToPdbFileEndIfNeeded(inputFile);
+                fixPdbFileSpacing(inputFile);
                 command.add(inputFile);
             }
             // RMSD
@@ -121,6 +128,7 @@ public class MustangWrapper {
         }
         while ((line = stderr.readLine()) != null) {
             System.err.println(line);
+            // [12:13:57][ERROR]: Can't Proceed. One or more input structures is unreabadle
         }
 
         // Wait for the subprocess to complete and check exit status
@@ -136,6 +144,76 @@ public class MustangWrapper {
 
         replaceEndSeparator(outputPrefix);
         return alignment;
+    }
+
+    public static void fixPdbFileSpacing(String inputFilePath) {
+        Path path = Paths.get(inputFilePath);
+        List<String> outputLines = new ArrayList<>();
+
+        try {
+            List<String> lines = Files.readAllLines(path);
+
+            String atomFormat = "";
+            for (String line : lines) {
+                if (line.startsWith("ATOM")) {
+                    atomFormat = line.substring(67, 77);
+                    outputLines.add(line);
+                } else if (line.startsWith("HETATM")) {
+                    String hetatmFormat = line.substring(67, 77);
+                    if (!hetatmFormat.equals(atomFormat)) {
+                        String prefix = line.substring(0, 54);
+                        String occupancyTempFactor = line.substring(54, 60)/*.trim()*/;
+                        String elementSymbol = line.substring(77, 78)/*.trim()*/;
+                        String chargeOnAtom = line.substring(79, 80)/*.trim()*/;
+                        line = String.format("%s%s%6s           %s%s", prefix, occupancyTempFactor, "", elementSymbol, chargeOnAtom);
+                    }
+                    outputLines.add(line);
+                } else {
+                    outputLines.add(line);
+                }
+            }
+
+            Files.write(path, outputLines, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void addToPdbFileEndIfNeeded(String filePath) {
+        Path path = Paths.get(filePath);
+        try {
+            List<String> lines = Files.readAllLines(path);
+            if (lines.isEmpty()) {
+                System.out.println("The file is empty.");
+                return;
+            }
+
+            String lastLine = lines.get(lines.size() - 1).trim();
+            if (!lastLine.equalsIgnoreCase("END")) {
+                try (RandomAccessFile raf = new RandomAccessFile(filePath, "rw")) {
+                    long fileLength = raf.length();
+                    raf.seek(fileLength);
+
+                    // Check if the last character is a newline character
+                    if (fileLength > 0) {
+                        raf.seek(fileLength - 1);
+                        int lastChar = raf.read();
+                        if (lastChar != '\n' && lastChar != '\r') {
+                            raf.writeBytes(System.lineSeparator());
+                        }
+                    }
+
+                    raf.writeBytes("END");
+                } catch (IOException e) {
+                    System.err.println("Error writing to the file: " + e.getMessage());
+                }
+                System.out.println("Added 'END' to the file.");
+            } else {
+                System.out.println("The file already ends with 'END'.");
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading the file: " + e.getMessage());
+        }
     }
 
     private List<List<String>> readAlignmentFromFile(String filepath) throws IOException {

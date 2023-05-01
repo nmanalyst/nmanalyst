@@ -1769,7 +1769,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Run mustang multiple structure alignment and the actual visual structure alignment
             nmaController.applyMustangMultipleStructureAlignment(structList)
                     .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components                         
+                        // either fnished or failed, re-enable all GUI components
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                     });
         } catch (Exception ex) {

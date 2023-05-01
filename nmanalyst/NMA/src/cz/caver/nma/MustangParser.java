@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javafx.util.Pair;
 
@@ -81,18 +82,16 @@ public class MustangParser {
 
     private double[][] readMatrix(BufferedReader reader, int numRows, int numColumns) throws IOException {
         double[][] matrix = new double[numRows][numColumns];
+        Pattern pattern = Pattern.compile("(-?\\d+\\.\\d+)");
 
         for (int i = 0; i < numRows; i++) {
             String line = reader.readLine();
-            String[] values = line.trim().split("\\s+");
+            Matcher matcher = pattern.matcher(line);
+            int j = 0;
 
-            for (int j = 0; j < numColumns; j++) {
-                String value = values[j].replaceAll("[^0-9.-]", ""); // Remove non-numeric characters
-                if (!value.isEmpty() && !value.equals("---")) {
-                    matrix[i][j] = Double.parseDouble(value);
-                } else {
-                    matrix[i][j] = 0.0;
-                }
+            while (matcher.find() && j < numColumns) {
+                matrix[i][j] = Double.parseDouble(matcher.group());
+                j++;
             }
         }
 

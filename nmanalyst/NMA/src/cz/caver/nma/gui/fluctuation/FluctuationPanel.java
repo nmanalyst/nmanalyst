@@ -236,6 +236,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 renderer.setSeriesStroke(i, new BasicStroke(1.0f));
             }
 
+            // Set xAxis label to AlignmentID
+            plot.getDomainAxis().setLabel("Alignment ID");
+            
             // Set unique color for each structure's series
             int structureIndex = 0;
             for (Structure struct : structureController.getStructures()) {
@@ -254,7 +257,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (structureSelectedIndex >= 0) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(3.0f));
+                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
                     }
                 }
             }
@@ -305,7 +308,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (structureSelectedIndex >= 0) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(3.0f));
+                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
                     }
                 }
             }
@@ -678,7 +681,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             double domainAxisLength = domainAxis.valueToJava2D(axisUpperBound, dataArea, RectangleEdge.BOTTOM) - domainAxis.valueToJava2D(axisLowerBound, dataArea, RectangleEdge.BOTTOM);
             double spaceX = domainAxisLength / (numberOfTicks - 1);
 
-            g2d.setStroke(new BasicStroke(3));
+            g2d.setStroke(new BasicStroke(5.0f));
 
             for (GlobalSelection selection1 : selectionController.getActiveSelections()) {
                 if (selection1.isEmpty()) {
@@ -926,7 +929,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // horizontal
         g2d.setColor(color1.toColor());
 
-        g2d.setStroke(new BasicStroke(3));
+        g2d.setStroke(new BasicStroke(5.0f));
 
         // Calculate the y-coordinate for the test point
         int y1 = (int) (dataArea.getY() + dataArea.getHeight() - domainAxisSpace.getBottom());

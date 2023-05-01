@@ -7524,29 +7524,37 @@ public class NMAController extends AbstractVisController implements StructureLis
                 continue;
             }
             double[] doubleArrayTrans1 = translationMatrices.get(structCpt - 1)[0];
-            double[] doubleArrayTrans2 = translationMatrices.get(structCpt)[0];
+            double[] doubleArrayTrans2 = null;
+            Vector3f vecTransB = null;
+            if (structCpt < translationMatrices.size()) {
+                doubleArrayTrans2 = translationMatrices.get(structCpt)[0];
+                float[] floatArrayTrans2 = new float[doubleArrayTrans2.length];
+                for (int i = 0; i < doubleArrayTrans2.length; i++) {
+                    floatArrayTrans2[i] = (float) doubleArrayTrans2[i];
+                }
+                vecTransB = new Vector3f(floatArrayTrans2);
+            }
             float[] floatArrayTrans1 = new float[doubleArrayTrans1.length];
             for (int i = 0; i < doubleArrayTrans1.length; i++) {
                 floatArrayTrans1[i] = (float) doubleArrayTrans1[i];
             }
-            float[] floatArrayTrans2 = new float[doubleArrayTrans2.length];
-            for (int i = 0; i < doubleArrayTrans2.length; i++) {
-                floatArrayTrans2[i] = (float) doubleArrayTrans2[i];
-            }
-            Vector3f vecTransA = new Vector3f(floatArrayTrans1);
-            Vector3f vecTransB = new Vector3f(floatArrayTrans2);
 
-            double[][] rotationMatrixAB = rotationMatrices.get(structCpt);
-            Matrix4f matrix4fAB = new Matrix4f(
-                    (float) rotationMatrixAB[0][0], (float) rotationMatrixAB[0][1], (float) rotationMatrixAB[0][2], 0.0f,
-                    (float) rotationMatrixAB[1][0], (float) rotationMatrixAB[1][1], (float) rotationMatrixAB[1][2], 0.0f,
-                    (float) rotationMatrixAB[2][0], (float) rotationMatrixAB[2][1], (float) rotationMatrixAB[2][2], 0.0f,
-                    0.0f, 0.0f, 0.0f, 1.0f
-            );
+            Vector3f vecTransA = new Vector3f(floatArrayTrans1);
+            Matrix4f matrix4fAB = null;
+            if (structCpt < rotationMatrices.size()) {
+                double[][] rotationMatrixAB = rotationMatrices.get(structCpt);
+                matrix4fAB = new Matrix4f(
+                        (float) rotationMatrixAB[0][0], (float) rotationMatrixAB[0][1], (float) rotationMatrixAB[0][2], 0.0f,
+                        (float) rotationMatrixAB[1][0], (float) rotationMatrixAB[1][1], (float) rotationMatrixAB[1][2], 0.0f,
+                        (float) rotationMatrixAB[2][0], (float) rotationMatrixAB[2][1], (float) rotationMatrixAB[2][2], 0.0f,
+                        0.0f, 0.0f, 0.0f, 1.0f
+                );
+            }
 
             //renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
             //                sa.getRotationMatrix(), s1, s2*/
             //        vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
+            
             applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct);
 
             structCpt++;
@@ -7575,6 +7583,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) {
+        if (translationB == null || rotationB == null) {
+            return;
+        }
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
         RenderableStructure rs1 = rm.getRenderableStructure(s1);
         RenderableStructure rs2 = rm.getRenderableStructure(s2);
@@ -7585,30 +7596,30 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f centerB = new Matrix4f();
         centerB.setIdentity();
         centerB.setTranslation(rs2.getCenteringTranslation());
-        
+
         Matrix4f mat1 = new Matrix4f();
         mat1.setIdentity();
-        
+
         Matrix4f mat2 = new Matrix4f();
         mat2.setIdentity();
-        
+
         Matrix4f translation = new Matrix4f();
         translation.setIdentity();
         translation.setTranslation(translationB);
-        
+
         mat2.mul(rotationB);
-        
+
         mat1.mul(centerA);
         mat2.mul(centerA);
-        
+
         mat2.mul(translation);
-        
+
         mat1.transpose();
         mat2.transpose();
-        
+
         rs1.setTransformation(mat1);
         rs2.setTransformation(mat2);
-        
+
 //        // Calculate the center of mass of structures A and B
 //        Vector3f comA = calculateCenterOfMass(s1);
 //        Vector3f comB = calculateCenterOfMass(s2);
@@ -7626,7 +7637,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 //        Matrix4f newRotation = new Matrix4f(rs1.getRotation());
 //        newRotation.mul(rotationB);
 //        rs2.setRotation(newRotation);
-
         RenderingRefresher.requestRefresh();
     }
 
