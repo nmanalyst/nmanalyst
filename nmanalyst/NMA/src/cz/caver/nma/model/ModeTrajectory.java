@@ -1323,8 +1323,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Calculate mass weighting for the atoms to transform
         HashMap<Residue, Double> massesOfAtomsToTransformMap = null;
-        if (nmaController.getMyMassValuesMap().size() == 0) {
-            massesOfAtomsToTransformMap = nmaController.getMassesData();
+        if (nmaController.getMyMassValuesMap().isEmpty()) {
+            massesOfAtomsToTransformMap = nmaController.getMassesData(nmaController.getSelectedStructure());
         } else {
             massesOfAtomsToTransformMap = nmaController.getMyMassValuesMap();
         }

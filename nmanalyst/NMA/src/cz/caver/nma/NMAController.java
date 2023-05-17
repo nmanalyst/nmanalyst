@@ -167,6 +167,7 @@ import static java.util.stream.Collectors.toCollection;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import javafx.util.Pair;
+import javax.vecmath.Matrix3f;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;
@@ -400,6 +401,17 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Structure previousStructure;
     private Structure structureWithShortestResidueSeq = null;
     private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
+
+    private static final Map<String, Float> atomicMasses;
+
+    static {
+        atomicMasses = new HashMap<>();
+        atomicMasses.put("C", 12.011f);
+        atomicMasses.put("H", 1.00784f);
+        atomicMasses.put("N", 14.0067f);
+        atomicMasses.put("O", 15.9994f);
+        atomicMasses.put("S", 32.065f);
+    }
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -3509,7 +3521,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public double[][] build_gProj(double[] g, double[][] eVectorsSlice) throws IOException {
-        HashMap<Residue, Double> mass = getMassesData();
+        HashMap<Residue, Double> mass = getMassesData(getSelectedStructure());
         // Convert masses to weights
         //mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
         double[] myWeightValuesArray = new double[myMassValuesArray.length];
@@ -3875,7 +3887,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][][][] h = new double[n][n][3][3];
         double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
-        HashMap<Residue, Double> mass = getMassesData();
+        HashMap<Residue, Double> mass = getMassesData(getSelectedStructure());
         // Convert masses to weights
         mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
 
@@ -3964,7 +3976,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return A;
     }
 
-    public HashMap<Residue, Double> getMassesData() throws FileNotFoundException, IOException {
+    public HashMap<Residue, Double> getMassesData(Structure structure) throws FileNotFoundException, IOException {
 //        String myDir = System.getProperty("user.dir");
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
@@ -3978,10 +3990,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         File[] directoryListing = dir.listFiles();
         int fileCpt = 0;
         int i = 0;
-        myMassValuesArray = new double[getSelectedStructure().getAminoAcidResidues().size()];
+        myMassValuesArray = new double[structure.getAminoAcidResidues().size()];
         myMassValuesMap = new HashMap<>();
         if (directoryListing != null) {
-            for (Residue res : getSelectedStructure().getAminoAcidResidues()) {
+            for (Residue res : structure.getAminoAcidResidues()) {
                 for (File child : directoryListing) {
                     // Do something with child
                     if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
@@ -7554,7 +7566,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             //renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
             //                sa.getRotationMatrix(), s1, s2*/
             //        vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
-            
             applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct);
 
             structCpt++;
@@ -7563,6 +7574,55 @@ public class NMAController extends AbstractVisController implements StructureLis
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         return returnAlignment;
+    }
+
+    public Vector3f calculateCenterOfMass(Structure protein, HashMap<Residue, Double> residueMasses) {
+        Vector3f centerOfMass = new Vector3f();
+        float totalMass = 0;
+
+        for (Chain chain : protein.getChains()) {
+            for (Residue residue : chain.getAminoAcidResidues()) {
+                if (!residue.isSolvent()) {
+                    Vector3f residueCenter = getResidueCenter(residue);
+                    //Vector3f residueCenter = residue.getAlphaCarbonPosition();
+                    double mass = residueMasses.get(residue);
+
+                    Vector3f weightedCenter = new Vector3f(residueCenter);
+                    weightedCenter.scale((float) mass);
+                    centerOfMass.add(weightedCenter);
+
+                    totalMass += mass;
+                }
+            }
+        }
+
+        if (totalMass > 0) {
+            centerOfMass.scale(1.0f / totalMass);
+        }
+
+        return centerOfMass;
+    }
+
+    public Vector3f getResidueCenter(Residue residue) {
+        Vector3f center = new Vector3f();
+        float totalMass = 0;
+
+        for (Atom atom : residue.getAtoms()) {
+            Vector3f atomCoords = new Vector3f(atom.getPosition());
+            float mass = atomicMasses.get(atom.getType().getIdentifier());
+
+            Vector3f weightedAtomCoords = new Vector3f(atomCoords);
+            weightedAtomCoords.scale(mass);
+            center.add(weightedAtomCoords);
+
+            totalMass += mass;
+        }
+
+        if (totalMass > 0) {
+            center.scale(1.0f / totalMass);
+        }
+
+        return center;
     }
 
     public Vector3f calculateCenterOfMass(Structure protein) {
@@ -7582,10 +7642,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         return centerOfMass;
     }
 
-    public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) {
+    public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) throws IOException {
         if (translationB == null || rotationB == null) {
             return;
         }
+        // TODO: Take into account the initial getTranslation and getRotation for the renderables. COM mass-weighted???
+
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
         RenderableStructure rs1 = rm.getRenderableStructure(s1);
         RenderableStructure rs2 = rm.getRenderableStructure(s2);
@@ -7607,36 +7669,64 @@ public class NMAController extends AbstractVisController implements StructureLis
         translation.setIdentity();
         translation.setTranslation(translationB);
 
-        mat2.mul(rotationB);
+        Vector3f com1 = calculateCenterOfMass(s1, getMassesData(s1));
+        Vector3f com2 = calculateCenterOfMass(s2, getMassesData(s2));
 
-        mat1.mul(centerA);
-        mat2.mul(centerA);
+        Matrix3f rotScale = new Matrix3f();
+        rotationB.getRotationScale(rotScale);
+        if (rotScale.determinant() < 0) {
+            // fix improper rotation calculated by alignment
+            rotScale.setScale(-1f);
+        }
+        Matrix4f rotation = new Matrix4f(rotationB);
+        rotation.setRotationScale(rotScale);
+        rotation.mul(rotation, rs1.getRotation());
 
-        mat2.mul(translation);
+        // Create translation matrices to move structures to the origin
+        Matrix4f moveToOrigin1 = new Matrix4f();
+        moveToOrigin1.setIdentity();
+        Vector3f negatedCom1 = new Vector3f(com1);
+        //Vector3f negatedCom1 = rs1.getCenteringTranslation();
+        negatedCom1.negate();
+        moveToOrigin1.setTranslation(negatedCom1);
 
-        mat1.transpose();
-        mat2.transpose();
+        Matrix4f moveToOrigin2 = new Matrix4f();
+        moveToOrigin2.setIdentity();
+        Vector3f negatedCom2 = new Vector3f(com2);
+        //Vector3f negatedCom2 = rs2.getCenteringTranslation();
+        negatedCom2.negate();
+        moveToOrigin2.setTranslation(negatedCom2);
 
-        rs1.setTransformation(mat1);
-        rs2.setTransformation(mat2);
+        // Create translation matrices to move structures back to their original positions
+        Matrix4f moveBack1 = new Matrix4f();
+        moveBack1.setIdentity();
+        moveBack1.setTranslation(com1);
+        //moveBack1.setTranslation(rs1.getCenteringTranslation());
 
-//        // Calculate the center of mass of structures A and B
-//        Vector3f comA = calculateCenterOfMass(s1);
-//        Vector3f comB = calculateCenterOfMass(s2);
-//
-//        // Create translation vector for structure B
-//        Vector3f translationBTransformed = new Vector3f(translationB);
-//        rs1.getRotation().transform(translationBTransformed);
-//
-//        // Apply translation to structure B
-//        Vector3f newTranslation = new Vector3f(rs1.getTranslation());
-//        newTranslation.add(translationBTransformed);
-//        rs2.setCenteringTranslation(newTranslation);
-//
-//        // Apply rotation to structure B
-//        Matrix4f newRotation = new Matrix4f(rs1.getRotation());
-//        newRotation.mul(rotationB);
-//        rs2.setRotation(newRotation);
+        Matrix4f moveBack2 = new Matrix4f();
+        moveBack2.setIdentity();
+        moveBack2.setTranslation(com2);
+        //moveBack2.setTranslation(rs2.getCenteringTranslation());
+
+        // Apply the rotation and translation obtained from MUSTANG to structure 2
+        Matrix4f transformationMatrix2 = new Matrix4f(rotation);
+        transformationMatrix2.setTranslation(translationB);
+
+        // Translate structure 1 to the origin, and then back to its original position
+        Matrix4f finalTransformationMatrix1 = new Matrix4f();
+        finalTransformationMatrix1.mul(moveBack1, moveToOrigin1);
+
+        // Translate structure 2 to the origin, apply the transformation, and then translate it back to its original position
+        Matrix4f finalTransformationMatrix2 = new Matrix4f();
+        finalTransformationMatrix2.mul(moveBack2, transformationMatrix2);
+        finalTransformationMatrix2.mul(finalTransformationMatrix2, moveToOrigin2);
+
+        finalTransformationMatrix1.transpose();
+        finalTransformationMatrix2.transpose();
+
+        rs1.setTransformation(finalTransformationMatrix1);
+        rs2.setTransformation(finalTransformationMatrix2);
+
         RenderingRefresher.requestRefresh();
     }
 

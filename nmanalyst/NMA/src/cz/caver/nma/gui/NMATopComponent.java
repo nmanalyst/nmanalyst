@@ -412,6 +412,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.insets = new java.awt.Insets(6, 10, 11, 0);
         jPanel3.add(modeRangeLowerJLabel, gridBagConstraints);
 
+        modeRangeSlider.setMaximum(106);
         modeRangeSlider.setMinimum(7);
         modeRangeSlider.setLowerValue(7);
         modeRangeSlider.setUpperValue(33);

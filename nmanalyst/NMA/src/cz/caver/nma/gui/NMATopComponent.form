@@ -330,6 +330,7 @@
                         </Component>
                         <Component class="cz.caver.gui.rangeslider.RangeSlider" name="modeRangeSlider">
                           <Properties>
+                            <Property name="maximum" type="int" value="106"/>
                             <Property name="minimum" type="int" value="7"/>
                             <Property name="lowerValue" type="int" value="7"/>
                             <Property name="upperValue" type="int" value="33"/>
