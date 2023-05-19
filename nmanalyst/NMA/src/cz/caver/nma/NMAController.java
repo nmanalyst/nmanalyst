@@ -7652,19 +7652,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         RenderableStructure rs1 = rm.getRenderableStructure(s1);
         RenderableStructure rs2 = rm.getRenderableStructure(s2);
 
-        Matrix4f centerA = new Matrix4f();
-        centerA.setIdentity();
-        centerA.setTranslation(rs1.getCenteringTranslation());
-        Matrix4f centerB = new Matrix4f();
-        centerB.setIdentity();
-        centerB.setTranslation(rs2.getCenteringTranslation());
-
-        Matrix4f mat1 = new Matrix4f();
-        mat1.setIdentity();
-
-        Matrix4f mat2 = new Matrix4f();
-        mat2.setIdentity();
-
         Matrix4f translation = new Matrix4f();
         translation.setIdentity();
         translation.setTranslation(translationB);

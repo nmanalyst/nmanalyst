@@ -149,6 +149,7 @@ public class MustangWrapper {
     public static void fixPdbFileSpacing(String inputFilePath) {
         Path path = Paths.get(inputFilePath);
         List<String> outputLines = new ArrayList<>();
+        Pattern pattern = Pattern.compile("^ATOM\\s+(\\d+)\\s+(\\w+)"); // Regular expression to match ATOM lines
 
         try {
             List<String> lines = Files.readAllLines(path);
@@ -157,15 +158,29 @@ public class MustangWrapper {
             for (String line : lines) {
                 if (line.startsWith("ATOM")) {
                     atomFormat = line.substring(67, 77);
+
+                    Matcher matcher = pattern.matcher(line);
+
+                    if (matcher.find()) {
+                        String atomNumber = matcher.group(1);
+                        String atomName = matcher.group(2);
+
+                        if (line.charAt(matcher.start(2) - matcher.end(1)) != ' ' || line.charAt(matcher.start(2) - matcher.end(1) - 1) != ' ') {
+                            line = line.substring(0, matcher.end(1)) + "  " + atomName + line.substring(matcher.end(2));
+                        }
+                    }
+
                     outputLines.add(line);
                 } else if (line.startsWith("HETATM")) {
                     String hetatmFormat = line.substring(67, 77);
                     if (!hetatmFormat.equals(atomFormat)) {
                         String prefix = line.substring(0, 54);
-                        String occupancyTempFactor = line.substring(54, 60)/*.trim()*/;
-                        String elementSymbol = line.substring(77, 78)/*.trim()*/;
-                        String chargeOnAtom = line.substring(79, 80)/*.trim()*/;
-                        line = String.format("%s%s%6s           %s%s", prefix, occupancyTempFactor, "", elementSymbol, chargeOnAtom);
+                        String occupancy = line.substring(54, 60)/*.trim()*/;
+                        String tempFactor = line.substring(60, 66)/*.trim()*/;
+                        String extraChain = line.substring(72, 73)/*.trim()*/;
+                        String elementSymbol = line.substring(76, 78)/*.trim()*/;
+                        String chargeOnAtom = line.substring(78, 80)/*.trim()*/;
+                        line = String.format("%s%s%s      %s    %s%s", prefix, occupancy, tempFactor, extraChain, elementSymbol, chargeOnAtom);
                     }
                     outputLines.add(line);
                 } else {
@@ -209,7 +224,7 @@ public class MustangWrapper {
                 }
                 System.out.println("Added 'END' to the file.");
             } else {
-                System.out.println("The file already ends with 'END'.");
+                System.out.println(String.format("The file %s already ends with 'END'.", filePath));
             }
         } catch (IOException e) {
             System.err.println("Error reading the file: " + e.getMessage());
