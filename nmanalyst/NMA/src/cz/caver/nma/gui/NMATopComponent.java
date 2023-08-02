@@ -2458,6 +2458,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             importButton.setEnabled(enabled);
             modeWizardButton.setEnabled(enabled);
             computeModes.setEnabled(enabled
+                    && nmaController.getActiveChainCompSelListByStruct(getSelectedStructure()) != null
                     && !nmaController.getActiveChainCompSelListByStruct(getSelectedStructure()).isEmpty());
         }
     }

@@ -44,6 +44,7 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionListener;
+import java.util.Optional;
 import javax.swing.SwingUtilities;
 
 /**
@@ -571,19 +572,19 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
         Structure structure = getSelectedStructure();
-        NMAResult nmaResult = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure);
-        tunnelComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
-        chartComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        tunnelComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        chartComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
 
         spheresButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && tunnelComboBoxModel.getSize() > 0
-                && nmaResult != null
+                && nmaResult.isPresent()
                 && nmaController.getActiveChainListByStruct(structure) != null
                 && !nmaController.getActiveChainListByStruct(structure).isEmpty());
 
-        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
-        nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
-        modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
-        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
     }
 
     public void setSingleModeChartGUIEnabled(boolean enabled) {

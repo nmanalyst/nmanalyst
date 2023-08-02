@@ -3092,6 +3092,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         return getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()).getNMAs().getNMAList().get(0).getModeArrayList().size();
     }
 
+    private boolean isResidueOutOfRange(Residue residue) {
+        int numProcessedResidues = this.getNatomsFromModes();
+
+        // Index of the given residue in the chain, considering only non-solvent, base amino acid residues
+        List<Residue> nonSolventResidues = residue.getChain().getResidues().stream()
+                .filter(r -> r.isAminoAcid() && !r.isSolvent() && !r.isLigand())
+                .collect(Collectors.toList());
+        int residueIndex = nonSolventResidues.indexOf(residue);
+
+        return residueIndex >= numProcessedResidues;
+    }
+
     public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException {
         for (NMA mode : nmaRes.getNMAs().getNMAList()) {
             if (!mode.getIsVibrational()) {
@@ -3116,8 +3128,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Residue> chainListResidues = chainList.stream()
                 .flatMap(c -> c.getResidues().stream().filter(r -> {
             boolean filter = r.isAminoAcid() && !r.isSolvent() && !r.isLigand();
-            boolean isOutOfRange = r.getId() < this.getNatomsFromModes();
-            return filter && isOutOfRange;
+            return filter && !isResidueOutOfRange(r);
         }))
                 .collect(Collectors.toList());
         int natomsFromChains = chainListResidues.size();

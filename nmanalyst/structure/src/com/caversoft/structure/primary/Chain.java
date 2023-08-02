@@ -18,7 +18,8 @@ import org.openide.util.Lookup;
  * Representation of a single chain (molecule).
  *
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
- * @author <a href="mailto:author25@nmanalyst.invalid">Barbora Kozlíková</a>
+ * @author <a href="mailto:author25@nmanalyst.invalid">Barbora
+ * Kozlíková</a>
  */
 public class Chain extends AbstractStructureElement implements Comparable<Chain> {
 
@@ -44,7 +45,8 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      */
     private final Map<Atom, Set<Bond>> bondsPerAtom;
     /**
-     * The list of residues belonging to the chain regardless to their sequence order.
+     * The list of residues belonging to the chain regardless to their sequence
+     * order.
      */
     private final List<Residue> residues;
     /**
@@ -64,10 +66,14 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      */
     private transient Structure structure;
     /**
-     * The flat determining the main chain for symmetry. The base chain has this flag set to {@code true}, the other
-     * chains created by symmetry have this flag set to {@code false}.
+     * The flat determining the main chain for symmetry. The base chain has this
+     * flag set to {@code true}, the other chains created by symmetry have this
+     * flag set to {@code false}.
      */
     private transient boolean symmetryBaseChain = true;
+
+    private int minResidueId = Integer.MAX_VALUE;
+    private int maxResidueId = Integer.MIN_VALUE;
 
 //==============================================================================
 // Constructors
@@ -211,7 +217,8 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     }
 
     /**
-     * Removes given atom from the chain. Not recommended, use structure.removeAtom(Atom atom) instead.
+     * Removes given atom from the chain. Not recommended, use
+     * structure.removeAtom(Atom atom) instead.
      *
      * @param atom
      */
@@ -230,6 +237,14 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
      */
     public List<Residue> getResidues() {
         return Collections.unmodifiableList(residues);
+    }
+
+    public Optional<Integer> getMinResidueId() {
+        return minResidueId != Integer.MAX_VALUE ? Optional.of(minResidueId) : Optional.empty();
+    }
+
+    public Optional<Integer> getMaxResidueId() {
+        return maxResidueId != Integer.MIN_VALUE ? Optional.of(maxResidueId) : Optional.empty();
     }
 
     /**
@@ -333,6 +348,16 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
         residue.setId(getStructure().generateResidueId());
         residue.setChain(this);
 
+        if (!residue.isSolvent() && !residue.isLigand() && residue.isAminoAcid()) {
+            int resId = residue.getId();
+            if (resId < minResidueId) {
+                minResidueId = resId;
+            }
+            if (resId > maxResidueId) {
+                maxResidueId = resId;
+            }
+        }
+
         getStructure().addResidue(residue);
         residues.add(residue);
         aminoAcidResidues.clear(); // have to refresh amino acid residues
@@ -372,7 +397,8 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     /**
      * Determines, if chain contains only water or unknown residues.
      *
-     * @return true, if all chains's residues are water (or other non-amino acids), false othewise
+     * @return true, if all chains's residues are water (or other non-amino
+     * acids), false othewise
      */
     public boolean hasNoAminoAcidResidue() {
         for (Residue residue : residues) {
@@ -420,7 +446,7 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     /**
      * Returns bond between two atoms.
      *
-     * @param firstAtom  first atom
+     * @param firstAtom first atom
      * @param secondAtom second atom
      *
      * @return bond instance between atoms if exists, null otherwise
@@ -552,8 +578,8 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     }
 
     /**
-     * Returns residue ID identifying residue corresponding to residue identyfied by given residue ID in parent
-     * structure.
+     * Returns residue ID identifying residue corresponding to residue
+     * identyfied by given residue ID in parent structure.
      *
      * @param resID Structure (global) residue ID
      *
@@ -570,8 +596,8 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
 //        return resID - offset;
 //    }
     /**
-     * Returns ID identifying alpha carbon atom corresponding to alpha carbon atom identyfied by given ID in parent
-     * structure.
+     * Returns ID identifying alpha carbon atom corresponding to alpha carbon
+     * atom identyfied by given ID in parent structure.
      *
      * @param alphaCID Structure (global) alpha C ID
      *
@@ -606,7 +632,8 @@ public class Chain extends AbstractStructureElement implements Comparable<Chain>
     /**
      * Assembles tooltip information about the chain.
      * <p>
-     * TODO extract from model to some utility class, StructureHelper or StructureTooltips?
+     * TODO extract from model to some utility class, StructureHelper or
+     * StructureTooltips?
      *
      * @return tooltip string or <b>null</b> when color profile is not available
      */
