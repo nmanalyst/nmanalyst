@@ -3088,6 +3088,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return residueItems.get(residue);
     }
 
+    public int getNatomsFromModes() {
+        return getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()).getNMAs().getNMAList().get(0).getModeArrayList().size();
+    }
+
     public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException {
         for (NMA mode : nmaRes.getNMAs().getNMAList()) {
             if (!mode.getIsVibrational()) {
@@ -3101,7 +3105,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         Structure struct = nmaRes.getStructure();
         CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
         // TODO To use for chain start gap or holes
-        int natomsFromModes = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
 
         List<Chain> chainList = getSelectedStructure().getChains().stream()
                 //.filter(c -> getActiveChainListByStruct(getSelectedStructure())
@@ -3111,7 +3114,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toList());
 
         List<Residue> chainListResidues = chainList.stream()
-                .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+                .flatMap(c -> c.getResidues().stream().filter(r -> {
+            boolean filter = r.isAminoAcid() && !r.isSolvent() && !r.isLigand();
+            boolean isOutOfRange = r.getId() < this.getNatomsFromModes();
+            return filter && isOutOfRange;
+        }))
                 .collect(Collectors.toList());
         int natomsFromChains = chainListResidues.size();
 
