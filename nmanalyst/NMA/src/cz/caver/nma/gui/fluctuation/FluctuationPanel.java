@@ -108,7 +108,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     SelectionColorController scc = Lookup.getDefault().lookup(SelectionColorController.class);
 
     private static final java.awt.Color[] COLORS = new java.awt.Color[]{
-        java.awt.Color.BLACK, java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.GREEN, java.awt.Color.ORANGE
+        java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY
     };
 
     private static final Shape[] LINE_CHART_SHAPES = new Shape[]{
@@ -238,14 +238,18 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             // Set xAxis label to AlignmentID
             plot.getDomainAxis().setLabel("Alignment ID");
-            
+
             // Set unique color for each structure's series
             int structureIndex = 0;
             for (Structure struct : structureController.getStructures()) {
                 if (seriesByStruct.get(struct) != null) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        renderer.setSeriesPaint(seriesIndex, COLORS[structureIndex % COLORS.length]);
+                        if (struct.getName().toLowerCase().contains("3mvr")) {
+                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
+                        } else {
+                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                        }
                     }
                 }
                 structureIndex++;
@@ -296,7 +300,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (seriesByStruct.get(struct) != null) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        renderer.setSeriesPaint(seriesIndex, COLORS[structureIndex % COLORS.length]);
+                        if (struct.getName().toLowerCase().contains("3mvr")) {
+                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
+                        } else {
+                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                        }
                     }
                 }
                 structureIndex++;

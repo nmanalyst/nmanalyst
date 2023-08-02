@@ -1,5 +1,6 @@
 package cz.caver.nma.gui;
 
+import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.renderer.NMACorrelationListener;
@@ -8,8 +9,11 @@ import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.StructureRenderingEvent;
 import cz.visitlab.renderer.events.IStructureRenderingListener;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionEvent;
+import java.util.List;
 import javax.swing.Action;
+import javax.swing.SwingUtilities;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -24,7 +28,7 @@ import org.openide.util.actions.BooleanStateAction;
     @ActionReference(path = "Menu/Visualization", position = 80),
     @ActionReference(path = "Toolbars/Structure Visualization", position = 80)
 })
-public final class StructureCorrelationSticksViewAction extends BooleanStateAction implements IStructureRenderingListener, NMACorrelationListener {
+public final class StructureCorrelationSticksViewAction extends BooleanStateAction implements IStructureRenderingListener, NMACorrelationListener, IStructureActivityListener {
 
     private RenderManager rm;
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
@@ -45,19 +49,27 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     private void init() {
         nmaController.registerListener(this);
+        structureController.addStructureActivityListener(this);
     }
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        setBooleanState(!getBooleanState());
-        if (getBooleanState()) {
-            rm.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
-            nmaController.setIsCorrelationStickGoodStructMap(nmaController.getSelectedStructure(), true);
-            
+        Structure selectedStructure = nmaController.getSelectedStructure();
+        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(selectedStructure, false);
+
+        if (!currentState) {
+            nmaController.activateCorrelationStrategy(rm)
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                    });
         } else {
-            rm.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
-            nmaController.setIsCorrelationStickGoodStructMap(nmaController.getSelectedStructure(), false);
+            rm.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
         }
+
+        nmaController.setCorrelationStickBooleanStructMap(selectedStructure, !currentState);
+        setBooleanState(!currentState);
+
         RenderingRefresher.requestRefresh();
     }
 
@@ -78,16 +90,12 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void structureRenderingTypeActivated(StructureRenderingEvent e) {
-        if (e.getRenderingType() == NMARenderingType.NMA_CORRELATION) {
-            setBooleanState(true);
-        }
+
     }
 
     @Override
     public void structureRenderingTypeDeactivated(StructureRenderingEvent e) {
-        if (e.getRenderingType() == NMARenderingType.NMA_CORRELATION) {
-            setBooleanState(false);
-        }
+
     }
 
     /*@Override
@@ -95,23 +103,42 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         setBooleanState(false);
     }*/
     private Boolean verifyEnabled() {
-        if (!structureController.getActiveStructures().isEmpty() && nmaController.getSelectedStructure() != null) {
-            return nmaController.getIsCorrelationStickGoodStructMap().get(nmaController.getSelectedStructure());
+        if (structureController.getActiveStructureCount() >= 1 && nmaController.getSelectedStructure() != null) {
+            return nmaController.getIsCorrelationStickEnabledStructMap().get(nmaController.getSelectedStructure());
         } else {
             return false;
         }
     }
 
+    private void updateButtonState() {
+        Structure selectedStructure = nmaController.getSelectedStructure();
+        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(selectedStructure, false);
+        setBooleanState(currentState);
+    }
+
+    /*private void toggleBooleanStateAndRendering(List<Structure> structures) {
+    if (verifyEnabled() != null && verifyEnabled() && structures.size() == 1) {
+    Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().get(structures.get(0));
+    setBooleanState(currentState);
+    if (currentState) {
+    rm.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
+    } else {
+    rm.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
+    }
+    }
+    }*/
     @Override
     public void structureRenderingStarted() {
-        if (verifyEnabled() != null) {
-            setEnabled(verifyEnabled());
-        }
+        setEnabled(false);
     }
 
     @Override
     public void structureRenderingFinished() {
-        setEnabled(false);
+        SwingUtilities.invokeLater(() -> {
+            if (verifyEnabled() != null) {
+                setEnabled(verifyEnabled());
+            }
+        });
     }
 
     @Override
@@ -143,5 +170,25 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void onCorrelationSticksChanged() {
+        updateButtonState();
+    }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+        if (structures.size() == 1) {
+            nmaController.getCorrelationStickBooleanStructMap().putIfAbsent(structures.get(0), false);
+        }
+        SwingUtilities.invokeLater(() -> {
+            verifyEnabled();
+            updateButtonState();
+        });
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+        SwingUtilities.invokeLater(() -> {
+            verifyEnabled();
+            updateButtonState();
+        });
     }
 }

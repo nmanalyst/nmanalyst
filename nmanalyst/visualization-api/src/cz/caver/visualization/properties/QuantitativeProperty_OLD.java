@@ -14,6 +14,7 @@ import cz.caver.visualization.ColorScale;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
+import java.awt.Font;
 
 /**
  * The base class for all properties that can be measured using the double
@@ -168,6 +169,8 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
         formater.setMinimumFractionDigits(1);
 
         NumberAxis axis = this.getAxis(range);
+        axis.setLabelFont(axis.getLabelFont().deriveFont(20f));
+        axis.setTickLabelFont(axis.getTickLabelFont().deriveFont(20f));
         axis.setNumberFormatOverride(formater);
         if (range.getLength() == 0) {
             axis.setTickUnit(new NumberTickUnit(range.getLength()));

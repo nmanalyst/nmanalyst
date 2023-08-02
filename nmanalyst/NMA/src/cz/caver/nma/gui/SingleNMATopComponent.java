@@ -422,7 +422,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(false);
 
-        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getFirstActiveNMAResultByStruct(getSelectedStructure()),
+        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
                     // either fnished or failed, re-enable all GUI components
@@ -443,7 +443,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.testModeExploration(false);
 
-        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()),
+        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
                 (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem())
                 .whenComplete((r, t) -> {
@@ -476,7 +476,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.testModeExploration(false);
 
         nmaController.setBoolSR(true);
-        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()),
+        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
                 (Tunnel) tunnelComboBoxModel.getSelectedItem(), nmaController.isIsWholeSet(), nmaController.isIsMassWeighted(),
                 nmaController.isIsRawModes(), nmaController.isIsOnlyCalphas(), nmaController.isIsNmVecNormalized())
                 .whenComplete((r, t) -> {
@@ -571,18 +571,19 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
         Structure structure = getSelectedStructure();
-        tunnelComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getFirstActiveNMAResultByStruct(structure) != null);
-        chartComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getFirstActiveNMAResultByStruct(structure) != null);
+        NMAResult nmaResult = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure);
+        tunnelComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
+        chartComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
 
         spheresButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && tunnelComboBoxModel.getSize() > 0
-                && nmaController.getLatestActiveNMAResultByStruct(structure) != null
+                && nmaResult != null
                 && nmaController.getActiveChainListByStruct(structure) != null
                 && !nmaController.getActiveChainListByStruct(structure).isEmpty());
 
-        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
-        nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
-        modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
-        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null);
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
+        nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
+        modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult != null);
     }
 
     public void setSingleModeChartGUIEnabled(boolean enabled) {

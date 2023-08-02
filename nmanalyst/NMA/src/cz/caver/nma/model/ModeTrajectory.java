@@ -613,7 +613,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Handle normal mode space minimization
         Map<Atom, Vector3f> minmizedCurrSnapCAMap = new HashMap<>();
-        Map<Integer, String> filenames = nmaController.getActiveNMAResultStructSetMap().get(structure).iterator().next().getFilenames();
+        Map<Integer, String> filenames = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getFilenames();
         // Force minimization only on COMPUTED modes
         if (nmaController.isTrajMinimized() && filenames.isEmpty()
                 && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true)) {
@@ -691,7 +691,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }).collect(Collectors.toList());
 
             List<Vector3f> minmizedCurrSnapCA = new ArrayList<>();
-            Map<Integer, String> filenames = nmaController.getActiveNMAResultStructSetMap().get(structure).iterator().next().getFilenames();
+            Map<Integer, String> filenames = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getFilenames();
             if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
                 minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(structure, currSnapCA, true);
             } else {

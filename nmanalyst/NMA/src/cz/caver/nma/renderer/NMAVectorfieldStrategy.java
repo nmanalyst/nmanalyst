@@ -225,7 +225,8 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
 
     public NMAs getNMAsFromMode() {
         NMAController nmaCont = Lookup.getDefault().lookup(NMAController.class);
-        NMAs nmas = nmaCont.getFirstActiveNMAResultByStruct(structure).getNMAs();
+        
+        NMAs nmas = nmaCont.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs();
         if (nmas.getNMAList().contains(mode)) {
             return nmas;
         } else {

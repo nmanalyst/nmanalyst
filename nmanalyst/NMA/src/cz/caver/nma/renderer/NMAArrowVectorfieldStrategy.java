@@ -123,7 +123,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
                 if (atom.isAlphaCarbon()
                         && atom.getResidue().isAminoAcid()
                         && !atom.getResidue().isSolvent()
-                        && nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs()
+                        && nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs()
                                 .getComputedForChainList().contains(atom.getResidue().getChain().getIdentifier())) {
                     Vector3f atomPosition = posAtomMap.get(atom);
                     Vector3f modePosition = modePositions.get(atom);
@@ -195,7 +195,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
     public NMAs getNMAsFromMode() {
         NMAController nmaCont = Lookup.getDefault().lookup(NMAController.class);
-        NMAs nmas = nmaCont.getFirstActiveNMAResultByStruct(structure).getNMAs();
+        NMAs nmas = nmaCont.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs();
         if (nmas.getNMAList().contains(mode)) {
             return nmas;
         } else {

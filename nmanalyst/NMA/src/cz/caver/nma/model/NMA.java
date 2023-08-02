@@ -153,8 +153,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode) {
-        List<String> activeChains = nmaController.getActiveChainCompSelList();
-        List<Residue> residues = nmaController.getSelectedStructure().getResidues().stream().filter(r -> r.isAminoAcid()
+        List<String> activeChains = nmaController.getActiveChainCompSelListByStruct(this.getStructure());
+        List<Residue> residues = this.getStructure().getResidues().stream().filter(r -> r.isAminoAcid()
                 && !r.isSolvent()
                 && r.getAlphaCarbon() != null
                 && activeChains.contains(r.getChain().getIdentifier())
@@ -501,7 +501,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                     nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
                                 } else {
                                     if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
-                                        nmaController.getNmaListSelIndexMapByStruct().remove(nmaController.getSelectedStructure());
+                                        nmaController.getNmaListSelIndexMapByStruct().remove(struct);
                                     }
                                     nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                                 }

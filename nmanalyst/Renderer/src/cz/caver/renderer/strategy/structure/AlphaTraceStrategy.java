@@ -5,6 +5,7 @@ import com.caversoft.color.ColoringGlobalType;
 import com.caversoft.configuration.Configuration;
 import cz.visitlab.core.math.Interpolation;
 import com.caversoft.structure.color.StructureColoringGroup;
+import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
 import cz.caver.renderer.batch.AlphaTraceBatch;
@@ -46,7 +47,9 @@ public class AlphaTraceStrategy extends StructureRenderingStrategy {
     private int linesPerBatch;
 
     private Configuration configuration = null;
-    
+
+    private final StructureController structureController;
+
     /**
      * Strategy for rendering alpha trace.
      *
@@ -60,6 +63,8 @@ public class AlphaTraceStrategy extends StructureRenderingStrategy {
         atomRadiusScale = .1f;
         configuration = Lookup.getDefault().lookup(Configuration.class);
         registerColorable(StructureColoringGroup.CARTOON, ColoringGlobalType.STRUCTURE);
+
+        structureController = Lookup.getDefault().lookup(StructureController.class);
     }
 
     /**
@@ -83,12 +88,12 @@ public class AlphaTraceStrategy extends StructureRenderingStrategy {
         if (gl == null) {
             throw new IllegalStateException("gl is null");
         }
-        
+
         GLSLProgramGenerator pg = new GLSLProgramGenerator(
                 "/resources/shaders/alphaTrace.vert",
                 "/resources/shaders/alphaTrace.frag");
         pg.addParameter("batchSize", String.valueOf(batchSize));
-        
+
         return pg.getProgram(gl);
     }
 
@@ -111,12 +116,17 @@ public class AlphaTraceStrategy extends StructureRenderingStrategy {
     @Override
     public void render(GL2GL3 gl) {
         // setup GL
-        gl.glLineWidth(RenderingOptionsPanelController.getLineWidthParam());
+
+        if (structure.getName().toLowerCase().contains("3mvr")) {
+            gl.glLineWidth(5.5f);
+        } else {
+            gl.glLineWidth(RenderingOptionsPanelController.getLineWidthParam());
+        }
 
         prepareRendering(gl);
-        
+
         alphaTraceBatch = new AlphaTraceBatch(batchSize);
-        
+
         for (Chain chain : structure.getChains()) {
             List<Atom> copyCAlphaAtoms = new ArrayList<>();
             List<Atom> cAlphaAtoms = chain.getAlphaCarbons();
@@ -189,10 +199,10 @@ public class AlphaTraceStrategy extends StructureRenderingStrategy {
         if (!alphaTraceBatch.isEmpty()) {
             renderBatch(gl);
         }
-        
+
         // revert GL
         gl.glLineWidth(1f);
-        
+
         geomBuffer.unbind();
     }
 
@@ -205,5 +215,5 @@ public class AlphaTraceStrategy extends StructureRenderingStrategy {
         alphaTraceBatch.renderBatch(gl);
         alphaTraceBatch.clearBatch();
     }
-    
+
 }

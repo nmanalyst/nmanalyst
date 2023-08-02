@@ -7,6 +7,7 @@ import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.RectangularDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
@@ -40,6 +41,8 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
 
     private boolean isNormalModeView = false;
 
+    private Font customFont;
+
     /**
      * Constructs a new matrix plot.
      *
@@ -47,6 +50,17 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      */
     public MatrixPlot(IMatrixDataset dataset) {
         super(dataset);
+    }
+
+    public void setFont(Font newFont) {
+        // Store the new font
+        this.customFont = newFont;
+        // Redraw the plot
+        fireChangeEvent();
+    }
+
+    public Font getFont() {
+        return customFont;
     }
 
     /**
@@ -78,7 +92,7 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
 
         // Renders the legend.
         Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
-        if (dataset == null || dataset.getZProperty() == null){
+        if (dataset == null || dataset.getZProperty() == null) {
             int a = 0;
         }
         dataset.getZProperty().drawLegend(g2d, RectangleEdge.LEFT, legend, dataset);
@@ -168,8 +182,8 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
             }
             i++;
         }
-    }
-
+        }
+    
     public boolean isIsNormalModeView() {
         return isNormalModeView;
     }

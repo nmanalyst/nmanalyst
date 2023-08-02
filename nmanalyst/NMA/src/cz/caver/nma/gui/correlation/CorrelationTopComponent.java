@@ -8,17 +8,16 @@ import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.renderer.NMACorrelationListener;
-import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import javax.vecmath.Vector3f;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -45,7 +44,7 @@ import org.openide.windows.TopComponent;
     "PACKAGE_CorrelationTopComponent=cz.caver.nma.gui.correlation"
 })
 public class CorrelationTopComponent extends TopComponent implements NMACorrelationListener,
-        StructureListener, IStructureActivityListener {
+        StructureListener, IStructureActivityListener, SelectionActivityListener {
 
 //==============================================================================
 // Variables
@@ -182,34 +181,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
         Structure structure = nmaController.getSelectedStructure();
-        nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
         correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
 
-        CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
+        nmaController.filterCorrelationChart(structure);
 
-        SelectionController ssc = SelectionController.getDefault();
-        if (ssc.getActiveSelectionCount() > 0) {
-            dataset.disableBroadcast();
-            HashSet<IDataItem_OLD> items = new HashSet<>();
-
-            Set<Residue> residues = new HashSet<>();
-            for (GlobalSelection selection : ssc.getActiveSelections()) {
-                residues.addAll(selection.getResidues());
-            }
-
-            for (CorrelationDataItem item : dataset.getDataItems()) {
-                items.add(item);
-                if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
-                    item.setVisibility(true);
-                } else {
-                    item.setVisibility(false);
-                }
-            }
-
-            dataset.restoreBroadcast();
-            dataset.updateRanges();
-            dataset.fireDatasetItemsVisibilityModifiedEvent(items);
-        }
     }//GEN-LAST:event_jButton1ActionPerformed
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
@@ -268,24 +243,11 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
         Structure structure = nmaController.getSelectedStructure();
-        CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
+        CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs(), structure);
 
         SelectionController ssc = SelectionController.getDefault();
-        if (ssc.getActiveSelectionCount() > 0) {
-            dataset.disableBroadcast();
-            HashSet<IDataItem_OLD> items = new HashSet<>();
-
-            for (CorrelationDataItem item : dataset.getDataItems()) {
-                items.add(item);
-                item.setVisibility(true);
-            }
-
-            nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
-            nmaController.getIsCorrelationResetMapByStruct().put(structure, true);
-
-            dataset.restoreBroadcast();
-            dataset.updateRanges();
-            dataset.fireDatasetItemsVisibilityModifiedEvent(items);
+        if (ssc.getSelections().size() > 0) {
+            nmaController.resetFilteredCorrelationChart(structure, dataset);
     }//GEN-LAST:event_jButton3ActionPerformed
     }
 
@@ -305,18 +267,17 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         // window title with current structure is cleared
         setWindowTitle(null);
 
-        
-        if (nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()) != null) {
-                    StringBuilder sb = new StringBuilder();
-                    List<String> computedForChainList = nmaController.getLatestActiveNMAResultByStruct(getSelectedStructure()).getNMAs().getComputedForChainList();
+        if (nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()) != null) {
+            StringBuilder sb = new StringBuilder();
+            List<String> computedForChainList = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()).getNMAs().getComputedForChainList();
 
-                    if (!computedForChainList.isEmpty()) {
-                        computedForChainList.forEach(s -> sb.append(s).append(", "));
-                        sb.setLength(sb.length() - 2);
-                        computedForChainsjLabel.setText(sb.toString());
-                    }
+            if (!computedForChainList.isEmpty()) {
+                computedForChainList.forEach(s -> sb.append(s).append(", "));
+                sb.setLength(sb.length() - 2);
+                computedForChainsjLabel.setText(sb.toString());
+            }
         }
-        
+
         revalidate();
         setGUIEnabled(false);
     }
@@ -336,11 +297,11 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private void setSelectionGUIEnabled(boolean enabled) {
         if (jButton1 != null && jButton2 != null && jButton3 != null) {
-            jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+            jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
-            jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+            jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
-            jButton3.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestActiveNMAResultByStruct(getSelectedStructure()) != null
+            jButton3.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
         }
     }
@@ -447,5 +408,22 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     @Override
     public void onCorrelationSticksChanged() {
+    }
+
+    @Override
+    public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
+        Structure structure = nmaController.getSelectedStructure();
+        CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs(), structure);
+
+        SelectionController ssc = SelectionController.getDefault();
+        if (ssc.getSelections().size() > 0
+                && nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            nmaController.filterCorrelationChart(structure);
+        }
+    }
+
+    @Override
+    public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
+        // DO NOTHING for ht moment
     }
 }

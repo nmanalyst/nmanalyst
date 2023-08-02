@@ -24,8 +24,8 @@ import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
 import org.jfree.ui.RectangleEdge;
@@ -67,7 +67,7 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     @Override
     protected PropertyFilterPanel generateFilterPanel() {
         Structure structrure = nmaController.getSelectedStructure();
-        CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structrure).getNMAs(), structrure);
+        CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structrure).getNMAs(), structrure);
         if (corrDataset != null) {
             return new PropertyFilterPanel(corrDataset);
         }
@@ -121,6 +121,13 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             CorrelationPlot plot = (CorrelationPlot) getChart().getPlot();
             NumberAxis axis = plot.getAxis();
 
+            LinkedHashSet<Residue> filteredResSet = null;
+            if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                filteredResSet = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+                // Is axis setting conserved for selection drawing from sequence window?
+                axis.setRange(1, filteredResSet.size() + 1);
+            }
+
             int sX = (int) Math.floor(axis.java2DToValue(selectionStartPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
             int sY = (int) Math.floor(axis.java2DToValue(selectionStartPoint.getY(), plot.getDataArea(), RectangleEdge.LEFT));
             int eX = (int) Math.floor(axis.java2DToValue(selectionEndPoint.getX(), plot.getDataArea(), RectangleEdge.TOP));
@@ -150,13 +157,27 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             }
 
             HashSet<Residue> residues_add = new HashSet<>();
-           for (int i = Math.max(1, Math.min(sX, eX)); i <= Math.min(res.size(), Math.max(sX, eX)); i++) {
-                Residue r = res.get(i-1);
-                residues_add.add(r);
-            }
-            for (int i = Math.max(1, Math.min(sY, eY)); i <= Math.min(res.size(), Math.max(sY, eY)); i++) {
-                Residue r = res.get(i-1);
-                residues_add.add(r);
+            if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+
+                for (int i = Math.max(1, Math.min(sX, eX)); i <= Math.min(res.size(), Math.max(sX, eX)); i++) {
+                    Residue r = res.get(i - 1);
+                    residues_add.add(r);
+                }
+                for (int i = Math.max(1, Math.min(sY, eY)); i <= Math.min(res.size(), Math.max(sY, eY)); i++) {
+                    Residue r = res.get(i - 1);
+                    residues_add.add(r);
+                }
+            } else {
+                List<Residue> filteredResList = new ArrayList<>(filteredResSet);
+
+                for (int i = Math.max(1, Math.min(sX, eX)); i <= Math.min(filteredResSet.size(), Math.max(sX, eX)); i++) {
+                    Residue r = filteredResList.get(i - 1);
+                    residues_add.add(r);
+                }
+                for (int i = Math.max(1, Math.min(sY, eY)); i <= Math.min(filteredResSet.size(), Math.max(sY, eY)); i++) {
+                    Residue r = filteredResList.get(i - 1);
+                    residues_add.add(r);
+                }
             }
             globalSelection.clear();
             globalSelection.select(residues_add);
@@ -179,7 +200,8 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     /**
      * {@inheritDoc}
      * <p>
-     * Returns the line if the selection started in tunnel profile area rectangle otherwise.
+     * Returns the line if the selection started in tunnel profile area
+     * rectangle otherwise.
      */
     @Override
     public AbstractSelectionShape generateSelectionShape(Point2D selectionStartPoint, Point2D selectionEndPoint) {
@@ -242,8 +264,8 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
         Structure structure = nmaController.getSelectedStructure();
-        if (structure != null && nmaController.getLatestActiveNMAResultByStruct(structure) != null) {
-            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestActiveNMAResultByStruct(structure).getNMAs(), structure);
+        if (structure != null && nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure) != null) {
+            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs(), structure);
 
             if (dataset != null) {
                 nmaController.setDataset(NMADataType.CORRELATION, dataset);

@@ -24,6 +24,7 @@ import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
 import java.awt.BasicStroke;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Image;
@@ -36,6 +37,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -239,7 +241,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 double spaceX = dataArea.getWidth() / testResidueList.size();
                 double spaceY = dataArea.getHeight() / testResidueList.size();
 
-                g2d.setStroke(new BasicStroke(2));
+                g2d.setStroke(new BasicStroke(4f));
 
                 for (GlobalSelection selection1 : sc.getActiveSelections()) {
                     if (selection1.isEmpty()) {
@@ -255,27 +257,44 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                         ColorProfile profile2 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection2);
                         Color color2 = uniform.getColor(selection2.getId(), profile2);
 
-                        Set<ResidueSequence> sequences1 = getSequences(selection1.getResidues());
-                        Set<ResidueSequence> sequences2 = getSequences(selection2.getResidues());
+                        Set<ResidueSequence> sequences1 = new HashSet<>();
+                        Set<ResidueSequence> sequences2 = new HashSet<>();
+
+                        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                            sequences1 = getSequences(selection1.getResidues());
+                            sequences2 = getSequences(selection2.getResidues());
+                        } else if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                            sequences1 = getSequencesFiltered(selection1.getResidues());
+                            sequences2 = getSequencesFiltered(selection2.getResidues());
+                        }
 
                         // one selection with just one sequence
                         if (sc.getActiveSelectionCount() == 1 && sequences1.size() == 1) {
                             for (ResidueSequence sequence : sequences1) {
-                                drawSelection(g2d, sequence, sequence, color1, color2, spaceX, spaceY);
+                                if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                                    drawSelection(g2d, sequence, sequence, color1, color2, spaceX, spaceY);
+                                } else {
+                                    drawFilteredSelection(g2d, sequence, sequence);
+                                }
                             }
 
-                        } else if ((sc.getActiveSelectionCount() == 1 && sequences1.size() > 1) || (sequences1 != sequences2)) {
+                        } else if ((sc.getActiveSelectionCount() == 1 && sequences1.size() > 1) || (sc.getActiveSelectionCount() > 1 && sequences1 != sequences2)) {
                             // one selection with multiple sequences OR multiple selections  
                             for (ResidueSequence sequence1 : sequences1) {
                                 for (ResidueSequence sequence2 : sequences2) {
                                     if (!sequence1.equals(sequence2)) {
-                                        drawSelection(g2d, sequence1, sequence2, color1, color2, spaceX, spaceY);
+                                        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                                            drawSelection(g2d, sequence1, sequence2, color1, color2, spaceX, spaceY);
+                                        } else {
+                                            drawFilteredSelection(g2d, sequence1, sequence2);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+
             }
 
             //g2d.setColor(java.awt.Color.black);
@@ -388,6 +407,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
+        // TODO Becareful here, Correlation dataset and matrix must be sync with active structure change. To check
         Structure structure = nmaController.getSelectedStructure();
         if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
             List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
@@ -424,6 +444,145 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine(maxX, minY, maxX, maxY);
             g2d.drawLine((int) dataArea.getX() - 2, minY, (int) dataArea.getX() - 2, maxY);
         }
+    }
+
+    public void drawFilteredSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2) {
+        // TODO Becareful here, Correlation dataset and matrix must be sync with active structure change. To check
+        Structure structure = nmaController.getSelectedStructure();
+
+        if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            //LinkedHashSet<Residue> selectedResidues = new LinkedHashSet<>();
+            LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+
+            //List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+            int startResidueSequence1 = sequence1.start;
+            int endResidueSequence1 = sequence1.end;
+            int startResidueSequence2 = sequence2.start;
+            int endResidueSequence2 = sequence2.end;
+
+            if ((startResidueSequence1 == -1 && endResidueSequence1 == -1) || (startResidueSequence2 == -1
+                    && endResidueSequence2 == -1)) {
+                return;
+            }
+
+            // Renders the precomputed matrix.
+            double scaleX = dataArea.getWidth() / filteredResidues.size();
+            double scaleY = dataArea.getHeight() / filteredResidues.size();
+
+            int x1 = (int) ((dataArea.getMinX() + (startResidueSequence1 /* we need to strat on the left*/) * scaleX));
+            int x2 = (int) ((dataArea.getMinX() + (endResidueSequence1 + 1) * scaleX));
+            int y1 = (int) ((dataArea.getMaxY() - (startResidueSequence2 /* we need to move one down as we render from bottom up*/) * scaleY));
+            int y2 = (int) ((dataArea.getMaxY() - (endResidueSequence2 + 1) * scaleY));
+
+            int minX = Math.min(x1, x2);
+            int minY = Math.min(y1, y2);
+            int maxX = Math.max(x1, x2);
+            int maxY = Math.max(y1, y2);
+
+            // horizontal
+            //g2d.setColor(color1.toColor());
+            g2d.drawLine(minX, minY, maxX, minY);
+            g2d.drawLine(minX, maxY, maxX, maxY);
+
+            // vertical
+            //g2d.setColor(color2.toColor());
+            g2d.drawLine(minX, minY, minX, maxY);
+            g2d.drawLine(maxX, minY, maxX, maxY);
+
+            // Convert the LinkedHashSet to List
+            List<Residue> filteredResiduesList = new ArrayList<>(filteredResidues);
+
+            // Get the residues at the start and end of the sequences
+            Residue bottomLeftResidue = filteredResiduesList.get(startResidueSequence1);
+            Residue upperRightResidue = filteredResiduesList.get(endResidueSequence1);
+
+            // Format the residue strings
+            String bottomLeftResidueStr = bottomLeftResidue.getIdentifier() + " " + bottomLeftResidue.getSequenceNumber();
+            String upperRightResidueStr = upperRightResidue.getIdentifier() + " " + upperRightResidue.getSequenceNumber();
+
+            int xOffset = (int) ((maxX - minX) * 0.02);
+            int yOffset = (int) ((maxY - minY) * 0.02);
+
+            g2d.setColor(Color.black);
+            g2d.setFont(new Font("Serif", Font.BOLD, 45));
+
+            int bottomLeftX = minX + xOffset;
+            int bottomLeftY = maxY - yOffset;
+            int upperRightX = maxX - g2d.getFontMetrics().stringWidth(upperRightResidueStr) - xOffset;
+            int upperRightY = minY + yOffset + g2d.getFontMetrics().getHeight();
+
+            g2d.drawString(bottomLeftResidueStr, bottomLeftX, bottomLeftY);
+            g2d.drawString(upperRightResidueStr, upperRightX, upperRightY);
+
+        }
+    }
+
+    private int resolveFilteredResidueSequence(Residue residue) {
+        Structure structure = residue.getStructure();
+        LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+
+        List<Residue> residuesList = new ArrayList<>(filteredResidues);
+        int index = residuesList.indexOf(residue);
+        return index;
+    }
+
+    private Optional<Residue> mapFilteredResidueToResidue(int residueSeq) {
+        Structure structure = nmaController.getSelectedStructure();
+        LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+        List<Residue> residuesList = new ArrayList<>(filteredResidues);
+
+        List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+        Residue selRes = resolveUniqueResidue(testChainList, residueSeq);
+
+        // If selRes is not in the filtered list, return empty
+        if (!residuesList.contains(selRes)) {
+            return Optional.empty();
+        } else {
+            return Optional.of(selRes);
+        }
+    }
+
+    private Set<ResidueSequence> getSequencesFiltered(Set<Residue> selection) {
+        Structure structure = nmaController.getSelectedStructure();
+        LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+        List<Residue> residuesList = new ArrayList<>(filteredResidues);
+
+        // Ordered selection residues list
+        List<Residue> orderedSelection = new ArrayList<>(selection);
+        Collections.sort(orderedSelection, (Residue o1, Residue o2)
+                -> Integer.compare(resolveResidueSequence(o1), resolveResidueSequence(o2))
+        );
+
+        Residue startRes = null, endRes = null;
+        Set<ResidueSequence> sequences = new HashSet<>();
+
+        for (Residue selRes : orderedSelection) {
+            int selIndex = residuesList.indexOf(selRes);
+            if (selIndex != -1) {
+                if (startRes == null) {
+                    startRes = selRes;
+                } else {
+                    int prevIndex = residuesList.indexOf(endRes);
+                    if (selIndex - prevIndex > 1) {
+                        // Gap detected, store the previous sequence and start a new one
+                        int start = residuesList.indexOf(startRes);
+                        int end = prevIndex;
+                        sequences.add(new ResidueSequence(start, end));
+                        startRes = selRes;
+                    }
+                }
+                endRes = selRes;
+            }
+        }
+
+        // Add the last sequence if there is any
+        if (startRes != null && endRes != null) {
+            int start = residuesList.indexOf(startRes);
+            int end = residuesList.indexOf(endRes);
+            sequences.add(new ResidueSequence(start, end));
+        }
+
+        return sequences;
     }
 
     public int resolveResidueSequence(Residue residue) {
