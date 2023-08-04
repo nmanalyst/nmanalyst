@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -172,9 +173,12 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
         CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
 
-        // TODO do not draw twice
-        for (Residue r1 : residueSetForChain) {
-            for (Residue r2 : residueSetForChain) {
+        List<Residue> residueListForChain = new ArrayList<>(residueSetForChain);
+
+        for (int i = 0; i < residueSetForChain.size(); i++) {
+            Residue r1 = residueListForChain.get(i);
+            for (int j = i + 1; j < residueSetForChain.size(); j++) {  // starts from the next residue
+                Residue r2 = residueListForChain.get(j);
                 if (r1.isAminoAcid() && r2.isAminoAcid()
                         && !r1.isSolvent() && !r2.isSolvent()
                         && r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
