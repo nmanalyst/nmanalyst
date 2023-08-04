@@ -29,6 +29,7 @@ import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.util.List;
+import java.util.Optional;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -211,12 +212,15 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         if (snmvTp != null) {
             tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
         }
-        nmaController.computeCompositionChart_2((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
-                tunnelFromComp)
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                });
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        if (nmaResult.isPresent()) {
+            nmaController.computeCompositionChart_2(nmaResult.get(),
+                    tunnelFromComp)
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    });
+        }
     }//GEN-LAST:event_compositionButtonActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
@@ -259,7 +263,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     public void setTunnelAnalysisGUIEnabled(boolean enabled) {
         Structure structure = nmaController.getSelectedStructure();
         Boolean combBool = nmaController.getActiveTunnelByStruct(structure) != null
-                && nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()) != null
+                && nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure()).isPresent()
                 && nmaController.getActiveCombinationNMACountByStruct(getSelectedStructure()) >= 2
                 && nmaController.getSelGenericPropCombinedByStruct(getSelectedStructure()) != null;
         combinedChartComboBox.setEnabled(combBool);

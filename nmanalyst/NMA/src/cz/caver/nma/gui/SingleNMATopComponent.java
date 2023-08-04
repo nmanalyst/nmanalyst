@@ -423,12 +423,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(false);
 
-        nmaController.suggestCompositionChartTunnel((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                });
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        if (nmaResult.isPresent()) {
+            nmaController.suggestCompositionChartTunnel(nmaResult.get(),
+                    (Tunnel) tunnelComboBoxModel.getSelectedItem())
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    });
+        }
 
         //        nmaController.suggestCompositionChart((NMAResult) nmaController.getNMAResults(getSelectedStructure()).get(0), (List<String>) chainList.getSelectedValuesList(),
         //                (List<NMA>) nmaList.getSelectedValuesList(),
@@ -441,16 +444,18 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
         // Gather modeTrajectory object state
-
         nmaController.testModeExploration(false);
-
-        nmaController.suggestEnhanceChartTunnel((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
-                (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                });
+        
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        if (nmaResult.isPresent()) {
+            nmaController.suggestEnhanceChartTunnel(nmaResult.get(),
+                    (List<Chain>) nmaController.getActiveChainListByStruct(getSelectedStructure()),
+                    (Tunnel) tunnelComboBoxModel.getSelectedItem())
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    });
+        }
     }//GEN-LAST:event_computeSuggestEnhanceButtonActionPerformed
 
     private void sortByAverageOverlapCheckBox4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortByAverageOverlapCheckBox4ActionPerformed
@@ -477,16 +482,19 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.testModeExploration(false);
 
         nmaController.setBoolSR(true);
-        nmaController.computeLocalSpheresChart((NMAResult) nmaController.getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()),
-                (Tunnel) tunnelComboBoxModel.getSelectedItem(), nmaController.isIsWholeSet(), nmaController.isIsMassWeighted(),
-                nmaController.isIsRawModes(), nmaController.isIsOnlyCalphas(), nmaController.isIsNmVecNormalized())
-                .whenComplete((r, t) -> {
-                    // either fnished or failed, re-enable all GUI components
-                    if (nmaController.getDataset(NMADataType.NMA) != null) {
-                        nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
-                    }
-                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                });
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        if (nmaResult.isPresent()) {
+            nmaController.computeLocalSpheresChart(nmaResult.get(),
+                    (Tunnel) tunnelComboBoxModel.getSelectedItem(), nmaController.isIsWholeSet(), nmaController.isIsMassWeighted(),
+                    nmaController.isIsRawModes(), nmaController.isIsOnlyCalphas(), nmaController.isIsNmVecNormalized())
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        if (nmaController.getDataset(NMADataType.NMA) != null) {
+                            nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                        }
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
+                    });
+        }
         refresh();
 
     }//GEN-LAST:event_spheresButtonActionPerformed

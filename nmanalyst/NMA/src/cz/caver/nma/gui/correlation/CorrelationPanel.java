@@ -14,6 +14,7 @@ import cz.caver.controller.selection.SelectionListener;
 import cz.caver.controller.selection.StructureSelection;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.model.NMAResult;
 import cz.caver.visualization.matrix.MatrixPanel;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
@@ -26,6 +27,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
 import org.jfree.ui.RectangleEdge;
@@ -66,10 +68,13 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
      */
     @Override
     protected PropertyFilterPanel generateFilterPanel() {
-        Structure structrure = nmaController.getSelectedStructure();
-        CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structrure).getNMAs(), structrure);
-        if (corrDataset != null) {
-            return new PropertyFilterPanel(corrDataset);
+        Structure structure = nmaController.getSelectedStructure();
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent()) {
+            CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
+            if (corrDataset != null) {
+                return new PropertyFilterPanel(corrDataset);
+            }
         }
         return null;
     }
@@ -264,8 +269,9 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
         Structure structure = nmaController.getSelectedStructure();
-        if (structure != null && nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure) != null) {
-            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs(), structure);
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (structure != null && nmaResult.isPresent()) {
+            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
 
             if (dataset != null) {
                 nmaController.setDataset(NMADataType.CORRELATION, dataset);

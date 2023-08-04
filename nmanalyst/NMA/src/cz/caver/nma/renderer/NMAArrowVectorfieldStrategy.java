@@ -9,6 +9,7 @@ import com.jogamp.opengl.fixedfunc.GLMatrixFunc;
 import com.jogamp.opengl.util.PMVMatrix;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.renderer.display.Camera;
 import cz.caver.renderer.display.DisplayManager;
@@ -23,6 +24,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.vecmath.Matrix4f;
@@ -118,12 +120,14 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
             Vector3f direction = new Vector3f();
             Vector3f arrow = new Vector3f(1, 0, 0);
             int i = 0;
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
             for (Atom atom : getFilteredAtoms()) {
 
                 if (atom.isAlphaCarbon()
                         && atom.getResidue().isAminoAcid()
                         && !atom.getResidue().isSolvent()
-                        && nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs()
+                        && nmaResult.isPresent()
+                        && nmaResult.get().getNMAs()
                                 .getComputedForChainList().contains(atom.getResidue().getChain().getIdentifier())) {
                     Vector3f atomPosition = posAtomMap.get(atom);
                     Vector3f modePosition = modePositions.get(atom);
@@ -195,9 +199,9 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
     public NMAs getNMAsFromMode() {
         NMAController nmaCont = Lookup.getDefault().lookup(NMAController.class);
-        NMAs nmas = nmaCont.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs();
-        if (nmas.getNMAList().contains(mode)) {
-            return nmas;
+        Optional<NMAResult> nmaResult = nmaCont.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent() && nmaResult.get().getNMAs().getNMAList().contains(mode)) {
+            return nmaResult.get().getNMAs();
         } else {
             return null;
         }

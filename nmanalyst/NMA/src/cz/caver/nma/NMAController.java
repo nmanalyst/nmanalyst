@@ -1041,9 +1041,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             progress.accept(1);
         }
         Structure structure = modeTraj.getStructure();
-        NMAResult nmaResult = getLatestCompletedNMAResultByStructureUnwrapped(structure);
-        if (nmaResult != null && nmaResult.getNMAs().getResidueMassMap().isEmpty()) {
-            nmaResult.getNMAs().getMassesData();
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent() && nmaResult.get().getNMAs().getResidueMassMap().isEmpty()) {
+            nmaResult.get().getNMAs().getMassesData();
         }
         structureController.lockStructureWrite(structureController.getFirstActiveStructure());
         try {
@@ -1196,11 +1196,15 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
         //Map<Atom, Vector3f> caSnapMap = modeExpl.computeSnapshot(calphaAtoms, nma1, floatList);
         //Map<Atom, Vector3f> allAtomSnapMap = modeExpl.rebuildSCReloaded(caSnapMap, calphaAtoms);
-        NMAResult nmaRes = getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure());
-        ModeExploration modeExpl = getTopCompModeExploration(nmaRes.getStructure(), false);
-        final HashMap<Atom, Vector3f> tunnelSnapMap = modeExpl.localCompSnapshotRebuildSC(calphaAtoms, nma1, floatList);
+        Optional<NMAResult> nmaRes = getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        if (nmaRes.isPresent()) {
+            ModeExploration modeExpl = getTopCompModeExploration(nmaRes.get().getStructure(), false);
+            final HashMap<Atom, Vector3f> tunnelSnapMap = modeExpl.localCompSnapshotRebuildSC(calphaAtoms, nma1, floatList);
 
-        return tunnelSnapMap;
+            return tunnelSnapMap;
+        } else {
+            return new HashMap<Atom, Vector3f>();
+        }
     }
 
     public LinkedHashMap<NMA, Double> computeSuggestOverlapMode(NMA selectedMode, List<NMA> allModes, List<Float> floatList, ModeTrajectory modeTraj) throws IOException {
@@ -1818,10 +1822,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 Structure struct = modeTraj.getStructure();
 
                 // Check mass weighting
-                NMAResult nmaResult = getLatestCompletedNMAResultByStructureUnwrapped(struct);
-                NMAs nma_s = nmaResult.getNMAs();
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.getMassesData();
+                Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+                if (nmaResult.isPresent()) {
+                    NMAs nma_s = nmaResult.get().getNMAs();
+                    if (nma_s.getResidueMassMap().isEmpty()) {
+                        nma_s.getMassesData();
+                    }
                 }
                 // Get 2 lists: allAtoms and calphaAtoms
                 List<Atom> allAtoms = new ArrayList<>(struct.getAtoms());
@@ -1895,8 +1901,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
                                 result.setSphereO(inSphereOverlap);
                                 // set sphere Fluctuations
-                                if (getFluctMapByStruct(struct).isEmpty()) {
-                                    compFlucts(nmaResult);
+                                if (nmaResult.isPresent() && getFluctMapByStruct(struct).isEmpty()) {
+                                    compFlucts(nmaResult.get());
                                 }
                                 double fluctSum = 0d;
                                 for (NMA mode : combMapNMAList) {
@@ -2275,32 +2281,35 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void filterCorrelationChart(Structure structure) {
         getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
 
-        CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs(), structure);
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent()) {
+            CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
 
-        SelectionController ssc = SelectionController.getDefault();
-        if (ssc.getActiveSelectionCount() > 0) {
-            dataset.disableBroadcast();
-            HashSet<IDataItem_OLD> items = new HashSet<>();
+            SelectionController ssc = SelectionController.getDefault();
+            if (ssc.getActiveSelectionCount() > 0) {
+                dataset.disableBroadcast();
+                HashSet<IDataItem_OLD> items = new HashSet<>();
 
-            LinkedHashSet<Residue> residues = new LinkedHashSet<>();
-            for (GlobalSelection selection : ssc.getActiveSelections()) {
-                residues.addAll(selection.getResidues());
-            }
-
-            setFilteredResiduesCorrMatrixByStructMap(structure, residues);
-
-            for (CorrelationDataItem item : dataset.getDataItems()) {
-                items.add(item);
-                if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
-                    item.setVisibility(true);
-                } else {
-                    item.setVisibility(false);
+                LinkedHashSet<Residue> residues = new LinkedHashSet<>();
+                for (GlobalSelection selection : ssc.getActiveSelections()) {
+                    residues.addAll(selection.getResidues());
                 }
-            }
 
-            dataset.restoreBroadcast();
-            dataset.updateRanges();
-            dataset.fireDatasetItemsVisibilityModifiedEvent(items);
+                setFilteredResiduesCorrMatrixByStructMap(structure, residues);
+
+                for (CorrelationDataItem item : dataset.getDataItems()) {
+                    items.add(item);
+                    if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
+                        item.setVisibility(true);
+                    } else {
+                        item.setVisibility(false);
+                    }
+                }
+
+                dataset.restoreBroadcast();
+                dataset.updateRanges();
+                dataset.fireDatasetItemsVisibilityModifiedEvent(items);
+            }
         }
     }
 
@@ -3089,7 +3098,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public int getNatomsFromModes() {
-        return getLatestCompletedNMAResultByStructureUnwrapped(getSelectedStructure()).getNMAs().getNMAList().get(0).getModeArrayList().size();
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        if (nmaResult.isPresent()) {
+            return nmaResult.get().getNMAs().getNMAList().get(0).getModeArrayList().size();
+        } else {
+            return 0;
+        }
     }
 
     private boolean isResidueOutOfRange(Residue residue) {
@@ -9938,8 +9952,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Add percentile handling based on the slider value
         Structure struct = getSelectedStructure();
         if (struct != null) {
-            NMAResult nmaResult = getLatestCompletedNMAResultByStructureUnwrapped(struct);
-            return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.getNMAs(), struct)), correlationThreshold);
+            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+            if (nmaResult.isPresent()) {
+                return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct)), correlationThreshold);
+            }
         }
         return 0f;
     }
@@ -9948,8 +9964,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Add percentile handling based on the slider value
         Structure struct = getSelectedStructure();
         if (struct != null) {
-            NMAResult nmaResult = getLatestCompletedNMAResultByStructureUnwrapped(struct);
-            return getCorrelationPercentile(corrListNegMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.getNMAs(), struct)), correlationThresholdNeg);
+            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+            if (nmaResult.isPresent()) {
+                return getCorrelationPercentile(corrListNegMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct)), correlationThresholdNeg);
+            }
         }
         return 0f;
     }
@@ -9973,16 +9991,20 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Map<Residue, Map<Residue, Double>> getCorrMapByStruct(Structure struct) {
-        NMAResult nmaResult = getLatestCompletedNMAResultByStructureUnwrapped(struct);
-        NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(nmaResult.getNMAs(), struct);
-        return corrMapByStruct.get(activeNMAsCorrChartRes);
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+        if (nmaResult.isPresent()) {
+            NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct);
+            return corrMapByStruct.get(activeNMAsCorrChartRes);
+        } else {
+            return new HashMap<Residue, Map<Residue, Double>>();
+        }
     }
 
     public double getCorrelation(Residue residue1, Residue residue2) {
         Structure struct = getSelectedStructure();
-        NMAResult nmaResult = getLatestCompletedNMAResultByStructureUnwrapped(struct);
-        if (struct != null) {
-            NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(nmaResult.getNMAs(), struct);
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+        if (struct != null && nmaResult.isPresent()) {
+            NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct);
             if (activeNMAsCorrChartRes != null && corrMapByStruct.get(activeNMAsCorrChartRes) != null) {
                 if (corrMapByStruct.get(activeNMAsCorrChartRes).containsKey(residue1) && corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).containsKey(residue2)) {
                     return corrMapByStruct.get(activeNMAsCorrChartRes).get(residue1).get(residue2);

@@ -613,13 +613,16 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Handle normal mode space minimization
         Map<Atom, Vector3f> minmizedCurrSnapCAMap = new HashMap<>();
-        Map<Integer, String> filenames = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getFilenames();
-        // Force minimization only on COMPUTED modes
-        if (nmaController.isTrajMinimized() && filenames.isEmpty()
-                && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true)) {
-            minmizedCurrSnapCAMap = nmaController.miniNormalModeAtomMap(structure, AtomVecMap);
-        } else {
-            minmizedCurrSnapCAMap = AtomVecMap;
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent()) {
+            Map<Integer, String> filenames = nmaResult.get().getFilenames();
+            // Force minimization only on COMPUTED modes
+            if (nmaController.isTrajMinimized() && filenames.isEmpty()
+                    && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true)) {
+                minmizedCurrSnapCAMap = nmaController.miniNormalModeAtomMap(structure, AtomVecMap);
+            } else {
+                minmizedCurrSnapCAMap = AtomVecMap;
+            }
         }
 
         return minmizedCurrSnapCAMap;
@@ -691,11 +694,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }).collect(Collectors.toList());
 
             List<Vector3f> minmizedCurrSnapCA = new ArrayList<>();
-            Map<Integer, String> filenames = nmaController.getLatestCompletedNMAResultByStructureUnwrapped(structure).getFilenames();
-            if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
-                minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(structure, currSnapCA, true);
-            } else {
-                minmizedCurrSnapCA = currSnapCA;
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+            if (nmaResult.isPresent()) {
+                Map<Integer, String> filenames = nmaResult.get().getFilenames();
+                if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
+                    minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(structure, currSnapCA, true);
+                } else {
+                    minmizedCurrSnapCA = currSnapCA;
+                }
             }
 
             Map<Atom, Vector3f> currSnapMap = zipToMap(calphaAtoms, minmizedCurrSnapCA);

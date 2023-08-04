@@ -18,6 +18,7 @@ import cz.caver.renderer.glsl.GLSLProgram;
 import cz.caver.renderer.glsl.GLSLProgramGenerator;
 import cz.caver.renderer.strategy.structure.StructureRenderingStrategy;
 import java.util.List;
+import java.util.Optional;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 
@@ -107,7 +108,7 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
     @Override
     public void render(GL2GL3 gl) {
         atomRadiusScale = 1.0f;// TODO FIX
-        
+
         gl.glDisable(GL.GL_CULL_FACE);
 
         prepareRendering(gl);
@@ -135,13 +136,13 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
             * elTypes.getElementType(atom.getElement()).getVDWRadius(); if
             * (!frustum.IsIntersect(atomPos.x, atomPos.y, atomPos.z, radius)) {
             * continue; }
-                 */       
+                 */
                 if (structure.getSnapshotCount() == 1) {
                     snapAccess = 0;
                 } else {
-                    snapAccess = (int) Math.ceil((double)structure.getSnapshotCount() / 2);
+                    snapAccess = (int) Math.ceil((double) structure.getSnapshotCount() / 2);
                 }
-                Vector3f position = ap.getPosition(atom.getId(),snapAccess);
+                Vector3f position = ap.getPosition(atom.getId(), snapAccess);
                 if (sphereBatch.isFull()) {
                     renderBatch(gl);
                 }
@@ -154,20 +155,20 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
                         Vector3f dire = new Vector3f(modePosition);
                         dire.normalize();
                         float radius = 0.1f;
-                        Color c = new Color(0,0,180);
-                        if(atom.isAlphaCarbon()){
-                             radius = 0.3f;
-                               c = new Color(180,0,0);
+                        Color c = new Color(0, 0, 180);
+                        if (atom.isAlphaCarbon()) {
+                            radius = 0.3f;
+                            c = new Color(180, 0, 0);
                         }
-                        float spheres = (float) Math.ceil(modePosition.length()*200.f);
-                        
+                        float spheres = (float) Math.ceil(modePosition.length() * 200.f);
+
                         Vector3f temp = new Vector3f();
-                            //                    position.x =+ position.scale(1/i);
-                            temp.x = position.x;
-                            temp.y = position.y ;
-                            temp.z = position.z ;
-                            sphereBatch.add(temp, radius, c);
-                        
+                        //                    position.x =+ position.scale(1/i);
+                        temp.x = position.x;
+                        temp.y = position.y;
+                        temp.z = position.z;
+                        sphereBatch.add(temp, radius, c);
+
                         for (int i = 1; i <= spheres; i++) {
                             temp = new Vector3f();
                             //                    position.x =+ position.scale(1/i);
@@ -184,8 +185,8 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
                             sphereBatch.add(temp, radius, c);
                         }
                     }
-                    if(count > 3){
-                    //break;
+                    if (count > 3) {
+                        //break;
                     }
 
                 } catch (BatchOverflowException ex) {
@@ -225,10 +226,10 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
 
     public NMAs getNMAsFromMode() {
         NMAController nmaCont = Lookup.getDefault().lookup(NMAController.class);
-        
-        NMAs nmas = nmaCont.getLatestCompletedNMAResultByStructureUnwrapped(structure).getNMAs();
-        if (nmas.getNMAList().contains(mode)) {
-            return nmas;
+
+        Optional<NMAResult> nmaResult = nmaCont.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent() && nmaResult.get().getNMAs().getNMAList().contains(mode)) {
+            return nmaResult.get().getNMAs();
         } else {
             return null;
         }
