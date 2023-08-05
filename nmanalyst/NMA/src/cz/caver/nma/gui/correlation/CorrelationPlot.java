@@ -451,8 +451,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         Structure structure = nmaController.getSelectedStructure();
 
         if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            //LinkedHashSet<Residue> selectedResidues = new LinkedHashSet<>();
             LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+
+            List<Residue> filteredResiduesFiltered = filteredResidues.stream().filter(r
+                    -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isSolvent()
+                    && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
+            ).collect(Collectors.toList());
 
             //List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
             int startResidueSequence1 = sequence1.start;
@@ -466,8 +470,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
 
             // Renders the precomputed matrix.
-            double scaleX = dataArea.getWidth() / filteredResidues.size();
-            double scaleY = dataArea.getHeight() / filteredResidues.size();
+            double scaleX = dataArea.getWidth() / filteredResiduesFiltered.size();
+            double scaleY = dataArea.getHeight() / filteredResiduesFiltered.size();
 
             int x1 = (int) ((dataArea.getMinX() + (startResidueSequence1 /* we need to strat on the left*/) * scaleX));
             int x2 = (int) ((dataArea.getMinX() + (endResidueSequence1 + 1) * scaleX));
@@ -489,27 +493,25 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine(minX, minY, minX, maxY);
             g2d.drawLine(maxX, minY, maxX, maxY);
 
-            // Convert the LinkedHashSet to List
-            List<Residue> filteredResiduesList = new ArrayList<>(filteredResidues);
-
             // Get the residues at the start and end of the sequences
-            Residue bottomLeftResidue = filteredResiduesList.get(startResidueSequence1);
-            Residue upperRightResidue = filteredResiduesList.get(endResidueSequence1);
+            Residue bottomLeftResidue = filteredResiduesFiltered.get(startResidueSequence1);
+            Residue upperRightResidue = filteredResiduesFiltered.get(endResidueSequence1);
 
             // Format the residue strings
             String bottomLeftResidueStr = bottomLeftResidue.getIdentifier() + " " + bottomLeftResidue.getSequenceNumber();
             String upperRightResidueStr = upperRightResidue.getIdentifier() + " " + upperRightResidue.getSequenceNumber();
 
             int xOffset = (int) ((maxX - minX) * 0.02);
-            int yOffset = (int) ((maxY - minY) * 0.02);
+            int yOffsetBottom = (int) ((maxY - minY) * 0.02);
+            int yOffsetUpper = (int) ((maxY - minY) * 0.01);
 
             g2d.setColor(Color.black);
             g2d.setFont(new Font("Serif", Font.BOLD, 45));
 
             int bottomLeftX = minX + xOffset;
-            int bottomLeftY = maxY - yOffset;
+            int bottomLeftY = maxY - yOffsetBottom;
             int upperRightX = maxX - g2d.getFontMetrics().stringWidth(upperRightResidueStr) - xOffset;
-            int upperRightY = minY + yOffset + g2d.getFontMetrics().getHeight();
+            int upperRightY = minY + yOffsetUpper + g2d.getFontMetrics().getHeight();
 
             g2d.drawString(bottomLeftResidueStr, bottomLeftX, bottomLeftY);
             g2d.drawString(upperRightResidueStr, upperRightX, upperRightY);
@@ -549,14 +551,21 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // Ordered selection residues list
         List<Residue> orderedSelection = new ArrayList<>(selection);
+
         Collections.sort(orderedSelection, (Residue o1, Residue o2)
                 -> Integer.compare(resolveResidueSequence(o1), resolveResidueSequence(o2))
         );
 
+        // Filter residue onnly for computed chain?
+        List<Residue> orderedSelectionFiltered = orderedSelection.stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isLigand()
+                && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
+        )
+                .collect(Collectors.toList());
+
         Residue startRes = null, endRes = null;
         Set<ResidueSequence> sequences = new HashSet<>();
 
-        for (Residue selRes : orderedSelection) {
+        for (Residue selRes : orderedSelectionFiltered) {
             int selIndex = residuesList.indexOf(selRes);
             if (selIndex != -1) {
                 if (startRes == null) {
