@@ -1999,7 +1999,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .filter(c -> filteredList.contains(c.getIdentifier()))
                     .collect(Collectors.toList());
             nmaController.setActiveChainListByStruct(struct, structChains);
-            refreshGUI(false);
+            refresh(false);
         }
     }
 
