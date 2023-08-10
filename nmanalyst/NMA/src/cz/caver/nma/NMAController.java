@@ -6,6 +6,7 @@ import algorithms.triangulation.VoronoiDiagram;
 import caver.CalculationSettings;
 import caver.api.MovingAtomsFromMemory;
 import caver.ui.CalculationException;
+import caver.ui.SettingsException;
 import caver.util.CaverCounter;
 import chemistry.MolecularSystem;
 import chemistry.pdb.SnapId;

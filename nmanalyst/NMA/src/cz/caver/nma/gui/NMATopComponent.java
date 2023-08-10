@@ -1982,7 +1982,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         Structure struct = nmaController.getSelectedStructure();
         //String selChainValue = (String) chainListModel.getElementAt(chainList.locationToIndex(evt.getPoint()));
         List<String> allChainList = IntStream.range(0, chainListModel.size()).mapToObj(chainListModel::get).collect(Collectors.toList());
-        if (chainList.isEnabled() && struct != null && !enabledFlagsChainByStruct.isEmpty()) {
+        if (chainList.isEnabled() && struct != null && enabledFlagsChainByStruct.get(struct) != null) {
             Set<Integer> listChainSelInd = Arrays.stream(chainList.getSelectedIndices()).boxed()
                     .filter(i -> {
                         return enabledFlagsChainByStruct.get(struct)[i];

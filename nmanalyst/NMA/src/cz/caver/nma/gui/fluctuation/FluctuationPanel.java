@@ -423,15 +423,19 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 .distinct()
                 .sorted()
                 .collect(Collectors.toList());
-        // Store the last key in a variable
-        Long lastKey = sortedKeys.isEmpty() ? -1L : sortedKeys.get(sortedKeys.size() - 1);
+
+        // Initialize lastKey with 0 if there are no keys, else the last key + 1
+        Long lastKey = sortedKeys.isEmpty() ? 0L : sortedKeys.get(sortedKeys.size() - 1) + 1;
+
+        // Pause notifications to improve performance
+        mainCollection.setNotify(false);
 
         for (Chain chain : controller.getActiveChainListByStruct(structure)) {
             if (chain == null) {
                 continue;
             }
 
-            XYSeries series = new XYSeries(lastKey + 1); // Initialize the series variable here
+            XYSeries series = new XYSeries(lastKey);
 
             List<Residue> chainResidues = chain.getResidues();
             int chainResidueIndex = 0;
@@ -455,26 +459,32 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         // store the Residue object for its given alignmentIndex!
                         alignedResdiuesByAlignmentIndex.put(residue, i);
 
-                        listIntResEntry.add(new SimpleEntry(residueIndex, residue));
+                        listIntResEntry.add(new SimpleEntry<>(residueIndex, residue));
                         chainResidueIndex++;
                     } else if (alignedResidue == '-') {
-                        // Gap found, add the current series to the list and create a new one
-                        seriesList.add(new SimpleEntry(lastKey + 1, series));
-                        lastKey++;
-                        mainCollection.addSeries(series);
-                        series = new XYSeries(lastKey + 1);
+                        // Only add the series if it contains data
+                        if (!series.isEmpty()) {
+                            seriesList.add(new SimpleEntry<>(lastKey, series));
+                            mainCollection.addSeries(series);
+                            lastKey++;  // Increment the lastKey for the next series
+                        }
+                        series = new XYSeries(lastKey);
                     }
                 }
                 residueIndex++;
             }
             mappingResidueSequResidueIndexComparativeByStruct.put(structure, listIntResEntry);
-            if (series != null) {
-                seriesList.add(new SimpleEntry(lastKey + 1, series));
-                lastKey++;
+            if (!series.isEmpty()) {
+                seriesList.add(new SimpleEntry<>(lastKey, series));
                 mainCollection.addSeries(series);
+                lastKey++;
             }
         }
+
         seriesByStruct.put(structure, seriesList);
+
+        // Resume notifications after all updates
+        mainCollection.setNotify(true);
     }
 
     private void computeSeriesData(Structure structure) {
