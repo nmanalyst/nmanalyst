@@ -1376,12 +1376,22 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
-        recomputeDataset(true);
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeDataset(true);
+            }
+        });
     }
 
     @Override
     public void activeNMACombinationSetsChanged() {
-        // do nothing
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeDataset(true);
+            }
+        });
     }
 
 //==============================================================================
