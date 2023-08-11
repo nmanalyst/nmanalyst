@@ -724,11 +724,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             && isInitialDrawSelection) {
                         sequences1 = getSequences(selection1.getResidues());
                         // one selection with just one sequence
-                        if (selectionController.getActiveSelectionCount() == 1 /*&& sequences1.size() == 1*/) {
-                            for (ResidueSequence sequence : sequences1) {
-                                drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
-                            }
+                        //if (selectionController.getActiveSelectionCount() == 1 /*&& sequences1.size() == 1*/) {
+                        for (ResidueSequence sequence : sequences1) {
+                            drawSelection(dataArea, g2d, sequence, color1, spaceX);
                         }
+                        /*} else if ((selectionController.getActiveSelectionCount() == 1 && sequences1.size() > 1)
+                            || (selectionController.getActiveSelectionCount() > 1)) {
+                            // one selection with multiple sequences OR multiple selections
+                            
+                            
+                            }*/
                     }
                 } else {
                     // Comparative Mode Flucts
@@ -781,7 +786,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                             if (selectionController.getActiveSelectionCount() == 1) {
                                 for (ResidueSequence sequence : sequences1) {
-                                    drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
+                                    drawSelection(dataArea, g2d, sequence, color1, spaceX);
                                 }
                             }
 
@@ -798,27 +803,32 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                 i++;
                             }
 
-                            int startSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
-                            int currentSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
+                            if (alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i)) != null) {
+                                int startSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
+                                int currentSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
 
-                            for (i = i + 1; i < orderedResidues.size(); i++) {
-                                if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
+                                for (i = i + 1; i < orderedResidues.size(); i++) {
+                                    if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
 
-                                    int prevSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i - 1));
-                                    currentSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
-                                    if (currentSeq - prevSeq != 1) {
-                                        sequences1.add(new ResidueSequence(startSeq, prevSeq));
-                                        startSeq = currentSeq;
+                                        if (alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i - 1)) != null
+                                                && alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i)) != null) {
+                                            int prevSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i - 1));
+                                            currentSeq = alignedResdiuesByAlignmentIndex.get(orderedResidues.get(i));
+                                            if (currentSeq - prevSeq != 1) {
+                                                sequences1.add(new ResidueSequence(startSeq, prevSeq));
+                                                startSeq = currentSeq;
+                                            }
+                                        }
                                     }
                                 }
+                                sequences1.add(new ResidueSequence(startSeq, currentSeq));
                             }
-                            sequences1.add(new ResidueSequence(startSeq, currentSeq));
 
-                            if (selectionController.getActiveSelectionCount() == 1) {
-                                for (ResidueSequence sequence : sequences1) {
-                                    drawSelection(dataArea, g2d, sequence, sequence, color1, spaceX);
-                                }
+                            //if (selectionController.getActiveSelectionCount() == 1) {
+                            for (ResidueSequence sequence : sequences1) {
+                                drawSelection(dataArea, g2d, sequence, color1, spaceX);
                             }
+                            //}
                         }
                     }
                 }
@@ -849,7 +859,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return r;
     }
 
-    private void drawSelection(Rectangle2D dataArea, Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, double spaceX) {
+    private void drawSelection(Rectangle2D dataArea, Graphics2D g2d, ResidueSequence sequence1, Color color1, double spaceX) {
         Set<Structure> structureActiveList = /*structureController.getActiveDataItems()*/ new HashSet<>(structureController.getStructures());
         List<Chain> testChainList = null;
         Residue residueSequence1Start = null;
