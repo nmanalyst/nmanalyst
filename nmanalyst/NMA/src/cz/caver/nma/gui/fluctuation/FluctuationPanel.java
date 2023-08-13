@@ -43,6 +43,7 @@ import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.AbstractMap.SimpleEntry;
@@ -60,15 +61,20 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import lombok.NonNull;
+import org.jfree.chart.ChartPanel;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.axis.AxisSpace;
 import org.jfree.chart.axis.AxisState;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.ValueAxis;
+import org.jfree.chart.entity.ChartEntity;
+import org.jfree.chart.entity.XYItemEntity;
+import org.jfree.chart.labels.StandardXYToolTipGenerator;
 import org.jfree.chart.plot.Plot;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
+import org.jfree.data.xy.XYDataset;
 import org.jfree.data.xy.XYSeries;
 import org.jfree.data.xy.XYSeriesCollection;
 import org.jfree.ui.RectangleEdge;
@@ -117,6 +123,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private static Map<Structure, Boolean> comparativeHasBeenChangedByStruct = new HashMap<>();
     private static Map<Structure, Boolean> alignmentToggleHasBeenChangedByStruct = new HashMap<>();
     private static Map<Residue, Integer> alignedResdiuesByAlignmentIndex = new HashMap<>();
+
+    private String lastKnownToolTip = "";
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -154,6 +162,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (structureController != null) {
             structureController.addStructureListener(this);
         }
+
+        this.setDisplayToolTips(true);
     }
 
     /**
@@ -1562,6 +1572,38 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     @Override
     public void structureChanged(StructureEvent e) {
         // do nothing
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent e) {
+        String toolTipText = super.getToolTipText(e);
+
+        // First, check if the default tooltip (from XYToolTipGenerator) is already present.
+        if (toolTipText == null || toolTipText.contains("null")) {
+            // If null, attempt to retrieve XY values and return those.
+            ChartEntity entity = ((ChartPanel) this).getEntityForPoint(e.getX(), e.getY());
+            if (entity instanceof XYItemEntity) {
+                XYPlot plot = (XYPlot) getChart().getPlot();
+                XYDataset dataset = plot.getDataset();
+                int series = ((XYItemEntity) entity).getSeriesIndex();
+                int item = ((XYItemEntity) entity).getItem();
+                double x = dataset.getXValue(series, item);
+                double y = dataset.getYValue(series, item);
+                toolTipText = String.format("Res ID: %.2f, Fluctuation: %.2f", x, y);
+            }
+        }
+
+        // Remove possible HTML tags
+        if (toolTipText != null) {
+            toolTipText = toolTipText.replace("<HTML>", "").replace("</HTML>", "");
+        }
+        // Check if the tooltip is "null" or empty, if so, return the last known tooltip
+        if (toolTipText == null || toolTipText.trim().isEmpty() || toolTipText.contains("null")) {
+            return "<HTML>" + lastKnownToolTip + "</HTML>"; // return the last known tooltip
+        } else {
+            lastKnownToolTip = toolTipText;
+            return "<HTML>" + toolTipText + "</HTML>";
+        }
     }
 
 }
