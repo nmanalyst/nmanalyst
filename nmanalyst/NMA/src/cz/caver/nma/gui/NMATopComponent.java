@@ -1796,6 +1796,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
             nmaController.setIsColorStrategyFluctWanted(false);
         }
+        Boolean currentState = nmaController.getFluctuationBooleanStructMap().getOrDefault(getSelectedStructure(), false);
+
+        nmaController.setFluctuationBooleanStructMap(getSelectedStructure(), !currentState);
+        jToggleFluctuation.setSelected(!currentState);
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
     private void mustangAlignButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_mustangAlignButtonActionPerformed
@@ -2440,7 +2444,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void setModeVisualizationGUIEnabled(boolean enabled) {
         if (jToggleFluctuation != null && corrButton1 != null && correlationStrategyButton1 != null && correlationsSpinner1 != null && vectorfieldRadioButton != null) {
             Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
-            jToggleFluctuation.setEnabled(nmaResult.isPresent());
+            // jToggleFluctuation
+            if (nmaResult.isPresent()) {
+                jToggleFluctuation.setEnabled(true);
+                Structure selectedStructure = getSelectedStructure();
+                if (selectedStructure != null) {
+                    nmaController.getCorrelationStickBooleanStructMap().putIfAbsent(selectedStructure, false);
+                    Boolean currentState = nmaController.getFluctuationBooleanStructMap().getOrDefault(selectedStructure, false);
+                    jToggleFluctuation.setSelected(currentState);
+                }
+            } else {
+                jToggleFluctuation.setEnabled(false);
+            }
+
             jButton1.setEnabled(nmaResult.isPresent()
                     && nmaController.getActiveTunnelByStruct(getSelectedStructure()) != null
             );

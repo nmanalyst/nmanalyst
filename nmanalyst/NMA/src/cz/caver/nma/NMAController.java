@@ -416,6 +416,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private HashMap<Structure, Boolean> isCorrelationStickEnabledStructMap = new HashMap<>();
     private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
+    private Map<Structure, Boolean> fluctuationBooleanStructMap = new HashMap<>();
     private HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
     private Map<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct = new HashMap<>();
     private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
@@ -3398,6 +3399,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             getFluctMapAllByStruct(nmaRes.getStructure()).replace(displ.getKey(), norm);
         }
         if (!getFluctMapAllByStruct(nmaRes.getStructure()).isEmpty()) {
+            //setFluctuationBooleanStructMap(nmaRes.getStructure(), true);
             getSpecificListeners(NMAFluctuationListener.class
             ).stream().forEach((listener) -> {
                 listener.onFluctuationsComputed();
@@ -9468,6 +9470,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         fireCorrelationSticksListeners();
     }
 
+    public Map<Structure, Boolean> getFluctuationBooleanStructMap() {
+        return fluctuationBooleanStructMap;
+    }
+
+    public void setFluctuationBooleanStructMap(Structure struct, boolean bool) {
+        fluctuationBooleanStructMap.put(struct, bool);
+    }
+
     public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {
         return nmaListSelIndexMapByStruct;
     }
@@ -9798,6 +9808,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         filteredResiduesCorrMatrixByStructMap.keySet().removeIf(k -> k.equals(struct));
 
         datasetCorrelationNMAResultMap.values().removeIf(v -> v.getStructure().equals(struct));
+
+        correlationStickBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+        isCorrelationStickEnabledStructMap.keySet().removeIf(k -> k.equals(struct));
+        fluctuationBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+        isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
     }
 
     public void removeFromModeDataMapsByStruct(Structure struct) {
