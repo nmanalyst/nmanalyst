@@ -9875,9 +9875,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-        Structure structure = null;
         if (structures.size() == 1) {
-            structure = getSelectedStructure();
             setPreviousStructure(structures.get(0));
         }
 

@@ -124,6 +124,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         fluctuationPanel1 = new cz.caver.nma.gui.fluctuation.FluctuationPanel();
         newSelectionButton = new javax.swing.JButton();
         comparativeToggleButton = new javax.swing.JToggleButton();
+        structuralAlignmentToggleButton = new javax.swing.JToggleButton();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -141,6 +142,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(structuralAlignmentToggleButton, org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.structuralAlignmentToggleButton.text")); // NOI18N
+        structuralAlignmentToggleButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                structuralAlignmentToggleButtonActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
@@ -150,6 +158,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .addContainerGap()
                 .addComponent(newSelectionButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(structuralAlignmentToggleButton)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(comparativeToggleButton)
                 .addContainerGap())
         );
@@ -159,7 +169,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .addContainerGap()
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(newSelectionButton)
-                    .addComponent(comparativeToggleButton))
+                    .addComponent(comparativeToggleButton)
+                    .addComponent(structuralAlignmentToggleButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 366, Short.MAX_VALUE))
         );
@@ -177,11 +188,20 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }//GEN-LAST:event_comparativeToggleButtonActionPerformed
 
+    private void structuralAlignmentToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_structuralAlignmentToggleButtonActionPerformed
+        if (structuralAlignmentToggleButton.isSelected()) {
+            nmaController.setIsStructuralAlignmentToggle(true);
+        } else {
+            nmaController.setIsStructuralAlignmentToggle(false);
+        }
+    }//GEN-LAST:event_structuralAlignmentToggleButtonActionPerformed
+
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JToggleButton comparativeToggleButton;
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
     private javax.swing.JButton newSelectionButton;
+    private javax.swing.JToggleButton structuralAlignmentToggleButton;
     // End of variables declaration//GEN-END:variables
 
     /**
@@ -192,7 +212,16 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         setWindowTitle(null);
 
         revalidate();
-        //setGUIEnabled(false);
+        setGUIEnabled(false);
+    }
+
+    private void setGUIEnabled(boolean enabled) {
+        Structure selectedStructure = getSelectedStructure();
+
+        if (comparativeToggleButton != null && structuralAlignmentToggleButton != null) {
+            structuralAlignmentToggleButton.setEnabled(!nmaController.getReturnAlignment().isEmpty()
+            );
+        }
     }
 
     @Override

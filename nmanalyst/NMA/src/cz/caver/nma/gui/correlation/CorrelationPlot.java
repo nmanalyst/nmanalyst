@@ -412,10 +412,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
             List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
 
-            Residue residueSequence1Start = resolveUniqueResidue(testChainList, sequence1.start);
-            Residue residueSequence2Start = resolveUniqueResidue(testChainList, sequence2.start);
-            Residue residueSequence1End = resolveUniqueResidue(testChainList, sequence1.end);
-            Residue residueSequence2End = resolveUniqueResidue(testChainList, sequence2.end);
+            Residue residueSequence1Start = resolveUniqueResidue(structure, testChainList, sequence1.start);
+            Residue residueSequence2Start = resolveUniqueResidue(structure, testChainList, sequence2.start);
+            Residue residueSequence1End = resolveUniqueResidue(structure, testChainList, sequence1.end);
+            Residue residueSequence2End = resolveUniqueResidue(structure, testChainList, sequence2.end);
 
             if ((residueSequence1Start == null && residueSequence1End == null) || (residueSequence2Start == null
                     && residueSequence2End == null)) {
@@ -534,7 +534,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         List<Residue> residuesList = new ArrayList<>(filteredResidues);
 
         List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
-        Residue selRes = resolveUniqueResidue(testChainList, residueSeq);
+        Residue selRes = resolveUniqueResidue(structure, testChainList, residueSeq);
 
         // If selRes is not in the filtered list, return empty
         if (!residuesList.contains(selRes)) {
@@ -661,7 +661,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         return residues;
     }
 
-    public static Residue resolveUniqueResidue(List<Chain> compForChainList, int i) {
+    public static Residue resolveUniqueResidue(Structure structure, List<Chain> compForChainList, int i) {
         String chIndex = null;
         Residue r = null;
 
@@ -689,15 +689,15 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         });
         if (chIndex != null && chainType) {
             try {
-                List<Residue> resList = nmaController.getSelectedStructure().getChain(chIndex).getAminoAcidResidues();
-                r = nmaController.getSelectedStructure().findResidue(chIndex + ":" + String.valueOf(i + resList.get(0).getSequenceNumber() - 1));
+                List<Residue> resList = structure.getChain(chIndex).getAminoAcidResidues();
+                r = structure.findResidue(chIndex + ":" + String.valueOf(i + resList.get(0).getSequenceNumber() - 1));
             } catch (java.lang.NumberFormatException e) {
                 log.error("Finding unique Residue from Correlation chart failed", e);
                 return null;
             }
         } else if (chIndex != null && chainIndexInComputed) {
             try {
-                r = nmaController.getSelectedStructure().findResidueUniqueChain(String.valueOf(i));
+                r = structure.findResidueUniqueChain(String.valueOf(i));
             } catch (java.lang.NumberFormatException e) {
                 log.error("Finding unique Residue from Correlation chart failed", e);
                 return null;
@@ -705,7 +705,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         } else {
             Set<Residue> resis = null;
             try {
-                resis = nmaController.getSelectedStructure().findResidues(String.valueOf(i));
+                resis = structure.findResidues(String.valueOf(i));
             } catch (java.lang.NumberFormatException e) {
                 log.error("Finding unique Residue from Correlation chart failed", e);
                 return null;
