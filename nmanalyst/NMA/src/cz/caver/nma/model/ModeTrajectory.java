@@ -850,11 +850,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultVecMap;
     }
 
+    @Deprecated
     public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList, int atomSpanFromMiddle, int atomRepeat) {
         // Local variables
         Atom[] refs;
         Atom[] refs2;
-
+        
         int totalNumberAtomsInSpan = 1 + (2 * atomSpanFromMiddle);
         List<Integer> listOfIdNbAtoms = IntStream.range(0, totalNumberAtomsInSpan).boxed().collect(Collectors.toList());
 

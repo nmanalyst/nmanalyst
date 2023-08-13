@@ -256,7 +256,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jButton1 = new javax.swing.JButton();
         advancedSettingsCheckBox = new javax.swing.JCheckBox();
         trajToAllTunnelsCheckBox = new javax.swing.JCheckBox();
-        isScRebuildRMS = new javax.swing.JCheckBox();
         jPanel7 = new javax.swing.JPanel();
         jScrollPane1 = new javax.swing.JScrollPane();
         chainList = new javax.swing.JList<>();
@@ -573,20 +572,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
         gridBagConstraints.insets = new java.awt.Insets(3, 10, 0, 6);
         jPanel6.add(trajToAllTunnelsCheckBox, gridBagConstraints);
-
-        org.openide.awt.Mnemonics.setLocalizedText(isScRebuildRMS, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isScRebuildRMS.text")); // NOI18N
-        isScRebuildRMS.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                isScRebuildRMSActionPerformed(evt);
-            }
-        });
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 3;
-        gridBagConstraints.gridwidth = 3;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 10, 0, 0);
-        jPanel6.add(isScRebuildRMS, gridBagConstraints);
 
         jPanel7.setLayout(new java.awt.GridBagLayout());
 
@@ -1185,11 +1170,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
                 .addComponent(jScrollPane4, javax.swing.GroupLayout.PREFERRED_SIZE, 867, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(0, 299, Short.MAX_VALUE))
+                .addContainerGap())
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 1000, Short.MAX_VALUE)
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 400, Short.MAX_VALUE)
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -1734,10 +1719,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }//GEN-LAST:event_importButtonActionPerformed
 
-    private void isScRebuildRMSActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isScRebuildRMSActionPerformed
-        nmaController.setScRebuildRMS(isScRebuildRMS.isSelected());
-    }//GEN-LAST:event_isScRebuildRMSActionPerformed
-
     private void chainListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainListValueChanged
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
@@ -1854,7 +1835,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JRadioButton isNmVecNormalizedRadioButton;
     private javax.swing.JRadioButton isOnlyCalphasRadioButton;
     private javax.swing.JRadioButton isRawModesRadioButton;
-    private javax.swing.JCheckBox isScRebuildRMS;
     private javax.swing.JCheckBox isTrajMinimized;
     private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JButton jButton1;

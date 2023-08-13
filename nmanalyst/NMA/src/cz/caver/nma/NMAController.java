@@ -10223,7 +10223,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public boolean isScRebuildRMS() {
-        return isScRebuildRMS;
+        return true;
     }
 
     public List<String> getTempComputedForChainListByStruct(Structure structure) {
