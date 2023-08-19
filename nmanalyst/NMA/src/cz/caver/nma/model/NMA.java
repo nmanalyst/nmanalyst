@@ -449,15 +449,15 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     if (nmaDataset != null) {
                         if (isSelected()) {
                             if (nmaController.getActiveCombinationByStruct(struct) != null) {
-                                if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null
+                                if (nmaController.getNmaListSelIndexSet(struct) != null
                                         && nmaController.getActiveNmaListSelMapByStruct(struct).contains(mode)) {
-                                    nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
+                                    nmaController.addToNmaListSelIndex(struct, nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
                                 } else if (nmaController.getActiveNmaListSelMapByStruct(struct) != null
                                         && !nmaController.getActiveNmaListSelMapByStruct(struct).isEmpty()) {
                                     // This selected mode was not in the the active NmaListSel (Removed)
                                     int firstModeInListId = nmaController.getActiveNmaListSelMapByStruct(struct).get(0).getNumber();
                                     int positioninList = mode.getNumber() - firstModeInListId;
-                                    nmaController.getNmaListSelIndexMapByStruct().get(struct).add(positioninList);
+                                    nmaController.addToNmaListSelIndex(struct, positioninList);
                                 }
                                 if (nmaController.getActiveModeByStruct(struct) != null) {
                                     List<NMA> tempSingleList = new ArrayList<>();
@@ -471,7 +471,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                             && nmaController.getActiveNmaListSelMapByStruct(struct).contains(mode)) {
                                         HashSet<Integer> tempIntSet = new HashSet<>();
                                         tempIntSet.add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
-                                        nmaController.getNmaListSelIndexMapByStruct().put(struct, tempIntSet);
+                                        nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                     }
                                     nmaController.setActiveModeByStruct(struct, mode);
                                 } else {
@@ -481,13 +481,13 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                 List<NMA> nmaListSelModel = nmaController.getActiveNmaListSelMapByStruct(struct);
                                 List<NMA> tempListNMA = IntStream.range(0, nmaListSelModel.size()).mapToObj(nmaListSelModel::get).collect(Collectors.toList());
                                 tempListNMA.add(mode);
-                                nmaController.getNmaListSelIndexMapByStruct().get(struct).add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
+                                nmaController.addToNmaListSelIndex(struct, nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
                                 nmaController.addModeInActiveCombination(struct, tempListNMA);
                             } else {
                                 if (nmaController.getActiveNmaListSelMapByStruct(struct) != null) {
                                     HashSet<Integer> tempIntSet = new HashSet<>();
                                     tempIntSet.add(nmaController.getActiveNmaListSelMapByStruct(struct).indexOf(mode));
-                                    nmaController.getNmaListSelIndexMapByStruct().put(struct, tempIntSet);
+                                    nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                 }
                                 nmaController.setActiveModeByStruct(struct, mode);
                             }
@@ -495,13 +495,13 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                             List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
                             if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
                                 if (activeNmaListSel.size() > 1) {
-                                    if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
-                                        nmaController.getNmaListSelIndexMapByStruct().get(struct).remove(activeNmaListSel.indexOf(mode));
+                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                                        nmaController.getNmaListSelIndexSet(struct).remove(activeNmaListSel.indexOf(mode));
                                     }
                                     nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
                                 } else {
-                                    if (nmaController.getNmaListSelIndexMapByStruct().get(struct) != null) {
-                                        nmaController.getNmaListSelIndexMapByStruct().remove(struct);
+                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                                        nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
                                     }
                                     nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                                 }

@@ -176,6 +176,7 @@ import static java.util.stream.Collectors.toCollection;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import javafx.util.Pair;
+import javax.swing.DefaultListModel;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Matrix3f;
 import javax.vecmath.Matrix4f;
@@ -184,7 +185,6 @@ import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import one.util.streamex.StreamEx;
-import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.lang3.ArrayUtils;
@@ -299,7 +299,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     private double[][] myEigenVectorsNOSlice = null;
     private double[] myEigenValuesNOSlice = null;
     private double[] myMassValuesArray = null;
-    private HashMap<Residue, Double> myMassValuesMap = null;
 
     /**
      * PRIVATE STATIC STRUCTURE MAPS Variables
@@ -331,6 +330,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeExploration>> activeModeExplorationStructSetMap = new HashMap<>();
+    private Map<Structure, HashMap<Residue, Double>> myMassValuesMapByStruct = new HashMap<>();
 
     // PRIVATE FINAL THREAD COMPUTATION Variables
     private final Map<Structure, Future<LinkedHashSet<NMAResult>>> activeNMAResultStructSetMap = new ConcurrentHashMap<>();
@@ -3685,7 +3685,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public double[][] build_gProj(double[] g, double[][] eVectorsSlice) throws IOException {
-        HashMap<Residue, Double> mass = getMassesData(getSelectedStructure());
         // Convert masses to weights
         //mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
         double[] myWeightValuesArray = new double[myMassValuesArray.length];
@@ -4128,7 +4127,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][][][] h = new double[n][n][3][3];
         double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
-        HashMap<Residue, Double> mass = getMassesData(getSelectedStructure());
+        Structure structure = getSelectedStructure();
+        HashMap<Residue, Double> mass = null;
+        HashMap<Residue, Double> massMap = getMyMassValuesMapByStruct(structure);
+        if (massMap != null) {
+            mass = massMap;
+        } else {
+            getMassesData(structure);
+            mass = getMyMassValuesMapByStruct(structure);
+        }
         // Convert masses to weights
         mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
 
@@ -4217,7 +4224,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return A;
     }
 
-    public HashMap<Residue, Double> getMassesData(Structure structure) throws FileNotFoundException, IOException {
+    public void getMassesData(Structure structure) throws FileNotFoundException, IOException {
 //        String myDir = System.getProperty("user.dir");
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
@@ -4232,7 +4239,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         int fileCpt = 0;
         int i = 0;
         myMassValuesArray = new double[structure.getAminoAcidResidues().size()];
-        myMassValuesMap = new HashMap<>();
+        HashMap<Residue, Double> myMassValuesMap = new HashMap<>();
         if (directoryListing != null) {
             for (Residue res : structure.getAminoAcidResidues()) {
                 for (File child : directoryListing) {
@@ -4261,8 +4268,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         } else {
             // dir is not a directory.
             // Checking dir.isDirectory() not be sufficient to avoid race conditions
-        }
-        return myMassValuesMap;
+        }      
+        setMyMassValuesMapByStruct(structure, myMassValuesMap);
     }
 
     @Deprecated
@@ -7908,9 +7915,24 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f translation = new Matrix4f();
         translation.setIdentity();
         translation.setTranslation(translationB);
-
-        Vector3f com1 = calculateCenterOfMass(s1, getMassesData(s1));
-        Vector3f com2 = calculateCenterOfMass(s2, getMassesData(s2));
+        HashMap<Residue, Double> myMassValuesMapS1 = getMyMassValuesMapByStruct(s1);
+        HashMap<Residue, Double> massValuesMapS1 = null;
+        if (myMassValuesMapS1 != null) {
+            massValuesMapS1 = myMassValuesMapS1;
+        } else {
+            getMassesData(s1);
+            massValuesMapS1 = getMyMassValuesMapByStruct(s1);
+        }
+        HashMap<Residue, Double> myMassValuesMapS2 = getMyMassValuesMapByStruct(s2);
+        HashMap<Residue, Double> massValuesMapS2 = null;
+        if (myMassValuesMapS2 != null) {
+            massValuesMapS2 = myMassValuesMapS2;
+        } else {
+            getMassesData(s2);
+            massValuesMapS2 = getMyMassValuesMapByStruct(s2);
+        }
+        Vector3f com1 = calculateCenterOfMass(s1, massValuesMapS1);
+        Vector3f com2 = calculateCenterOfMass(s2, massValuesMapS2);
 
         Matrix3f rotScale = new Matrix3f();
         rotationB.getRotationScale(rotScale);
@@ -8165,14 +8187,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (getDataset(NMADataType.NMA) != null) {
                     Iterator nmIt = getDataset(NMADataType.NMA).getSelectedItems().iterator();
                     if (!nmIt.hasNext() && getActiveNmaListSelMapByStruct(struct) != null) {
-                        Iterator nmSelIt = getActiveNmaListSelMapByStruct(struct).listIterator();
-                        // TODO iterator on all computed modes in chart is probably inefficient
-                        while (nmSelIt.hasNext()) {
-                            NMA selNM = (NMA) nmSelIt.next();
-                            if (selNM != nma) {
-                                selNM.setSelected(false, true);
-                            }
-                        }
+                        deselectSingleNmaInActiveNmaListSelMap(struct, nma);
                     } else {
                         while (nmIt.hasNext()) {
                             NMADataItem selNMADataItem = (NMADataItem) nmIt.next();
@@ -8397,7 +8412,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (getActiveNmaListSelMapByStruct(struct) != null
                     && !getActiveNmaListSelMapByStruct(struct).isEmpty()
                     && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
-                List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSelMapByStruct(struct)));
+                //List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), getActiveNmaListSelMapByStruct(struct)));
                 // TODO Investigate here
                 /*if (getLatestActiveModeExplorationByStruct(struct) != null) {
                 NMADataset nmaDataset = tunnelPrecomputedDatasets
@@ -8416,7 +8431,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 // Select modes
                 if (getActiveCombinationByStruct(struct).getNmalist().size() != getActiveNmaListSelMapByStruct(struct).size()
-                        && getNmaListSelIndexMapByStruct().get(struct) != null
+                        && getNmaListSelIndexSet(struct) != null
                         && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
                     for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
                         if (!nmFromComb.isSelected()) {
@@ -8432,9 +8447,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         }
                     });*/
                 } else {
-                    getActiveNmaListSelMapByStruct(struct).stream().forEach((d) -> {
-                        d.setSelected(false, true);
-                    });
+                    deselectNmasInActiveNmaListSelMap(struct);
                 }
             } else if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
                 // Select modes
@@ -9404,6 +9417,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.activeChainCompSelListByStruct.put(structure, activeChainCompSelListByStruct);
     }
 
+    public void deselectNmasInActiveNmaListSelMap(Structure structure) {
+        getActiveNmaListSelMapByStruct(structure).stream().forEach((d) -> {
+            d.setSelected(false, true);
+        });
+    }
+
+    public void deselectSingleNmaInActiveNmaListSelMap(Structure structure, NMA nma) {
+        getActiveNmaListSelMapByStruct(structure).stream()
+                .filter(selNM -> selNM != nma)
+                .forEach(d -> d.setSelected(false, true));
+    }
+
     public List<NMA> getActiveNmaListSelMapByStruct(Structure struct) {
         return activeNmaListSelMapByStruct.get(struct);
     }
@@ -9482,8 +9507,39 @@ public class NMAController extends AbstractVisController implements StructureLis
         return nmaListSelIndexMapByStruct;
     }
 
-    public void setNmaListSelIndexMapByStruct(HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct) {
-        this.nmaListSelIndexMapByStruct = nmaListSelIndexMapByStruct;
+    public List<NMA> getSelectedModesFromNmaListSelIndices(DefaultListModel<NMA> nmaListSelModel) {
+        // Get selected mode(s)
+        List<NMA> tempNMASelList = new ArrayList<>();
+        Structure structure = getSelectedStructure();
+        if (getNmaListSelIndexMapByStruct() != null && structure != null) {
+            Set<Integer> tempSetInt = getNmaListSelIndexSet(structure);
+            if (tempSetInt != null) {
+                for (Integer i : tempSetInt) {
+                    if (i != -1 && i < nmaListSelModel.getSize()) {
+                        if (i <= nmaListSelModel.size() - 1) {
+                            tempNMASelList.add(nmaListSelModel.getElementAt(i));
+                        }
+                    }
+                }
+            }
+        }
+        return tempNMASelList;
+    }
+
+    public Set<Integer> getNmaListSelIndexSet(Structure struct) {
+        return nmaListSelIndexMapByStruct.get(struct);
+    }
+
+    public void removeStructInNmaListSelIndexMapByStruct(Structure struct) {
+        nmaListSelIndexMapByStruct.remove(struct);
+    }
+
+    public void setNmaListSelIndexMapByStruct(Structure struct, Set<Integer> nmaListSelIndexSet) {
+        nmaListSelIndexMapByStruct.put(struct, nmaListSelIndexSet);
+    }
+
+    public void addToNmaListSelIndex(Structure struct, Integer index) {
+        nmaListSelIndexMapByStruct.get(struct).add(index);
     }
 
     public Map<Structure, LinkedHashSet<Residue>> getFilteredResiduesCorrMatrixByStructMap() {
@@ -10336,8 +10392,22 @@ public class NMAController extends AbstractVisController implements StructureLis
         return myMassValuesArray;
     }
 
-    public HashMap<Residue, Double> getMyMassValuesMap() {
-        return myMassValuesMap;
+    public HashMap<Residue, Double> getMyMassValuesMapByStruct(Structure struct) {
+        if (myMassValuesMapByStruct != null && myMassValuesMapByStruct.get(struct) != null) {
+            return myMassValuesMapByStruct.get(struct);
+        }
+        return null;
+    }
+
+    public void setMyMassValuesMapByStruct(Structure struct, HashMap<Residue, Double> map) {
+        myMassValuesMapByStruct.put(struct, map);
+    }
+
+    public void setEntryMyMassValuesMapByStruct(Structure struct, Residue res, Double dbl) {
+        HashMap<Residue, Double> myMap = getMyMassValuesMapByStruct(struct);
+        if (myMap != null) {
+            myMap.put(res, dbl);
+        }
     }
 
     public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
