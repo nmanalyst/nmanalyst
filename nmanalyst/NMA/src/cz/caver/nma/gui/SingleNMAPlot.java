@@ -5,6 +5,8 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.dataset.DatasetEventListener;
+import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.PropertyController_OLD;
@@ -19,6 +21,7 @@ import java.awt.Shape;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
+import java.util.Collection;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.NumberTickUnit;
 import org.jfree.data.Range;
@@ -29,7 +32,7 @@ import org.openide.util.Lookup;
  *
  * @author Jan Byska
  */
-public class SingleNMAPlot extends MatrixPlot {
+public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     private final NMAController nmaController;
 
@@ -68,8 +71,9 @@ public class SingleNMAPlot extends MatrixPlot {
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
         NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
-        QuantitativeProperty_OLD<IDataItem_OLD> propertyModes = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
-        double maxModes = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertyModes, false).getUpperBound() - 5d;
+        //QuantitativeProperty_OLD<IDataItem_OLD> propertyModes = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
+        //double maxModes = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertyModes, false).getUpperBound() - 5d;
+        double maxModes = nmaController.getSingleNMAPlotMaxModes();
         QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
         double maxSpheres = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertySpheres, false).getUpperBound() + 1d;
 
@@ -236,5 +240,20 @@ public class SingleNMAPlot extends MatrixPlot {
         int x1 = (int) Math.floor(rect.getMaxX());
         int y1 = (int) Math.floor(rect.getMaxY());
         return new Rectangle(x0, y0, (x1 - x0), (y1 - y0));
+    }
+
+    @Override
+    public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items, boolean removed) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
+
+    }
+
+    @Override
+    public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

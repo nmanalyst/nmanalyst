@@ -38,14 +38,14 @@ import org.openide.windows.WindowManager;
  * @author Jan Byska
  */
 public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
-
+    
     private final NMAController nmaController;
-
+    
     public SingleNMAPanel() {
         super(NMADataType.NMA, NMAController.class);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
     }
-
+    
     public void setSphereSelectionFromNmaPanel(DefaultStringDataItem tempItem) {
         if (tempItem.isSelected()) {
             nmaController.addActiveSphereId(Double.parseDouble(tempItem.getName()));
@@ -97,7 +97,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         // Gets coordinates.
         double mouseX = event.getX();
         double mouseY = event.getY();
-
+        
         SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
         int modifiers = event.getModifiers();
 
@@ -114,7 +114,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                     });
         }
     }
-
+    
     @Override
     public void mouseMoved(MouseEvent event) {
         super.mouseMoved(event);
@@ -137,30 +137,43 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         if (plot.getRightLabelSphereArea().contains(mouseX, mouseY)) {
             valuePlotX = plot.getDomainAxis().java2DToValue(mouseX, plot.getCursorsPlotArea(), RectangleEdge.TOP);
             valuePlotY = plot.getDomainAxis().java2DToValue(mouseY, plot.getCursorsPlotArea(), RectangleEdge.TOP);
-
+            
             Double pitchX = (mouseX - plot.getCursorsPlotArea().getX()) / plot.getBLOCK_WIDTH();
             valueX = Math.floor(pitchX) * plot.getBLOCK_WIDTH() + plot.getAreaOffsetX();
             Double pitchY = (mouseY - plot.getCursorsPlotArea().getY()) / plot.getBLOCK_HEIGHT();
             valueY = Math.max(plot.getRightLabelSphereArea().getY(),
                     Math.min(plot.getRightLabelSphereArea().getHeight(), Math.floor(pitchY) * plot.getBLOCK_HEIGHT() + plot.getRightLabelSphereArea().getY()));
         }
+        
+        if (valueX < plot.getCursorsPlotArea().getMinX()) {
+            valueX = plot.getCursorsPlotArea().getMinX();
+        }
+        if (valueX > plot.getCursorsPlotArea().getMaxX()) {
+            valueX = plot.getCursorsPlotArea().getMaxX();
+        }
         plot.getCursorVertLeft().setValue(valueX);
+        if (valueY < plot.getCursorsPlotArea().getMinY()) {
+            valueY = plot.getCursorsPlotArea().getMinY();
+        }
+        if (valueY > plot.getCursorsPlotArea().getMaxY()) {
+            valueY = plot.getCursorsPlotArea().getMaxY();
+        }
         plot.getCursorHorizontalDown().setValue(valueY);
         fireChartChangeEvent();
     }
-
+    
     private class MyJMenuItem extends JMenuItem {
-
+        
         public MyJMenuItem(String text) {
             super(text);
         }
-
+        
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
-
+            
             Graphics2D g2d = (Graphics2D) g;
-
+            
             if (!NMAController.getDefault().getNmaCombinationMapByStruct(nmaController.getSelectedStructure()).isEmpty()) {
                 String s1 = this.getText();
                 String replace = s1.replace("[", "");
@@ -180,7 +193,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
             }
         }
     }
-
+    
     @Override
     protected void updateDataSpecificMenuItems(double x, double y) {
         super.updateDataSpecificMenuItems(x, y);
@@ -221,7 +234,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
             }
         });
     }
-
+    
     @Override
     public String getToolTipText(MouseEvent e) {
         ((ChartPanel) this).setDismissDelay(3000);
@@ -235,10 +248,12 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     @Override
     protected PropertyFilterPanel generateFilterPanel() {
         if (controller.getDataset(NMADataType.NMA) != null) {
-            return new PropertyFilterPanel(controller.getDataset(NMADataType.NMA), NMAPropertyID.MODE, NMAPropertyID.SPHERE_RADIUS, NMAPropertyID.SPHERE_RADIUS_CHANGE,
+            NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
+            nmaDataset.registerListener((SingleNMAPlot) getChart().getPlot());
+            return new PropertyFilterPanel(nmaDataset, NMAPropertyID.MODE, NMAPropertyID.SPHERE_RADIUS, NMAPropertyID.SPHERE_RADIUS_CHANGE,
                     NMAPropertyID.SPHERE_OVERLAP, NMAPropertyID.SPHERE_FLUCTUATION, NMAPropertyID.SPHERE_ID);
         }
         return null;
     }
-
+    
 }

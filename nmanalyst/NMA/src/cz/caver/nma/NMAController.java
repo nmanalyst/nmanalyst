@@ -2251,6 +2251,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         return tunnelChartResultTest;
     }
 
+    public double getSingleNMAPlotMaxModes(){
+        NMADataset nmaDataset = getDataset(NMADataType.NMA);
+        if (nmaDataset != null){
+            return (double) nmaDataset.getColumnKeys().size();
+        }
+        return 0d;
+    }
+    
     public NMAsCorrelationChartResult getNMAsCorrelationChartResult(NMAs nmas, Structure struct) {
         NMAsCorrelationChartResult nMAsCorrelationChartResultTest = null;
         if (precomputedCorrelationDatasetByStruct.isEmpty()) {
