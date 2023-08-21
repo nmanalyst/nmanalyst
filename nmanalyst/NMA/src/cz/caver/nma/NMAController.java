@@ -270,9 +270,23 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean trajMinimized = false;
     private boolean isScRebuildRMS = false;
     private boolean isInitializationCompleted = false;
+    /**
+     * Last active structure.
+     */
+    private Structure previousStructure;
+    private Structure structureWithShortestResidueSeq = null;
+    private List<Double> activeSphereId = new ArrayList<>();
+    private HighlightManager highlightManager;
+    private RenderManager renderManager;
 
+    // CONTROLLERS
     private StructureController structureController;
     private DynamicsController dynamicsController;
+    private final SelectionController selectionController;
+    private TunnelController tunnelController;
+    private TunnelColorController tunnelColorController;
+    private StructureColorController structureColorController;
+    private StructureFilterManager filterManager;
 
     /**
      * PUBLIC STRUCTURE MAPS Variables
@@ -307,6 +321,52 @@ public class NMAController extends AbstractVisController implements StructureLis
     private static HashMap<Structure, List<NMACombination>> nmaCombinationsMapByStruct;
 
     /**
+     * PRIVATE STRUCTURE MAPS Variables
+     */
+    private Map<Structure, NMA> activeModeStructMap = new HashMap<>();
+    private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
+    private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
+    private Map<Structure, LinkedHashSet<ModeExploration>> activeModeExplorationStructSetMap = new HashMap<>();
+    private Map<Structure, HashMap<Residue, Double>> myMassValuesMapByStruct = new HashMap<>();
+    private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
+    private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
+    private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
+    private Map<Structure, Tunnel> activeTunnelByStruct = new HashMap<>();
+    private HashMap<Structure, HashMap<NMA, HashMap<Residue, Double>>> fluctMapByStruct = new HashMap<>();
+    private HashMap<Structure, HashMap<Residue, Double>> fluctMapAllByStruct = new HashMap<>();
+    private HashMap<Structure, HashMap<Vector4f, HashSet<Residue>>> sphereResidueMapByStruct = new HashMap<>();
+    private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
+    private HashMap<Structure, Boolean> isStructAlternateMap = new HashMap<>();
+    private HashMap<Structure, List<com.caversoft.color.Color>> voronoiColorMap = new HashMap<>();
+    private HashMap<Structure, HashMap<Atom, Vector3f>> posInitMapByStruct = new HashMap<>();
+    private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
+    private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
+    private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
+    private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
+    private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
+    private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
+    private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
+    private Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
+    private HashMap<Structure, Boolean> isCorrelationStickEnabledStructMap = new HashMap<>();
+    private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
+    private Map<Structure, Boolean> fluctuationBooleanStructMap = new HashMap<>();
+    private HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
+    private Map<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct = new HashMap<>();
+    private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
+    private Map<Structure, Boolean> isCorrelationResetMapByStruct = new HashMap<>();
+    private Map<Structure, LinkedHashSet<Residue>> filteredResiduesCorrMatrixByStructMap = new HashMap<>();
+
+    // PRIVATE FINAL THREAD COMPUTATION Variables
+    private final Map<Structure, Future<LinkedHashSet<NMAResult>>> activeNMAResultStructSetMap = new ConcurrentHashMap<>();
+    private final Map<Structure, CompletableFuture<LinkedHashSet<NMAResult>>> tasks = new ConcurrentHashMap<>();
+    private final ExecutorService executorService = Executors.newFixedThreadPool(10);
+
+    /**
+     * PRIVATE TUNNEL MAPS Variables
+     */
+    private HashMap<Tunnel, Integer> activeInitialTunnelSnapshotIdMapByTunnel = new HashMap<>();
+
+    /**
      * PUBLIC single/combined NMA charts Variables
      */
     public double singleBlockHeight = 0d;
@@ -323,37 +383,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public boolean isComparativeModeFlucts = false;
     public boolean isStructuralAlignmentToggle = false;
 
-    /**
-     * PRIVATE STRUCTURE MAPS Variables
-     */
-    private Map<Structure, NMA> activeModeStructMap = new HashMap<>();
-    private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
-    private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
-    private Map<Structure, LinkedHashSet<ModeExploration>> activeModeExplorationStructSetMap = new HashMap<>();
-    private Map<Structure, HashMap<Residue, Double>> myMassValuesMapByStruct = new HashMap<>();
-
-    // PRIVATE FINAL THREAD COMPUTATION Variables
-    private final Map<Structure, Future<LinkedHashSet<NMAResult>>> activeNMAResultStructSetMap = new ConcurrentHashMap<>();
-    private final Map<Structure, CompletableFuture<LinkedHashSet<NMAResult>>> tasks = new ConcurrentHashMap<>();
-
-    private final ExecutorService executorService = Executors.newFixedThreadPool(10);
-
-    private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
-    private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
-
-    private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
-    private HashMap<Tunnel, Integer> activeInitialTunnelSnapshotIdMapByTunnel = new HashMap<>();
-    private Map<Structure, Tunnel> activeTunnelByStruct = new HashMap<>();
-
-    private final SelectionController selectionController;
-    private TunnelController tunnelController;
-    private TunnelColorController tunnelColorController;
-    private StructureColorController structureColorController;
-    private StructureFilterManager filterManager;
-
     private HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
-    private HashMap<Structure, HashMap<NMA, HashMap<Residue, Double>>> fluctMapByStruct = new HashMap<>();
-    private HashMap<Structure, HashMap<Residue, Double>> fluctMapAllByStruct = new HashMap<>();
 
     public Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new HashMap();
     private HashMap<NMAsCorrelationChartResult, Map<Residue, Map<Residue, Double>>> corrMapByStruct = new HashMap<>();
@@ -362,14 +392,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private HashMap<Atom, Vector3f> sphereDispMap = new HashMap<>();
     private HashMap<Vector4f, ArrayList<Atom>> sphereAtomMap = new HashMap<>();
-    private HashMap<Structure, HashMap<Vector4f, HashSet<Residue>>> sphereResidueMapByStruct = new HashMap<>();
+
     private LinkedHashMap<SimpleEntry<Integer, Integer>, AbstractDataItemShape> shapeLinkedMap = new LinkedHashMap<>();
 
     private ArrayList<AbstractDataItemShape> shapeList = new ArrayList<>();
 
-    private List<Double> activeSphereId = new ArrayList<>();
-    private HighlightManager highlightManager;
-    private RenderManager renderManager;
     private final CustomLabelingController customLabelingController;
     private HashMap<Integer, HashMap<Structure, List<Vector4f>>> voronoiSpheresSnapMap = new HashMap<>();
     private HashMap<Integer, HashMap<Integer, Vector4f>> selectedVdSphereMap = new HashMap<>();
@@ -378,11 +405,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Integer, List<Integer>> badActualNodeListMap = new HashMap<>();
     private HashMap<Integer, LinkedHashMap<Integer, Vector4f>> selectedSphereMap = new HashMap<>();
     private HashMap<Integer, LinkedHashMap<Integer, Vector4f>> selectedNewSphereMap = new HashMap<>();
-    private HashMap<Structure, List<com.caversoft.color.Color>> voronoiColorMap = new HashMap<>();
+
     private HashMap<Integer, HashMap<Structure, List<com.caversoft.color.Color>>> voronoiSphereColorMap = new HashMap<>();
     private HashMap<Integer, HashMap<Integer, Vector4f>> selectedVdEdgeMap = new HashMap<>();
-    private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
-    private HashMap<Structure, Boolean> isStructAlternateMap = new HashMap<>();
+
     private ArrayList<Atom> compSphereAtomList = new ArrayList<>();
     private Map<Vector4f, Vector3f> compSphereCenterMap = new LinkedHashMap<>();
     private HashMap<Integer, VoronoiDiagram> voronoiDiagramMap = new HashMap<>();
@@ -395,30 +421,17 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private HashMap<Integer, List<Vector4f>> tunnelSphereListBySnapId = new HashMap<>();
     HashMap<Tunnel, HashMap<Atom, Vector3f>> posInitTunnelMapByTunnel = new HashMap<>();
-    HashMap<Structure, HashMap<Atom, Vector3f>> posInitMapByStruct = new HashMap<>();
+
     List<List<Integer>> nodeTunnels = new ArrayList<List<Integer>>();
     LinkedHashMap<Integer, Double> listVecCostMap = new LinkedHashMap<>();
-    private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
 
     private HashMap<File, List<String>> computedForChainFileListMap = new HashMap<>();
 
-    private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
-    private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
-    private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
-    private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
 
     private ModeExploration modeExplorationTest = null;
-    private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
-    private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
-    private Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
 
-    private HashMap<Structure, Boolean> isCorrelationStickEnabledStructMap = new HashMap<>();
-    private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
-    private Map<Structure, Boolean> fluctuationBooleanStructMap = new HashMap<>();
-    private HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
-    private Map<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct = new HashMap<>();
     private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
     private List<List<String>> returnAlignment = new ArrayList<>();
 
@@ -426,17 +439,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private Map<Tunnel, Boolean> tunnelsComputedByModeTrajMap = new HashMap<>();
 
-    private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
-    private Map<Structure, Boolean> isCorrelationResetMapByStruct = new HashMap<>();
-    /**
-     * Last active structure.
-     */
-    private Structure previousStructure;
-    private Structure structureWithShortestResidueSeq = null;
     private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
 
     private Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new HashMap<>();
-    private Map<Structure, LinkedHashSet<Residue>> filteredResiduesCorrMatrixByStructMap = new HashMap<>();
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -2251,14 +2256,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         return tunnelChartResultTest;
     }
 
-    public double getSingleNMAPlotMaxModes(){
+    public double getSingleNMAPlotMaxModes() {
         NMADataset nmaDataset = getDataset(NMADataType.NMA);
-        if (nmaDataset != null){
+        if (nmaDataset != null) {
             return (double) nmaDataset.getColumnKeys().size();
         }
         return 0d;
     }
-    
+
     public NMAsCorrelationChartResult getNMAsCorrelationChartResult(NMAs nmas, Structure struct) {
         NMAsCorrelationChartResult nMAsCorrelationChartResultTest = null;
         if (precomputedCorrelationDatasetByStruct.isEmpty()) {
@@ -4276,7 +4281,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         } else {
             // dir is not a directory.
             // Checking dir.isDirectory() not be sufficient to avoid race conditions
-        }      
+        }
         setMyMassValuesMapByStruct(structure, myMassValuesMap);
     }
 
@@ -9878,6 +9883,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         fluctuationBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
         isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
         isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
+
+        myMassValuesMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        sphereResidueMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        voronoiColorMap.keySet().removeIf(k -> k.equals(struct));
+        tempComputedForChainListByStruct.keySet().removeIf(k -> k.equals(struct));
+        selPropChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        selPropChartCombinedMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        activeChainListByStruct.keySet().removeIf(k -> k.equals(struct));
+        activeChainCompSelListByStruct.keySet().removeIf(k -> k.equals(struct));
+        activeNmaListSelMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        nmaListSelIndexMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        sequenceIdComputedForChainMapByStruct.keySet().removeIf(k -> k.equals(struct));
     }
 
     public void removeFromModeDataMapsByStruct(Structure struct) {
@@ -9907,6 +9924,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         activeNMAResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
+        tasks.keySet().removeIf(k -> k.equals(struct));
     }
 
     @Override
