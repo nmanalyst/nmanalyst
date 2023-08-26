@@ -43,13 +43,11 @@ import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Ellipse2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -59,6 +57,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import lombok.NonNull;
 import org.jfree.chart.ChartPanel;
@@ -69,7 +68,6 @@ import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.ValueAxis;
 import org.jfree.chart.entity.ChartEntity;
 import org.jfree.chart.entity.XYItemEntity;
-import org.jfree.chart.labels.StandardXYToolTipGenerator;
 import org.jfree.chart.plot.Plot;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.XYPlot;
@@ -715,15 +713,18 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (selection1.isEmpty()) {
                     continue;
                 }
-                ColorProfile profile1 = selectionColorController.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection1);
-                Color color1 = Color.BLACK;
+                ColorProfile profile = selectionColorController.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection1);
+                Color color1 = null;
                 if (uniform != null) {
-                    uniform.getColor(selection1.getId(), profile1);
+                    color1 = uniform.getColor(selection1.getId(), profile);
                 }
 
                 Set<ResidueSequence> sequences1 = null;
 
-                // NOT Comparative mode flucts
+                /**
+                 * NOT Comparative mode Fluctuations
+                 *
+                 */
                 if (!controller.isComparativeModeFlucts) {
                     // Only the first selected structure will be taken into account if several are selected
                     Boolean isInitialDrawSelection = null;
@@ -738,7 +739,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         Set<Structure> residuesStructures = selection1.getResidues().stream().map(x -> x.getChain().getStructure()).collect(Collectors.toSet());
                         if (residuesStructures.size() == 1) {
                             if (residuesStructures.iterator().next().equals(structure)) {
-                                sequences1 = getSequences(selection1.getResidues());
+                                sequences1 = getSequences(selection1.getResidues(), this::calculateResidueId);
                                 drawSelectionCases(sequences1, dataArea, g2d, color1, spaceX);
                             }
                         } else {
@@ -746,12 +747,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             if (structure != null) { // there is a selectedStructure
                                 Set<Residue> structureResidues = selection1.getResidues().stream().filter(r
                                         -> r.getChain().getStructure().equals(structure)).collect(Collectors.toSet());
-                                sequences1 = getSequences(structureResidues);
+                                sequences1 = getSequences(structureResidues, this::calculateResidueId);
                                 drawSelectionCases(sequences1, dataArea, g2d, color1, spaceX);
                             }
                         }
                     }
-                    // Comparative mode flucts 
+                    /**
+                     * Comparative mode Fluctuations + NOT Structural Alignment
+                     *
+                     */
                 } else {
                     /**
                      * TODO - Be careful, selection1 might have multiple
@@ -804,11 +808,18 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                 for (ResidueSequence sequence : sequences1) {
                                     drawSelection(dataArea, g2d, sequence, color1, spaceX);
                                 }
+                            } else {                           // the selection is one selection across multiple structures
+                                for (Structure struct : structureController.getStructures()) {
+                                    Set<Residue> structureResidues = selection1.getResidues().stream().filter(r
+                                            -> r.getChain().getStructure().equals(struct)).collect(Collectors.toSet());
+                                    sequences1 = getSequences(structureResidues, this::calculateResidueIdMultipleSection);
+                                    drawSelectionCases(sequences1, dataArea, g2d, color1, spaceX);
+                                }
                             }
 
                         }
-                        // Comparative Mode Flucts + Structure alignment
                         /**
+                         * Comparative mode Fluctuations + Structure Alignment
                          * Alignment Index starts at 0
                          */
                     } else {
@@ -953,21 +964,22 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             .filter(r -> r != null)
                             .collect(Collectors.toList());
 
-                    returnedChainsResidueStartList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier())
-                            .thenComparingInt(res -> res.getSequenceNumber()));
-                    returnedChainsResidueEndList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier()).reversed()
-                            .thenComparingInt(res -> res.getSequenceNumber()).reversed());
-                    residueSequence1Start = returnedChainsResidueStartList.get(0);
-                    if (returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1).getStructure().equals(controller.getStructureWithShortestResidueSeq())) {
-                        residueSequence1End = returnedChainsResidueEndList.get(0);
-                    } else {
-                        residueSequence1End = returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1);
+                    if (!returnedChainsResidueStartList.isEmpty()) {
+                        returnedChainsResidueStartList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier())
+                                .thenComparingInt(res -> res.getSequenceNumber()));
+                        returnedChainsResidueEndList.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier()).reversed()
+                                .thenComparingInt(res -> res.getSequenceNumber()).reversed());
+                        residueSequence1Start = returnedChainsResidueStartList.get(0);
+                        if (returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1).getStructure().equals(controller.getStructureWithShortestResidueSeq())) {
+                            residueSequence1End = returnedChainsResidueEndList.get(0);
+                        } else {
+                            residueSequence1End = returnedChainsResidueEndList.get(returnedChainsResidueEndList.size() - 1);
+                        }
+
+                        // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
+                        x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
+                        x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
                     }
-
-                    // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
-                    x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
-                    x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber(), adjustedDataArea, RectangleEdge.BOTTOM);
-
                 }
             }
         }
@@ -979,7 +991,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         int maxX = Math.max(x1, x2);
 
         // horizontal
-        g2d.setColor(color1.toColor());
+        if (color1 != null) {
+            g2d.setColor(color1.toColor());
+        }
 
         g2d.setStroke(new BasicStroke(5.0f));
 
@@ -1039,31 +1053,24 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
     }
 
-    private Set<ResidueSequence> getSequences(Set<Residue> residues) {
-        List<Residue> orderedResidues = new ArrayList<>(residues);
-        Collections.sort(orderedResidues, new Comparator<Residue>() {
-            @Override
-            public int compare(Residue o1, Residue o2) {
-                // Change to int for the method
-                return Integer.compare(resolveResidueIDNumber(o1), resolveResidueIDNumber(o2));
-            }
-        });
+    private Set<ResidueSequence> getSequences(Set<Residue> residues, ToIntFunction<Residue> resolver) {
+        List<Residue> orderedResidues = residues.stream()
+                .sorted(Comparator.comparingInt(residue -> resolveResidueIDNumber(residue, resolver)))
+                .collect(Collectors.toList());
 
         int i = 0;
         Set<ResidueSequence> sequences = new HashSet<>();
-        if (!orderedResidues.isEmpty()) {
-            while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
-                i++;
-            }
-
-            int startSeq = resolveResidueIDNumber(orderedResidues.get(i));
-            int currentSeq = resolveResidueIDNumber(orderedResidues.get(i));
+        while (i < orderedResidues.size() && (!orderedResidues.get(i).isAminoAcid() || orderedResidues.get(i).isSolvent())) {
+            i++;
+        }
+        if (i < orderedResidues.size()) {
+            int startSeq = resolveResidueIDNumber(orderedResidues.get(i), resolver);
+            int currentSeq = startSeq;
 
             for (i = i + 1; i < orderedResidues.size(); i++) {
                 if (orderedResidues.get(i).isAminoAcid() && !orderedResidues.get(i).isSolvent()) {
-
-                    int prevSeq = resolveResidueIDNumber(orderedResidues.get(i - 1));
-                    currentSeq = resolveResidueIDNumber(orderedResidues.get(i));
+                    int prevSeq = resolveResidueIDNumber(orderedResidues.get(i - 1), resolver);
+                    currentSeq = resolveResidueIDNumber(orderedResidues.get(i), resolver);
                     if (currentSeq - prevSeq != 1) {
                         sequences.add(new ResidueSequence(startSeq, prevSeq));
                         startSeq = currentSeq;
@@ -1075,21 +1082,32 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return sequences;
     }
 
-    public int resolveResidueIDNumber(Residue residue) {
+    public int resolveResidueIDNumber(Residue residue, ToIntFunction<Residue> resolver) {
         Structure s = residue.getStructure();
-        int offset = 0;
-        if (controller.getTempComputedForChainListByStruct(s) != null && controller.getTempComputedForChainListByStruct(s).size() > 1) {
+        List<?> tempComputedForChainList = controller.getTempComputedForChainListByStruct(s);
+
+        if (tempComputedForChainList != null && tempComputedForChainList.size() > 1) {
+            int offset = 0;
             for (Chain otherChain : s.getChains()) {
                 if (residue.getChain() != otherChain) {
                     offset += otherChain.getAminoAcidResidues().size();
                 } else {
-                    return offset + residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+                    return offset + resolver.applyAsInt(residue);
                 }
             }
         } else {
-            return residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+            return resolver.applyAsInt(residue);
         }
+
         throw new IllegalArgumentException("The chain was not found in the structure for given residue.");
+    }
+
+    private int calculateResidueId(Residue residue) {
+        return residue.getSequenceNumber() - residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1;
+    }
+
+    private int calculateResidueIdMultipleSection(Residue residue) {
+        return residue.getSequenceNumber() /*+ residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1*/;
     }
 
 //==============================================================================
@@ -1587,8 +1605,17 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 XYDataset dataset = plot.getDataset();
                 int series = ((XYItemEntity) entity).getSeriesIndex();
                 int item = ((XYItemEntity) entity).getItem();
-                double x = dataset.getXValue(series, item);
-                double y = dataset.getYValue(series, item);
+                double x = 0d;
+                double y = 0d;
+                try {
+                    x = dataset.getXValue(series, item);
+                    y = dataset.getYValue(series, item);
+                } catch (java.lang.IndexOutOfBoundsException ex) {
+                    log.error(ex.getMessage());
+                    toolTipText = String.format("Please, select a valid data point");
+                } finally {
+                    toolTipText = String.format("Please, select a valid data point");
+                }
                 toolTipText = String.format("Res ID: %.2f, Fluctuation: %.2f", x, y);
             }
         }
