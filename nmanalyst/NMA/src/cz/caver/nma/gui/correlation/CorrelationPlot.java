@@ -71,6 +71,17 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     int CHAIN_OFFSET = 2 * insets + axis_offset;
     int CHAIN_VERTICAL_OFFSET = (axis_offset / 2);
 
+    int minDistanceBetweenLabelsX = 50; // 50 pixels between each label on the x-axis
+    int minDistanceBetweenLabelsY = 50; // 50 pixels between each label on the y-axis
+    int originalFontSize = 18;
+
+    // Here you can get initial size
+    private boolean isWindowWidthInitialized = false;
+    private boolean isWindowHeightInitialized = false;
+
+    private int originalWindowWidth = 0;
+    private int originalWindowHeight = 0;
+
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
 
@@ -294,6 +305,60 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                         }
                     }
                 }
+                if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                    List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
+                    double scaleXFiltered = dataArea.getWidth() / filteredResiduesFiltered.size();
+                    double scaleYFiltered = dataArea.getHeight() / filteredResiduesFiltered.size();
+                    g2d.setFont(new Font("Serif", Font.CENTER_BASELINE, 18));
+                    int xOffsetAxis = (int) ((dataArea.getMaxX() - dataArea.getMinX()) * 0.03);
+                    int yOffsetAxis = (int) ((dataArea.getMaxY() - dataArea.getMinY()) * 0.03);
+
+                    AffineTransform orig = g2d.getTransform();
+
+                    if (!isWindowWidthInitialized || !isWindowHeightInitialized) {
+                        Rectangle2D bounds = g2d.getClipBounds();
+                        if (bounds != null) {
+                            if (!isWindowWidthInitialized) {
+                                originalWindowWidth = (int) bounds.getWidth();
+                                isWindowWidthInitialized = true;
+                            }
+                            if (!isWindowHeightInitialized) {
+                                originalWindowHeight = (int) bounds.getHeight();
+                                isWindowHeightInitialized = true;
+                            }
+                        }
+                    }
+
+                    double fontScalingFactor = Math.min(dataArea.getWidth() / originalWindowWidth, dataArea.getHeight() / originalWindowHeight);
+                    int newFontSize = (int) (originalFontSize * fontScalingFactor);
+                    int minimumReadableFontSize = 8;
+
+                    if (newFontSize >= minimumReadableFontSize) {
+                        Font originalFont = g2d.getFont();
+                        Font newFont = originalFont.deriveFont((float) newFontSize);
+                        g2d.setFont(newFont);
+
+                        int resCpt = 0;
+                        double skippingFactorX = Math.ceil(filteredResiduesFiltered.size() / (dataArea.getWidth() / minDistanceBetweenLabelsX));
+                        double skippingFactorY = Math.ceil(filteredResiduesFiltered.size() / (dataArea.getHeight() / minDistanceBetweenLabelsY));
+
+                        for (Residue resi : filteredResiduesFiltered) {
+                            String stringResidue = resi.getSequenceNumber() + "";
+                            if (resCpt % skippingFactorX == 0) {
+                                g2d.rotate(Math.toRadians(45), (int) (dataArea.getMinX() + resCpt * scaleXFiltered), (int) dataArea.getMaxY() + yOffsetAxis);
+                                g2d.drawString(stringResidue, (int) (dataArea.getMinX() + resCpt * scaleXFiltered), (int) dataArea.getMaxY() + yOffsetAxis);
+                                g2d.setTransform(orig);
+                            }
+                            if (resCpt % skippingFactorY == 0) {
+                                g2d.rotate(Math.toRadians(-45), (int) dataArea.getMinX() - xOffsetAxis, (int) (dataArea.getMaxY() - resCpt * scaleYFiltered));
+                                g2d.drawString(stringResidue, (int) dataArea.getMinX() - xOffsetAxis, (int) (dataArea.getMaxY() - resCpt * scaleYFiltered));
+                                g2d.setTransform(orig);
+                            }
+                            resCpt++;
+                        }
+                        g2d.setFont(originalFont);
+                    }
+                }
 
             }
 
@@ -446,17 +511,24 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
     }
 
+    public List<Residue> getFilteredResiduesFiltered(Structure structure) {
+        LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+
+        List<Residue> filteredResiduesFiltered = filteredResidues.stream().filter(r
+                -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isSolvent()
+                && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
+        ).collect(Collectors.toList());
+
+        return filteredResiduesFiltered;
+    }
+
     public void drawFilteredSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2) {
         // TODO Becareful here, Correlation dataset and matrix must be sync with active structure change. To check
         Structure structure = nmaController.getSelectedStructure();
 
         if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
 
-            List<Residue> filteredResiduesFiltered = filteredResidues.stream().filter(r
-                    -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isSolvent()
-                    && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
-            ).collect(Collectors.toList());
+            List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
 
             //List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
             int startResidueSequence1 = sequence1.start;
@@ -506,7 +578,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             int yOffsetUpper = (int) ((maxY - minY) * 0.01);
 
             g2d.setColor(Color.black);
-            g2d.setFont(new Font("Serif", Font.BOLD, 45));
+            g2d.setFont(new Font("Serif", Font.BOLD, 25));
 
             int bottomLeftX = minX + xOffset;
             int bottomLeftY = maxY - yOffsetBottom;
