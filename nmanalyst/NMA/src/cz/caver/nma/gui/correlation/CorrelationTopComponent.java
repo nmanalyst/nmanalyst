@@ -14,7 +14,6 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -189,59 +188,44 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     }//GEN-LAST:event_jButton1ActionPerformed
 
-    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-        NMAController controller = NMAController.getDefault();
-
-        SelectionController ssc = SelectionController.getDefault();
-        if (ssc.getActiveSelectionCount() == 1) {
-            Set<Residue> residues = new HashSet<>();
-            Set<Atom> atoms = new HashSet<>();
-
-            GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
-            residues.addAll(activeSelection.getResidues());
-            atoms.addAll(activeSelection.getAtoms());
-            ssc.deactivateSelection(activeSelection);
-
-            Structure struct = residues.iterator().next().getStructure();
-            List<Vector3f> atomPositions = struct.getCurrentAtomPositions();
-            Vector3f centroid = null;
-            for (Residue r : residues) {
-                centroid = new Vector3f();
-                for (Atom a : r.getAtoms()) {
-                    centroid.add(atomPositions.get(a.getId()));
-                }
-                centroid.scale(1.0f / (r.getAtoms().size()));
+    private Vector3f calculateCentroid(GlobalSelection selection, List<Vector3f> atomPositions) {
+        Vector3f centroid = new Vector3f();
+        int atomCount = 0;
+        for (Residue r : selection.getResidues()) {
+            for (Atom a : r.getAtoms()) {
+                centroid.add(atomPositions.get(a.getId()));
+                atomCount++;
             }
-
-            //centroid = struct.getAtomPosition(struct.getAtom(3170));
-            // Old Sphere atom detection
-            ArrayList<Atom> atomList = new ArrayList<>();
-            HashSet<Residue> resSet = new HashSet<>();
-            for (Atom at : atoms) {
-                for (Atom atom : struct.getAllAtoms()) {
-                    if (atom.getResidue().isBase20AminoAcid()) {
-                        double dist = Math.abs(VecmathUtils.distance(at.getPosition(), atomPositions.get(atom.getId())));
-                        double epsilon = 0.;
-                        if (dist <= 5d) {
-                            epsilon = 2.8;
-                        } else {
-                            epsilon = 1e-30 * dist;
-                        }
-                        if (Math.abs(dist - 5d) <= epsilon) {
-                            atomList.add(atom);
-                            resSet.add(atom.getResidue());
-                        }
-                    }
-                }
-            }
-            ssc.removeEmptySelections();
-            GlobalSelection gs = new GlobalSelection(ssc.generateSelectionId(), "Residues of " + struct.getName());
-            for (Residue res : resSet) {
-                gs.select(res);
-            }
-            ssc.addSelection("residues of " + struct.getName(), gs);
         }
-    }//GEN-LAST:event_jButton2ActionPerformed
+        centroid.scale(1.0f / atomCount);
+        return centroid;
+    }
+
+    private void findAndAddAtomsWithinDistance(Atom refAtom, Structure struct, Set<Residue> resSet, double distanceThreshold) {
+        Vector3f refPosition = refAtom.getPosition();
+        for (Atom atom : struct.getAllAtoms()) {
+            if (!atom.getResidue().isBase20AminoAcid()) {
+                continue;
+            }
+
+            double dist = Math.abs(VecmathUtils.distance(refPosition, struct.getCurrentAtomPositions().get(atom.getId())));
+            if (Math.abs(dist - distanceThreshold) <= getEpsilon(dist, distanceThreshold)) {
+                resSet.add(atom.getResidue());
+            }
+        }
+    }
+
+    private double getEpsilon(double distance, double distanceThreshold) {
+        return distance <= distanceThreshold ? 2.8 : 1e-30 * distance;
+    }
+
+    private GlobalSelection createNewSelection(SelectionController ssc, Set<Residue> resSet, Structure struct) {
+        GlobalSelection gs = new GlobalSelection(ssc.generateSelectionId(), "Residues of " + struct.getName());
+        for (Residue res : resSet) {
+            gs.select(res);
+        }
+        return gs;
+    }
 
     private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
         Structure structure = nmaController.getSelectedStructure();
@@ -254,8 +238,32 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             if (ssc.getSelections().size() > 0) {
                 nmaController.resetFilteredCorrelationChart(structure, dataset);
             }
+        }
     }//GEN-LAST:event_jButton3ActionPerformed
-    }
+
+    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
+        NMAController controller = NMAController.getDefault();
+        SelectionController ssc = SelectionController.getDefault();
+
+        if (ssc.getActiveSelectionCount() != 1) {
+            return;
+        }
+
+        GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
+        Structure struct = activeSelection.getResidues().iterator().next().getStructure();
+        ssc.deactivateSelection(activeSelection);
+
+        //Vector3f centroid = calculateCentroid(activeSelection, struct.getCurrentAtomPositions());
+
+        Set<Residue> resSet = new HashSet<>();
+        for (Atom selectedAtom : activeSelection.getAtoms()) {
+            findAndAddAtomsWithinDistance(selectedAtom, struct, resSet, 5d);
+        }
+
+        ssc.removeEmptySelections();
+        GlobalSelection gs = createNewSelection(ssc, resSet, struct);
+        ssc.addSelection("residues of " + struct.getName(), gs);
+    }//GEN-LAST:event_jButton2ActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel computedForChainsjLabel;
