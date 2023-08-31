@@ -254,10 +254,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (seriesByStruct.get(struct) != null) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        if (struct.getName().toLowerCase().contains("3mvr")) {
-                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
-                        } else {
-                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                        if (seriesIndex >= 0) {
+                            if (struct.getName().toLowerCase().contains("3mvr")) {
+                                renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
+                            } else {
+                                renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                            }
                         }
                     }
                 }

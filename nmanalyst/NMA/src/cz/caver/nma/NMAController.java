@@ -7768,7 +7768,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     }
 
-    public List<List<String>> compAlign(List<Structure> inputStructList) throws IOException {
+    public List<List<String>> compAlign(List<Structure> inputStructList) throws IOException, InterruptedException {
 
         String[] absPathStructArray = inputStructList.stream()
                 .map(inputStruct -> {
@@ -7778,13 +7778,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         MustangWrapper mustangWrapper = new MustangWrapper(
                 absPathStructArray,
-                new File("testMustang"),
-                "profile/visualization/str"
+                new File("testMustang")
         );
 
         try {
-            returnAlignment = mustangWrapper.runAlignment();
-        } catch (IOException | InterruptedException ex) {
+            returnAlignment = mustangWrapper.runAlignmentReloaded();
+        } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
         }
 

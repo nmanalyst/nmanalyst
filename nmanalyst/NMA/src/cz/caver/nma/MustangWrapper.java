@@ -5,6 +5,9 @@
  */
 package cz.caver.nma;
 
+import com.caversoft.core.gui.dialog.Dialogs;
+import com.caversoft.log.Log;
+import cz.caver.gui.functions.Functions;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
@@ -25,6 +28,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.openide.NotifyDescriptor;
 
 /**
  *
@@ -36,18 +40,14 @@ public class MustangWrapper {
 
     private File outputFile; // path to output file for alignment results
 
-    String outputPrefix;
+    private static final Log LOG_NMA = new Log(Functions.class);
 
-    public MustangWrapper(String[] inputAbsolutPathPdbs, File outputFile, String outputPrefix) {
+    public MustangWrapper(String[] inputAbsolutPathPdbs, File outputFile) {
         this.absolutPathPdbs = inputAbsolutPathPdbs;
         this.outputFile = outputFile;
-        this.outputPrefix = outputPrefix;
     }
 
-    public List<List<String>> runAlignment() throws IOException, InterruptedException {
-        List<String> output = new ArrayList<>();
-
-        // Create Mustang path
+    private String constructMustangPath(String osName) {
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
         List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
@@ -60,7 +60,6 @@ public class MustangWrapper {
         File dir = new File(mainMustangFolderAbs);
         File[] directoryListing = dir.listFiles();
 
-        String osName = System.getProperty("os.name").toLowerCase();
         String mustangPathMacOs = null;
         String mustangPathWin = null;
         if (directoryListing != null) {
@@ -79,47 +78,34 @@ public class MustangWrapper {
                 }
             }
         }
+        return mustangPathMacOs == null ? mustangPathWin : mustangPathMacOs;
+    }
 
-        // Construct the Mustang command-line
-        //mustang -i 1cqw.pdb 1t3r.pdb -o testMustang -F fasta
-        // Be carefull here: Only one chain is handled. If you want more than one
-        //chain, just edit the PDB by removing the TER. The chains will then be treated as contiguous
-        //mustang -i 1cqw.pdb 1bn6.pdb -o testMustang -F fasta ====> WORKED
+    private List<String> constructCommand(String mustangExecutablePath) {
         List<String> command = new ArrayList<>();
-        if (mustangPathMacOs != null || mustangPathWin
-                != null) {
-            if (osName.contains("win")) {
-                command.add(mustangPathWin);
-            } else {
-                command.add(mustangPathMacOs);
-            }
-            command.add("-i");
-            for (String inputFile : absolutPathPdbs) {
-                addToPdbFileEndIfNeeded(inputFile);
-                fixPdbFileSpacing(inputFile);
-                command.add(inputFile);
-            }
-            // RMSD
-            command.add("-r");
-            command.add("ON");
-            // Format
-            command.add("-F");
-            command.add("fasta");
-            //command.add("-F");
-            //command.add("html");
-            // Output
-            command.add("-o");
-            command.add(outputFile.getAbsolutePath());
+
+        command.add(mustangExecutablePath);
+        command.add("-i");
+        for (String inputFile : absolutPathPdbs) {
+            addToPdbFileEndIfNeeded(inputFile);
+            fixPdbFileSpacing(inputFile);
+            command.add(inputFile);
         }
+        // RMSD
+        command.add("-r");
+        command.add("ON");
+        // Format
+        command.add("-F");
+        command.add("fasta");
+        // Output
+        command.add("-o");
+        command.add(outputFile.getAbsolutePath());
 
-        // Create a ProcessBuilder object to run Mustang as a subprocess
-        ProcessBuilder processBuilder = new ProcessBuilder(command);
-        //Map<String, String> env = processBuilder.environment();
-        //String path = "C:\\cygwin64\\bin;" + env.get("PATH");
-        //processBuilder.environment().put("PATH", path);
-        Process process = processBuilder.start();
+        return command;
+    }
 
-        // Read Mustang output and error streams
+    private List<String> readProcessStreams(Process process) throws IOException {
+        List<String> output = new ArrayList<>();
         BufferedReader stdout = new BufferedReader(new InputStreamReader(process.getInputStream()));
         BufferedReader stderr = new BufferedReader(new InputStreamReader(process.getErrorStream()));
         String line;
@@ -127,22 +113,78 @@ public class MustangWrapper {
             output.add(line);
         }
         while ((line = stderr.readLine()) != null) {
-            System.err.println(line);
-            // [12:13:57][ERROR]: Can't Proceed. One or more input structures is unreabadle
+            LOG_NMA.error("Mustang STDERR: " + line);
+        }
+        return output;
+    }
+
+    public List<List<String>> runAlignmentReloaded() throws IOException {
+        List<String> output = new ArrayList<>();
+
+        String osName = System.getProperty("os.name").toLowerCase();
+
+        // Create Mustang path
+        String mustangExecutablePath = constructMustangPath(osName);
+
+        // Find Mustang executable
+        // Construct the Mustang command-line
+        List<String> command = constructCommand(mustangExecutablePath);
+
+        // Create a ProcessBuilder object to run Mustang as a subprocess
+        ProcessBuilder processBuilder = new ProcessBuilder(command);
+        //Map<String, String> env = processBuilder.environment();
+        //String path = "C:\\cygwin64\\bin;" + env.get("PATH");
+        //processBuilder.environment().put("PATH", path);
+        Process process;
+        try {
+            process = processBuilder.start();
+        } catch (IOException e) {
+            LOG_NMA.error("Failed to start Mustang process", e);
+            Dialogs.showMessageDialog("<html><body>Failed to start Mustang process.</body></html>",
+                    "NMA Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
+        }
+
+        // Read Mustang output and error streams
+        try {
+            output = readProcessStreams(process);
+        } catch (IOException e) {
+            LOG_NMA.error("Failed to read Mustang output", e);
+            Dialogs.showMessageDialog("<html><body>Failed to read Mustang output.</body></html>",
+                    "NMA Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
         }
 
         // Wait for the subprocess to complete and check exit status
-        int exitCode = process.waitFor();
+        int exitCode;
+        try {
+            exitCode = process.waitFor();
+        } catch (InterruptedException e) {
+            LOG_NMA.error("Mustang process was interrupted", e);
+            Dialogs.showMessageDialog("<html><body>Mustang process was interrupted.</body></html>",
+                    "NMA Mustang Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
+        }
+
         if (exitCode != 0) {
-            throw new RuntimeException("Mustang alignment failed with exit code " + exitCode);
+            LOG_NMA.error("Mustang alignment failed with exit code " + exitCode);
+            Dialogs.showMessageDialog("<html><body>Mustang alignment failed.</body></html>",
+                    "NMA Mustang Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
+        } else {
+            LOG_NMA.info("Mustang alignment completed successfully.");
+            Dialogs.showMessageDialog("<html><body>Mustang alignment completed successfully.</body></html>",
+                    "NMA Mustang Computation",
+                    NotifyDescriptor.INFORMATION_MESSAGE);
         }
 
         // Read the alignment results from the output file
         List<List<String>> alignment = readAlignmentFromFile(outputFile.getAbsolutePath() + ".afasta");
 
-        splitMustangResultPdb(outputPrefix, outputFile.getName() + ".pdb");
-
-        replaceEndSeparator(outputPrefix);
         return alignment;
     }
 
