@@ -3997,35 +3997,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         getComputedForChainFileListMap().put(new File(nmaResult.getStructure().getName()), chainList);
 
         setNmaListByStruct(nmaResult.getStructure(), modeList);
-        //loadNMAinNMAResultNMAs(nmaResult, listVal, myEigenVectors);
 
-        // NMAResult have already been loaded/computed before
-        /*if (activeNMAResultStructSetMap.get(selectedStrucure) != null) {
-            clearActiveNMAResultSet(selectedStrucure);
-            fireNMAResultRemovedEvent(selectedStrucure);
-        }
-        setActiveNMAResult(nmaResult.getStructure(), nmaResult);
-        setFirstActiveNMAResultInStructSetMap(nmaResult.getStructure(), nmaResult);
-        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + nmaResult.getStructure() + " finished successfully.");
-
-        fireNMAResultAddedEvent(selectedStrucure, nmaResult);*/
         return nmaResult;
     }
 
-// This method takes an NMAResult object and updates the state
-    /* public synchronized void updateState(NMAResult nmaResult) {
-        Structure structure = nmaResult.getStructure();
-        // NMAResult have already been loaded/computed before
-        if (activeNMAResultStructSetMap.get(structure) != null) {
-            clearActiveNMAResultSet(structure);
-            fireNMAResultRemovedEvent(structure);
-        }
-        setActiveNMAResult(structure, nmaResult);
-        //setFirstActiveNMAResultInStructSetMap(structure, nmaResult);
-        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + structure + " finished successfully.");
-        fireNMAResultAddedEvent(structure, nmaResult);
-    }*/
-    // This method takes an NMAResult object and updates the state
     public void updateState(NMAResult nmaResult) {
         Structure structure = nmaResult.getStructure();
 
@@ -8883,31 +8858,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    /*    public void setActiveNMAResult(Structure struct, NMAResult nmaResult) {
-    CompletableFuture<LinkedHashSet<NMAResult>> existingTask = tasks.get(struct);
-    if (existingTask != null) {
-    existingTask.thenAccept(set -> {
-    // Add the new NMAResult to the beginning of the set
-    LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
-    newSet.add(nmaResult);
-    newSet.addAll(set);
-    // Replace the old set with the new one in the map
-    tasks.put(struct, CompletableFuture.completedFuture(newSet));
-    });
-    } else {
-    // If there is no existing task for this structure, create a new set with the NMAResult
-    LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
-    newSet.add(nmaResult);
-    tasks.put(struct, CompletableFuture.completedFuture(newSet));
-    }
-    }*/
-
- /*    public void setFirstActiveNMAResultInStructSetMap(Structure struct, NMAResult nmaResult) {
-    if (getFirstActiveNMAResultByStruct(struct, nmaResult) != null) {
-    activeNMAResultStructSetMap.get(struct).remove(getFirstActiveNMAResultByStruct(struct));
-    activeNMAResultStructSetMap.get(struct).add(nmaResult);
-    }
-    }*/
     public void removeModeInActiveNMAResult(Structure struct, List<NMAResult> nmaResultList) {
         synchronized (tasks) {
             // First, attempt to cancel any running task for the given structure.

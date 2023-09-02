@@ -688,7 +688,7 @@ public abstract class ValueAxis extends Axis
 
         List ticks = refreshTicks(g2, state, dataArea, edge);
         state.setTicks(ticks);
-        g2.setFont(getTickLabelFont().deriveFont(15f));
+        g2.setFont(getTickLabelFont().deriveFont(12f));
         Iterator iterator = ticks.iterator();
         while (iterator.hasNext()) {
             ValueTick tick = (ValueTick) iterator.next();

@@ -169,8 +169,8 @@ public abstract class QuantitativeProperty_OLD<T extends IDataItem_OLD> extends 
         formater.setMinimumFractionDigits(1);
 
         NumberAxis axis = this.getAxis(range);
-        axis.setLabelFont(axis.getLabelFont().deriveFont(20f));
-        axis.setTickLabelFont(axis.getTickLabelFont().deriveFont(20f));
+        axis.setLabelFont(axis.getLabelFont().deriveFont(12f));
+        axis.setTickLabelFont(axis.getTickLabelFont().deriveFont(12f));
         axis.setNumberFormatOverride(formater);
         if (range.getLength() == 0) {
             axis.setTickUnit(new NumberTickUnit(range.getLength()));

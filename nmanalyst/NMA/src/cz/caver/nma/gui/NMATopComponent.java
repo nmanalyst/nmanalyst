@@ -208,7 +208,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initNumberSpinner(correlationsSpinner1, 95.0, 100.0, 95.0);
         initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0);
 
-        jPanel1.setVisible(true);
+        jPanel1.setVisible(false);
     }
 
     private void initNumberSpinner(JSpinner spinner, double min, double max, double value) {
@@ -611,10 +611,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         jPanel8.setLayout(new java.awt.GridBagLayout());
 
-        nmaSlider.setMaximum(20);
+        nmaSlider.setMaximum(10);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
-        nmaSlider.setValue(5);
+        nmaSlider.setValue(10);
         nmaSlider.setName("Amplitude"); // NOI18N
         nmaSlider.setPreferredSize(new java.awt.Dimension(200, 25));
         nmaSlider.addChangeListener(new javax.swing.event.ChangeListener() {
