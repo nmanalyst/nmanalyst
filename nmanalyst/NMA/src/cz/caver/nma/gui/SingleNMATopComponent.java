@@ -1,5 +1,7 @@
 package cz.caver.nma.gui;
 
+import com.caversoft.log.Log;
+import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
@@ -13,6 +15,7 @@ import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -86,6 +89,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      * The default model for Chart combo box.
      */
     public final DefaultComboBoxModel<GenericProperty> chartComboBoxModel = new DefaultComboBoxModel<>();
+    private static final Log log = new Log(Functions.class);
 
     public SingleNMATopComponent() {
         // The super constructors registers automatically this as a listener.
@@ -597,6 +601,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public void setSingleModeChartGUIEnabled(boolean enabled) {
         Structure structure = getSelectedStructure();
+        log.log(SeverityLevel.WARN, "setSingleModeChartGUIEnabled");
         computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveModeByStruct(structure) != null
                 && nmaController.getActiveNmaListSelMapByStruct(structure) != null
                 && !nmaController.getActiveNmaListSelMapByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);

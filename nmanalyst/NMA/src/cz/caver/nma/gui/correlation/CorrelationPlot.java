@@ -23,11 +23,15 @@ import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
+import cz.caver.visualization.properties.QuantitativeProperty_OLD;
+import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
+import cz.caver.visualization.shapes.SimpleDataItemShape;
 import java.awt.BasicStroke;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Image;
+import java.awt.Shape;
 import java.awt.Transparency;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
@@ -47,6 +51,7 @@ import java.util.stream.Collectors;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.jfree.chart.axis.NumberAxis;
+import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 
@@ -228,7 +233,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             // Renders the legend.
             Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
-            dataset.getZProperty().drawLegend(g2d, RectangleEdge.LEFT, legend, dataset);
+            QuantitativeProperty_OLD datasetZProperty = (QuantitativeProperty_OLD) dataset.getZProperty();
+
+            datasetZProperty.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
 
             // Updates the area excluding the legend.
             dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets, area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset, area.getHeight() - 2 * insets - axis_offset);
@@ -806,6 +813,11 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
+    }
+
+    @Override
+    public SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
+        return new RectangularCrossDataItemShape(item, area, item.getColor(dataset.getZProperty(), new Range(-1d, 1d)).toColor(), true);
     }
 
     public NumberAxis getAxis() {
