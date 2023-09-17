@@ -58,6 +58,7 @@ import cz.caver.controller.labeling.CustomPointLabel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
@@ -278,6 +279,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private List<Double> activeSphereId = new ArrayList<>();
     private HighlightManager highlightManager;
     private RenderManager renderManager;
+    private GUIState state = new GUIState();
 
     // CONTROLLERS
     private StructureController structureController;
@@ -565,7 +567,13 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     tr.setComputationDirectory(file.getParentFile());
                     tr.setNMAs(modesObj);
-                    tr.getNMAs().setComputedForChainList(getTempComputedForChainListByStruct(tr.getStructure()));
+
+                    List<String> computedForChains = getTempComputedForChainListByStruct(tr.getStructure());
+                    // Update the state
+                    GUIState updatedState = getState().withComputedForChains(computedForChains);
+                    setState(updatedState);
+
+                    tr.getNMAs().setComputedForChainList(computedForChains);
                     tr.addFilename(getActiveInitialStructureSnapshotIdByStruct(structure), file.getPath());
                     if (tr.getNMACount() == 0) {
                         Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
@@ -750,6 +758,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             return computeAsyncTask("Computing Normal Mode trajectory.", runnable);
         }
     }
+
     private TrajectoryController trajControler = new TrajectoryController() {
     };
 
@@ -3994,8 +4003,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         Set<String> set = new HashSet<>(getTempComputedForChainListByStruct(nmaResult.getStructure()));
         getTempComputedForChainListByStruct(nmaResult.getStructure()).clear();
         getTempComputedForChainListByStruct(nmaResult.getStructure()).addAll(set);
-        nmaResult.getNMAs().setComputedForChainList(getTempComputedForChainListByStruct(nmaResult.getStructure()));
+
+        List<String> computedForChains = getTempComputedForChainListByStruct(nmaResult.getStructure());
+        // Update the state
+        GUIState updatedState = getState().withComputedForChains(computedForChains);
+        setState(updatedState);
+
+        nmaResult.getNMAs().setComputedForChainList(computedForChains);
         getComputedForChainFileListMap().put(new File(nmaResult.getStructure().getName()), chainList);
+
+        // Update the state
+        GUIState updatedStateNmaList = getState().withNmaList(modeList);
+        setState(updatedStateNmaList);
 
         setNmaListByStruct(nmaResult.getStructure(), modeList);
 
@@ -9513,6 +9532,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         vectorFieldBooleanStructMap.put(struct, bool);
     }
 
+    public GUIState getState() {
+        return state;
+    }
+
+    public void setState(GUIState state) {
+        this.state = state;
+    }
+
     public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {
         LOG_NMA.log(SeverityLevel.WARN, String.format("The HashMap<Structure, Set<Integer>> NmaListSelIndexMapByStruct is being accessed (get)"));
         return nmaListSelIndexMapByStruct;
@@ -9526,10 +9553,18 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         getNmaListSelIndexSet(selectedStructure)
                 .remove(getActiveNmaListSelMapByStruct(selectedStructure).indexOf(currentActiveMode));
+
+        // Update state
+        GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(selectedStructure));
+        setState(updatedState);
     }
 
     public void removeModeIndexFromNmaListSelIndexSet(Structure struct, int index) {
         getNmaListSelIndexSet(struct).remove(index);
+
+        // Update state
+        GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
+        setState(updatedState);
     }
 
     public Set<Integer> getNmaListSelIndexSet(Structure struct) {
@@ -9545,6 +9580,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void removeAllIndexFromStructInNmaListSelIndex(Structure structure, List<NMA> toRemove) {
         nmaListSelIndexMapByStruct.get(structure)
                 .removeAll(toRemove);
+
+        // Update state
+        GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(structure));
+        setState(updatedState);
     }
 
     public void setNmaListSelIndexMapByStruct(Structure struct, Set<Integer> nmaListSelIndexSet) {
@@ -9555,6 +9594,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     nmaListSelIndexSet.toString()));
             synchronized (nmaListSelIndexMapByStruct) {
                 nmaListSelIndexMapByStruct.put(struct, nmaListSelIndexSet);
+                // Update state
+                GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
+                setState(updatedState);
             }
         }
     }

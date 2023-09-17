@@ -3,6 +3,7 @@ package cz.caver.nma;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;
@@ -24,7 +25,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
-import javax.swing.SwingUtilities;
 import org.openide.util.Lookup;
 
 /**
@@ -315,6 +315,10 @@ public class Loading implements AutoCloseable {
                 nmaResult.getNMAs().add(t);
                 modeList.add(t);
             }
+
+            // Update the state
+            GUIState updatedState = nmaController.getState().withNmaList(modeList);
+            nmaController.setState(updatedState);
         } catch (NumberFormatException nfe) {
             log.error(nfe);
         }
@@ -388,6 +392,11 @@ public class Loading implements AutoCloseable {
             nmaController.getTempComputedForChainListByStruct(struct).clear();
             nmaController.getTempComputedForChainListByStruct(struct).addAll(set);
             nmaController.getComputedForChainFileListMap().put(file, chainList);
+
+            // Update the state
+            GUIState updatedState = nmaController.getState().withComputedForChains(chainList);
+            nmaController.setState(updatedState);
+
             this.nmaResult.getNMAs().setComputedForChainList(chainList);
         } catch (NumberFormatException nfe) {
             log.error(nfe);

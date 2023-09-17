@@ -62,6 +62,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -85,6 +86,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.NumberFormatter;
+import lombok.NonNull;
 import org.apache.commons.lang3.ArrayUtils;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -127,6 +129,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     protected final SelectionController selectionController;
     protected final WorkspaceController workspaceController;
     protected final StructureColorController structureColorController;
+
+    private GUIState previousState;
+
     /**
      * The default model for nma combo box.
      */
@@ -360,11 +365,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel4.add(jLabel3, gridBagConstraints);
 
         chainCompSelList.setModel(chainCompSelListModel);
-        chainCompSelList.addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mousePressed(java.awt.event.MouseEvent evt) {
-                chainCompSelListMousePressed(evt);
-            }
-        });
         chainCompSelList.addListSelectionListener(new javax.swing.event.ListSelectionListener() {
             public void valueChanged(javax.swing.event.ListSelectionEvent evt) {
                 chainCompSelListValueChanged(evt);
@@ -579,11 +579,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         chainList.setModel(chainListModel);
         chainList.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
-        chainList.addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mouseClicked(java.awt.event.MouseEvent evt) {
-                chainListMouseClicked(evt);
-            }
-        });
         chainList.addListSelectionListener(new javax.swing.event.ListSelectionListener() {
             public void valueChanged(javax.swing.event.ListSelectionEvent evt) {
                 chainListValueChanged(evt);
@@ -616,7 +611,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaSlider.setMaximum(10);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
-        nmaSlider.setValue(10);
         nmaSlider.setName("Amplitude"); // NOI18N
         nmaSlider.setPreferredSize(new java.awt.Dimension(200, 25));
         nmaSlider.addChangeListener(new javax.swing.event.ChangeListener() {
@@ -1255,15 +1249,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         this.amplitude.setText(String.format("%d", this.getAmplitudeSliderValue()));
     }//GEN-LAST:event_nmaSliderStateChanged
 
-    private void chainListMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_chainListMouseClicked
-        /*java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                actionChainListClick();
-            }
-        });*/
-    }//GEN-LAST:event_chainListMouseClicked
-
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
         this.modeRangeLowerJLabel.setText(String.format("%d", this.getModeRangeSliderValueLower()));
         this.modeRangeUpperJLabel.setText(String.format("%d", this.getModeRangeSliderValueUpper()));
@@ -1431,6 +1416,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void modeRangeSliderMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMouseReleased
         nmaController.setModeRangeSliderValue(this.getModeRangeSliderValueLower() - 1, this.getModeRangeSliderValueUpper());
+
+        // Update the state
+        GUIState updatedState = nmaController.getState().withModeRangeSliderValues(this.getModeRangeSliderValueLower() - 1, this.getModeRangeSliderValueUpper());
+        nmaController.setState(updatedState);
+
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
@@ -1510,6 +1500,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 NMA value = (NMA) nmaListSel.getSelectedValue();
                 Set<Integer> listSel = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
                 List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+
+                // Update the state
+                GUIState updatedState = nmaController.getState().withNmaListSel(nmaListSelContent);
+                nmaController.setState(updatedState);
+
                 log.log(SeverityLevel.WARN, "nmaListSelValueChanged: run()");
                 nmaController.setActiveNmaListSelMapByStruct(struct, nmaListSelContent);
 
@@ -1547,11 +1542,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
     }//GEN-LAST:event_nmaListSelValueChanged
-
-    private void chainCompSelListMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_chainCompSelListMousePressed
-        //nmaController.setActiveChainCompSelList(chainCompSelList.getSelectedValuesList());
-        //setGUIEnabled(true, false, false);
-    }//GEN-LAST:event_chainCompSelListMousePressed
 
     private void modeWizardButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_modeWizardButtonActionPerformed
         showOpenWizard(null);
@@ -1620,6 +1610,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
+                List<String> selectedChains = chainList.getSelectedValuesList();
+
+                // Update the state
+                GUIState updatedState = nmaController.getState().withChainList(selectedChains);
+                nmaController.setState(updatedState);
+
                 actionChainListClick();
             }
         });
@@ -1627,6 +1623,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void chainCompSelListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainCompSelListValueChanged
         nmaController.setActiveChainCompSelListByStruct(getSelectedStructure(), chainCompSelList.getSelectedValuesList());
+        // Update the state
+        GUIState updatedState = nmaController.getState().withChainCompSelList(chainCompSelList.getSelectedValuesList());
+        nmaController.setState(updatedState);
+
         setGUIEnabled(true, false, false);
     }//GEN-LAST:event_chainCompSelListValueChanged
 
@@ -2001,6 +2001,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return 0d;
     }
 
+    private boolean hasStateChanged() {
+        GUIState currentState = nmaController.getState();
+        if (currentState.equals(previousState)) {
+            return false;
+        }
+        previousState = currentState; // Update the previous state
+        return true;
+    }
+
     /**
      * Brings GUI up to date with the recent changes in the Analyst.
      *
@@ -2010,12 +2019,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * activated/deactivated
      */
     private void refreshComboBoxes(boolean refreshNma) {
+        if (!hasStateChanged()) {
+            return;
+        }
         Structure structure = nmaController.getSelectedStructure();
         if (structure == null) {
             handleNoSelectedStructure(refreshNma);
             return;
         }
 
+        resetAndRefreshComboBoxes(structure, refreshNma);
+    }
+
+    private void resetAndRefreshComboBoxes(@NonNull Structure structure, boolean refreshNma) {
         refreshSelectionComboBox();
 
         if (refreshNma) {
@@ -2051,9 +2067,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private List<Integer> getSelectedChainIndices(Structure structure) {
+        if (chainList == null) {
+            return Collections.singletonList(0); // default to first element
+        }
+
         List<String> selectedChains = chainList.getSelectedValuesList();
-        List<String> structListString = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
-        return selectedChains.stream().map(structListString::indexOf).collect(Collectors.toList());
+        if (selectedChains == null) {
+            return Collections.singletonList(0); // default to first element
+        }
+
+        List<String> structListString = Optional.ofNullable(structure.getChains())
+                .orElse(Collections.emptyList())
+                .stream()
+                .filter(Objects::nonNull)
+                .map(Chain::getIdentifier)
+                .collect(Collectors.toList());
+
+        if (structListString.isEmpty()) {
+            return Collections.singletonList(0); // default to first element
+        }
+
+        return selectedChains.stream()
+                .filter(Objects::nonNull)
+                .map(structListString::indexOf)
+                .collect(Collectors.toList());
     }
 
     private void refreshChainListContent(Structure structure) {
@@ -2173,6 +2210,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         int[] chainIndArray = Arrays.stream(indices).mapToInt(Integer::intValue).toArray();
 
         chainList.setSelectionModel(new DisabledItemSelectionModel());
+
+        // Update the state
+        GUIState updatedState = nmaController.getState().withSelectedChainIndices(selectedChainIndices);
+        nmaController.setState(updatedState);
+
         chainList.setSelectedIndices(chainIndArray);
 
         List<Chain> structChains = structure.getChains().stream()
@@ -2209,6 +2251,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         List<Chain> structChains = struct.getChains().stream()
                 .filter(c -> filteredList.contains(c.getIdentifier()))
                 .collect(Collectors.toList());
+
+        // Update the state
+        GUIState updatedState = nmaController.getState().withSelectedChainIndices(allChainListEnabledIndex);
+        nmaController.setState(updatedState);
 
         chainList.setSelectedIndices(allChainListEnabledIndex.stream().mapToInt(Integer::intValue).toArray());
 
@@ -2651,7 +2697,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void structureRemoved(StructureEvent e) {
-
         SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
     }
 
@@ -2681,19 +2726,31 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             @Override
             public void run() {
                 Structure structure = getSelectedStructure();
-                // force first time selection of chainList for default mode actions
-                refreshComboBoxes(true);
+
+                // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
+                resetAndRefreshComboBoxes(structure, true);
+
+                // Also force first time selection of chainList for default mode actions
+                // through refreshComboBoxes(true) call
+                log.log(SeverityLevel.WARN, "activeStructuresAdded: run()");
+                actionSetWholeModeListFromSliderAsync(); // has a call to refreshComboBoxes already
 
                 // force first time selection of chainList for default mode actions
                 if (!chainListModel.isEmpty()) {
                     if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(structure)) {
                         refreshDefaultSelectionChainList();
                     } else {
+                        // Update the state
+                        GUIState updatedState = nmaController.getState().withSelectedChainIndices(new ArrayList<Integer>() {
+                            {
+                                add(0);
+                            }
+                        });
+                        nmaController.setState(updatedState);
+
                         chainList.setSelectedIndex(0);
                     }
                 }
-                log.log(SeverityLevel.WARN, "activeStructuresAdded: run()");
-                actionSetWholeModeListFromSliderAsync();
 
                 refresh(false);
 
@@ -2760,13 +2817,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
 
                 refresh(false);
-                refreshComboBoxes(true);
+
+                // Also calls refreshComboBoxes(true)
+                actionSetWholeModeListFromSliderAsync();
 
                 // force first time selection of chainList for default mode actions
                 if (/*chainList.getSelectedValuesList().isEmpty() &&*/!chainListModel.isEmpty()) {
                     if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(e.getStructure())) {
                         refreshDefaultSelectionChainList();
                     } else {
+                        // Update the state
+                        GUIState updatedState = nmaController.getState().withSelectedChainIndices(new ArrayList<Integer>() {
+                            {
+                                add(0);
+                            }
+                        });
+                        nmaController.setState(updatedState);
+
                         chainList.setSelectedIndex(0);
                         //actionChainListClick();
                     }
@@ -2774,7 +2841,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     //refreshDefaultSelectionChainList();
                     //actionChainListClick();
                 }
-                actionSetWholeModeListFromSliderAsync();
 
                 refresh(false);
 
@@ -2967,8 +3033,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         List<NMA> tempNMAList = getTempListNMAFromNmaListSelModel();
         tempNMAList.sort(Comparator.comparing(NMA::getInternalId));
         log.log(SeverityLevel.WARN, "sortNmaListSelContent");
-        removeAllElementsFromNmaListSel();
-        ADDModesToNmaListSel(new LinkedHashSet<>(tempNMAList));
+        refreshADDModesToNmaListSel(new LinkedHashSet<>(tempNMAList));
     }
 
     /**
@@ -3156,7 +3221,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void onDatasetReplaced(IDataType dataType, IDataset<? extends IDataItem_OLD> dataset
     ) {
-//        nMAPanel1.getChart().fireChartChanged();
         SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
     }
 
