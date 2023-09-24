@@ -65,6 +65,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.swing.DefaultComboBoxModel;
@@ -159,6 +160,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private boolean advancedSettings = false;
     private static final Log log = new Log(Functions.class);
 
+    private CompletableFuture<Void> nmaListSelPopulated = new CompletableFuture<>();
+    private boolean shouldWaitForNmaListSel = false;
+
     public NMATopComponent() {
         // The super constructors registers automatically this as a listener.
 
@@ -192,7 +196,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         init();
         SwingUtilities.invokeLater(() -> this.refresh(false));
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(true);
+        });
         SwingUtilities.invokeLater(() -> nmaController.setIsInitializationCompleted(true));
     }
 
@@ -1862,6 +1869,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         log.log(SeverityLevel.WARN, "actionSetWholeModeListFromSliderAsync");
         nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
 
+        log.log(SeverityLevel.ERROR, "refreshComboBoxes");
+        shouldWaitForNmaListSel = true;
         refreshComboBoxes(true);
 
         setGUIEnabled(true, true, false);
@@ -1974,7 +1983,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     //        .removeAll(activeNMAComb.getNmalist().stream().map(x -> listSelNMA.indexOf(x)).collect(Collectors.toList()));
                 }
             }*/
-            nmaController.replaceModeListInActiveCombination(getSelectedStructure(), wholeNMAListFromSlider, false);
+            nmaController.replaceModeListInActiveCombination(getSelectedStructure(), wholeNMAListFromSlider, true);
         }
     }
 
@@ -2042,7 +2051,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             sortAndRefreshNmaListContent(structure);
 
-            handleNmaListSelection(structure);
+            if (shouldWaitForNmaListSel) {
+                nmaListSelPopulated.thenRun(() -> {
+                    handleNmaListSelection(structure);
+                    shouldWaitForNmaListSel = false;  // Reset the flag
+                });
+            } else {
+                handleNmaListSelection(structure);
+            }
 
             updateComputedForChainsLabel(structure, selectedChainIndices);
         }
@@ -2103,31 +2119,39 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void handleNmaListSelection(Structure structure) {
-        if (nmaController.getNmaListSelIndexSet(structure) == null) {
-            handleAbsentNmaListSelIndexSet(structure);
-            return;
-        }
+// Wait for the future to be completed        
+        nmaListSelPopulated.thenRun(() -> {
+            if (nmaController.getNmaListSelIndexSet(structure) == null) {
+                handleAbsentNmaListSelIndexSet(structure);
+                return;
+            }
 
-        Set<Integer> alreadySelectedIndex = nmaController.getNmaListSelIndexSet(structure);
-        NMACombination activeComb = nmaController.getActiveCombinationByStruct(structure);
+            Set<Integer> alreadySelectedIndex = nmaController.getNmaListSelIndexSet(structure);
+            NMACombination activeComb = nmaController.getActiveCombinationByStruct(structure);
 
-        if (activeComb == null) {
-            log.log(SeverityLevel.ERROR, "handleNmaListSelection");
-            removeAllElementsFromNmaListSel();
-            return;
-        }
+            if (activeComb == null) {
+                log.log(SeverityLevel.ERROR, "handleNmaListSelection");
+                removeAllElementsFromNmaListSel();
+                return;
+            }
 
-        Set<NMA> activeModes = activeComb.getNmalist();
+            Set<NMA> activeModes = activeComb.getNmalist();
 
-        if (isAlreadySelectedIndexValid(alreadySelectedIndex)) {
-            processAlreadySelectedIndex(structure, alreadySelectedIndex, activeModes);
-        } else if (!activeModes.isEmpty()) {
-            refreshADDModesToNmaListSel(activeModes);
-        } else if (nmaListSelModel.getSize() > 0) {
-            System.out.println("TEST");
-        }
+            if (isAlreadySelectedIndexValid(alreadySelectedIndex)) {
+                processAlreadySelectedIndex(structure, alreadySelectedIndex, activeModes);
+            } else if (!activeModes.isEmpty()) {
+                log.log(SeverityLevel.WARN, "handleNmaListSelection");
+                refreshADDModesToNmaListSel(activeModes);
+            } else if (nmaListSelModel.getSize() > 0) {
+                System.out.println("TEST");
+                throw new UnsupportedOperationException("Should never happen. Check this code!");
+            }
 
-        setGUIEnabled(true, true, false);
+            setGUIEnabled(true, true, false);
+        });
+
+        // Reset the future for the next cycle
+        nmaListSelPopulated = new CompletableFuture<>();
     }
 
     private boolean isAlreadySelectedIndexValid(Set<Integer> alreadySelectedIndex) {
@@ -2153,6 +2177,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void handleMismatchedStructureNmaListSelContent(Structure structure, Set<NMA> activeModes) {
         // the content of nmaListSelModel is still to the previous structure (1e15 for 1cqw)
         if (!activeModes.isEmpty()) {
+            log.log(SeverityLevel.WARN, "handleMismatchedStructureNmaListSelContent");
             refreshADDModesToNmaListSel(activeModes);
             log.log(SeverityLevel.WARN, String.format("refreshComboBoxes: nmaListSelContent NOT allMatch Structure %s", structure));
             nmaController.setActiveNmaListSelMapByStruct(structure, Collections.list(nmaListSelModel.elements()));
@@ -2697,7 +2722,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void structureRemoved(StructureEvent e) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(true);
+        });
     }
 
     @Override
@@ -2709,7 +2737,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setWindowTitle(structure.getName());
         }
         SwingUtilities.invokeLater(() -> this.refresh(true));
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
@@ -2788,6 +2819,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // JB: moved from controller
                 setGUIEnabled(false, true, false);
                 refresh(false);
+                log.log(SeverityLevel.ERROR, "refreshComboBoxes: run()");
                 refreshComboBoxes(true);
             }
         });
@@ -2856,12 +2888,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             this.refresh(false);
             nmaController.getNmaListSelIndexMapByStruct().keySet().removeIf(k -> k.equals(nmaController.getSelectedStructure()));
         });
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(true);
+        });
     }
 
     @Override
     public void nmaRemoved(NMAEvent e) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(true);
+        });
     }
 
     @Override
@@ -2899,7 +2937,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void activeNMASetsChanged() {
         SwingUtilities.invokeLater(() -> this.refresh(false));
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(true);
+        });
     }
 
     @Override
@@ -2952,6 +2993,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                 // Color change for FLuctuations
                 nmaController.colorChangedFluctuations(nmaController.getSelectedStructure());
+
+                //complete the future
+                nmaListSelPopulated.complete(null);
             }
         });
     }
@@ -3221,7 +3265,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void onDatasetReplaced(IDataType dataType, IDataset<? extends IDataItem_OLD> dataset
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(true);
+        });
     }
 
     @Override
@@ -3232,48 +3279,72 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void tunnelResultAdded(TunnelEvent e
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void tunnelResultRemoved(TunnelEvent e
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void tunnelRemoved(TunnelEvent e
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void activeTunnelsChanged(TunnelEvent e
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void activeTunnelSetsChanged() {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void refreshTunnelResultEvent(TunnelEvent e
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void selectionAdded(GlobalSelection selection
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
     public void selectionRemoved(GlobalSelection selection
     ) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(false));
+        SwingUtilities.invokeLater(() -> {
+            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
+            refreshComboBoxes(false);
+        });
     }
 
     @Override
