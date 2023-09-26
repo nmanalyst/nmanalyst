@@ -160,9 +160,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private boolean advancedSettings = false;
     private static final Log log = new Log(Functions.class);
 
-    private CompletableFuture<Void> nmaListSelPopulated = new CompletableFuture<>();
-    private boolean shouldWaitForNmaListSel = false;
-
     public NMATopComponent() {
         // The super constructors registers automatically this as a listener.
 
@@ -1870,7 +1867,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
 
         log.log(SeverityLevel.ERROR, "refreshComboBoxes");
-        shouldWaitForNmaListSel = true;
+        nmaController.setShouldWaitForNmaListSel(true);
         refreshComboBoxes(true);
 
         setGUIEnabled(true, true, false);
@@ -2051,10 +2048,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             sortAndRefreshNmaListContent(structure);
 
-            if (shouldWaitForNmaListSel) {
-                nmaListSelPopulated.thenRun(() -> {
+            if (nmaController.isShouldWaitForNmaListSel()) {
+                nmaController.getNmaListSelPopulated().thenRun(() -> {
                     handleNmaListSelection(structure);
-                    shouldWaitForNmaListSel = false;  // Reset the flag
+                    nmaController.setShouldWaitForNmaListSel(false);  // Reset the flag
                 });
             } else {
                 handleNmaListSelection(structure);
@@ -2120,7 +2117,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void handleNmaListSelection(Structure structure) {
 // Wait for the future to be completed        
-        nmaListSelPopulated.thenRun(() -> {
+        nmaController.getNmaListSelPopulated().thenRun(() -> {
             if (nmaController.getNmaListSelIndexSet(structure) == null) {
                 handleAbsentNmaListSelIndexSet(structure);
                 return;
@@ -2151,7 +2148,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
 
         // Reset the future for the next cycle
-        nmaListSelPopulated = new CompletableFuture<>();
+        nmaController.setNmaListSelPopulated(new CompletableFuture<>());
     }
 
     private boolean isAlreadySelectedIndexValid(Set<Integer> alreadySelectedIndex) {
@@ -2991,11 +2988,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 }
 
-                // Color change for FLuctuations
+                // Color change for Fluctuations
                 nmaController.colorChangedFluctuations(nmaController.getSelectedStructure());
 
                 //complete the future
-                nmaListSelPopulated.complete(null);
+                nmaController.getNmaListSelPopulated().complete(null);
             }
         });
     }

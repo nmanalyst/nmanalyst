@@ -474,8 +474,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                     nmaController.removeModeInActiveModeStructMap(struct);
                                 } else if (nmaController.getActiveModeByStruct(struct) == null
                                         && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == activeNmaListSel.size()) {
-                                    if (activeNmaListSel != null
-                                            && activeNmaListSel.contains(mode)) {
+                                    if (activeNmaListSel.contains(mode)) {
                                         HashSet<Integer> tempIntSet = new HashSet<>();
                                         tempIntSet.add(activeNmaListSel.indexOf(mode));
                                         log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));

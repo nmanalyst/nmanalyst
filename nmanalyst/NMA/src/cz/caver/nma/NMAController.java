@@ -280,6 +280,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HighlightManager highlightManager;
     private RenderManager renderManager;
     private GUIState state = new GUIState();
+    private boolean shouldWaitForNmaListSel = false;
+    private CompletableFuture<Void> nmaListSelPopulated = new CompletableFuture<>();
 
     // CONTROLLERS
     private StructureController structureController;
@@ -9538,6 +9540,22 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setState(GUIState state) {
         this.state = state;
+    }
+
+    public boolean isShouldWaitForNmaListSel() {
+        return shouldWaitForNmaListSel;
+    }
+
+    public void setShouldWaitForNmaListSel(boolean shouldWaitForNmaListSel) {
+        this.shouldWaitForNmaListSel = shouldWaitForNmaListSel;
+    }
+
+    public CompletableFuture<Void> getNmaListSelPopulated() {
+        return nmaListSelPopulated;
+    }
+
+    public void setNmaListSelPopulated(CompletableFuture<Void> nmaListSelPopulated) {
+        this.nmaListSelPopulated = nmaListSelPopulated;
     }
 
     public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {
