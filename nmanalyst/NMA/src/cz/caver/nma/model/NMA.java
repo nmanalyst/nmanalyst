@@ -446,84 +446,86 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-                List<NMA> tempList = new ArrayList<>();
-                tempList.add(mode);
-                if (nmaController.getFirstActiveModeExplorationByStruct(struct) != null) {
-                    NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
-                            .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
-                    if (nmaDataset != null) {
-                        log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
-                        List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
-                        if (isSelected()) {
-                            if (nmaController.getActiveCombinationByStruct(struct) != null) {
-                                if (nmaController.getNmaListSelIndexSet(struct) != null
-                                        && activeNmaListSel.contains(mode)) {
+                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                    List<NMA> tempList = new ArrayList<>();
+                    tempList.add(mode);
+                    if (nmaController.getFirstActiveModeExplorationByStruct(struct) != null) {
+                        NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
+                                .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
+                        if (nmaDataset != null) {
+                            log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
+                            List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
+                            if (isSelected()) {
+                                if (nmaController.getActiveCombinationByStruct(struct) != null) {
+                                    if (nmaController.getNmaListSelIndexSet(struct) != null
+                                            && activeNmaListSel.contains(mode)) {
+                                        nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
+                                    } else if (activeNmaListSel != null
+                                            && !activeNmaListSel.isEmpty()) {
+                                        // This selected mode was not in the the active NmaListSel (Removed)
+                                        int firstModeInListId = activeNmaListSel.get(0).getNumber();
+                                        int positioninList = mode.getNumber() - firstModeInListId;
+                                        nmaController.addToNmaListSelIndex(struct, positioninList);
+                                    }
+                                    if (nmaController.getActiveModeByStruct(struct) != null) {
+                                        List<NMA> tempSingleList = new ArrayList<>();
+                                        tempSingleList.add(nmaController.getActiveModeByStruct(struct));
+                                        tempSingleList.add(mode);
+                                        nmaController.addModeInActiveCombination(struct, tempSingleList);
+                                        nmaController.removeModeInActiveModeStructMap(struct);
+                                    } else if (nmaController.getActiveModeByStruct(struct) == null
+                                            && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == activeNmaListSel.size()) {
+                                        if (activeNmaListSel.contains(mode)) {
+                                            HashSet<Integer> tempIntSet = new HashSet<>();
+                                            tempIntSet.add(activeNmaListSel.indexOf(mode));
+                                            log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
+                                            nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
+                                        }
+                                        nmaController.setActiveModeByStruct(struct, mode);
+                                    } else {
+                                        nmaController.addModeInActiveCombination(struct, tempList);
+                                    }
+                                } else if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
+                                    List<NMA> tempListNMA = IntStream.range(0, activeNmaListSel.size()).mapToObj(activeNmaListSel::get).collect(Collectors.toList());
+                                    tempListNMA.add(mode);
                                     nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                                } else if (activeNmaListSel != null
-                                        && !activeNmaListSel.isEmpty()) {
-                                    // This selected mode was not in the the active NmaListSel (Removed)
-                                    int firstModeInListId = activeNmaListSel.get(0).getNumber();
-                                    int positioninList = mode.getNumber() - firstModeInListId;
-                                    nmaController.addToNmaListSelIndex(struct, positioninList);
-                                }
-                                if (nmaController.getActiveModeByStruct(struct) != null) {
-                                    List<NMA> tempSingleList = new ArrayList<>();
-                                    tempSingleList.add(nmaController.getActiveModeByStruct(struct));
-                                    tempSingleList.add(mode);
-                                    nmaController.addModeInActiveCombination(struct, tempSingleList);
-                                    nmaController.removeModeInActiveModeStructMap(struct);
-                                } else if (nmaController.getActiveModeByStruct(struct) == null
-                                        && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == activeNmaListSel.size()) {
-                                    if (activeNmaListSel.contains(mode)) {
+                                    nmaController.addModeInActiveCombination(struct, tempListNMA);
+                                } else {
+                                    if (activeNmaListSel != null) {
                                         HashSet<Integer> tempIntSet = new HashSet<>();
                                         tempIntSet.add(activeNmaListSel.indexOf(mode));
                                         log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
                                         nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                     }
                                     nmaController.setActiveModeByStruct(struct, mode);
-                                } else {
-                                    nmaController.addModeInActiveCombination(struct, tempList);
                                 }
-                            } else if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
-                                List<NMA> tempListNMA = IntStream.range(0, activeNmaListSel.size()).mapToObj(activeNmaListSel::get).collect(Collectors.toList());
-                                tempListNMA.add(mode);
-                                nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                                nmaController.addModeInActiveCombination(struct, tempListNMA);
                             } else {
-                                if (activeNmaListSel != null) {
-                                    HashSet<Integer> tempIntSet = new HashSet<>();
-                                    tempIntSet.add(activeNmaListSel.indexOf(mode));
-                                    log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
-                                    nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
-                                }
-                                nmaController.setActiveModeByStruct(struct, mode);
-                            }
-                        } else {
-                            if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
-                                if (activeNmaListSel.size() > 1) {
-                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
-                                        nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
+                                if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
+                                    if (activeNmaListSel.size() > 1) {
+                                        if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                                            nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
+                                        }
+                                        nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
+                                    } else {
+                                        if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                                            log.log(SeverityLevel.WARN, "onSelectionChanged: from NMA class");
+                                            nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
+                                        }
+                                        nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                                     }
-                                    nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
-                                } else {
-                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
-                                        log.log(SeverityLevel.WARN, "onSelectionChanged: from NMA class");
-                                        nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
-                                    }
-                                    nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
                                 }
                             }
                         }
+                        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                        if (ntc != null) {
+                            ntc.setGUIEnabled(true, true, false);
+                        }
+                        SingleNMATopComponent sntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+                        if (sntc != null) {
+                            sntc.setGUIEnabled(true, true);
+                        }
                     }
-                    NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                    if (ntc != null) {
-                        ntc.setGUIEnabled(true, true, false);
-                    }
-                    SingleNMATopComponent sntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
-                    if (sntc != null) {
-                        sntc.setGUIEnabled(true, true);
-                    }
-                }
+                });
             }
         });
     }

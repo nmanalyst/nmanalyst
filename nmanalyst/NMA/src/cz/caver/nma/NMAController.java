@@ -58,6 +58,7 @@ import cz.caver.controller.labeling.CustomPointLabel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.gui.AsyncStateHandler;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
@@ -280,8 +281,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HighlightManager highlightManager;
     private RenderManager renderManager;
     private GUIState state = new GUIState();
-    private boolean shouldWaitForNmaListSel = false;
-    private CompletableFuture<Void> nmaListSelPopulated = new CompletableFuture<>();
+
+    private AsyncStateHandler asyncStateHandler = new AsyncStateHandler();
 
     // CONTROLLERS
     private StructureController structureController;
@@ -4644,7 +4645,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 if (currentStructure != null) { // TODO fix
                     List<NMA> listSelNma = getActiveNmaListSelMapByStruct(currentStructure);
-                    if (listSelNma.size() > 0) {
+                    if (listSelNma != null && listSelNma.size() > 0) {
                         if (getActiveCombinationByStruct(currentStructure) != null) {
                             LinkedHashSet<NMA> activeCombNmas = getActiveCombinationByStruct(currentStructure).getNmalist();
                             if (!activeCombNmas.isEmpty()) {
@@ -8417,17 +8418,23 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param struct
      */
     public void checkModeSelsForCombinationByStruct(Structure struct) {
-        LOG_NMA.log(SeverityLevel.WARN, "checkModeSelsForCombinationByStruct");
         List<NMA> activeNmaListSel = getActiveNmaListSelMapByStruct(struct);
-        if (getActiveCombinationByStruct(struct) != null) {
-            // Deselect modes
+        NMACombination activeCombination = getActiveCombinationByStruct(struct);
+        Set<Integer> nmaListSelIndexSet = getNmaListSelIndexSet(struct);
 
-            if (activeNmaListSel != null
-                    && !activeNmaListSel.isEmpty()
-                    && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
-                //List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), activeNmaListSel));
-                // TODO Investigate here
-                /*if (getLatestActiveModeExplorationByStruct(struct) != null) {
+        if (activeCombination == null) {
+            return;
+        }
+
+        LinkedHashSet<NMA> nmaListFromComb = activeCombination.getNmalist();
+
+        // Deselect modes
+        if (activeNmaListSel != null
+                && !activeNmaListSel.isEmpty()
+                && !getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
+            //List<NMA> list = new ArrayList<>(CollectionUtils.disjunction(getActiveCombinationByStruct(struct).getNmalist(), activeNmaListSel));
+            // TODO Investigate here
+            /*if (getLatestActiveModeExplorationByStruct(struct) != null) {
                 NMADataset nmaDataset = tunnelPrecomputedDatasets
                 .get(getTunnelChartResult(getLatestActiveModeExplorationByStruct(struct)));
                 nmaDataset.getDataItems().parallelStream().forEachOrdered((d) -> {
@@ -8442,37 +8449,37 @@ public class NMAController extends AbstractVisController implements StructureLis
                     d.setSelected(false, true);
                 });*/
 
-                // Select modes
-                if (getActiveCombinationByStruct(struct).getNmalist().size() != activeNmaListSel.size()
-                        && getNmaListSelIndexSet(struct) != null
-                        && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
-                    for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                        if (!nmFromComb.isSelected()) {
-                            nmFromComb.setSelected(true, true);
-                        }
-                    }
-                    // TODO Investigate here
-                    /*list.forEach(nmFromComb -> {
-                        if (getActiveCombinationByStruct(struct).getNmalist().size() >= activeNmaListSel.size()) {
-                            nmFromComb.setSelected(true, true);
-                        } else if (getActiveCombinationByStruct(struct).getNmalist().size() < activeNmaListSel.size()) {
-                            nmFromComb.setSelected(false, true);
-                        }
-                    });*/
-                } else {
-                    deselectNmasInActiveNmaListSelMap(struct);
-                }
-            } else if (!getActiveCombinationByStruct(struct).getNmalist().isEmpty()) {
-                // Select modes
-                if (activeNmaListSel != null
-                        && !activeNmaListSel.isEmpty()
-                        && getActiveCombinationByStruct(struct).getNmalist().size() != activeNmaListSel.size()) {
-                    for (NMA nmFromComb : getActiveCombinationByStruct(struct).getNmalist()) {
-                        if (!nmFromComb.isSelected()) {
-                            nmFromComb.setSelected(true, true);
-                        }
+            // Select modes
+            if (nmaListFromComb.size() != activeNmaListSel.size()
+                    && nmaListSelIndexSet != null
+                    && !getNmaListSelIndexMapByStruct().get(struct).isEmpty()) {
+                for (NMA nmFromComb : nmaListFromComb) {
+                    if (!nmFromComb.isSelected()) {
+                        nmFromComb.setSelected(true, true);
                     }
                 }
+                deselectNmasNotInCombination(activeNmaListSel, nmaListFromComb);
+            } else {
+                deselectNmasInActiveNmaListSelMap(struct);
+            }
+        } else if (!nmaListFromComb.isEmpty()) {
+            // Select modes
+            if (activeNmaListSel != null
+                    && !activeNmaListSel.isEmpty()
+                    && nmaListFromComb.size() != activeNmaListSel.size()) {
+                for (NMA nmFromComb : nmaListFromComb) {
+                    if (!nmFromComb.isSelected()) {
+                        nmFromComb.setSelected(true, true);
+                    }
+                }
+            }
+        }
+    }
+
+    private void deselectNmasNotInCombination(List<NMA> activeNmaListSel, LinkedHashSet<NMA> nmaListFromComb) {
+        for (NMA nm : activeNmaListSel) {
+            if (!nmaListFromComb.contains(nm) && nm.isSelected()) {
+                nm.setSelected(false, true);
             }
         }
     }
@@ -9451,12 +9458,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveNmaListSelMapByStruct(Structure struct, List<NMA> activeNmaListSel) {
         boolean shouldPut = !this.activeNmaListSelMapByStruct.containsKey(struct)
-                || !activeNmaListSel.containsAll(this.activeNmaListSelMapByStruct.get(struct));
+                || !this.activeNmaListSelMapByStruct.get(struct).containsAll(activeNmaListSel)
+                || this.activeNmaListSelMapByStruct.get(struct).isEmpty();
         if (shouldPut) {
             LOG_NMA.log(SeverityLevel.WARN, String.format("The List<NMA> of Structure %s is being set in the map activeNmaListSelMapByStruct", struct.getName()));
             synchronized (this.activeNmaListSelMapByStruct) {
                 this.activeNmaListSelMapByStruct.put(struct, activeNmaListSel);
             }
+            // Update the state
+            GUIState updatedState = getState().withNmaListSel(activeNmaListSel);
+            setState(updatedState);
         }
     }
 
@@ -9542,20 +9553,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.state = state;
     }
 
-    public boolean isShouldWaitForNmaListSel() {
-        return shouldWaitForNmaListSel;
+    public AsyncStateHandler getAsyncStateHandler() {
+        return asyncStateHandler;
     }
 
-    public void setShouldWaitForNmaListSel(boolean shouldWaitForNmaListSel) {
-        this.shouldWaitForNmaListSel = shouldWaitForNmaListSel;
-    }
-
-    public CompletableFuture<Void> getNmaListSelPopulated() {
-        return nmaListSelPopulated;
-    }
-
-    public void setNmaListSelPopulated(CompletableFuture<Void> nmaListSelPopulated) {
-        this.nmaListSelPopulated = nmaListSelPopulated;
+    public void setAsyncStateHandler(AsyncStateHandler asyncStateHandler) {
+        this.asyncStateHandler = asyncStateHandler;
     }
 
     public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {
@@ -9606,9 +9609,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setNmaListSelIndexMapByStruct(Structure struct, Set<Integer> nmaListSelIndexSet) {
         boolean shouldPut = !nmaListSelIndexMapByStruct.containsKey(struct)
-                || !nmaListSelIndexMapByStruct.get(struct).containsAll(nmaListSelIndexSet);
+                || !nmaListSelIndexMapByStruct.get(struct).containsAll(nmaListSelIndexSet)
+                || nmaListSelIndexMapByStruct.get(struct).size() != nmaListSelIndexSet.size();
         if (shouldPut) {
-            LOG_NMA.log(SeverityLevel.WARN, String.format("Setting Structure %s in the map nmaListSelIndexMapByStruct, for the Set<Intger>: %s", struct.getName(),
+            LOG_NMA.log(SeverityLevel.WARN, String.format("Setting Structure %s in the map nmaListSelIndexMapByStruct, for the Set<Integer>: %s", struct.getName(),
                     nmaListSelIndexSet.toString()));
             synchronized (nmaListSelIndexMapByStruct) {
                 nmaListSelIndexMapByStruct.put(struct, nmaListSelIndexSet);
