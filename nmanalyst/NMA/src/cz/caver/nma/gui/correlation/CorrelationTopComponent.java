@@ -92,7 +92,30 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         structureController.addStructureActivityListener(this);
     }
 
+    public void refresh() {
+        if (loading) {
+            return;
+        }
+        refreshGUI();
 
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            //setGUIEnabled(false, true);
+            return;
+        }
+
+        // currently active structure is set
+        setWindowTitle(structure.getName());
+    }
+
+    private void setWindowTitle(final String title) {
+        if (title == null) {
+            setName(cz.caver.nma.gui.correlation.Bundle.CTL_CorrelationTopComponent());
+        } else {
+            setName(cz.caver.nma.gui.correlation.Bundle.CTL_CorrelationTopComponent() + " (" + title + ")");
+        }
+    }
+    
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
@@ -254,7 +277,6 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         ssc.deactivateSelection(activeSelection);
 
         //Vector3f centroid = calculateCentroid(activeSelection, struct.getCurrentAtomPositions());
-
         Set<Residue> resSet = new HashSet<>();
         for (Atom selectedAtom : activeSelection.getAtoms()) {
             findAndAddAtomsWithinDistance(selectedAtom, struct, resSet, 5d);
@@ -337,30 +359,6 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             return structureController.getFirstActiveStructure();
         } else {
             return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
-        }
-    }
-
-    public void refresh() {
-        if (loading) {
-            return;
-        }
-        refreshGUI();
-
-        Structure structure = getSelectedStructure();
-        if (structure == null) {
-            //setGUIEnabled(false, true);
-            return;
-        }
-
-        // currently active structure is set
-        setWindowTitle(structure.getName());
-    }
-
-    private void setWindowTitle(final String title) {
-        if (title == null) {
-            setName(Bundle.CTL_CorrelationTopComponent());
-        } else {
-            setName(Bundle.CTL_CorrelationTopComponent() + " (" + title + ")");
         }
     }
 
