@@ -1586,7 +1586,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void structureRemoved(StructureEvent e) {
-        // do nothing
+        Structure struct = e.getStructure();
+        seriesByStruct.keySet().removeIf(k -> k.equals(struct));
+
+        mappingResidueSequResidueIndexComparativeByStruct.keySet().removeIf(k -> k.equals(struct));
+
+        comparativeHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
+        alignmentToggleHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
+        
+        alignedResdiuesByAlignmentIndex.entrySet().removeIf(entry -> entry.getKey().getStructure().equals(struct));
     }
 
     @Override

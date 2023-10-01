@@ -9461,7 +9461,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 || !this.activeNmaListSelMapByStruct.get(struct).containsAll(activeNmaListSel)
                 || this.activeNmaListSelMapByStruct.get(struct).isEmpty();
         if (shouldPut) {
-            LOG_NMA.log(SeverityLevel.WARN, String.format("The List<NMA> of Structure %s is being set in the map activeNmaListSelMapByStruct", struct.getName()));
             synchronized (this.activeNmaListSelMapByStruct) {
                 this.activeNmaListSelMapByStruct.put(struct, activeNmaListSel);
             }

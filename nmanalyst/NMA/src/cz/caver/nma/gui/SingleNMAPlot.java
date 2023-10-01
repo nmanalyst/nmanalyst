@@ -77,7 +77,7 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
         double maxSpheres = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertySpheres, false).getUpperBound() + 1d;
 
-        double x = area.getX() + maxModes * BLOCK_WIDTH + 5;
+        double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
         double LEGEND_WIDTH = area.getWidth() - x;
         Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
 

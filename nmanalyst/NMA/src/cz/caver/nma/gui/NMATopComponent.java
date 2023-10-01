@@ -87,7 +87,6 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.NumberFormatter;
-import lombok.NonNull;
 import org.apache.commons.lang3.ArrayUtils;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -1882,7 +1881,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setNmaListSelWholeRangeAsync();
 
         List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-        nmaController.setActiveNmaListSelMapByStruct(getSelectedStructure(), nmaListSelContent);
+        Structure structure = getSelectedStructure();
+        if (structure != null) {
+            nmaController.setActiveNmaListSelMapByStruct(structure, nmaListSelContent);
+        }
 
         nmaController.getAsyncStateHandler().signalStateStable();  // Signal that the state is now stable
 
@@ -2074,8 +2076,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         resetAndRefreshComboBoxes(structure, refreshNma);
     }
 
-    private void resetAndRefreshComboBoxes(@NonNull Structure structure, boolean refreshNma) {
+    private void resetAndRefreshComboBoxes(Structure structure, boolean refreshNma) {
         refreshSelectionComboBox();
+
+        if (structure == null) {
+            return;
+        }
 
         if (refreshNma) {
 
@@ -2781,6 +2787,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             @Override
             public void run() {
                 Structure structure = getSelectedStructure();
+
+                if (structure == null) {
+                    return;
+                }
 
                 // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
                 resetAndRefreshComboBoxes(structure, true);
