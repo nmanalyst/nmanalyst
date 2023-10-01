@@ -199,7 +199,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaSlider2.setMinimum(6);
         nmaSlider2.setPaintTicks(true);
         nmaSlider2.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.nmaSlider2.toolTipText")); // NOI18N
-        nmaSlider2.setValue(20);
+        nmaSlider2.setValue(19);
         nmaSlider2.setName("Modes"); // NOI18N
         nmaSlider2.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
