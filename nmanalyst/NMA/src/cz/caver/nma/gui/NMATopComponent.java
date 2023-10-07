@@ -1926,8 +1926,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void addModeSubSelToCombination(Structure struct, Set<Integer> listSel) {
         log.log(SeverityLevel.WARN, "addModeSubSelToCombination");
         nmaController.setNmaListSelIndexMapByStruct(struct, listSel);
-        if (!nmaController.getActiveCombinationByStruct(struct).getNmalist().containsAll(nmaListSel.getSelectedValuesList())
-                || (nmaListSel.getSelectedValuesList().size() <= nmaController.getActiveCombinationByStruct(struct).getNmalist().size())) {
+        NMACombination activeNMACombination = nmaController.getActiveCombinationByStruct(struct);
+        if (activeNMACombination != null && (!activeNMACombination.getNmalist().containsAll(nmaListSel.getSelectedValuesList())
+                || nmaListSel.getSelectedValuesList().size() <= activeNMACombination.getNmalist().size())) {
             if (nmaController.getActiveModeByStruct(struct) != null) {
                 nmaController.removeModeInActiveModeStructMap(struct);
             }
