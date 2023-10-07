@@ -268,6 +268,14 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
             SelectionController ssc = SelectionController.getDefault();
             if (ssc.getSelections().size() > 0) {
+                nmaController.filterCorrelationChart(structure)
+                        .whenComplete((r, t) -> {
+                            //correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
+                            //correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
+
+                            // either fnished or failed, re-enable all GUI components
+                            //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                        });
                 nmaController.resetFilteredCorrelationChart(structure, dataset);
             }
         }
