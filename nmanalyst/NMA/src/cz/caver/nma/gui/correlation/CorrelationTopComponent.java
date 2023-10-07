@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import javax.vecmath.Vector3f;
+import net.tascalate.concurrent.Promise;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -115,7 +116,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             setName(cz.caver.nma.gui.correlation.Bundle.CTL_CorrelationTopComponent() + " (" + title + ")");
         }
     }
-    
+
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
@@ -170,7 +171,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 557, Short.MAX_VALUE)
+            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 900, Short.MAX_VALUE)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
                 .addGap(23, 23, 23)
                 .addComponent(jButton2)
@@ -205,10 +206,18 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
         Structure structure = nmaController.getSelectedStructure();
-        correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
 
-        nmaController.filterCorrelationChart(structure);
+        Promise<Void> filterPromise = nmaController.filterCorrelationChart(structure);
+        if (filterPromise != null) {
+            filterPromise
+                    .whenComplete((r, t) -> {
+                        //correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
+                        //correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
 
+                        // either fnished or failed, re-enable all GUI components
+                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                    });
+        }
     }//GEN-LAST:event_jButton1ActionPerformed
 
     private Vector3f calculateCentroid(GlobalSelection selection, List<Vector3f> atomPositions) {

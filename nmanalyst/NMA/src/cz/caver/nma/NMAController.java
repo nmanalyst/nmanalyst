@@ -2306,39 +2306,64 @@ public class NMAController extends AbstractVisController implements StructureLis
         return isCorrelationResetMapByStruct;
     }
 
-    public void filterCorrelationChart(Structure structure) {
+    public HashSet<IDataItem_OLD> filterCorrelationChartComp(Structure structure, CorrelationDataset dataset) {
         getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
 
+        SelectionController ssc = SelectionController.getDefault();
+        HashSet<IDataItem_OLD> items = new HashSet<>();
+
+        if (ssc.getActiveSelectionCount() > 0) {
+            dataset.disableBroadcast();
+
+            LinkedHashSet<Residue> residues = new LinkedHashSet<>();
+            for (GlobalSelection selection : ssc.getActiveSelections()) {
+                residues.addAll(selection.getResidues());
+            }
+
+            setFilteredResiduesCorrMatrixByStructMap(structure, residues);
+
+            for (CorrelationDataItem item : dataset.getDataItems()) {
+                items.add(item);
+                if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
+                    item.setVisibility(true);
+                } else {
+                    item.setVisibility(false);
+                }
+            }
+
+        }
+
+        return items;
+    }
+
+    public Promise<Void> filterCorrelationChart(Structure structure) {
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+
         if (nmaResult.isPresent()) {
             CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
 
-            SelectionController ssc = SelectionController.getDefault();
-            if (ssc.getActiveSelectionCount() > 0) {
-                dataset.disableBroadcast();
-                HashSet<IDataItem_OLD> items = new HashSet<>();
+            final HashSet<IDataItem_OLD> itemsContainer = new HashSet<>();
 
-                LinkedHashSet<Residue> residues = new LinkedHashSet<>();
-                for (GlobalSelection selection : ssc.getActiveSelections()) {
-                    residues.addAll(selection.getResidues());
+            ListenableRunnable runnable = new ListenableRunnable(1) {
+                @Override
+                public void run() throws Exception {
+                    itemsContainer.addAll(filterCorrelationChartComp(structure, dataset));
                 }
+            };
 
-                setFilteredResiduesCorrMatrixByStructMap(structure, residues);
-
-                for (CorrelationDataItem item : dataset.getDataItems()) {
-                    items.add(item);
-                    if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
-                        item.setVisibility(true);
-                    } else {
-                        item.setVisibility(false);
-                    }
-                }
-
-                dataset.restoreBroadcast();
-                dataset.updateRanges();
-                dataset.fireDatasetItemsVisibilityModifiedEvent(items);
-            }
+            return computeAsyncTask(
+                    "Filter Correlation Chart based on selection.", runnable)
+                    .thenAccept(r -> {
+                        //SwingUtilities.invokeLater(() -> {
+                        dataset.restoreBroadcast();
+                        dataset.updateRanges();
+                        dataset.fireDatasetItemsVisibilityModifiedEvent(itemsContainer);
+                        //}
+                        //);
+                    });
         }
+
+        return null;
     }
 
     public void resetFilteredCorrelationChart(Structure structure, CorrelationDataset dataset) {
@@ -3158,12 +3183,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         Structure struct = nmaRes.getStructure();
         CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
-        // TODO To use for chain start gap or holes
 
         List<Chain> chainList = getSelectedStructure().getChains().stream()
-                //.filter(c -> getActiveChainListByStruct(getSelectedStructure())
                 .filter(c -> getTempComputedForChainListByStruct(getSelectedStructure())
-                //.contains(c))
                 .contains(c.getIdentifier()))
                 .collect(Collectors.toList());
 
@@ -3235,8 +3257,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 setIsCorrelationStickEnabledStructMap(struct, true);
                 setCorrelationStickBooleanStructMap(struct, true);
 
-                CorrelationDataset corrDataset = new CorrelationDataset(items);
-                precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, corrDataset);
+                mergedCorrelationDataset.addDataItems(items);
+                precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, mergedCorrelationDataset);
 
                 getSpecificListeners(NMACorrelationListener.class
                 ).stream().forEach((listener) -> {
@@ -3244,10 +3266,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 });
             }
 
-            //CorrelationDataset corrDataset = new CorrelationDataset(items);
-            //precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, corrDataset);
+        } else {
+            mergedCorrelationDataset.addDataItems(precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems());
         }
-        mergedCorrelationDataset.addDataItems(precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems());
 
         return mergedCorrelationDataset;
     }

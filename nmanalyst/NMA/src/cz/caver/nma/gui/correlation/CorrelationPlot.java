@@ -207,16 +207,16 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
 
             // put dataset in rendering method
-            // OR return them from rendering method, into the whenComplete         
+            // OR return them from rendering method, into the whenComplete
             nmaController.renderCorrelationChart(dataset, buffer, offscreen, offscreenArea)
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
                         // WindowManager.getDefault().invokeWhenUIReady(()
                         //        -> {
                         /*CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent("CorrelationTopComponent");
-                        if (ctc != null) {
+                            if (ctc != null) {
                             ctc.refreshCorrelationPanel();
-                        }*/
+                            }*/
                         isBuffferComnputingByStruct.put(nmaController.getSelectedStructure(), false);
                         nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
                         // });
@@ -676,7 +676,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     public int resolveResidueSequence(Residue residue) {
         Structure s = residue.getStructure();
         int offset = 0;
-        if (nmaController.getTempComputedForChainListByStruct(s).size() > 1) {
+        List<String> tempCompForChain = nmaController.getTempComputedForChainListByStruct(s);
+        if (tempCompForChain != null && tempCompForChain.size() > 1) {
             for (Chain otherChain : s.getChains()) {
                 if (residue.getChain() != otherChain) {
                     offset += otherChain.getAminoAcidResidues().size();
@@ -808,7 +809,11 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        precomputedBuffersByStruct.replace(nmaController.getSelectedStructure(), null); // this should be in the panel
+        precomputedBuffersByStruct.keySet().removeIf(k -> k.equals(nmaController.getSelectedStructure())); // this should be in the panel
+        //nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+        //OR 
+        this.fireChangeEvent();
+        // Warning: notifies all registered listeners that the plot has been modified, triggering a redraw.
     }
 
     @Override
