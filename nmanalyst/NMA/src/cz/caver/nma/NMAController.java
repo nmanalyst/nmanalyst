@@ -2366,41 +2366,21 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public HashSet<IDataItem_OLD> resetFilteredCorrelationChartComp(CorrelationDataset dataset) {
-
+    public void resetFilteredCorrelationChart(Structure structure, CorrelationDataset dataset) {
+        dataset.disableBroadcast();
         HashSet<IDataItem_OLD> items = new HashSet<>();
 
         for (CorrelationDataItem item : dataset.getDataItems()) {
             items.add(item);
             item.setVisibility(true);
         }
-        return items;
-    }
-
-    public Promise<Void> resetFilteredCorrelationChart(Structure structure, CorrelationDataset dataset) {
-        dataset.disableBroadcast();
-        HashSet<IDataItem_OLD> items = new HashSet<>();
-
-        ListenableRunnable runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws Exception {
-                items.addAll(resetFilteredCorrelationChartComp(dataset));
-            }
-        };
 
         getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
         getIsCorrelationResetMapByStruct().put(structure, true);
 
-        return computeAsyncTask(
-                "Reset Correlation Chart based on selection.", runnable)
-                .thenAccept(r -> {
-                    //SwingUtilities.invokeLater(() -> {
-                    dataset.restoreBroadcast();
-                    dataset.updateRanges();
-                    dataset.fireDatasetItemsVisibilityModifiedEvent(items);
-                    //}
-                    //);
-                });
+        dataset.restoreBroadcast();
+        dataset.updateRanges();
+        dataset.fireDatasetItemsVisibilityModifiedEvent(items);
     }
 
     private void callLiningResiduesError(Structure struct) {
