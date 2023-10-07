@@ -626,48 +626,50 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private Set<ResidueSequence> getSequencesFiltered(Set<Residue> selection) {
         Structure structure = nmaController.getSelectedStructure();
         LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
-        List<Residue> residuesList = new ArrayList<>(filteredResidues);
-
-        // Ordered selection residues list
-        List<Residue> orderedSelection = new ArrayList<>(selection);
-
-        Collections.sort(orderedSelection, (Residue o1, Residue o2)
-                -> Integer.compare(resolveResidueSequence(o1), resolveResidueSequence(o2))
-        );
-
-        // Filter residue onnly for computed chain?
-        List<Residue> orderedSelectionFiltered = orderedSelection.stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isLigand()
-                && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
-        )
-                .collect(Collectors.toList());
-
-        Residue startRes = null, endRes = null;
         Set<ResidueSequence> sequences = new HashSet<>();
+        if (filteredResidues != null) {
+            List<Residue> residuesList = new ArrayList<>(filteredResidues);
 
-        for (Residue selRes : orderedSelectionFiltered) {
-            int selIndex = residuesList.indexOf(selRes);
-            if (selIndex != -1) {
-                if (startRes == null) {
-                    startRes = selRes;
-                } else {
-                    int prevIndex = residuesList.indexOf(endRes);
-                    if (selIndex - prevIndex > 1) {
-                        // Gap detected, store the previous sequence and start a new one
-                        int start = residuesList.indexOf(startRes);
-                        int end = prevIndex;
-                        sequences.add(new ResidueSequence(start, end));
+            // Ordered selection residues list
+            List<Residue> orderedSelection = new ArrayList<>(selection);
+
+            Collections.sort(orderedSelection, (Residue o1, Residue o2)
+                    -> Integer.compare(resolveResidueSequence(o1), resolveResidueSequence(o2))
+            );
+
+            // Filter residue onnly for computed chain?
+            List<Residue> orderedSelectionFiltered = orderedSelection.stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isLigand()
+                    && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
+            )
+                    .collect(Collectors.toList());
+
+            Residue startRes = null, endRes = null;
+
+            for (Residue selRes : orderedSelectionFiltered) {
+                int selIndex = residuesList.indexOf(selRes);
+                if (selIndex != -1) {
+                    if (startRes == null) {
                         startRes = selRes;
+                    } else {
+                        int prevIndex = residuesList.indexOf(endRes);
+                        if (selIndex - prevIndex > 1) {
+                            // Gap detected, store the previous sequence and start a new one
+                            int start = residuesList.indexOf(startRes);
+                            int end = prevIndex;
+                            sequences.add(new ResidueSequence(start, end));
+                            startRes = selRes;
+                        }
                     }
+                    endRes = selRes;
                 }
-                endRes = selRes;
             }
-        }
 
-        // Add the last sequence if there is any
-        if (startRes != null && endRes != null) {
-            int start = residuesList.indexOf(startRes);
-            int end = residuesList.indexOf(endRes);
-            sequences.add(new ResidueSequence(start, end));
+            // Add the last sequence if there is any
+            if (startRes != null && endRes != null) {
+                int start = residuesList.indexOf(startRes);
+                int end = residuesList.indexOf(endRes);
+                sequences.add(new ResidueSequence(start, end));
+            }
         }
 
         return sequences;
