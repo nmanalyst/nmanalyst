@@ -288,7 +288,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaVisualizationPanel = new javax.swing.JPanel();
         vectorfieldRadioButton = new javax.swing.JRadioButton();
         jToggleFluctuation = new javax.swing.JToggleButton();
-        mustangAlignButton = new javax.swing.JButton();
         nmaVisualizationPanel1 = new javax.swing.JPanel();
         corrButton1 = new javax.swing.JButton();
         correlationStrategyButton1 = new javax.swing.JToggleButton();
@@ -831,14 +830,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
         nmaVisualizationPanel.add(jToggleFluctuation);
-
-        org.openide.awt.Mnemonics.setLocalizedText(mustangAlignButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.mustangAlignButton.text")); // NOI18N
-        mustangAlignButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                mustangAlignButtonActionPerformed(evt);
-            }
-        });
-        nmaVisualizationPanel.add(mustangAlignButton);
 
         nmaVisualizationPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel1.border.title"))); // NOI18N
         nmaVisualizationPanel1.setPreferredSize(new java.awt.Dimension(440, 81));
@@ -1702,34 +1693,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jToggleFluctuation.setSelected(!currentState);
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
-    private void mustangAlignButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_mustangAlignButtonActionPerformed
-
-        List<Structure> structList = structureController.getStructures();
-
-        for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
-            Structure struc = it.next();
-            structureController.lockStructureRead(struc);
-        }
-
-        try {
-            // Run mustang multiple structure alignment and the actual visual structure alignment
-            nmaController.applyMustangMultipleStructureAlignment(structList)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-        } catch (Exception ex) {
-            Exceptions.printStackTrace(ex);
-        } finally {
-            // TODO Better manage the exceptions?
-            for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
-                Structure struc = it.next();
-                structureController.unlockStructureRead(struc);
-            }
-        }
-
-    }//GEN-LAST:event_mustangAlignButtonActionPerformed
-
     private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
         Structure selectedStructure = getSelectedStructure();
         structureController.lockStructureWrite(selectedStructure);
@@ -1813,7 +1776,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel modeRangeUpperJLabel;
     private javax.swing.JButton modeWizardButton;
     private javax.swing.JButton motionButton;
-    private javax.swing.JButton mustangAlignButton;
     private javax.swing.JLabel nmaAvailableLabel;
     private javax.swing.JLabel nmaChainSelectionLabel;
     private javax.swing.JPanel nmaComputationPanel;

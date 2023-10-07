@@ -6,13 +6,16 @@ import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import cz.caver.nma.NMAController;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.Iterator;
 import java.util.List;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
+import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
+import org.openide.windows.WindowManager;
 
 /**
  * The normal mode analysis example top component.
@@ -125,6 +128,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         newSelectionButton = new javax.swing.JButton();
         comparativeToggleButton = new javax.swing.JToggleButton();
         structuralAlignmentToggleButton = new javax.swing.JToggleButton();
+        jButton1 = new javax.swing.JButton();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -149,15 +153,24 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.jButton1.text")); // NOI18N
+        jButton1.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton1ActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 470, Short.MAX_VALUE)
+            .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 0, Short.MAX_VALUE)
             .addGroup(layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(newSelectionButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(jButton1)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(structuralAlignmentToggleButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(comparativeToggleButton)
@@ -170,7 +183,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(newSelectionButton)
                     .addComponent(comparativeToggleButton)
-                    .addComponent(structuralAlignmentToggleButton))
+                    .addComponent(structuralAlignmentToggleButton)
+                    .addComponent(jButton1))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 366, Short.MAX_VALUE))
         );
@@ -196,10 +210,37 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }//GEN-LAST:event_structuralAlignmentToggleButtonActionPerformed
 
+    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
+        List<Structure> structList = structureController.getStructures();
+
+        for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
+            Structure struc = it.next();
+            structureController.lockStructureRead(struc);
+        }
+
+        try {
+            // Run mustang multiple structure alignment and the actual visual structure alignment
+            nmaController.applyMustangMultipleStructureAlignment(structList)
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+                    });
+        } catch (Exception ex) {
+            Exceptions.printStackTrace(ex);
+        } finally {
+            // TODO Better manage the exceptions?
+            for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
+                Structure struc = it.next();
+                structureController.unlockStructureRead(struc);
+            }
+        }
+    }//GEN-LAST:event_jButton1ActionPerformed
+
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JToggleButton comparativeToggleButton;
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
+    private javax.swing.JButton jButton1;
     private javax.swing.JButton newSelectionButton;
     private javax.swing.JToggleButton structuralAlignmentToggleButton;
     // End of variables declaration//GEN-END:variables
