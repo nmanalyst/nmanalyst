@@ -75,6 +75,7 @@ import javax.swing.DefaultListSelectionModel;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
+import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -141,6 +142,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     protected final DefaultListModel<NMA> nmaListSelModel = new DefaultListModel<>();
 
     protected HashMap<Structure, boolean[]> enabledFlagsChainByStruct = new HashMap<>();
+    protected HashMap<Structure, Integer> maxModeValueByStruct = new HashMap<>();
 
     /**
      * The default model for selection combo box *
@@ -217,7 +219,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initNumberSpinner(correlationsSpinner1, 95.0, 100.0, 95.0);
         initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0);
 
+        initTextLabel(maxModeSlider1, "max");
+
         jPanel1.setVisible(false);
+    }
+
+    private void initTextLabel(JLabel label, String jLabelStringValue) {
+        label.setText(jLabelStringValue);
     }
 
     private void initNumberSpinner(JSpinner spinner, double min, double max, double value) {
@@ -251,12 +259,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jScrollPane5 = new javax.swing.JScrollPane();
         chainCompSelList = new javax.swing.JList<>();
         jPanel3 = new javax.swing.JPanel();
-        modeRangeUpperJLabel = new javax.swing.JLabel();
-        jLabel10 = new javax.swing.JLabel();
-        modeRangeLowerJLabel = new javax.swing.JLabel();
-        modeRangeSlider = new cz.caver.gui.rangeslider.RangeSlider();
         jLabel7 = new javax.swing.JLabel();
+        modeRangeSlider = new cz.caver.gui.rangeslider.RangeSlider();
+        modeRangeUpperJLabel = new javax.swing.JLabel();
+        modeRangeLowerJLabel = new javax.swing.JLabel();
         jLabel8 = new javax.swing.JLabel();
+        maxModeSlider1 = new javax.swing.JLabel();
         nmaTrajectoryPanel = new javax.swing.JPanel();
         jPanel6 = new javax.swing.JPanel();
         isTrajMinimized = new javax.swing.JCheckBox();
@@ -387,32 +395,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         gridBagConstraints.insets = new java.awt.Insets(20, 18, 20, 10);
         jPanel4.add(jScrollPane5, gridBagConstraints);
 
-        jPanel3.setLayout(new java.awt.GridBagLayout());
-
-        org.openide.awt.Mnemonics.setLocalizedText(modeRangeUpperJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeRangeUpperJLabel.text")); // NOI18N
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 3;
-        gridBagConstraints.gridy = 2;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(6, 118, 11, 0);
-        jPanel3.add(modeRangeUpperJLabel, gridBagConstraints);
-
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel10, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel10.text")); // NOI18N
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 5;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(11, 10, 0, 10);
-        jPanel3.add(jLabel10, gridBagConstraints);
-
-        org.openide.awt.Mnemonics.setLocalizedText(modeRangeLowerJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeRangeLowerJLabel.text")); // NOI18N
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 2;
-        gridBagConstraints.ipadx = 11;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(6, 10, 11, 0);
-        jPanel3.add(modeRangeLowerJLabel, gridBagConstraints);
+        org.openide.awt.Mnemonics.setLocalizedText(jLabel7, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel7.text")); // NOI18N
 
         modeRangeSlider.setMaximum(106);
         modeRangeSlider.setMinimum(7);
@@ -428,32 +411,52 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 modeRangeSliderMouseReleased(evt);
             }
         });
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.gridwidth = 3;
-        gridBagConstraints.gridheight = 2;
-        gridBagConstraints.ipadx = 164;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(11, 0, 0, 0);
-        jPanel3.add(modeRangeSlider, gridBagConstraints);
 
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel7, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel7.text")); // NOI18N
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(11, 10, 0, 0);
-        jPanel3.add(jLabel7, gridBagConstraints);
+        org.openide.awt.Mnemonics.setLocalizedText(modeRangeUpperJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeRangeUpperJLabel.text")); // NOI18N
+
+        org.openide.awt.Mnemonics.setLocalizedText(modeRangeLowerJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeRangeLowerJLabel.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel8, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel8.text")); // NOI18N
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.ipadx = 13;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new java.awt.Insets(11, 25, 0, 0);
-        jPanel3.add(jLabel8, gridBagConstraints);
+
+        org.openide.awt.Mnemonics.setLocalizedText(maxModeSlider1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.maxModeSlider1.text")); // NOI18N
+
+        javax.swing.GroupLayout jPanel3Layout = new javax.swing.GroupLayout(jPanel3);
+        jPanel3.setLayout(jPanel3Layout);
+        jPanel3Layout.setHorizontalGroup(
+            jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel3Layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jLabel7)
+                .addGap(18, 18, 18)
+                .addComponent(jLabel8, javax.swing.GroupLayout.PREFERRED_SIZE, 19, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(maxModeSlider1)
+                .addContainerGap(26, Short.MAX_VALUE))
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel3Layout.createSequentialGroup()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(modeRangeLowerJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 30, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(105, 105, 105)
+                .addComponent(modeRangeUpperJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 30, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(57, 57, 57))
+        );
+        jPanel3Layout.setVerticalGroup(
+            jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel3Layout.createSequentialGroup()
+                .addGap(11, 11, 11)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addComponent(jLabel8)
+                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(maxModeSlider1, javax.swing.GroupLayout.Alignment.TRAILING))
+                    .addComponent(jLabel7))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(modeRangeLowerJLabel)
+                    .addComponent(modeRangeUpperJLabel))
+                .addContainerGap())
+        );
 
         javax.swing.GroupLayout jPanel5Layout = new javax.swing.GroupLayout(jPanel5);
         jPanel5.setLayout(jPanel5Layout);
@@ -474,8 +477,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addGap(18, 18, 18)
                         .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addComponent(jPanel4, javax.swing.GroupLayout.PREFERRED_SIZE, 187, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, 442, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(0, 0, Short.MAX_VALUE))
+                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addGap(0, 182, Short.MAX_VALUE))
         );
         jPanel5Layout.setVerticalGroup(
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1746,7 +1749,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JButton jButton1;
     private javax.swing.JLabel jLabel1;
-    private javax.swing.JLabel jLabel10;
     private javax.swing.JLabel jLabel12;
     private javax.swing.JLabel jLabel13;
     private javax.swing.JLabel jLabel14;
@@ -1771,6 +1773,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JScrollPane jScrollPane5;
     private javax.swing.JToggleButton jToggleFluctuation;
     private javax.swing.JToggleButton jToggleVectors;
+    private javax.swing.JLabel maxModeSlider1;
     private javax.swing.JLabel modeRangeLowerJLabel;
     private cz.caver.gui.rangeslider.RangeSlider modeRangeSlider;
     private javax.swing.JLabel modeRangeUpperJLabel;
@@ -2755,6 +2758,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     return;
                 }
 
+                setMaxModeValueToSliderAndLabel(structure);
+
                 // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
                 resetAndRefreshComboBoxes(structure, true);
 
@@ -2841,6 +2846,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
+
+                setMaxModeValueToSliderAndLabel(e.getStructure());
+
                 if (!structureController.getActiveStructures().isEmpty()) {
                     setGUIEnabled(true, false, false);
                 }
@@ -2906,6 +2914,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
+
+                setMaxModeValueToSliderAndLabel(e.getStructure());
+
                 checkNmaListSelContentforSingleMode(getSelectedStructure());
 
                 // select the activated single normal mode in nmaListSel
@@ -2995,6 +3006,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.getAsyncStateHandler().signalStateStable();
             }
         });
+    }
+
+    private void setMaxModeValueToSliderAndLabel(Structure structure) {
+        // init the maxMode JLabel maxModeSlider1
+        if (!maxModeValueByStruct.containsKey(structure)) {
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+            if (nmaResult.isPresent()) {
+                int size = nmaResult.get().getNMAs().getNMAList().size();
+                initTextLabel(maxModeSlider1, String.format("%d", size));
+                modeRangeSlider.setMaximum(size);
+                maxModeValueByStruct.put(structure, size);
+            } else {
+                initTextLabel(maxModeSlider1, "max");
+            }
+        } else {
+            initTextLabel(maxModeSlider1, String.format("%d", maxModeValueByStruct.get(structure)));
+            modeRangeSlider.setMaximum(maxModeValueByStruct.get(structure));
+        }
     }
 
     private List<NMA> getTempListNMAFromNmaListSelModel() {

@@ -8182,7 +8182,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
         try {
-            structureColorController.fireColoringChanged();
+            if (getSelectedStructure() != null) {
+                structureColorController.fireColoringChanged();
+            }
         } catch (NullPointerException ex) {
             RenderingRefresher.requestRefresh();
             LOG_NMA.error(ex.getMessage());

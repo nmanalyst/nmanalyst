@@ -47,7 +47,9 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionListener;
+import java.util.HashMap;
 import java.util.Optional;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 /**
@@ -91,6 +93,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     public final DefaultComboBoxModel<GenericProperty> chartComboBoxModel = new DefaultComboBoxModel<>();
     private static final Log log = new Log(Functions.class);
 
+    protected HashMap<Structure, Integer> maxModeValueByStruct = new HashMap<>();
+
     public SingleNMATopComponent() {
         // The super constructors registers automatically this as a listener.
         // super(NMAController.class, Bundle.CTL_SingleNMATopComponent(), "", false);
@@ -123,7 +127,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         GenericProperty selSphereOverlapProp = (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
         nmaController.setSelGenericPropByStruct(nmaController.getSelectedStructure(), selSphereOverlapProp);
 
+        initTextLabel(maxModeSlider1, "max");
+
         refreshComboBoxes(false);
+    }
+
+    private void initTextLabel(JLabel label, String jLabelStringValue) {
+        label.setText(jLabelStringValue);
     }
 
     public int getModeSliderValue() {
@@ -153,7 +163,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         jLabel1 = new javax.swing.JLabel();
         jLabel2 = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
-        jLabel4 = new javax.swing.JLabel();
+        maxModeSlider1 = new javax.swing.JLabel();
         nmaSingleChartPanel = new javax.swing.JPanel();
         computeSuggestButton = new javax.swing.JButton();
         computeSuggestEnhanceButton = new javax.swing.JButton();
@@ -247,7 +257,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel3.text")); // NOI18N
         jLabel3.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel3.toolTipText")); // NOI18N
 
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel4, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel4.text")); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(maxModeSlider1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.maxModeSlider1.text")); // NOI18N
 
         javax.swing.GroupLayout nmaTunnelPanelLayout = new javax.swing.GroupLayout(nmaTunnelPanel);
         nmaTunnelPanel.setLayout(nmaTunnelPanelLayout);
@@ -281,7 +291,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(jLabel4)
+                        .addComponent(maxModeSlider1)
                         .addGap(42, 42, 42)
                         .addComponent(tunnelPropertySinglePanel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
@@ -304,7 +314,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                             .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                                 .addComponent(tunnelPropertySinglePanel)
                                 .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addComponent(jLabel4)))
+                            .addComponent(maxModeSlider1)))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addGap(6, 6, 6)
                         .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -449,7 +459,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
         // Gather modeTrajectory object state
         nmaController.testModeExploration(false);
-        
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaResult.isPresent()) {
             nmaController.suggestEnhanceChartTunnel(nmaResult.get(),
@@ -539,8 +549,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
-    private javax.swing.JLabel jLabel4;
     private javax.swing.JToggleButton jToggleSortingButton;
+    private javax.swing.JLabel maxModeSlider1;
     private javax.swing.JLabel modeLabel;
     private javax.swing.JPanel nmaSingleChartPanel;
     private javax.swing.JSlider nmaSlider2;
@@ -724,6 +734,24 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         setGUIEnabled(false, false);
     }
 
+    private void setMaxModeValueToSliderAndLabel(Structure structure) {
+        // init the maxMode JLabel maxModeSlider1
+        if (!maxModeValueByStruct.containsKey(structure)) {
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+            if (nmaResult.isPresent()) {
+                int size = nmaResult.get().getNMAs().getNMAList().size();
+                initTextLabel(maxModeSlider1, String.format("%d", size));
+                nmaSlider2.setMaximum(size);
+                maxModeValueByStruct.put(structure, size);
+            } else {
+                initTextLabel(maxModeSlider1, "max");
+            }
+        } else {
+            initTextLabel(maxModeSlider1, String.format("%d", maxModeValueByStruct.get(structure)));
+            nmaSlider2.setMaximum(maxModeValueByStruct.get(structure));
+        }
+    }
+
     public JComboBox<Tunnel> getTunnelComboBox() {
         return tunnelComboBox;
     }
@@ -751,6 +779,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void nmaResultAdded(NMAEvent e) {
         if (!structureController.getActiveStructures().isEmpty()) {
+            setMaxModeValueToSliderAndLabel(e.getStructure());
+
             setGUIEnabled(true, false);
         }
 
@@ -776,6 +806,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeNMASetsChanged() {
+        setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+
         refresh();
     }
 
@@ -822,6 +854,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (!isOpened()) {
             return;
         }
+
+        setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+
         refresh();
         refreshComboBoxes(true);
     }
