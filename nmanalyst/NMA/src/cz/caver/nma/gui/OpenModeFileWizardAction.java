@@ -1,7 +1,9 @@
 package cz.caver.nma.gui;
 
+import com.caversoft.log.Log;
 import cz.caver.nma.loader.ModeFileFormat;
 import com.caversoft.structure.Structure;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import java.awt.Dialog;
 import java.awt.event.ActionEvent;
@@ -20,6 +22,8 @@ import org.openide.util.Lookup;
  */
 @ActionID(category = "File", id = "cz.caver.gui.structure.OpenStructureFileWizardAction")
 public final class OpenModeFileWizardAction implements ActionListener {
+
+    private static final Log log = new Log(Functions.class);
 
     @Override
     public void actionPerformed(ActionEvent e) {
@@ -65,7 +69,20 @@ public final class OpenModeFileWizardAction implements ActionListener {
             if (format == ModeFileFormat.WEBNMA && !dynamic) {
                 NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
                 for (Map.Entry<Map.Entry<Integer, File>, Structure> f : fileStructMap.entrySet()) {
-                    nmaController.loadFile(f.getValue(), f.getKey().getValue());
+                    // Invoke the computation
+                    nmaController.loadNormalModesAsync(f.getValue(), f.getKey().getValue(), result -> {
+                        /*setNmaListSelWholeModeRangeSync();
+
+                List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                if (!nmaListSelModel.isEmpty()) {
+                    log.log(SeverityLevel.WARN, "importButtonActionPerformed");
+                    nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent);
+                }
+                // re-enable all GUI components
+                               WindowManager.getDefault().invokeWhenUIReady(() -> {
+                setGUIEnabled(true, false, false);
+                });*/
+                    });
                 }
             }
             /*else if (format == ModeFileFormat.WEBNMA && trajectoryFiles.length == 0) {

@@ -501,139 +501,147 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param structure the structure object?
      * @param file getSelectedFile from JFileChooser
      */
-    public Promise<Void> loadFile(@NonNull Structure structure, @NonNull File file) {
+    public NMAResult loadFile(@NonNull Structure structure, @NonNull File file) throws InterruptedException {
+
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+        }
+
         System.err.println("\n\n ======= FILE LOADED ========");
         files.put(structure, file);
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
-                structureController.lockStructureWrite(structure);
 
-                NMAs modesObj = null;
-                try {
-                    // try calling Loading Class
-                    try (Loading r = new Loading(file, structure)) {
-                        modesObj = r.readMMTKModes();
-                    } catch (IOException ex) {
-                        LOG_NMA.error("Loading Normal Modes failed", ex);
-                        Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - selected Normal Mode file type is wrong<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                    } catch (InterruptedException ex) {
-                        LOG_NMA.error("This should never happen!");
-                    } catch (ExecutionException ex) {
-                        Throwable c = ex.getCause();
-                        if (c instanceof IllegalArgumentException) {
-                            Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />    - selected Normal Mode file has the wrong amino acid sequence for the selected structure<br />Please, try again.</body></html>",
-                                    "NMA Computation",
-                                    NotifyDescriptor.ERROR_MESSAGE);
-                        }
-                        LOG_NMA.error("Loading Normal Modes mismatched", ex);
-                        //return;
-                    } catch (StackOverflowError ex) {
-                        Dialogs.showMessageDialog("<html><body>Normal mode file pattern matching overflowed! Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                        LOG_NMA.error("Loading Normal Modes failed", ex);
-                        //return;
-                    } catch (Exception ex) {
-                        Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />    - selected Normal Mode file has the wrong amino acid sequence for the selected structure<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                        LOG_NMA.error("Loading Normal Modes failed", ex);
-                        //return;
-                    }
-                    // add the Structure to the mode Object
-                    if (modesObj != null) {
-                        modesObj.getUniverse().addObject(structure);
-                    } else {
-                        //clearActiveNMAResultSet(structure);
-                        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                        if (ntc != null) {
-                            ntc.setComputationEnabled(true);
-                        }
-                        return;
-                    }
+        structureController.lockStructureWrite(structure);
 
-                    // create a nma result
-                    NMAResult tr = null;
-                    try {
-                        tr = new NMAResult(generateNMAResultId(), structure);
-                    } catch (IncompleteDataException ex1) {
-                        Exceptions.printStackTrace(ex1);
-                    }
-                    if (tr == null) {
-                        // was caught earlier and avoid loading modes if there's a mismatch with the structure
-                        return;
-                    }
+        NMAs modesObj = null;
+        // create a nma result
+        NMAResult nmaResult = null;
 
-                    tr.setComputationDirectory(file.getParentFile());
-                    tr.setNMAs(modesObj);
+        try {
+            // try calling Loading Class
+            try (Loading r = new Loading(file, structure)) {
+                modesObj = r.readMMTKModes();
+            } catch (IOException ex) {
+                LOG_NMA.error("Loading Normal Modes failed", ex);
+                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - selected Normal Mode file type is wrong<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            } catch (InterruptedException ex) {
+                LOG_NMA.error("This should never happen!");
+            } catch (ExecutionException ex) {
+                Throwable c = ex.getCause();
+                if (c instanceof IllegalArgumentException) {
+                    Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />    - selected Normal Mode file has the wrong amino acid sequence for the selected structure<br />Please, try again.</body></html>",
+                            "NMA Computation",
+                            NotifyDescriptor.ERROR_MESSAGE);
+                }
+                LOG_NMA.error("Loading Normal Modes mismatched", ex);
+                //return;
+            } catch (StackOverflowError ex) {
+                Dialogs.showMessageDialog("<html><body>Normal mode file pattern matching overflowed! Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                LOG_NMA.error("Loading Normal Modes failed", ex);
+                //return;
+            } catch (Exception ex) {
+                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />    - selected Normal Mode file has the wrong amino acid sequence for the selected structure<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                LOG_NMA.error("Loading Normal Modes failed", ex);
+                //return;
+            }
+            // add the Structure to the mode Object
+            if (modesObj != null) {
+                modesObj.getUniverse().addObject(structure);
+            } else {
+                //clearActiveNMAResultSet(structure);
+                NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (ntc != null) {
+                    ntc.setComputationEnabled(true);
+                }
+                return null;
+            }
 
-                    List<String> computedForChains = getTempComputedForChainListByStruct(tr.getStructure());
-                    // Update the state
-                    GUIState updatedState = getState().withComputedForChains(computedForChains);
-                    setState(updatedState);
+            try {
+                nmaResult = new NMAResult(generateNMAResultId(), structure);
+            } catch (IncompleteDataException ex1) {
+                Exceptions.printStackTrace(ex1);
+            }
+            if (nmaResult == null) {
+                // was caught earlier and avoid loading modes if there's a mismatch with the structure
+                return null;
+            }
 
-                    tr.getNMAs().setComputedForChainList(computedForChains);
-                    tr.addFilename(getActiveInitialStructureSnapshotIdByStruct(structure), file.getPath());
-                    if (tr.getNMACount() == 0) {
-                        Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                        StatusDisplayer.getDefault().setStatusText("No results loaded.");
-                    } else {
-                        // NMAResult have already been loaded/computed before
-                        /*if (activeNMAResultStructSetMap.get(tr.getStructure()) != null) {
+            nmaResult.setComputationDirectory(file.getParentFile());
+            nmaResult.setNMAs(modesObj);
+
+            if (nmaResult.getNMACount() == 0) {
+                Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                StatusDisplayer.getDefault().setStatusText("No results loaded.");
+            } else {
+                // NMAResult have already been loaded/computed before
+                /*if (activeNMAResultStructSetMap.get(tr.getStructure()) != null) {
                         clearActiveNMAResultSet(tr.getStructure());
                         fireNMAResultRemovedEvent(tr.getStructure());
                         }
                         setActiveNMAResult(tr.getStructure(), tr);*/
-                        addToActiveNMAResult(tr.getStructure(), tr);
-                        StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + structure + " finished successfully.");
+                //addToActiveNMAResult(nmaResult.getStructure(), nmaResult);
+                StatusDisplayer.getDefault().setStatusText("Normal Mode loading for structure " + structure + " finished successfully.");
 
-                        fireNMAResultAddedEvent(tr.getStructure(), tr);
-                    }
+                List<String> computedForChains = getTempComputedForChainListByStruct(nmaResult.getStructure());
+                // Update the state
+                GUIState updatedState = getState().withComputedForChains(computedForChains);
+                setState(updatedState);
 
-                } catch (Exception ex) {
-                    // handle possible failure
-                    Throwable c = ex.getCause();
-                    if (c instanceof IOException) {
-                        Dialogs.fileManagementError();
-                    } else if (c instanceof OutOfMemoryError) {
-                        Dialogs.outOfMemoryError();
-                    } else if (c instanceof ClassNotFoundException) {
-                        Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                    } else if (c instanceof IllegalArgumentException) {
-                        Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                    } else if (c instanceof CalculationException) {
-                        Dialogs.showMessageDialog("<html><body>Channel computation failed!<br />" + c.getMessage() + "</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                    } else if (c instanceof Exception) {
-                        if (c instanceof RuntimeException && c.getMessage() != null && c.getMessage().startsWith("java.lang.ClassNotFoundException")) {
-                            Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                    "NMA Computation",
-                                    NotifyDescriptor.ERROR_MESSAGE);
-                        } else {
-                            Dialogs.genericException((Exception) c);
-                        }
-                        Dialogs.genericException((Exception) c);
-                    }
-                } finally {
-                    structureController.unlockStructureWrite(structure);
-                }
+                nmaResult.getNMAs().setComputedForChainList(computedForChains);
+                getComputedForChainFileListMap().put(new File(nmaResult.getStructure().getName()), computedForChains);
+                nmaResult.addFilename(getActiveInitialStructureSnapshotIdByStruct(structure), file.getPath());
+
+                // Update the state
+                List<NMA> modeList = modesObj.getNMAList();
+                GUIState updatedStateNmaList = getState().withNmaList(modeList);
+                setState(updatedStateNmaList);
+
+                setNmaListByStruct(nmaResult.getStructure(), modeList);
+
+                //fireNMAResultAddedEvent(nmaResult.getStructure(), nmaResult);
             }
-        };
 
-        return computeAsyncTask(
-                "Loading Normal Modes.", runnable)
-                .thenApply(r -> null);
+        } catch (Exception ex) {
+            // handle possible failure
+            Throwable c = ex.getCause();
+            if (c instanceof IOException) {
+                Dialogs.fileManagementError();
+            } else if (c instanceof OutOfMemoryError) {
+                Dialogs.outOfMemoryError();
+            } else if (c instanceof ClassNotFoundException) {
+                Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            } else if (c instanceof IllegalArgumentException) {
+                Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            } else if (c instanceof CalculationException) {
+                Dialogs.showMessageDialog("<html><body>Channel computation failed!<br />" + c.getMessage() + "</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            } else if (c instanceof Exception) {
+                if (c instanceof RuntimeException && c.getMessage() != null && c.getMessage().startsWith("java.lang.ClassNotFoundException")) {
+                    Dialogs.showMessageDialog("<html><body>No normal modes were found in the given directory due to one of the following reasons:<br />   - results were computed on different structure<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
+                            "NMA Computation",
+                            NotifyDescriptor.ERROR_MESSAGE);
+                } else {
+                    Dialogs.genericException((Exception) c);
+                }
+                Dialogs.genericException((Exception) c);
+            }
+        } finally {
+            structureController.unlockStructureWrite(structure);
+        }
+
+        return nmaResult;
     }
 
     public Promise<Void> computeCombineTrajFromChart() throws IllegalArgumentException, Exception {
@@ -3484,6 +3492,36 @@ public class NMAController extends AbstractVisController implements StructureLis
             } catch (IOException | IncompleteDataException | InterruptedException ex) {
                 Exceptions.printStackTrace(ex);
             }
+            return set;
+        };
+
+        // Start a new computation task using the computeAsyncTask method from AbstractController
+        Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Computing Normal Modes", computation);
+
+        task.thenAccept(nmaResultSet -> {
+            nmaResultSet.forEach(this::updateState);
+            if (!nmaResultSet.isEmpty()) {
+                // Safely call the callback on the Event Dispatch Thread
+                SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
+            }
+        });
+
+        // Store the task in the tasks map
+        tasks.put(structure, task);
+    }
+
+    public void loadNormalModesAsync(Structure structure, File file, Consumer<NMAResult> callback) {
+        // Check if there is already a computation in progress for this structure
+        Promise<LinkedHashSet<NMAResult>> existingTask = tasks.get(structure);
+        if (existingTask != null && !existingTask.isDone()) {
+            // If a computation is already in progress, do nothing
+            return;
+        }
+
+        // Define the asynchronous computation as a Callable
+        Callable<LinkedHashSet<NMAResult>> computation = () -> {
+            LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
+            set.add(loadFile(structure, file));
             return set;
         };
 

@@ -3,6 +3,7 @@ package cz.caver.nma;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
@@ -16,14 +17,13 @@ import java.io.IOException;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import org.openide.util.Lookup;
 
@@ -34,6 +34,11 @@ import org.openide.util.Lookup;
 public class Loading implements AutoCloseable {
 
     private static Log log = new Log(Loading.class);
+
+    private static final Pattern EIGENVALUE_PATTERN = Pattern.compile("^(-?[0-9]+\\.[0-9]+ )+(-?[0-9]+\\.[0-9]+)");
+    private static final Pattern AA_PATTERN = Pattern.compile("^([A-Z]\\.[A-Z][a-z]{2}[0-9]*+\\s)([A-Z]\\.[A-Z][a-z]{2}[0-9]*+\\s)*+([A-Z]\\.[A-Z][a-z]{2}[0-9]*+)$");
+    private static final Pattern AA2_PATTERN = Pattern.compile("^([A-Z]\\.[A-Z][A-Z]{2}[0-9]*+\\s)([A-Z]\\.[A-Z][A-Z]{2}[0-9]*+\\s)*+([A-Z]\\.[A-Z][A-Z]{2}[0-9]*+)$");
+
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     /**
      * Input.
@@ -64,41 +69,25 @@ public class Loading implements AutoCloseable {
         String newline = "\n";
         String returnLine = "\r\n";
         String modeLine;
-        String previousLine = new String();
 
         Boolean isModesLines = false;
-        String regex = "^(-?[0-9]+.[0-9]+ )+(-?[0-9]+.[0-9]+)";
-        String regexAa = "^([A-Z].[A-Z][a-z]{2}[0-9]*+\\s)([A-Z].[A-Z][a-z]{2}[0-9]*+\\s)*+([A-Z].[A-Z][a-z]{2}[0-9]*+)$";
-        String regexAa2 = "^([A-Z].[A-Z][A-Z]{2}[0-9]*+\\s)([A-Z].[A-Z][A-Z]{2}[0-9]*+\\s)*+([A-Z].[A-Z][A-Z]{2}[0-9]*+)$";
+
         while ((modeLine = in.readLine()) != null) {
             while (!isModesLines && modeLine != null) {
-                previousLine = modeLine;
                 if (!modeLine.startsWith(newline) && !modeLine.startsWith(returnLine)) {
                     // line containing all eigenvalues
-                    Pattern pattern;
                     Matcher matcher = null;
                     try {
-                        pattern = Pattern.compile(regex, 0);
-                    } catch (PatternSyntaxException ex) {
-                        throw new java.io.IOException("Loaded with wrong mode file!");
-                    }
-                    try {
-                        matcher = pattern.matcher(modeLine.trim());
+                        matcher = EIGENVALUE_PATTERN.matcher(modeLine.trim());
                     } catch (Exception ex) {
                         throw new java.io.IOException("Loaded with wrong mode file!");
                     }
                     if (matcher.matches()) {
                     } else {
                         // line containing all amino acids used  
-                        Pattern patternAa;
                         Matcher matcherAa;
                         try {
-                            patternAa = Pattern.compile(regexAa, 0);
-                        } catch (PatternSyntaxException ex) {
-                            throw new java.io.IOException("Loaded with wrong mode file!");
-                        }
-                        try {
-                            matcherAa = patternAa.matcher(modeLine.trim());
+                            matcherAa = AA_PATTERN.matcher(modeLine.trim());
                         } catch (Exception ex) {
                             throw new java.io.IOException("Loaded with wrong mode file!");
                         }
@@ -112,15 +101,9 @@ public class Loading implements AutoCloseable {
                             isModesLines = true;
                         } else {
                             // Try for capitalized residue codes (from webnma3)
-                            Pattern patternAa2;
                             Matcher matcherAa2;
                             try {
-                                patternAa2 = Pattern.compile(regexAa2, 0);
-                            } catch (PatternSyntaxException ex) {
-                                throw new java.io.IOException("Loaded with wrong mode file!");
-                            }
-                            try {
-                                matcherAa2 = patternAa2.matcher(modeLine.trim());
+                                matcherAa2 = AA2_PATTERN.matcher(modeLine.trim());
                             } catch (Exception ex) {
                                 throw new java.io.IOException("Loaded with wrong mode file!");
                             }
@@ -141,151 +124,38 @@ public class Loading implements AutoCloseable {
         if (in == null) {
             throw new IllegalStateException("Reader was closed");
         }
-        String newline = "\n";
-        String returnLine = "\r\n";
+
         String modeLine;
-        String previousLine = new String();
-        int num_line = 0;
-        int line_cpt = 0;
-        Boolean isModesLines = false;
-        String regex = "^(-?[0-9]+.[0-9]+ )+(-?[0-9]+.[0-9]+)";
-        String regexAa = "^([A-Z].[A-Z][a-z]{2}[0-9]*+\\s)([A-Z].[A-Z][a-z]{2}[0-9]*+\\s)*+([A-Z].[A-Z][a-z]{2}[0-9]*+)$";
-        String regexAa2 = "^([A-Z].[A-Z][A-Z]{2}[0-9]*+\\s)([A-Z].[A-Z][A-Z]{2}[0-9]*+\\s)*+([A-Z].[A-Z][A-Z]{2}[0-9]*+)$";
+        int lineCount = 0;
+
         while ((modeLine = in.readLine()) != null) {
             // check for cancellation
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
-//            // check srtucture names
-//            if (allLinecpt == 0) {
-//                String pdbid = modeLine.substring(27, 31);
-//                if (!pdbid.toLowerCase().equals(struct.getName().toLowerCase())) {
-//                    int answer = JOptionPane.showConfirmDialog(null,
-//                            "The name of the structure used for normal mode calculations doesn't match the one of the selected structure, do you want to proceed?",
-//                            "Proceed?",
-//                            JOptionPane.YES_NO_OPTION,
-//                            JOptionPane.QUESTION_MESSAGE);
-//                    if (answer == JOptionPane.YES_OPTION) {
-//                        assert true;
-//                    } else {
-//                        return null;
-//                    }
-//                }
-//            }
-//            allLinecpt++;
 
-            while (!isModesLines && modeLine != null) {
-                previousLine = modeLine;
-                if (!modeLine.startsWith(newline) && !modeLine.startsWith(returnLine)) {
-                    // line containing all eigenvalues
-                    Pattern pattern;
-                    Matcher matcher = null;
-                    try {
-                        pattern = Pattern.compile(regex, 0);
-                    } catch (PatternSyntaxException ex) {
-                        throw new java.io.IOException("Loaded with wrong mode file!");
-                    }
-                    try {
-                        matcher = pattern.matcher(modeLine.trim());
-                    } catch (Exception ex) {
-                        throw new java.io.IOException("Loaded with wrong mode file!");
-                    }
-                    if (matcher.matches()) {
-                        processEigenvalueLine(modeLine.trim());
-                        nmaResult.getNMAs().setModesFile(this.file);
-                        nmaController.setNmaListByStruct(struct, modeList);
-                    } else {
-                        // line containing all amino acids used  
-                        Pattern patternAa;
-                        Matcher matcherAa;
-                        try {
-                            patternAa = Pattern.compile(regexAa, 0);
-                        } catch (PatternSyntaxException ex) {
-                            throw new java.io.IOException("Loaded with wrong mode file!");
-                        }
-                        try {
-                            matcherAa = patternAa.matcher(modeLine.trim());
-                        } catch (Exception ex) {
-                            throw new java.io.IOException("Loaded with wrong mode file!");
-                        }
-                        try {
-                            matcherAa.matches();
-                        } catch (java.lang.StackOverflowError ex) {
-                            throw new StackOverflowError(ex.getMessage());
-                        }
-                        if (matcherAa.matches()) {
-                            processAaLine(modeLine.trim());
-                            isModesLines = true;
-                        } else {
-                            // Try for capitalized residue codes (from webnma3)
-                            Pattern patternAa2;
-                            Matcher matcherAa2;
-                            try {
-                                patternAa2 = Pattern.compile(regexAa2, 0);
-                            } catch (PatternSyntaxException ex) {
-                                throw new java.io.IOException("Loaded with wrong mode file!");
-                            }
-                            try {
-                                matcherAa2 = patternAa2.matcher(modeLine.trim());
-                            } catch (Exception ex) {
-                                throw new java.io.IOException("Loaded with wrong mode file!");
-                            }
-                            if (matcherAa2.matches()) {
-                                processAaLine(modeLine.trim());
-                                isModesLines = true;
-                            }
-                        }
-                    }
-                }
-                modeLine = in.readLine();
-            }
-            // lines containing modes values
-            line_cpt += 1;
-            num_line += 1;
-            if (modeLine != null) {
-                if (!modeLine.isEmpty()) {
-                    if (nmaResult.getNMAs().getNMAList().get(0).getModeArraySize() == 0) {
-                        Throwable ex = new java.lang.IllegalArgumentException("Error in mode loading!");
-                        throw new ExecutionException(ex);
-                    } else {
-                        if (modeLine.trim().split("\\s+").length == nmaResult.getNMAs().getEigenvaluesLen()) {
-                            List<String> modeLineList = Arrays.asList(modeLine.trim().split("\\s+"));
+            lineCount++;  // increment line count
 
-                            // Change 03072018: From meeting with Jan. Parsing Mmtk mode file
-                            switch (num_line) {
-                                case 1:
-                                    // set X for the objects Vec3f
-                                    for (final ListIterator<String> it = modeLineList.listIterator(); it.hasNext();) {
-                                        NMA n = nmaResult.getNMAs().getNMAList().get(it.nextIndex());
-                                        n.setX((int) ((line_cpt - 1) / 3), Float.parseFloat(it.next()));
-                                    }
-                                    break;
-                                case 2:
-                                    for (final ListIterator<String> it = modeLineList.listIterator(); it.hasNext();) {
-                                        NMA n = nmaResult.getNMAs().getNMAList().get(it.nextIndex());
-                                        n.setY((int) ((line_cpt - 1) / 3), Float.parseFloat(it.next()));
-                                    }
-                                    break;
-                                case 3:
-                                    for (final ListIterator<String> it = modeLineList.listIterator(); it.hasNext();) {
-                                        NMA n = nmaResult.getNMAs().getNMAList().get(it.nextIndex());
-                                        n.setZ((int) ((line_cpt - 1) / 3), Float.parseFloat(it.next()));
-                                    }
-                                    num_line = 0;
-                                    break;
-                                default:
-                                    break;
-                            }
-                        }
-                    }
-                } else {
-                    throw new java.lang.IllegalArgumentException("Loaded with emtpy mode file!");
-                }
+            // process eigenvalues on line 5
+            if (lineCount == 5) {
+                processEigenvalueLine(modeLine.trim());
+                nmaResult.getNMAs().setModesFile(this.file);
+                nmaController.setNmaListByStruct(struct, modeList);
+            } // process amino acid sequence on line 6
+            else if (lineCount == 6) {
+                processAaLine(modeLine.trim());
+            } // process mode vectors from line 7 onwards
+            else if (lineCount >= 7) {
+                processModeValues(modeLine.trim(), lineCount - 7);
             }
-            //else {
-            //    throw new java.io.IOException("Loaded with wrong mode file!");
-            //}
         }
+
+        // computing mass data after loading the normal mode file
+        HashMap<Residue, Double> massMap = nmaController.getMyMassValuesMapByStruct(struct);
+        if (massMap == null) {
+            nmaController.getMassesData(struct);
+        }
+
         return nmaResult.getNMAs();
     }
 
@@ -400,6 +270,35 @@ public class Loading implements AutoCloseable {
             this.nmaResult.getNMAs().setComputedForChainList(chainList);
         } catch (NumberFormatException nfe) {
             log.error(nfe);
+        }
+    }
+
+    private void processModeValues(String modeLine, int lineCount) throws IncompleteDataException {
+        if (modeLine.isEmpty()) {
+            throw new IllegalArgumentException("Loaded with empty mode file!");
+        }
+
+        String[] modeValues = modeLine.trim().split("\\s+");
+        int modeIndex = lineCount % 3;
+        int atomIndex = lineCount / 3;
+
+        for (int i = 0; i < modeValues.length; i++) {
+            NMA n = nmaResult.getNMAs().getNMAList().get(i);
+            float value = Float.parseFloat(modeValues[i]);
+            switch (modeIndex) {
+                case 0:
+                    n.setX(atomIndex, value);
+                    break;
+                case 1:
+                    n.setY(atomIndex, value);
+                    break;
+                case 2:
+                    n.setZ(atomIndex, value);
+                    break;
+                default:
+                    // Should never reach here
+                    throw new IllegalStateException("Invalid mode index: " + modeIndex);
+            }
         }
     }
 
