@@ -2285,6 +2285,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         return 0d;
     }
 
+    public double getCombineNMAPlotMaxModes() {
+        NMADataset nmaDataset = getDataset(NMADataType.COMBINE);
+        if (nmaDataset != null) {
+            return (double) nmaDataset.getColumnKeys().size();
+        }
+        return 0d;
+    }
+
     public NMAsCorrelationChartResult getNMAsCorrelationChartResult(NMAs nmas, Structure struct) {
         NMAsCorrelationChartResult nMAsCorrelationChartResultTest = null;
         if (precomputedCorrelationDatasetByStruct.isEmpty()) {

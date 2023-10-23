@@ -82,13 +82,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
 
         // Recompute area for cursorVertLeft drawing
-        Rectangle2D columnLabelRectangle = new Rectangle2D.Double(area.getX(), area.getY(), BLOCK_WIDTH * maxModes - 1, TOP_AXIS_SIZE + 2 * 5);
-        Rectangle2D rowLabelRectangle = new Rectangle2D.Double(
-                area.getX() + BLOCK_WIDTH * maxModes - 1,
-                area.getY(),
-                area.getWidth() - (area.getX() + BLOCK_WIDTH * maxModes - 2 * 5 + 1),
-                BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY());
-
         Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
                 TOP_AXIS_SIZE + 2 * 5 + area.getY(),
                 BLOCK_WIDTH * maxModes + area.getX() - 2,

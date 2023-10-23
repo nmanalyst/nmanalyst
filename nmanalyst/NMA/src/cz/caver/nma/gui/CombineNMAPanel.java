@@ -94,6 +94,45 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
     }
 
     @Override
+    public void mouseMoved(MouseEvent event) {
+        super.mouseMoved(event);
+
+        // Gets coordinates.
+        float mouseX = event.getX();
+        float mouseY = event.getY();
+        CombineNMAPlot plot = (CombineNMAPlot) getChart().getPlot();
+
+        // Moves the active cursorVertLeft.
+        double valueX = 0;
+        double valueY = 0;
+
+        if (plot.getRightLabelSphereArea().contains(mouseX, mouseY)) {
+
+            Double pitchX = (mouseX - plot.getCursorsPlotArea().getX()) / plot.getBLOCK_WIDTH();
+            valueX = Math.floor(pitchX) * plot.getBLOCK_WIDTH() + plot.getAreaOffsetX();
+            Double pitchY = (mouseY - plot.getCursorsPlotArea().getY()) / plot.getBLOCK_HEIGHT();
+            valueY = Math.max(plot.getRightLabelSphereArea().getY(),
+                    Math.min(plot.getRightLabelSphereArea().getHeight(), Math.floor(pitchY) * plot.getBLOCK_HEIGHT() + plot.getRightLabelSphereArea().getY()));
+        }
+
+        if (valueX < plot.getCursorsPlotArea().getMinX()) {
+            valueX = plot.getCursorsPlotArea().getMinX();
+        }
+        if (valueX > plot.getCursorsPlotArea().getMaxX()) {
+            valueX = plot.getCursorsPlotArea().getMaxX();
+        }
+        plot.getCursorVertLeft().setValue(valueX);
+        if (valueY < plot.getCursorsPlotArea().getMinY()) {
+            valueY = plot.getCursorsPlotArea().getMinY();
+        }
+        if (valueY > plot.getCursorsPlotArea().getMaxY()) {
+            valueY = plot.getCursorsPlotArea().getMaxY();
+        }
+        plot.getCursorHorizontalDown().setValue(valueY);
+        fireChartChangeEvent();
+    }
+
+    @Override
     public String getToolTipText(MouseEvent e) {
         ((ChartPanel) this).setDismissDelay(3000);
         ((ChartPanel) this).setReshowDelay(1000);
