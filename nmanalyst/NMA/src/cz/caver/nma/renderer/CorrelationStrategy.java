@@ -129,6 +129,28 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         geomBuffer.unbind();
     }
 
+private Color interpolateColors(Color color1, Color color2, float t) {
+    int r = (int) (color1.getRed() * (1 - t) + color2.getRed() * t);
+    int g = (int) (color1.getGreen() * (1 - t) + color2.getGreen() * t);
+    int b = (int) (color1.getBlue() * (1 - t) + color2.getBlue() * t);
+    return new Color(r, g, b);
+}
+
+private Color getColorBasedOnScore(float score) {
+    Color negativeColor = new Color(0, 0, 255);  // Blue for negative correlation
+    Color positiveColor = new Color(255, 0, 0);  // Red for positive correlation
+    Color neutralColor = new Color(255, 255, 255); // White for neutral
+
+    if(score == 0) {
+        return neutralColor;
+    } else if(score > 0) {
+        // Interpolate between white and red for positive scores
+        return interpolateColors(neutralColor, positiveColor, score);
+    } else {
+        // Interpolate between white and blue for negative scores
+        return interpolateColors(neutralColor, negativeColor, -score); // Use -score to make it a positive fraction
+    }
+}
     /**
      * Computes the tube batches for rendering.
      */
@@ -183,7 +205,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                         && !r1.isSolvent() && !r2.isSolvent()
                         && r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
                     float correlation = (float) controller.getCorrelation(r1, r2);
-                    Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
+                    //Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
+                    Color lineColor = getColorBasedOnScore(correlation);
 
                     if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
                             r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
