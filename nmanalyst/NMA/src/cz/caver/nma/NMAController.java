@@ -7918,6 +7918,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
+                getSpecificListeners(NMAFluctuationListener.class
+        ).stream().forEach((listener) -> {
+            listener.onStructuresAlignementComputed();
+        });
+        
         return returnAlignment;
     }
 

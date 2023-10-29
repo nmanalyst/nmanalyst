@@ -221,9 +221,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             for (Structure struct : structureController.getStructures()) {
                 sb.append(" ").append(struct.getName());
-                sb.append(" Mode(s): ");
-                sb = getActiveModeStringBuider(struct, sb);
+                sb.append(", ");
             }
+            sb.append(" Mode(s): ");
+            sb = getActiveModeStringBuider(structure, sb);
             sb.trimToSize();
             // set the chart title
             if (getChart() != null) {
@@ -283,9 +284,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             for (Structure struct : structureController.getStructures()) {
                 sb.append(" ").append(struct.getName());
-                sb.append(" Mode(s): ");
-                sb = getActiveModeStringBuider(struct, sb);
+                sb.append(", ");
             }
+            sb.append(" Mode(s): ");
+            sb = getActiveModeStringBuider(structure, sb);
             sb.trimToSize();
             // set the chart title
             if (getChart() != null) {
@@ -1017,6 +1019,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         });
     }
 
+    @Override
+    public void onStructuresAlignementComputed() {
+
+    }
+
     private class ResidueSequence {
 
         public int start;
@@ -1593,7 +1600,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         comparativeHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
         alignmentToggleHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
-        
+
         alignedResdiuesByAlignmentIndex.entrySet().removeIf(entry -> entry.getKey().getStructure().equals(struct));
     }
 

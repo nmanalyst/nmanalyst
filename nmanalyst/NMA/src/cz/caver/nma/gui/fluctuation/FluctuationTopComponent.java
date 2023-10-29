@@ -5,6 +5,7 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.util.Iterator;
 import java.util.List;
@@ -34,7 +35,7 @@ import org.openide.windows.WindowManager;
     "HINT_FluctuationTopComponent=Fluctuation Chart",
     "PACKAGE_FluctuationTopComponent=cz.caver.nma.gui.fluctuation"
 })
-public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener {
+public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener {
 
 //==============================================================================
 // Variables
@@ -304,5 +305,30 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // JB: moved from controller
         //setGUIEnabled(false, true);
         refresh();
+    }
+
+    @Override
+    public void onFluctuationsComputed() {
+        
+    }
+
+    @Override
+    public void onComparativeModeActivated() {
+        
+    }
+
+    @Override
+    public void onComparativeModeDeactivated() {
+        
+    }
+
+    @Override
+    public void onStructuralAlignmentModeActivated() {
+        
+    }
+
+    @Override
+    public void onStructuresAlignementComputed() {
+        setGUIEnabled(true);
     }
 }
