@@ -160,6 +160,7 @@
         <Component class="javax.swing.JSlider" name="distanceSelectionSlider">
           <Properties>
             <Property name="maximum" type="int" value="10"/>
+            <Property name="minimum" type="int" value="1"/>
             <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
               <ResourceString bundle="cz/caver/nma/gui/correlation/Bundle.properties" key="CorrelationTopComponent.distanceSelectionSlider.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>

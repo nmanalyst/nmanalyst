@@ -115,19 +115,19 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
                     Math.min(plot.getRightLabelSphereArea().getHeight(), Math.floor(pitchY) * plot.getBLOCK_HEIGHT() + plot.getRightLabelSphereArea().getY()));
         }
 
-        if (valueX < plot.getCursorsPlotArea().getMinX()) {
-            valueX = plot.getCursorsPlotArea().getMinX();
+        /* if (valueX < plot.getCursorsPlotArea().getMinX()) {
+        valueX = plot.getCursorsPlotArea().getMinX();
         }
         if (valueX > plot.getCursorsPlotArea().getMaxX()) {
-            valueX = plot.getCursorsPlotArea().getMaxX();
-        }
+        valueX = plot.getCursorsPlotArea().getMaxX();
+        }*/
         plot.getCursorVertLeft().setValue(valueX);
-        if (valueY < plot.getCursorsPlotArea().getMinY()) {
-            valueY = plot.getCursorsPlotArea().getMinY();
+        /*if (valueY < plot.getCursorsPlotArea().getMinY()) {
+        valueY = plot.getCursorsPlotArea().getMinY();
         }
         if (valueY > plot.getCursorsPlotArea().getMaxY()) {
-            valueY = plot.getCursorsPlotArea().getMaxY();
-        }
+        valueY = plot.getCursorsPlotArea().getMaxY();
+        }*/
         plot.getCursorHorizontalDown().setValue(valueY);
         fireChartChangeEvent();
     }

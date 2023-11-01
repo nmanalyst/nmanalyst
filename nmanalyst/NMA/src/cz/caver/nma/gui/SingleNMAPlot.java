@@ -128,8 +128,10 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         super.draw(g2d, area);
         areaOffsetX = area.getX();
         areaOffsetY = area.getY();
+        
         cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
         cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
+        
         //double pixelsDown = domainAxis.valueToJava2D(cursorHorizontalDown.getValue(), cursorsPlotArea, RectangleEdge.TOP);
         //double pixelsLeft = domainAxis.valueToJava2D(cursorVertLeft.getValue(), cursorsPlotArea, RectangleEdge.TOP);
         g2d.setStroke(new BasicStroke(1.2f,

@@ -162,6 +162,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jLabel3.text")); // NOI18N
 
         distanceSelectionSlider.setMaximum(10);
+        distanceSelectionSlider.setMinimum(1);
         distanceSelectionSlider.setToolTipText(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.distanceSelectionSlider.toolTipText")); // NOI18N
         distanceSelectionSlider.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
