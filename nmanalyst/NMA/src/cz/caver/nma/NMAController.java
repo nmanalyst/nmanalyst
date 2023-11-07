@@ -7918,11 +7918,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
-                getSpecificListeners(NMAFluctuationListener.class
+        getSpecificListeners(NMAFluctuationListener.class
         ).stream().forEach((listener) -> {
             listener.onStructuresAlignementComputed();
         });
-        
+
         return returnAlignment;
     }
 
@@ -9649,49 +9649,54 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {
-        LOG_NMA.log(SeverityLevel.WARN, String.format("The HashMap<Structure, Set<Integer>> NmaListSelIndexMapByStruct is being accessed (get)"));
         return nmaListSelIndexMapByStruct;
     }
 
+    public Set<Integer> getNmaListSelIndexSet(Structure struct) {
+        return nmaListSelIndexMapByStruct.get(struct);
+    }
+
+    public void removeModeIndexFromNmaListSelIndexSet(Structure struct, int index) {
+        synchronized (nmaListSelIndexMapByStruct) {
+            nmaListSelIndexMapByStruct.get(struct).remove(index);
+
+            // Update state
+            GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
+            setState(updatedState);
+        }
+    }
+
+    @Deprecated
     public void removeCurrentActiveModeFromNmaListSelIndexSet() {
         Structure selectedStructure = getSelectedStructure();
         NMA currentActiveMode = getActiveModeByStruct(selectedStructure);
         LOG_NMA.log(SeverityLevel.WARN, String.format("Remove current active Mode: %s for Structure: %s in nmaListSelIndexMapByStruct", currentActiveMode.toString(),
                 selectedStructure.getName()));
 
-        getNmaListSelIndexSet(selectedStructure)
-                .remove(getActiveNmaListSelMapByStruct(selectedStructure).indexOf(currentActiveMode));
+        synchronized (nmaListSelIndexMapByStruct) {
+            nmaListSelIndexMapByStruct.get(selectedStructure)
+                    .remove(getActiveNmaListSelMapByStruct(selectedStructure).indexOf(currentActiveMode));
 
-        // Update state
-        GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(selectedStructure));
-        setState(updatedState);
-    }
-
-    public void removeModeIndexFromNmaListSelIndexSet(Structure struct, int index) {
-        getNmaListSelIndexSet(struct).remove(index);
-
-        // Update state
-        GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
-        setState(updatedState);
-    }
-
-    public Set<Integer> getNmaListSelIndexSet(Structure struct) {
-        LOG_NMA.log(SeverityLevel.WARN, String.format("The Set<Integer> %s of Structure %s is accessed in the map nmaListSelIndexMapByStruct", nmaListSelIndexMapByStruct.get(struct), struct.getName()));
-        return nmaListSelIndexMapByStruct.get(struct);
+            // Update state
+            GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(selectedStructure));
+            setState(updatedState);
+        }
     }
 
     public void removeStructInNmaListSelIndexMapByStruct(Structure struct) {
-        LOG_NMA.log(SeverityLevel.WARN, String.format("Removing Structure %s in the map nmaListSelIndexMapByStruct", struct.getName()));
         nmaListSelIndexMapByStruct.remove(struct);
     }
 
+    @Deprecated
     public void removeAllIndexFromStructInNmaListSelIndex(Structure structure, List<NMA> toRemove) {
-        nmaListSelIndexMapByStruct.get(structure)
-                .removeAll(toRemove);
+        synchronized (nmaListSelIndexMapByStruct) {
+            nmaListSelIndexMapByStruct.get(structure)
+                    .removeAll(toRemove);
 
-        // Update state
-        GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(structure));
-        setState(updatedState);
+            // Update state
+            GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(structure));
+            setState(updatedState);
+        }
     }
 
     public void setNmaListSelIndexMapByStruct(Structure struct, Set<Integer> nmaListSelIndexSet) {
@@ -9704,7 +9709,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             synchronized (nmaListSelIndexMapByStruct) {
                 nmaListSelIndexMapByStruct.put(struct, nmaListSelIndexSet);
                 // Update state
-                GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
+                GUIState updatedState = getState().withSelectedNmaListSelIndices(nmaListSelIndexSet);
                 setState(updatedState);
             }
         }
@@ -9712,7 +9717,13 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void addToNmaListSelIndex(Structure struct, Integer index) {
         LOG_NMA.log(SeverityLevel.WARN, String.format("Adding index: %s for Structure %s in the map nmaListSelIndexMapByStruct", index, struct.getName()));
-        nmaListSelIndexMapByStruct.get(struct).add(index);
+        synchronized (nmaListSelIndexMapByStruct) {
+            nmaListSelIndexMapByStruct.get(struct).add(index);
+
+            // Update state
+            GUIState updatedState = getState().withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
+            setState(updatedState);
+        }
     }
 
     public Map<Structure, LinkedHashSet<Residue>> getFilteredResiduesCorrMatrixByStructMap() {
@@ -10049,8 +10060,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         sphereResidueMapByStruct.keySet().removeIf(k -> k.equals(struct));
         voronoiColorMap.keySet().removeIf(k -> k.equals(struct));
         tempComputedForChainListByStruct.keySet().removeIf(k -> k.equals(struct));
-        selPropChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
-        selPropChartCombinedMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        if (selPropChartMapByStruct != null && !selPropChartMapByStruct.isEmpty()
+                && !selPropChartMapByStruct.containsKey(null)) {
+            selPropChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
+        if (selPropChartCombinedMapByStruct != null && !selPropChartCombinedMapByStruct.isEmpty()
+                && !selPropChartCombinedMapByStruct.containsKey(null)) {
+            selPropChartCombinedMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
         activeChainListByStruct.keySet().removeIf(k -> k.equals(struct));
         activeChainCompSelListByStruct.keySet().removeIf(k -> k.equals(struct));
         activeNmaListSelMapByStruct.keySet().removeIf(k -> k.equals(struct));

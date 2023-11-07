@@ -1661,16 +1661,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 } else {
                     if (listSel.size() == 1) {
                         // single mode is selecetd
-                        if (!nmaController.isActiveByStruct(struct, value)) {
-                            log.log(SeverityLevel.WARN, "nmaListSelValueChanged: single mode is selected");
+                        // be carefull here: click and selection are considered valueChange?the mode is already selected up in the if statement here
+                        if (/*!*/nmaController.isActiveByStruct(struct, value)) {
                             nmaController.setNmaListSelIndexMapByStruct(struct, listSel);
-                            if (nmaController.getActiveModeByStruct(struct) == null) {
+                            /*if (nmaController.getActiveModeByStruct(struct) == null) {
                                 nmaController.setActiveModeByStruct(struct, value);
                             } else {
                                 // Active Mode was already set and must be unset
                                 nmaController.removeModeInActiveModeStructMap(struct);
                                 nmaController.setActiveModeByStruct(struct, value);
-                            }
+                            }*/
                         }
                     } else if (!listSel.isEmpty()) {
                         // combination is selected
@@ -2991,17 +2991,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-
-                setMaxModeValueToSliderAndLabel(e.getStructure());
-
-                if (!structureController.getActiveStructures().isEmpty()) {
-                    setGUIEnabled(true, false, false);
+                Structure structure = e.getStructure();
+                if (structure == null) {
+                    return;
                 }
 
-                refresh(false);
+                setMaxModeValueToSliderAndLabel(structure);
 
-                // Also calls refreshComboBoxes(true)
-                actionSetWholeModeListFromSliderAsync();
+                // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
+                resetAndRefreshComboBoxes(structure, true);
+
+                // Also force first time selection of chainList for default mode actions
+                // through refreshComboBoxes(true) call
+                log.log(SeverityLevel.WARN, "nmaResultAdded: run()");
+                actionSetWholeModeListFromSliderAsync(); // has a call to refreshComboBoxes already
 
                 // force first time selection of chainList for default mode actions
                 if (/*chainList.getSelectedValuesList().isEmpty() &&*/!chainListModel.isEmpty()) {
@@ -3019,11 +3022,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         chainList.setSelectedIndex(0);
                         //actionChainListClick();
                     }
-                    //refreshChainList(e.getStructure(), chainList);
-                    //refreshDefaultSelectionChainList();
-                    //actionChainListClick();
                 }
-
                 refresh(false);
 
                 revalidate();
