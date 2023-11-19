@@ -3,9 +3,7 @@ package cz.caver.nma.model;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.Structure;
 import java.io.File;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -56,7 +54,8 @@ public class NMAResult implements Comparable<NMAResult> {
     private File externalConfigFile = null;
     private Map<Integer, String> filenames = new HashMap<>();
 
-    private Boolean isComputed =  Boolean.FALSE;
+    private Boolean isComputed = Boolean.FALSE;
+
     /**
      * NMA result constructor.
      */
@@ -189,7 +188,7 @@ public class NMAResult implements Comparable<NMAResult> {
     public void setIsComputed(Boolean isComputed) {
         this.isComputed = isComputed;
     }
-    
+
     @Override
     public String toString() {
         return name;

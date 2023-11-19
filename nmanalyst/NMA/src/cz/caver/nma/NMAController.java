@@ -498,6 +498,67 @@ public class NMAController extends AbstractVisController implements StructureLis
         //        renderManager.registerRenderingStrategy(StructureRenderingType.STRUCTURE_VORONOI, new VoronoiStrategy());
     }
 
+    public Boolean checkInputModeFileIntegrity(@NonNull File file) throws IOException, InterruptedException {
+        BufferedReader in = null;
+        try {
+            in = new BufferedReader(new FileReader(file));
+        } catch (FileNotFoundException ex) {
+            Exceptions.printStackTrace(ex);
+            return false;
+        }
+
+        if (in == null) {
+            Exception ex = new InterruptedException();
+            LOG_NMA.error("Loading Normal Modes failed", ex);
+            Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - file content is corrupted<br />Please, try again.</body></html>",
+                    "NMA Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return false;
+        }
+        String modeLine;
+        int lineCount = 0;
+        Boolean webnmaIntroList = false;
+        Boolean webnmaRow5 = false;
+        Boolean webnmaRow6 = false;
+        Boolean webnmaRow7 = false;
+        Boolean webnmaFirstEigenValue = false;
+        while ((modeLine = in.readLine()) != null) {
+            // check for cancellation
+            if (Thread.interrupted()) {
+                Exception ex = new InterruptedException();
+                LOG_NMA.error("Loading Normal Modes failed", ex);
+                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - operation cancelled<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                return false;
+            }
+            lineCount++;
+
+            switch (lineCount) {
+                case 1:
+                    webnmaIntroList = modeLine.contains("Normal modes text file from WEBnma");
+                    break;
+                case 2:
+                    webnmaRow5 = modeLine.contains("Row 5");
+                    break;
+                case 3:
+                    webnmaRow6 = modeLine.contains("Row 6");
+                    break;
+                case 4:
+                    webnmaRow7 = modeLine.contains("Row 7");
+                    break;
+                case 5:
+                    webnmaFirstEigenValue = modeLine.startsWith("0");
+                    break;
+                default:
+                    return webnmaIntroList && webnmaRow5 && webnmaRow6
+                            && webnmaRow7 && webnmaFirstEigenValue;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * load a normal mode file for a structure.
      *
@@ -508,6 +569,21 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+        }
+
+        try {
+            if (!checkInputModeFileIntegrity(file)) {
+                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - selected Normal Mode file type is wrong<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                return null;
+            }
+        } catch (IOException ex) {
+            LOG_NMA.error("Loading Normal Modes failed", ex);
+            Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - selected Normal Mode file type is wrong<br />Please, try again.</body></html>",
+                    "NMA Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
         }
 
         System.err.println("\n\n ======= FILE LOADED ========");
@@ -3531,8 +3607,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
+            NMAResult nmaRes = loadFile(structure, file);
+            if (nmaRes == null) {
+                return null;
+            }
             LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
-            set.add(loadFile(structure, file));
+            set.add(nmaRes);
             return set;
         };
 
@@ -3540,10 +3620,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Computing Normal Modes", computation);
 
         task.thenAccept(nmaResultSet -> {
-            nmaResultSet.forEach(this::updateState);
-            if (!nmaResultSet.isEmpty()) {
-                // Safely call the callback on the Event Dispatch Thread
-                SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
+            if (nmaResultSet != null) {
+                nmaResultSet.forEach(this::updateState);
+                if (!nmaResultSet.isEmpty()) {
+                    // Safely call the callback on the Event Dispatch Thread
+                    SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
+                }
             }
         });
 
