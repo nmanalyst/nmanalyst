@@ -187,8 +187,8 @@ public class Loading implements AutoCloseable {
             }
 
             // Update the state
-            GUIState updatedState = nmaController.getState().withNmaList(modeList);
-            nmaController.setState(updatedState);
+            GUIState updatedState = nmaController.getGuiStateByStruct(struct).withNmaList(modeList);
+            nmaController.setGuiStateByStruct(updatedState, struct);
         } catch (NumberFormatException nfe) {
             log.error(nfe);
         }
@@ -264,8 +264,8 @@ public class Loading implements AutoCloseable {
             nmaController.getComputedForChainFileListMap().put(file, chainList);
 
             // Update the state
-            GUIState updatedState = nmaController.getState().withComputedForChains(chainList);
-            nmaController.setState(updatedState);
+            GUIState updatedState = nmaController.getGuiStateByStruct(struct).withComputedForChains(chainList);
+            nmaController.setGuiStateByStruct(updatedState, struct);
 
             this.nmaResult.getNMAs().setComputedForChainList(chainList);
         } catch (NumberFormatException nfe) {

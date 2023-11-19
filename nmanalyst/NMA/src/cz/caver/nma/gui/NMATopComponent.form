@@ -708,6 +708,7 @@
                         <EventHandler event="valueChanged" listener="javax.swing.event.ListSelectionListener" parameters="javax.swing.event.ListSelectionEvent" handler="nmaListSelValueChanged"/>
                       </Events>
                       <AuxValues>
+                        <AuxValue name="JavaCodeGenerator_SerializeTo" type="java.lang.String" value="NMATopComponent_nmaListSel"/>
                         <AuxValue name="JavaCodeGenerator_TypeParameters" type="java.lang.String" value="&lt;NMA&gt;"/>
                       </AuxValues>
                     </Component>

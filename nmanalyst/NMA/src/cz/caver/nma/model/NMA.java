@@ -449,12 +449,12 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                 nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(mode);
+                    List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
                     if (nmaController.getFirstActiveModeExplorationByStruct(struct) != null) {
                         NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
                                 .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
                         if (nmaDataset != null) {
                             log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
-                            List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
                             if (isSelected()) {
                                 if (nmaController.getActiveCombinationByStruct(struct) != null) {
                                     if (nmaController.getNmaListSelIndexSet(struct) != null
@@ -508,7 +508,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
                                     } else {
                                         if (nmaController.getNmaListSelIndexSet(struct) != null) {
-                                            log.log(SeverityLevel.WARN, "onSelectionChanged: from NMA class");
                                             nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
                                         }
                                         nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
@@ -523,6 +522,26 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         SingleNMATopComponent sntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
                         if (sntc != null) {
                             sntc.setGUIEnabled(true, true);
+                        }
+                    } else {
+                        // Then we come from checkModeSelsForCombinationByStruct, and not from selecting a Mode on the SNMV
+                        if (isSelected()) {
+                            if (nmaController.getNmaListSelIndexSet(struct) != null
+                                    && activeNmaListSel.contains(mode)) {
+                                nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
+                            }
+                        } else {
+                            if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
+                                if (activeNmaListSel.size() > 1) {
+                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                                        nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
+                                    }
+                                } else {
+                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                                        nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
+                                    }
+                                }
+                            }
                         }
                     }
                 });
