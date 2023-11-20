@@ -471,7 +471,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         List<NMA> tempSingleList = new ArrayList<>();
                                         tempSingleList.add(nmaController.getActiveModeByStruct(struct));
                                         tempSingleList.add(mode);
-                                        nmaController.addModeInActiveCombination(struct, tempSingleList);
+                                        nmaController.addModeInActiveCombinationOrCreate(struct, tempSingleList);
                                         nmaController.removeModeInActiveModeStructMap(struct);
                                     } else if (nmaController.getActiveModeByStruct(struct) == null
                                             && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == activeNmaListSel.size()) {
@@ -483,13 +483,13 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         }
                                         nmaController.setActiveModeByStruct(struct, mode);
                                     } else {
-                                        nmaController.addModeInActiveCombination(struct, tempList);
+                                        nmaController.addModeInActiveCombinationOrCreate(struct, tempList);
                                     }
                                 } else if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
                                     List<NMA> tempListNMA = IntStream.range(0, activeNmaListSel.size()).mapToObj(activeNmaListSel::get).collect(Collectors.toList());
                                     tempListNMA.add(mode);
                                     nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                                    nmaController.addModeInActiveCombination(struct, tempListNMA);
+                                    nmaController.addModeInActiveCombinationOrCreate(struct, tempListNMA);
                                 } else {
                                     if (activeNmaListSel != null) {
                                         HashSet<Integer> tempIntSet = new HashSet<>();

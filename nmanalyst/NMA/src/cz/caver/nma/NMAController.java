@@ -8648,7 +8648,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return structuresMinAndMaxResSeq;
     }
 
-    public void addModeInActiveCombination(Structure struct, List<NMA> nmaList) {
+    public void addModeInActiveCombinationOrCreate(Structure struct, List<NMA> nmaList) {
         List<NMA> nmaListForStruct = nmaList.stream().filter(p -> p.getStructure().equals(struct)).collect(Collectors.toList());
         if (!nmaListForStruct.isEmpty()) {
             NMACombination activeCombination = getActiveCombinationByStruct(struct);
