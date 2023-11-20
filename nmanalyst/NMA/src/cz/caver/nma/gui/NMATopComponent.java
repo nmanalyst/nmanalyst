@@ -332,7 +332,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         motionButton = new javax.swing.JButton();
         isAChainFilterRadioButton = new javax.swing.JRadioButton();
 
-        setPreferredSize(new java.awt.Dimension(470, 400));
+        setMinimumSize(new java.awt.Dimension(450, 0));
+        setPreferredSize(new java.awt.Dimension(460, 846));
 
         jScrollPane4.setPreferredSize(new java.awt.Dimension(460, 846));
 
@@ -1289,7 +1290,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGap(11, 11, 11)
                 .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                     .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 321, Short.MAX_VALUE)
-                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE))
+                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, Short.MAX_VALUE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 129, Short.MAX_VALUE)
                 .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 216, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(8886, 8886, 8886))
