@@ -173,7 +173,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         setBackground(new java.awt.Color(0, 255, 0));
         setMaximumSize(new java.awt.Dimension(360, 2147483647));
-        setMinimumSize(new java.awt.Dimension(1500, 420));
+        setMinimumSize(new java.awt.Dimension(1500, 210));
 
         singleNMAPanel2.setBackground(new java.awt.Color(255, 102, 102));
 

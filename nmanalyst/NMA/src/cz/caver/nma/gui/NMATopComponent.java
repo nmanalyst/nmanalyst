@@ -295,7 +295,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaAvailableLabel = new javax.swing.JLabel();
         nmaNMAPanel = new javax.swing.JPanel();
         nmaVisualizationPanel = new javax.swing.JPanel();
-        vectorfieldRadioButton = new javax.swing.JRadioButton();
         jToggleFluctuation = new javax.swing.JToggleButton();
         nmaVisualizationPanel1 = new javax.swing.JPanel();
         corrButton1 = new javax.swing.JButton();
@@ -637,6 +636,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel8.setLayout(new java.awt.GridBagLayout());
 
         nmaSlider.setMaximum(10);
+        nmaSlider.setMinimum(1);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
         nmaSlider.setName("Amplitude"); // NOI18N
@@ -827,18 +827,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaVisualizationPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel.border.title"))); // NOI18N
         nmaVisualizationPanel.setPreferredSize(new java.awt.Dimension(440, 81));
         nmaVisualizationPanel.setLayout(new java.awt.GridBagLayout());
-
-        org.openide.awt.Mnemonics.setLocalizedText(vectorfieldRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.vectorfieldRadioButton.text")); // NOI18N
-        vectorfieldRadioButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                vectorfieldRadioButtonActionPerformed(evt);
-            }
-        });
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        nmaVisualizationPanel.add(vectorfieldRadioButton, gridBagConstraints);
 
         org.openide.awt.Mnemonics.setLocalizedText(jToggleFluctuation, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jToggleFluctuation.text")); // NOI18N
         jToggleFluctuation.addActionListener(new java.awt.event.ActionListener() {
@@ -1444,15 +1432,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
     }//GEN-LAST:event_removeModeButtonActionPerformed
 
-    private void vectorfieldRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_vectorfieldRadioButtonActionPerformed
-        if (vectorfieldRadioButton.isSelected()) {
-            renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-        }
-        nmaController.setIsVectorField(vectorfieldRadioButton.isSelected());
-    }//GEN-LAST:event_vectorfieldRadioButtonActionPerformed
-
     private void chartButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartButtonActionPerformed
         // disable all GUI components
         setGUIEnabled(false, false, false);
@@ -1972,7 +1951,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel snapshotChoiceJLabel;
     private javax.swing.JComboBox<String> solutionComboBox;
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
-    private javax.swing.JRadioButton vectorfieldRadioButton;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
 
@@ -2683,7 +2661,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
         if (jToggleFluctuation == null || corrButton1 == null || correlationStrategyButton1 == null
-                || correlationsSpinner1 == null || vectorfieldRadioButton == null || jToggleVectors == null) {
+                || correlationsSpinner1 == null || jToggleVectors == null) {
             return;
         }
 
@@ -2709,13 +2687,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         correlationsSpinner1.setEnabled(resultPresent);
         correlationsSpinnerNeg1.setEnabled(resultPresent);
 
-        vectorfieldRadioButton.setEnabled(vectorfieldCondition);
-
-        if (!vectorfieldCondition && vectorfieldRadioButton.isSelected()) {
-            vectorfieldRadioButton.setSelected(false);
+        /*        if (!vectorfieldCondition && vectorfieldRadioButton.isSelected()) {
+        vectorfieldRadioButton.setSelected(false);
         } else if (vectorfieldCondition && renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_ARROW_VECTORFIELD)) {
-            vectorfieldRadioButton.setSelected(true);
-        }
+        vectorfieldRadioButton.setSelected(true);
+        }*/
     }
 
     private void updateToggleButtonsState(Structure selectedStructure) {
@@ -3329,10 +3305,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public void selectModeInNmaListSelFromEvent() {
         Structure struct = nmaController.getSelectedStructure();
-        if (struct == null){
+        if (struct == null) {
             return;
         }
-        
+
         Set<Integer> selectedIndexfromGUINmaListSel = Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet());
         // Selection of Mode(s) in nmaListSel
         // Active single mode

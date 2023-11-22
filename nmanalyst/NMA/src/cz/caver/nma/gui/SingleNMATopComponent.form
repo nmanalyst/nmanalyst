@@ -9,7 +9,7 @@
       <Dimension value="[360, 2147483647]"/>
     </Property>
     <Property name="minimumSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
-      <Dimension value="[1500, 420]"/>
+      <Dimension value="[1500, 210]"/>
     </Property>
   </Properties>
   <AuxValues>

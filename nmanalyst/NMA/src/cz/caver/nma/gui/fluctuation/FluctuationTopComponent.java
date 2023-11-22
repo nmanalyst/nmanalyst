@@ -4,6 +4,8 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
@@ -52,6 +54,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private boolean loading = false;
     private final StructureController structureController;
     private final NMAController nmaController;
+    private final SelectionController selectionController;
 
     //==============================================================================
 // Constructors
@@ -69,6 +72,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         structureController = Lookup.getDefault().lookup(StructureController.class);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
+        selectionController = Lookup.getDefault().lookup(SelectionController.class);
 
         init();
         refreshGUI();
@@ -192,6 +196,11 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }// </editor-fold>//GEN-END:initComponents
 
     private void newSelectionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_newSelectionButtonActionPerformed
+        List<GlobalSelection> activeSelections = selectionController.getActiveSelections();
+        if (activeSelections == null && activeSelections.isEmpty()) {
+            return;
+        }
+
         fluctuationPanel1.createSelection();
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
@@ -213,6 +222,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
         List<Structure> structList = structureController.getStructures();
+        if (structList.contains(null) || structList.size() <= 1) {
+            return;
+        }
 
         for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
             Structure struc = it.next();
@@ -309,22 +321,22 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onFluctuationsComputed() {
-        
+
     }
 
     @Override
     public void onComparativeModeActivated() {
-        
+
     }
 
     @Override
     public void onComparativeModeDeactivated() {
-        
+
     }
 
     @Override
     public void onStructuralAlignmentModeActivated() {
-        
+
     }
 
     @Override
