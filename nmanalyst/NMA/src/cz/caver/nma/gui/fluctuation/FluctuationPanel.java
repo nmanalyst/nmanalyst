@@ -232,11 +232,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
             // create the data for comparative mode
             for (Structure struct : structureController.getStructures()) {
-                int structureIndex = structureController.getStructures().indexOf(struct);
-                // TODO will through NPE if Align Structures has not been run
-                List<String> residuesWithGaps = controller.getReturnAlignment().get(structureIndex);
-                String resWithGapsConcat = String.join("", residuesWithGaps);
-                createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
+                if (struct != null) {
+                    int structureIndex = structureController.getStructures().indexOf(struct);
+                    // TODO will through NPE if Align Structures has not been run
+                    List<String> residuesWithGaps = controller.getReturnAlignment().get(structureIndex);
+                    String resWithGapsConcat = String.join("", residuesWithGaps);
+                    createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
+                }
             }
 
             // customize line thickness based on controller.isComparativeModeFlucts
@@ -296,7 +298,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             // create the data for comparative mode WITHOUT structural alignment
             for (Structure struct : structureController.getStructures()) {
-                createData(struct, isActiveModeChanged);
+                if (struct != null) {
+                    createData(struct, isActiveModeChanged);
+                }
             }
 
             // customize line thickness based on controller.isComparativeModeFlucts
@@ -538,6 +542,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void recomputeSelections() {
         Structure structure = getActiveStructure();
+        if (structure == null) {
+            return;
+        }
 
         if (selectedCollection.getSeriesCount() > 0) {
             selectedCollection.removeAllSeries();
@@ -644,7 +651,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                         double fluctuation = controller.getFluctuationByStruct(struct, residue);
                                         series.add(residueOpt.get().intValue(), fluctuation);
                                     }
-
                                 }
                             }
                         }
@@ -1238,14 +1244,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             Point2D end = getPointInXYPlot((int) selectionEndPoint.getX(), (int) selectionEndPoint.getY());
 
             Structure structure = getActiveStructure();
+            if (structure == null) {
+                return;
+            }
 
             double minFluct = Math.min(start.getY(), end.getY());
             double maxFluct = Math.max(start.getY(), end.getY());
 
-            javafx.util.Pair<Integer, Integer> minMaxResSeqPair = controller.getStructuresMinAndMaxResSeq();
-
-            //int minRes = Math.max(minMaxResSeqPair.getKey(), (int) Math.min(start.getX(), end.getX()));
-            //int maxRes = Math.min(minMaxResSeqPair.getValue(), (int) Math.max(start.getX(), end.getX()));
             int minRes = (int) Math.min(start.getX(), end.getX());
             int maxRes = (int) Math.max(start.getX(), end.getX());
 
@@ -1280,74 +1285,78 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     Set<Residue> structureResidues;
 
                     for (Structure struct : structureController.getStructures()) {
-                        structureResidues = new HashSet<>();
-                        List<Chain> testChainList = new ArrayList<>(struct.getChains(new HashSet(controller.getTempComputedForChainListByStruct(struct))));
-                        List<Residue> resList = new ArrayList<>();
-                        for (Chain ch : testChainList) {
-                            resList.addAll(ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList()));
-                        }
-                        for (int sequence = minRes; sequence <= maxRes; sequence++) {
-                            Residue residue = null;
-                            if (testChainList.get(0).equals(struct.getChains().get(0))) {
-                                try {
-                                    String resString = String.valueOf(sequence);
-                                    if (!resString.equals("")) {
-                                        residue = struct.getResidueBySequenceNumber(sequence);
+                        if (struct != null) {
+                            structureResidues = new HashSet<>();
+                            List<Chain> testChainList = new ArrayList<>(struct.getChains(new HashSet(controller.getTempComputedForChainListByStruct(struct))));
+                            List<Residue> resList = new ArrayList<>();
+                            for (Chain ch : testChainList) {
+                                resList.addAll(ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList()));
+                            }
+                            for (int sequence = minRes; sequence <= maxRes; sequence++) {
+                                Residue residue = null;
+                                if (testChainList.get(0).equals(struct.getChains().get(0))) {
+                                    try {
+                                        String resString = String.valueOf(sequence);
+                                        if (!resString.equals("")) {
+                                            residue = struct.getResidueBySequenceNumber(sequence);
+                                        }
+                                    } catch (IllegalArgumentException e) {
+                                        // do nothing 
                                     }
-                                } catch (IllegalArgumentException e) {
-                                    // do nothing 
+                                } else if (!resList.isEmpty()
+                                        && resList.get(0).getSequenceNumber() <= sequence
+                                        && sequence <= resList.get(resList.size() - 1).getSequenceNumber()) {
+                                    residue = CorrelationPlot.resolveUniqueResidue(structure, testChainList, sequence);
                                 }
-                            } else if (!resList.isEmpty()
-                                    && resList.get(0).getSequenceNumber() <= sequence
-                                    && sequence <= resList.get(resList.size() - 1).getSequenceNumber()) {
-                                residue = CorrelationPlot.resolveUniqueResidue(structure, testChainList, sequence);
-                            }
-                            if (residue != null
-                                    && residue.isAminoAcid()
-                                    && !residue.isSolvent()) {
-                                double fluctuation = controller.getFluctuationByStruct(struct, residue);
-                                if (fluctuation > minFluct && fluctuation < maxFluct) {
-                                    structureResidues.add(residue);
+                                if (residue != null
+                                        && residue.isAminoAcid()
+                                        && !residue.isSolvent()) {
+                                    double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                                    if (fluctuation > minFluct && fluctuation < maxFluct) {
+                                        structureResidues.add(residue);
+                                    }
                                 }
                             }
+                            residues.addAll(structureResidues);
                         }
-                        residues.addAll(structureResidues);
                     }
                 } else if (controller.isStructuralAlignmentToggle) {
                     for (Structure struct : structureController.getStructures()) {
-                        List<Chain> testChainList = new ArrayList<>(struct.getChains(new HashSet(controller.getTempComputedForChainListByStruct(struct))));
-                        List<Residue> resList = new ArrayList<>();
-                        for (Chain ch : testChainList) {
-                            resList.addAll(ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList()));
-                        }
-                        for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
-                            Residue residue = null;
-                            if (testChainList.get(0).equals(struct.getChains().get(0))) {
-                                try {
-
-                                    AtomicInteger sequencAtomic = new AtomicInteger(sequence);
-                                    Optional<Residue> residueOpt = mappingResidueSequResidueIndexComparativeByStruct.get(struct).stream()
-                                            .filter(mapEntry -> mapEntry.getKey().equals(sequencAtomic.get()))
-                                            .map(mapEntry -> mapEntry.getValue())
-                                            .findFirst();
-                                    if (residueOpt.isPresent()) {
-                                        residue = residueOpt.get();
-                                    }
-
-                                } catch (IllegalArgumentException e) {
-                                    // do nothing 
-                                }
-                            } else if (!resList.isEmpty()
-                                    && resList.get(0).getSequenceNumber() <= sequence
-                                    && sequence <= resList.get(resList.size() - 1).getSequenceNumber()) {
-                                residue = CorrelationPlot.resolveUniqueResidue(structure, testChainList, sequence);
+                        if (struct != null) {
+                            List<Chain> testChainList = new ArrayList<>(struct.getChains(new HashSet(controller.getTempComputedForChainListByStruct(struct))));
+                            List<Residue> resList = new ArrayList<>();
+                            for (Chain ch : testChainList) {
+                                resList.addAll(ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList()));
                             }
-                            if (residue != null
-                                    && residue.isAminoAcid()
-                                    && !residue.isSolvent()) {
-                                double fluctuation = controller.getFluctuationByStruct(struct, residue);
-                                if (fluctuation > minFluct && fluctuation < maxFluct) {
-                                    residues.add(residue);
+                            for (int sequence = (int) Math.min(start.getX(), end.getX()); sequence < Math.max(start.getX(), end.getX()); sequence++) {
+                                Residue residue = null;
+                                if (testChainList.get(0).equals(struct.getChains().get(0))) {
+                                    try {
+
+                                        AtomicInteger sequencAtomic = new AtomicInteger(sequence);
+                                        Optional<Residue> residueOpt = mappingResidueSequResidueIndexComparativeByStruct.get(struct).stream()
+                                                .filter(mapEntry -> mapEntry.getKey().equals(sequencAtomic.get()))
+                                                .map(mapEntry -> mapEntry.getValue())
+                                                .findFirst();
+                                        if (residueOpt.isPresent()) {
+                                            residue = residueOpt.get();
+                                        }
+
+                                    } catch (IllegalArgumentException e) {
+                                        // do nothing 
+                                    }
+                                } else if (!resList.isEmpty()
+                                        && resList.get(0).getSequenceNumber() <= sequence
+                                        && sequence <= resList.get(resList.size() - 1).getSequenceNumber()) {
+                                    residue = CorrelationPlot.resolveUniqueResidue(structure, testChainList, sequence);
+                                }
+                                if (residue != null
+                                        && residue.isAminoAcid()
+                                        && !residue.isSolvent()) {
+                                    double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                                    if (fluctuation > minFluct && fluctuation < maxFluct) {
+                                        residues.add(residue);
+                                    }
                                 }
                             }
                         }
