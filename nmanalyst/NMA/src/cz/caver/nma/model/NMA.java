@@ -446,6 +446,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
+                // Wait for the GUIState to become ready
                 nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(mode);
@@ -472,13 +473,12 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         tempSingleList.add(nmaController.getActiveModeByStruct(struct));
                                         tempSingleList.add(mode);
                                         nmaController.addModeInActiveCombinationOrCreate(struct, tempSingleList);
-                                        nmaController.removeModeInActiveModeStructMap(struct);
+                                        nmaController.removeModeInActiveModeStructMap(struct, true);
                                     } else if (nmaController.getActiveModeByStruct(struct) == null
                                             && nmaController.getActiveCombinationByStruct(struct).getNmalist().size() == activeNmaListSel.size()) {
                                         if (activeNmaListSel.contains(mode)) {
                                             HashSet<Integer> tempIntSet = new HashSet<>();
                                             tempIntSet.add(activeNmaListSel.indexOf(mode));
-                                            log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
                                             nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                         }
                                         nmaController.setActiveModeByStruct(struct, mode);
@@ -494,7 +494,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                     if (activeNmaListSel != null) {
                                         HashSet<Integer> tempIntSet = new HashSet<>();
                                         tempIntSet.add(activeNmaListSel.indexOf(mode));
-                                        log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
                                         nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                     }
                                     nmaController.setActiveModeByStruct(struct, mode);
@@ -510,7 +509,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         if (nmaController.getNmaListSelIndexSet(struct) != null) {
                                             nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
                                         }
-                                        nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure());
+                                        nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure(), true);
                                     }
                                 }
                             }
@@ -525,24 +524,24 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                         }
                     } else {
                         // Then we come from checkModeSelsForCombinationByStruct, and not from selecting a Mode on the SNMV
-                        if (isSelected()) {
-                            if (nmaController.getNmaListSelIndexSet(struct) != null
-                                    && activeNmaListSel.contains(mode)) {
-                                nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                            }
-                        } else {
-                            if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
-                                if (activeNmaListSel.size() > 1) {
-                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
-                                        nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
-                                    }
-                                } else {
-                                    if (nmaController.getNmaListSelIndexSet(struct) != null) {
-                                        nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
-                                    }
-                                }
-                            }
+                        /*if (isSelected()) {
+                        if (nmaController.getNmaListSelIndexSet(struct) != null
+                        && activeNmaListSel.contains(mode)) {
+                        nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
                         }
+                        } else {
+                        if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
+                        if (activeNmaListSel.size() > 1) {
+                        if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                        nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
+                        }
+                        } else {
+                        if (nmaController.getNmaListSelIndexSet(struct) != null) {
+                        nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
+                        }
+                        }
+                        }
+                        }*/
                     }
                 });
             }
