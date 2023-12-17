@@ -1818,12 +1818,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        nmaController.setActiveChainCompSelListByStruct(structure, chainCompSelList.getSelectedValuesList());
-        // Update the state
-        GUIState updatedState = nmaController.getGuiStateByStruct(structure).withChainCompSelList(chainCompSelList.getSelectedValuesList());
-        nmaController.setGuiStateByStruct(updatedState, structure);
+        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+            nmaController.setActiveChainCompSelListByStruct(structure, chainCompSelList.getSelectedValuesList());
+        });
 
-        setGUIEnabled(true, false, false);
+        refreshGUI(false);
     }//GEN-LAST:event_chainCompSelListValueChanged
 
     private void jToggleFluctuationActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleFluctuationActionPerformed
@@ -1876,6 +1875,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jToggleFluctuation.setSelected(!currentState);
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
+    private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
+
+        if (newState) {
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+            if (nmaResult.isPresent()) {
+                renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
+            }
+        } else {
+            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
+        }
+
+        jToggleVectors.setSelected(newState);
+    }
+
+
     private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
@@ -1890,16 +1904,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Update the state in the NMA controller
         nmaController.setVectorFieldBooleanStructMap(selectedStructure, newState);
 
-        if (newState) {
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-            if (nmaResult.isPresent()) {
-                renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-            }
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-        }
-
-        jToggleVectors.setSelected(newState);
+        jToggleVectorsAction(selectedStructure, newState);
 
         structureController.unlockStructureWrite(selectedStructure);
         setGUIEnabled(true, true, true);
@@ -2167,11 +2172,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         if (currentStructure == null) {
             handleNoSelectedStructure(refreshNma);
+            nmaController.setPreviousStructure(null);  // Set to null when no structure is selected
             return;
         }
 
-        if (nmaController.hasGuiStateChangedForStruct(currentStructure)) {
+        if (currentStructure != nmaController.getPreviousStructure() || nmaController.hasGuiStateChangedForStruct(currentStructure)) {
             resetAndRefreshComboBoxes(currentStructure, refreshNma);
+            nmaController.setPreviousStructure(currentStructure);
         }
     }
 
@@ -2250,7 +2257,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         refreshChainList(structure, chainCompSelList);
 
-        nmaController.setActiveChainCompSelListByStruct(structure, chainCompSelList.getSelectedValuesList());
+        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+            nmaController.setActiveChainCompSelListByStruct(structure, chainCompSelList.getSelectedValuesList());
+        });
     }
 
     private void handleNmaListSelection(Structure structure) {
@@ -2699,9 +2708,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (importButton != null && modeWizardButton != null && computeModes != null) {
             importButton.setEnabled(enabled);
             modeWizardButton.setEnabled(enabled);
-            computeModes.setEnabled(enabled
-                    && nmaController.getActiveChainCompSelListByStruct(getSelectedStructure()) != null
-                    && !nmaController.getActiveChainCompSelListByStruct(getSelectedStructure()).isEmpty());
+            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                computeModes.setEnabled(enabled
+                        && nmaController.getActiveChainCompSelListByStruct(getSelectedStructure()) != null
+                        && !nmaController.getActiveChainCompSelListByStruct(getSelectedStructure()).isEmpty());
+            });
         }
     }
 
@@ -3100,6 +3111,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     nmaController.setNmaListSelIndexMapByStruct(selectedStructure, Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet()));
                 });
+                
+                // Manage reselecting the mode vector if back from combined mode
+                jToggleVectorsAction(selectedStructure,  nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false));
             }
         });
     }

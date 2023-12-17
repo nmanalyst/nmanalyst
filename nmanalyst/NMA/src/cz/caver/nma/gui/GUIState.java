@@ -10,11 +10,11 @@ import java.util.Set;
 public class GUIState implements Comparable<GUIState> {
 
     private final int id;
-    private final List<Integer> selectedChainIndices;
     private final List<NMA> nmaListSel;
     private final Set<Integer> selectedNmaListSelIndices;
     private final List<String> computedForChains;
     private final List<String> chainCompSelList;
+    private final List<Integer> selectedChainIndices;
     private final List<String> chainList;
     private final List<NMA> nmaList;
     private final int modeRangeSliderValueLower;

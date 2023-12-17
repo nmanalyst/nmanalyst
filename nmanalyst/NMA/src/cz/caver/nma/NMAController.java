@@ -351,7 +351,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
     private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
     private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
-    private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
+    final private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
     private final Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
     private HashMap<Structure, Boolean> isCorrelationStickEnabledStructMap = new HashMap<>();
     private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
@@ -9611,11 +9611,22 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public List<String> getActiveChainCompSelListByStruct(Structure structure) {
-        return activeChainCompSelListByStruct.get(structure);
+        synchronized (activeChainCompSelListByStruct) {
+            return activeChainCompSelListByStruct.get(structure);
+        }
     }
 
     public void setActiveChainCompSelListByStruct(Structure structure, List<String> activeChainCompSelListByStruct) {
-        this.activeChainCompSelListByStruct.put(structure, activeChainCompSelListByStruct);
+        synchronized (this.activeChainCompSelListByStruct) {
+            this.activeChainCompSelListByStruct.put(structure, activeChainCompSelListByStruct);
+        }
+
+        getAsyncStateHandler().signalStateChange();
+        // Update the state
+        GUIState updatedState = getGuiStateByStruct(structure).withChainCompSelList(activeChainCompSelListByStruct);
+        setGuiStateByStruct(updatedState, structure);
+
+        getAsyncStateHandler().signalStateStable();
     }
 
     public void deselectNmasInActiveNmaListSelMap(Structure structure) {
