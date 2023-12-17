@@ -8696,6 +8696,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 } else if (activeCombination.getNmalist().isEmpty()) {
                     // The case where the combination is NOT null but empty, coming from addModeButtonActionPerformed only?
                     activeCombination.getNmalist().addAll(nmaListForStruct);
+
                     checkModeSelectedForCombinationByStruct(struct);
                 }
             } else {
@@ -8740,28 +8741,34 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param isNMACombinationChangedFired Indicates if an event should be fired
      * when the active mode combination changes.
      */
-    public void replaceOrCreateModeListInActiveCombination(Structure struct, List<NMA> nmaList, boolean isNMACombinationChangedFired) {
-        List<NMA> nmaListForStruct = nmaList.stream().filter(p -> p.getStructure().equals(struct)).collect(Collectors.toList());
-        if (!nmaListForStruct.isEmpty()) {
+    public void replaceOrCreateModeListInActiveCombination(Structure struct, List<NMA> nmaList, boolean isNMACombinationChangedFired, boolean isActiveCombinedOrSingleModesRefreshed) {
+        // Filter NMA list for the given structure
+        List<NMA> nmaListForStruct = nmaList.stream()
+                .filter(p -> p.getStructure().equals(struct))
+                .collect(Collectors.toList());
+        if (nmaListForStruct.isEmpty()) {
+            return;
+        }
+
+        if (isActiveCombinedOrSingleModesRefreshed) {
             NMACombination activeNmaComb = getActiveCombinationByStruct(struct);
             if (activeNmaComb != null) {
-                if (!activeNmaComb.getNmalist().isEmpty()) {
-                    activeNmaComb.setNmaSet(new LinkedHashSet<>(nmaListForStruct));
-                    //checkModeSelectedForCombinationByStruct(struct);
-                    if (isNMACombinationChangedFired) {
-                        fireActiveNMACombinationsChangedEvent(struct, activeNmaComb);
-                    }
-                    checkModeSelectedForCombinationByStruct(struct);
+                // ============= Update the combination with the new NMA list ======
+                activeNmaComb.setNmaSet(new LinkedHashSet<>(nmaListForStruct));
+                if (isNMACombinationChangedFired) {
+                    fireActiveNMACombinationsChangedEvent(struct, activeNmaComb);
                 }
             } else {
-                // TODO: What if ther is no active Combination but just a Single mode?
-                LinkedHashSet<NMA> nmaSet = new LinkedHashSet<>();
-                nmaSet.addAll(nmaListForStruct);
-                NMACombination newComb = new NMACombination(nmaSet, Color.MAGENTA);
+                // Create a new combination if none exists
+                NMACombination newComb = new NMACombination(new LinkedHashSet<>(nmaListForStruct), Color.MAGENTA);
                 setActiveCombinationByStruct(struct, newComb);
-                fireActiveNMACombinationsChangedEvent(struct, activeNmaComb);
+                fireActiveNMACombinationsChangedEvent(struct, newComb);
             }
         }
+
+        checkModeSelectedForCombinationByStruct(struct);
+
+        // Repaint the chart if applicable
         if (getDataset(NMADataType.NMA) != null) {
             getDataset(NMADataType.NMA).repaintJFreeChart();
         }
@@ -9632,7 +9639,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public List<NMA> getActiveNmaListSelMapByStruct(Structure struct) {
-
         return activeNmaListSelMapByStruct.get(struct);
     }
 
@@ -9787,7 +9793,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return nmaListSelIndexMapByStruct;
     }
 
-    public Set<Integer> getNmaListSelIndexSet(Structure struct) {
+    public Set<Integer> getNmaListSelIndexSetByStruct(Structure struct) {
         synchronized (nmaListSelIndexMapByStruct) {
             return nmaListSelIndexMapByStruct.get(struct);
         }
@@ -9796,12 +9802,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void removeModeIndexFromNmaListSelIndexSet(Structure struct, int index) {
         synchronized (nmaListSelIndexMapByStruct) {
 
-            getAsyncStateHandler().signalStateChange();
+            getAsyncStateHandler().signalStateChange(); // the state is about to change
 
             nmaListSelIndexMapByStruct.get(struct).remove(index);
 
             // Update state
-            GUIState updatedState = getGuiStateByStruct(struct).withSelectedNmaListSelIndices(getNmaListSelIndexSet(struct));
+            GUIState updatedState = getGuiStateByStruct(struct).withSelectedNmaListSelIndices(getNmaListSelIndexSetByStruct(struct));
             setGuiStateByStruct(updatedState, struct);
 
             getAsyncStateHandler().signalStateStable();
@@ -9820,7 +9826,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .remove(getActiveNmaListSelMapByStruct(selectedStructure).indexOf(currentActiveMode));
 
             // Update state
-            GUIState updatedState = getGuiStateByStruct(selectedStructure).withSelectedNmaListSelIndices(getNmaListSelIndexSet(selectedStructure));
+            GUIState updatedState = getGuiStateByStruct(selectedStructure).withSelectedNmaListSelIndices(getNmaListSelIndexSetByStruct(selectedStructure));
             setGuiStateByStruct(updatedState, selectedStructure);
         }
     }
@@ -9847,7 +9853,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .removeAll(toRemove);
 
             // Update state
-            GUIState updatedState = getGuiStateByStruct(structure).withSelectedNmaListSelIndices(getNmaListSelIndexSet(structure));
+            GUIState updatedState = getGuiStateByStruct(structure).withSelectedNmaListSelIndices(getNmaListSelIndexSetByStruct(structure));
             setGuiStateByStruct(updatedState, structure);
         }
     }
