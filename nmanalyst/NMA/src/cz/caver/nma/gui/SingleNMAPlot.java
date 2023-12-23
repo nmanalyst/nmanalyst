@@ -70,6 +70,10 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
+        if (nmaController.getSelectedStructure() == null) {
+            return;
+        }
+
         NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
         //QuantitativeProperty_OLD<IDataItem_OLD> propertyModes = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
         //double maxModes = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertyModes, false).getUpperBound() - 5d;
@@ -128,10 +132,10 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         super.draw(g2d, area);
         areaOffsetX = area.getX();
         areaOffsetY = area.getY();
-        
+
         cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
         cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
-        
+
         //double pixelsDown = domainAxis.valueToJava2D(cursorHorizontalDown.getValue(), cursorsPlotArea, RectangleEdge.TOP);
         //double pixelsLeft = domainAxis.valueToJava2D(cursorVertLeft.getValue(), cursorsPlotArea, RectangleEdge.TOP);
         g2d.setStroke(new BasicStroke(1.2f,

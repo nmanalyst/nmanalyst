@@ -98,6 +98,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     SelectionController selectionController;
     StructureController structureController;
     SelectionColorController selectionColorController;
+    NMAController nmaController;
 
     XYSeriesCollection mainCollection;
     XYSeriesCollection selectedCollection;
@@ -137,6 +138,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
         structureController = Lookup.getDefault().lookup(StructureController.class);
         selectionColorController = Lookup.getDefault().lookup(SelectionColorController.class);
+
+        nmaController = Lookup.getDefault().lookup(NMAController.class);
 
         initSelectedCollection();
 
@@ -215,6 +218,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (mainCollection.getSeriesCount() > 0) {
             mainCollection.removeAllSeries();
         }
+
+        XYPlot plot = (XYPlot) getChart().getPlot();
+
         // Comparative mode flucts + Structural alignment
         if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
             StringBuilder sb = new StringBuilder("Comparative:");
@@ -242,7 +248,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             // customize line thickness based on controller.isComparativeModeFlucts
-            XYPlot plot = (XYPlot) getChart().getPlot();
             XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
             for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                 renderer.setSeriesStroke(i, new BasicStroke(1.0f));
@@ -304,7 +309,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             // customize line thickness based on controller.isComparativeModeFlucts
-            XYPlot plot = (XYPlot) getChart().getPlot();
             XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
             for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                 renderer.setSeriesStroke(i, new BasicStroke(1.0f));
@@ -360,13 +364,20 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             createData(structure, isActiveModeChanged);
 
-            XYPlot plot = (XYPlot) getChart().getPlot();
             XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
             for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                 renderer.setSeriesStroke(i, new BasicStroke(1.0f));
             }
         }
         recomputeSelections();
+
+        if (structure != null) {
+            if (!nmaController.getFluctMapByStruct(structure).isEmpty()) {
+                plot.setDataset(mainCollection);
+            } else if (nmaController.getFluctMapByStruct(structure).isEmpty()) {
+                plot.setDataset(null);
+            }
+        }
     }
 
     private void createData(Structure structure, Boolean isActiveModeChange) {
@@ -1589,8 +1600,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             @Override
             public void run() {
                 Structure structure = getActiveStructure();
+                XYPlot plot = (XYPlot) getChart().getPlot();
+
+                /*if (nmaController.getFluctMapByStruct(structure) == null || nmaController.getFluctMapByStruct(structure).isEmpty()) {
+                plot.setDataset(null);
+                return;
+                }*/
                 if (structure == null) {
-                    XYPlot plot = (XYPlot) getChart().getPlot();
                     XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
                     for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                         renderer.setSeriesStroke(i, new BasicStroke(1.0f));

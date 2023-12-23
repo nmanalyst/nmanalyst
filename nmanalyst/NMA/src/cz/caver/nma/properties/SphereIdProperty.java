@@ -23,6 +23,6 @@ public class SphereIdProperty extends QuantitativeProperty_OLD<NMADataItem> {
     @Override
     public double computeValue(NMADataItem item) {
         return item.getSphereId();
-    }
+        }
 
 }

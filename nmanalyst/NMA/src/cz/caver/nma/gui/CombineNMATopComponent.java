@@ -9,7 +9,6 @@ import com.caversoft.structure.controller.StructureModificationListener;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
-import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMACombinationEvent;
@@ -206,16 +205,21 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     private void compositionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_compositionButtonActionPerformed
         nmaController.testModeExploration(true);
+        Structure selectedStructure = getSelectedStructure();
+        if (selectedStructure == null) {
+            return;
+        }
 
-        Tunnel tunnelFromComp = null;
+        /*Tunnel tunnelFromComp = null;
         SingleNMATopComponent snmvTp = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent("SingleNMATopComponent");
         if (snmvTp != null) {
-            tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
-        }
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
+        }*/
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.computeCompositionChart_2(nmaResult.get(),
-                    tunnelFromComp)
+                    // =================== tunnelController.getLastActiveTunnel()
+                    nmaController.getActiveTunnelByStruct(selectedStructure))
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));

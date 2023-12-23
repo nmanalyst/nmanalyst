@@ -83,6 +83,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
 
+        nmaController.registerListener(this);
+
         fluctuationPanel1.recomputeDataset(false);
     }
 
@@ -270,11 +272,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     private void setGUIEnabled(boolean enabled) {
-        Structure selectedStructure = getSelectedStructure();
 
-        if (comparativeToggleButton != null && structuralAlignmentToggleButton != null) {
-            structuralAlignmentToggleButton.setEnabled(!nmaController.getReturnAlignment().isEmpty()
-            );
+        if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
+                && jButton1 != null) {
+            structuralAlignmentToggleButton.setEnabled((!nmaController.getReturnAlignment().isEmpty()
+                    && structureController.getStructureCount() > 1) || structuralAlignmentToggleButton.isSelected());
+            comparativeToggleButton.setEnabled((structureController.getStructureCount() > 1
+                    && nmaController.getFluctMapByStruct().size() > 1) || comparativeToggleButton.isSelected());
+            jButton1.setEnabled(structureController.getStructureCount() > 1);
         }
     }
 
@@ -336,7 +341,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onStructuralAlignmentModeActivated() {
-
+        setGUIEnabled(true);
     }
 
     @Override

@@ -33,6 +33,10 @@ public class NormalModeColoringStrategy extends AbstractAtomColoringStrategy {
      */
     @Override
     public Color getColor(int index, ColorProfile profile) {
+        if (profile == null){
+            return new Color();
+        }
+        
         if (getColors(profile) == null || getColors(profile).get(index) == null) {
 
             Color color = Color.DEFAULT_COLOR;

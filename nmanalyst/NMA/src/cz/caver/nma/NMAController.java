@@ -986,14 +986,17 @@ public class NMAController extends AbstractVisController implements StructureLis
             return midTunnelSnapshot;
         } else {
             Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
-            HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
-            for (Atom atom : getInitialPositionMapByStruct(modeTraj.getStructure(), midStructureSnapshotId).get(modeTraj.getStructure()).keySet()) {
-                snapTunnelMap.put(atom, snap.get(atom));
-            }
+            List<Vector4f> tunnelSpheres = new ArrayList<>();
+            if (snap != null) {
+                HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
+                for (Atom atom : getInitialPositionMapByStruct(modeTraj.getStructure(), midStructureSnapshotId).get(modeTraj.getStructure()).keySet()) {
+                    snapTunnelMap.put(atom, snap.get(atom));
+                }
 //                                    List<Vector4f> tunnelSpheres = compSphereVec(activeTunnel,
 //                                            tunnelInitialSelection(getCurrentInitialSnapshotId(), activeTunnel), snapTunnelMap);
-            List<Vector4f> tunnelSpheres = compSphereVecLocal(modeTraj, currentTunnel,
-                    tunnelInitialSelection(midTunnelSnapshotId, currentTunnel), snapTunnelMap, true);
+                tunnelSpheres = compSphereVecLocal(modeTraj, currentTunnel,
+                        tunnelInitialSelection(midTunnelSnapshotId, currentTunnel), snapTunnelMap, true);
+            }
 //                                    List<Vector4f> tunnelSpheres = null;
 //                                    try {
 //                                        tunnelSpheres = compSphereVecVoronoiSolution6Proj(activeTunnel,
@@ -1025,7 +1028,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 currentTunnel.addTunnelSnapshot(newTunSnapTest);
             } else {
-                System.out.println("TEST");
+                throw new NullPointerException("TEST");
             }
         }
 
@@ -10295,7 +10298,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
-        fluctMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        fluctMapByStruct.keySet().removeIf(k -> {
+            if (k != null) {
+                k.equals(struct);
+            } else {true;
+            }
+        });
         fluctMapAllByStruct.keySet().removeIf(k -> k.equals(struct));
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
 
@@ -10388,6 +10396,10 @@ public class NMAController extends AbstractVisController implements StructureLis
             fluctMapByStruct.put(struct, outputFluctMap);
         }
         return fluctMapByStruct.get(struct);
+    }
+
+    public HashMap<Structure, HashMap<NMA, HashMap<Residue, Double>>> getFluctMapByStruct() {
+        return fluctMapByStruct;
     }
 
     public HashMap<Residue, Double> getFluctMapAllByStruct(Structure struct) {

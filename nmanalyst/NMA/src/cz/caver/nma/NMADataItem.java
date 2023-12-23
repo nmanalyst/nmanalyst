@@ -1,5 +1,6 @@
 package cz.caver.nma;
 
+import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.nma.model.ModeExploration;
@@ -78,9 +79,14 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     public double getSphereId() {
-        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()));
-        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()).getTunnelSnapshotById(currentInitialSnap);
-        ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(nmaController.getSelectedStructure());
+        Structure selectedStructure = nmaController.getSelectedStructure();
+        if (selectedStructure == null){
+            return 0d;
+        }
+        
+        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnelByStruct(selectedStructure));
+        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnelByStruct(selectedStructure).getTunnelSnapshotById(currentInitialSnap);
+        ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(selectedStructure);
         Tunnel latestTunnel = latestModeExpl.getTunnel();
         //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
         TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.getCurrentInitialTunnelSnapshot();
