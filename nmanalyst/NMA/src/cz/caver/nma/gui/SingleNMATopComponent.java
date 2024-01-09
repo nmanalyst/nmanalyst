@@ -159,6 +159,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         jLabel2 = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         maxModeSlider1 = new javax.swing.JLabel();
+        jButton1 = new javax.swing.JButton();
+        jButton2 = new javax.swing.JButton();
         nmaSingleChartPanel = new javax.swing.JPanel();
         computeSuggestButton = new javax.swing.JButton();
         computeSuggestEnhanceButton = new javax.swing.JButton();
@@ -245,6 +247,20 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         org.openide.awt.Mnemonics.setLocalizedText(maxModeSlider1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.maxModeSlider1.text")); // NOI18N
 
+        org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jButton1.text")); // NOI18N
+        jButton1.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton1ActionPerformed(evt);
+            }
+        });
+
+        org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jButton2.text")); // NOI18N
+        jButton2.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton2ActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout nmaTunnelPanelLayout = new javax.swing.GroupLayout(nmaTunnelPanel);
         nmaTunnelPanel.setLayout(nmaTunnelPanelLayout);
         nmaTunnelPanelLayout.setHorizontalGroup(
@@ -267,36 +283,43 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 .addGap(55, 55, 55)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(tunnelModeLabel)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(modeLabel))
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(jLabel3)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(maxModeSlider1)
-                        .addGap(42, 42, 42)
+                        .addComponent(maxModeSlider1)))
+                .addGap(46, 46, 46)
+                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(jButton1)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(jButton2))
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addGap(10, 10, 10)
                         .addComponent(tunnelPropertySinglePanel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 129, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addComponent(tunnelModeLabel)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(modeLabel)))
-                .addContainerGap())
+                        .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 129, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(64, Short.MAX_VALUE))
         );
         nmaTunnelPanelLayout.setVerticalGroup(
             nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaTunnelPanelLayout.createSequentialGroup()
+                        .addContainerGap()
+                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(jButton1)
+                            .addComponent(jButton2))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(tunnelPropertySinglePanel)
+                            .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addGap(26, 26, 26)
-                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jLabel3)
-                            .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(tunnelPropertySinglePanel)
-                                .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addComponent(maxModeSlider1)))
-                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addGap(6, 6, 6)
+                        .addGap(3, 3, 3)
                         .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                                 .addGap(20, 20, 20)
@@ -304,15 +327,21 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                                     .addComponent(amplitudeSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                                     .addComponent(jLabel2)
                                     .addComponent(jLabel1)))
-                            .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(tunnelAmplitudeLabel)
-                                .addComponent(amplitudeLabel2)
-                                .addComponent(modeLabel)
-                                .addComponent(tunnelModeLabel))))
+                            .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(tunnelAmplitudeLabel)
+                                    .addComponent(amplitudeLabel2)
+                                    .addComponent(modeLabel)
+                                    .addComponent(tunnelModeLabel))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(jLabel3)
+                                    .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                    .addComponent(maxModeSlider1)))))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addContainerGap()
                         .addComponent(spheresButton)))
-                .addGap(14, 14, 14))
+                .addGap(31, 31, 31))
         );
 
         nmaSingleChartPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.nmaSingleChartPanel.border.title"))); // NOI18N
@@ -362,14 +391,18 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(colorByAverageOverlapCheckBox2)
-                    .addComponent(computeSuggestButton))
-                .addGap(45, 45, 45)
-                .addComponent(computeSuggestEnhanceButton)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                    .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
+                        .addComponent(colorByAverageOverlapCheckBox2)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
+                        .addComponent(computeSuggestButton)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(computeSuggestEnhanceButton)
+                        .addGap(31, 31, 31)))
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(sortByAverageOverlapCheckBox4)
-                    .addComponent(jToggleSortingButton)))
+                    .addComponent(jToggleSortingButton))
+                .addGap(29, 29, 29))
         );
         nmaSingleChartPanelLayout.setVerticalGroup(
             nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -393,11 +426,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             .addGroup(layout.createSequentialGroup()
                 .addGap(5, 5, 5)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 1564, Short.MAX_VALUE)
+                    .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 1785, Short.MAX_VALUE)
                     .addGroup(layout.createSequentialGroup()
                         .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 574, Short.MAX_VALUE)))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 553, Short.MAX_VALUE)
+                        .addGap(168, 168, 168)))
                 .addGap(5, 5, 5))
         );
         layout.setVerticalGroup(
@@ -528,6 +562,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     }//GEN-LAST:event_jToggleSortingButtonActionPerformed
 
+    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
+        // TODO add your handling code here:
+    }//GEN-LAST:event_jButton2ActionPerformed
+
+    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
+        // TODO add your handling code here:
+    }//GEN-LAST:event_jButton1ActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel amplitudeLabel2;
     private javax.swing.JSlider amplitudeSlider2;
@@ -535,6 +577,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JCheckBox colorByAverageOverlapCheckBox2;
     private javax.swing.JButton computeSuggestButton;
     private javax.swing.JButton computeSuggestEnhanceButton;
+    private javax.swing.JButton jButton1;
+    private javax.swing.JButton jButton2;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;

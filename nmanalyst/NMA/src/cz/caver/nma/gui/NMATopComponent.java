@@ -1748,6 +1748,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 setGUIEnabled(true, false, false);
             });
+        }).handle((result, error) -> {
+
+            // re-enable GUI components
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                setGUIEnabled(true, false, false);
+            });
+
+            return result;
         });
     }
 
@@ -3111,9 +3119,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     nmaController.setNmaListSelIndexMapByStruct(selectedStructure, Arrays.stream(nmaListSel.getSelectedIndices()).boxed().collect(Collectors.toSet()));
                 });
-                
+
                 // Manage reselecting the mode vector if back from combined mode
-                jToggleVectorsAction(selectedStructure,  nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false));
+                jToggleVectorsAction(selectedStructure, nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false));
             }
         });
     }

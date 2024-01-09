@@ -193,6 +193,7 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.apache.commons.math3.complex.Complex;
+import org.apache.commons.math3.exception.NotStrictlyPositiveException;
 import org.apache.commons.math3.linear.ArrayRealVector;
 import org.apache.commons.math3.linear.CholeskyDecomposition;
 import org.apache.commons.math3.linear.DecompositionSolver;
@@ -1321,11 +1322,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public LinkedHashMap<NMA, Double> computeSuggestOverlapMode(NMA selectedMode, List<NMA> allModes, List<Float> floatList, ModeTrajectory modeTraj) throws IOException {
-        AtomPositions ap = modeTraj.getStructure().getAtomPositions();
-        List<Atom> calphaAtomList = modeTraj.getStructure().getCAlphaAtoms().stream().filter(a -> a.getResidue().isAminoAcid()
-                && !a.getResidue().isSolvent()
-                && getTempComputedForChainListByStruct(a.getStructure()).contains(a.getResidue().getChain().getIdentifier())
-                && a.getAlternateLocation() == a.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+        Structure structure = modeTraj.getStructure();
+        AtomPositions ap = structure.getAtomPositions();
+
+        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(structure, getTempComputedForChainListByStruct(structure), getStructureAllAtoms(structure));
         HashMap<NMA, Double> modeOverlapMap = new HashMap<>();
         if (selectedMode != null) {
             for (NMA mode : allModes) {
@@ -1834,8 +1834,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                     List<Float> coeffArrayInit = new ArrayList<>();
                     coeffArrayInit.add(amplitude);
                     HashMap<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
-                    List<Atom> calphaInitTunnelList = tunnelAllAtomMap.keySet().stream().filter(x -> x.isAlphaCarbon()
-                            && x.getAlternateLocation() == x.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+
+                    List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(selectedStructure,
+                            getTempComputedForChainListByStruct(selectedStructure), new ArrayList<>(tunnelAllAtomMap.keySet()));
+
                     List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
                     sphereAtomMap = new HashMap<>();
                     HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
@@ -1952,11 +1954,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                 }
                 // Get 2 lists: allAtoms and calphaAtoms
-                List<Atom> allAtoms = new ArrayList<>(struct.getAtoms());
-                List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> modeTraj.getChains().contains(atom.getChain())
-                        && atom.isAlphaCarbon()
-                        && !atom.getResidue().isSolvent()
-                        && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+                List<Atom> calphaAtoms = getStructureCAlphaAtomsByChain(struct, modeTraj.getChains(), getStructureAllAtoms(struct));
+
                 // Compute mode displacements of Calphas for the mode combination
                 float amplitude = (float) modeTraj.getAmplitude();
                 Float[] coeffArrayInit = new Float[]{amplitude, -amplitude};
@@ -2186,16 +2185,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                             allResAtoms = new ArrayList<>(res.getAtoms());
                         }
                         for (Atom at : allResAtoms) {
-                            if (at.getAlternateLocation() == res.getPreferredAlternateLocation()) {
+                            if (getAtomIsAlternateLocationMatching(at)) {
                                 // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
                                 tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
                             }
                         }
                     }
                 }
-                final List<Atom> posInitTunnelCalphasList = tempTunnelAtomMap.keySet().stream().filter(x
-                        -> x.isAlphaCarbon()
-                        && x.getAlternateLocation() == x.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+
+                final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
+
                 // compute the mode linear combination
 //                    NMA[] stockArr = new NMA[nmaList.size()];
 //                    stockArr = nmaList.toArray(stockArr);
@@ -2307,7 +2306,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             // 09082020 Note: No chain filtering here as tunnel might spread over multiple chains 
             allAtoms.stream().filter(a -> a.getResidue().isAminoAcid()
                     && !a.getResidue().isSolvent()
-                    && a.getAlternateLocation() == a.getResidue().getPreferredAlternateLocation()).forEach((ato) -> {
+                    && getAtomIsAlternateLocationMatching(a)).forEach((ato) -> {
                 newInitialPositions.put(ato, ato.getPosition(referenceSnapshotCount));
             });
             posInitMapByStruct.put(struct, newInitialPositions);
@@ -2559,7 +2558,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             allResAtoms = new ArrayList<>(res.getAtoms());
                         }
                         for (Atom at : allResAtoms) {
-                            if (at.getAlternateLocation() == res.getPreferredAlternateLocation()) {
+                            if (getAtomIsAlternateLocationMatching(at)) {
                                 // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
                                 tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
                             }
@@ -2573,9 +2572,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (!tunnelPrecomputedDatasets.containsKey(tunnelChartresult)) {
                     List<NMADataItem> dataItems = new ArrayList<>();
 
-                    final List<Atom> posInitTunnelCalphasList = tempTunnelAtomMap.keySet().stream().filter(x
-                            -> x.isAlphaCarbon()
-                            && x.getAlternateLocation() == x.getResidue().getPreferredAlternateLocation()).collect(Collectors.toList());
+                    final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
+
                     final AtomicInteger i = new AtomicInteger(1);
                     final AtomicDouble d = new AtomicDouble();
                     final AtomicLong dur = new AtomicLong();
@@ -2602,7 +2600,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             HashMap<Atom, Vector3f> nmaVibrationalMap = new HashMap<>();
                             for (Atom ato : snapMap.keySet()) {
                                 if (ato.getResidue().isAminoAcid()
-                                        && ato.getAlternateLocation() == ato.getResidue().getPreferredAlternateLocation()) {
+                                        && getAtomIsAlternateLocationMatching(ato)) {
                                     if (ato.isAlphaCarbon()) {
                                         if (isRawModes) {
                                             nmaVibrationalMap.put(ato, nma.getModeAtomMap().get(ato));
@@ -3578,12 +3576,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         return modeControler.runComputation(runnable).thenApply(r -> null);
     }*/
-    public void computeNormalModesAsync(Structure structure, Consumer<NMAResult> callback) {
+    public Promise<LinkedHashSet<NMAResult>> computeNormalModesAsync(Structure structure, Consumer<NMAResult> callback) /*throws RuntimeException*/ {
         // Check if there is already a computation in progress for this structure
         Promise<LinkedHashSet<NMAResult>> existingTask = tasks.get(structure);
         if (existingTask != null && !existingTask.isDone()) {
             // If a computation is already in progress, do nothing
-            return;
+            return null;
         }
 
         // Define the asynchronous computation as a Callable
@@ -3591,8 +3589,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
             try {
                 set.add(compNormalModes(structure));
-            } catch (IOException | IncompleteDataException | InterruptedException ex) {
-                Exceptions.printStackTrace(ex);
+            } catch (IOException | IncompleteDataException | InterruptedException | NotStrictlyPositiveException ex) {
+                LOG_NMA.error("Computing Normal Modes failed", ex);
+                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - file content is corrupted<br />Please, try again.</body></html>",
+                        "NMA Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+                //throw new RuntimeException("Computing Normal Modes failed", ex);
             }
             return set;
         };
@@ -3610,6 +3612,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Store the task in the tasks map
         tasks.put(structure, task);
+
+        return task;
     }
 
     public void loadNormalModesAsync(Structure structure, File file, Consumer<NMAResult> callback) {
@@ -4065,15 +4069,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         return result;
     }
 
-    public NMAResult compNormalModes(Structure selectedStrucure) throws IOException, IncompleteDataException, InterruptedException {
-        List<Atom> caAtomListFilter = filterManager.filterAtoms(selectedStrucure);
+    public NMAResult compNormalModes(Structure selectedStrucure) throws IOException, IncompleteDataException, InterruptedException, NotStrictlyPositiveException {
         // filter Calpha
         List<String> activeChains = getActiveChainCompSelListByStruct(selectedStrucure);
-        caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
-                && activeChains.contains(atom.getChain().getIdentifier())
-                && !atom.getResidue().isSolvent()
-                && atom.getResidue().isAminoAcid()
-                && (atom.getAlternateLocation() == '\0' || atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation())).collect(Collectors.toList());
+
+        List<Atom> caAtomListFilter = getStructureCAlphaAtomsByChainString(selectedStrucure, activeChains, getStructureAllAtoms(selectedStrucure));
+
         int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(selectedStrucure);
         List<Vector3f> caAtomVecList = caAtomListFilter.stream()
                 .map(a -> {
@@ -4089,7 +4090,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][] diss = cdist(caAtomVecList);
         ks = konradForceCons(diss);
 
-        RealMatrix h = buildH(caAtomListFilter, caAtomVecList, ks, diss);
+        RealMatrix h = null;
+        try {
+            h = buildH(caAtomListFilter, caAtomVecList, ks, diss);
+        } catch (NotStrictlyPositiveException e) {
+            throw new NotStrictlyPositiveException(e.getArgument());
+        }
 
         Primitive64Store mtrxA = Primitive64Store.FACTORY.columns(h.getData());
 
@@ -4314,7 +4320,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    public RealMatrix buildH(List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException {
+    public RealMatrix buildH(List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
         int n = caAtomListFilter.size();
         double[][][][] h = new double[n][n][3][3];
         double[][] H = new double[3 * n][3 * n];
@@ -7213,9 +7219,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMA mode = getActiveModeByStruct(getSelectedStructure());
         List<Atom> caAtomListFilter = filterManager.filterAtoms(structureController.getFirstStructure());
         // filter Calpha
+        List<String> activeChains = getActiveChainCompSelListByStruct(getSelectedStructure());
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
-                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()
-                && atom.getResidue().getSequenceNumber() >= 400 && atom.getResidue().getSequenceNumber() <= 600).collect(Collectors.toList());
+                && activeChains.contains(atom.getChain().getIdentifier())
+                && !atom.getResidue().isSolvent()
+                && atom.getResidue().isAminoAcid()
+                && atom.getResidue().getSequenceNumber() >= 400
+                && atom.getResidue().getSequenceNumber() <= 600
+                && getAtomIsAlternateLocationMatching(atom)
+        ).collect(Collectors.toList());
 
         double[][] caAtomListFilterArray = TransformListAtomTo2DArray(caAtomListFilter,
                 getActiveInitialStructureSnapshotIdByStruct(structureController.getFirstActiveStructure()));
@@ -7232,9 +7244,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         NMA mode = getActiveModeByStruct(getSelectedStructure());
         List<Atom> caAtomListFilter = filterManager.filterAtoms(structureController.getFirstStructure());
         // filter Calpha
+        List<String> activeChains = getActiveChainCompSelListByStruct(getSelectedStructure());
         caAtomListFilter = caAtomListFilter.stream().filter((atom) -> atom.isAlphaCarbon()
-                && atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation()
-                && atom.getResidue().getSequenceNumber() >= 400 && atom.getResidue().getSequenceNumber() <= 600).collect(Collectors.toList());
+                && activeChains.contains(atom.getChain().getIdentifier())
+                && !atom.getResidue().isSolvent()
+                && atom.getResidue().isAminoAcid()
+                && atom.getResidue().getSequenceNumber() >= 400
+                && atom.getResidue().getSequenceNumber() <= 600
+                && getAtomIsAlternateLocationMatching(atom)
+        ).collect(Collectors.toList());
         List<Vector3f> positionsInit = structureController.getFirstStructure().getCurrentAtomPositions();
         RealMatrix AjM = motionModelAjM(mode, caAtomListFilter, positionsInit);
 
@@ -9595,6 +9613,87 @@ public class NMAController extends AbstractVisController implements StructureLis
         return modeSliderValue;
     }
 
+    public List<Atom> getStructureAllAtoms(Structure structure) {
+        List<Atom> allAtoms;
+        if (getIsStructAlternateMap().get(structure)) {
+            allAtoms = structure.getAllAtoms();
+        } else {
+            allAtoms = structure.getAtoms();
+        }
+
+        return allAtoms;
+    }
+
+    public Pair<List<Atom>, List<Atom>> getResidueAllAtoms(Residue residue) {
+        List<Atom> allResidueAtoms = null;
+        if (getIsStructAlternateMap().get(residue.getStructure())) {
+            allResidueAtoms = new ArrayList<>(residue.getAllAtoms());
+        } else {
+            allResidueAtoms = new ArrayList<>(residue.getAtoms());
+        }
+
+        List<Atom> residueAtoms = allResidueAtoms.stream().filter(atom -> {
+            return !atom.getResidue().isSolvent()
+                    && atom.getResidue().isAminoAcid()
+                    && getAtomIsAlternateLocationMatching(atom);
+        }).collect(Collectors.toList());
+
+        List<Atom> residueAlternateLocationAtoms = allResidueAtoms.stream().filter(atom -> {
+            return !atom.getResidue().isSolvent()
+                    && atom.getResidue().isAminoAcid()
+                    && !getAtomIsAlternateLocationMatching(atom);
+        }).collect(Collectors.toList());
+
+        return new Pair(residueAtoms, residueAlternateLocationAtoms);
+    }
+
+    public List<Atom> getStructureCAlphaAtoms(Structure structure, List<Atom> allAtoms) {
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
+
+            return atom.isAlphaCarbon()
+                    && !atom.getResidue().isSolvent()
+                    && atom.getResidue().isAminoAcid()
+                    && getAtomIsAlternateLocationMatching(atom);
+        }).collect(Collectors.toList());
+
+        return calphaAtoms;
+    }
+
+    public List<Atom> getStructureCAlphaAtomsByChainString(Structure structure, List<String> chainStrings, List<Atom> allAtoms) {
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
+
+            return atom.isAlphaCarbon()
+                    && !atom.getResidue().isSolvent()
+                    && atom.getResidue().isAminoAcid()
+                    && chainStrings.contains(atom.getChain().getIdentifier())
+                    && getAtomIsAlternateLocationMatching(atom);
+        }).collect(Collectors.toList());
+
+        return calphaAtoms;
+    }
+
+    public Boolean getAtomIsAlternateLocationMatching(Atom atom) {
+        Boolean isAlternateLocationMatching = true;
+        if (atom.getAlternateLocation() != '\0' && atom.getResidue().getPreferredAlternateLocation() != '\0') {
+            isAlternateLocationMatching = atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation();
+        }
+        return isAlternateLocationMatching;
+    }
+
+    public List<Atom> getStructureCAlphaAtomsByChain(Structure structure, List<Chain> chains, List<Atom> allAtoms) {
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
+
+            return chains.contains(atom.getChain())
+                    && atom.isAlphaCarbon()
+                    && !atom.getResidue().isSolvent()
+                    && atom.getResidue().isAminoAcid()
+                    /*&& atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation();*/
+                    && getAtomIsAlternateLocationMatching(atom);
+        }).collect(Collectors.toList());
+
+        return calphaAtoms;
+    }
+
     public void setModeSliderValue(int modeSliderValue) {
         this.modeSliderValue = modeSliderValue;
     }
@@ -10300,8 +10399,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         fluctMapByStruct.keySet().removeIf(k -> {
             if (k != null) {
-                k.equals(struct);
-            } else {true;
+                return k.equals(struct);
+            } else {
+                return true;
             }
         });
         fluctMapAllByStruct.keySet().removeIf(k -> k.equals(struct));
