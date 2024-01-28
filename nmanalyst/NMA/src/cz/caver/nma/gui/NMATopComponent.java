@@ -1326,7 +1326,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     ) {
                 log.error("Computing Mode Trajectory failed");
 
-                int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
+                int reply = JOptionPane.showConfirmDialog(null, "<html><body>The tunnel trajectory is conflicting:<br />   - was imported on a different structure deformation<br />"
                         + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
                         + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
                         + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
@@ -1346,6 +1346,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     if (nmaListSelModel.isEmpty() && nmaResult.isPresent()) {
                         List<NMA> wholeNMAList = new ArrayList<>(nmaResult.get().getNMAs().getNMAList()
                                 .subList(getModeRangeSliderValueLower(), getModeRangeSliderValueUpper()));
+                        // Why do I need to active the combination and what if there is a single mode activated already??
                         nmaController.addModeInActiveCombinationOrCreate(struct, wholeNMAList);
                     }
                 });
@@ -2772,30 +2773,39 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void setTrajectoryGUIEnabled(Structure selectedStructure) {
+        /**
+         * If the "Advanced" checkbox is not activated, nmaListSel is actually
+         * considered empty
+         */
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (computeTrajButton != null && nmaSlider != null && chainList != null && amplitude != null) {
+            Boolean nmaListModelNotEmpty = true;
+            if (advancedSettingsCheckBox.isEnabled() && advancedSettingsCheckBox.isSelected()) {
+                nmaListModelNotEmpty = !nmaListSelModel.isEmpty();
+            }
+
             nmaSlider.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(selectedStructure) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(selectedStructure) != null)
-                    && !nmaListSelModel.isEmpty()
+                    && nmaListModelNotEmpty
             );
             computeTrajButton.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(selectedStructure) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(selectedStructure) != null)
-                    && !nmaListSelModel.isEmpty()
+                    && nmaListModelNotEmpty
                     && nmaController.getActiveChainListByStruct(selectedStructure) != null && !nmaController.getActiveChainListByStruct(selectedStructure).isEmpty()
             );
             trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(selectedStructure) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(selectedStructure) != null)
-                    && !nmaListSelModel.isEmpty()
+                    && nmaListModelNotEmpty
                     && nmaController.getActiveTunnelByStruct(selectedStructure) != null);
             isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(selectedStructure) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(selectedStructure) != null)
-                    && !nmaListSelModel.isEmpty()
+                    && nmaListModelNotEmpty
             );
             isTrajMinimized.setEnabled(false);
             chainList.setEnabled(nmaResult != null);
             amplitude.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(selectedStructure) != null
                     || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(selectedStructure) != null)
-                    && !nmaListSelModel.isEmpty()
+                    && nmaListModelNotEmpty
             );
             jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getActiveTunnelByStruct(selectedStructure) != null);
         }
@@ -2832,6 +2842,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return null;
         }
 
+        /*ModeTrajectory modeTraj = nmaController.getLatestActiveModeTrajectoryByStruct(selectedStructure);
+        if (modeTraj == null && selectedStructure.isDynamic()){
+        // We are in the case of having an already computed MD dynamics and no previous mode trajectory
+        return null;
+        }*/
+        
         this.modeTrajectoryTest = new ModeTrajectory();
 
         modeTrajectoryTest.setAmplitude(this.getAmplitudeSliderValue());
