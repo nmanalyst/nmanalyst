@@ -28,6 +28,7 @@ import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import java.awt.BasicStroke;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Image;
@@ -336,35 +337,58 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                         }
                     }
 
+// Calculate the new font size based on scaling
                     double fontScalingFactor = Math.min(dataArea.getWidth() / originalWindowWidth, dataArea.getHeight() / originalWindowHeight);
-                    int newFontSize = (int) (originalFontSize * fontScalingFactor);
                     int minimumReadableFontSize = 8;
+                    int newFontSize = Math.max((int) (originalFontSize * fontScalingFactor), minimumReadableFontSize);
 
-                    if (newFontSize >= minimumReadableFontSize) {
-                        Font originalFont = g2d.getFont();
-                        Font newFont = originalFont.deriveFont((float) newFontSize);
-                        g2d.setFont(newFont);
+// Adjust font size
+                    Font originalFont = g2d.getFont();
+                    Font scaledFont = new Font("Serif", Font.CENTER_BASELINE, newFontSize);
+                    g2d.setFont(scaledFont);
+                    FontMetrics fontMetrics = g2d.getFontMetrics(scaledFont);
 
-                        int resCpt = 0;
-                        double skippingFactorX = Math.ceil(filteredResiduesFiltered.size() / (dataArea.getWidth() / minDistanceBetweenLabelsX));
-                        double skippingFactorY = Math.ceil(filteredResiduesFiltered.size() / (dataArea.getHeight() / minDistanceBetweenLabelsY));
+// Determine if we can display all labels based on the available space and font size
+                    boolean canDisplayAllXLabels = filteredResiduesFiltered.size() * fontMetrics.stringWidth("00000") <= dataArea.getWidth();
+                    boolean canDisplayAllYLabels = filteredResiduesFiltered.size() * fontMetrics.getHeight() <= dataArea.getHeight();
 
-                        for (Residue resi : filteredResiduesFiltered) {
-                            String stringResidue = resi.getSequenceNumber() + "";
-                            if (resCpt % skippingFactorX == 0) {
-                                g2d.rotate(Math.toRadians(45), (int) (dataArea.getMinX() + resCpt * scaleXFiltered), (int) dataArea.getMaxY() + yOffsetAxis);
-                                g2d.drawString(stringResidue, (int) (dataArea.getMinX() + resCpt * scaleXFiltered), (int) dataArea.getMaxY() + yOffsetAxis);
-                                g2d.setTransform(orig);
-                            }
-                            if (resCpt % skippingFactorY == 0) {
-                                g2d.rotate(Math.toRadians(-45), (int) dataArea.getMinX() - xOffsetAxis, (int) (dataArea.getMaxY() - resCpt * scaleYFiltered));
-                                g2d.drawString(stringResidue, (int) dataArea.getMinX() - xOffsetAxis, (int) (dataArea.getMaxY() - resCpt * scaleYFiltered));
-                                g2d.setTransform(orig);
-                            }
-                            resCpt++;
+                    double skippingFactorX = canDisplayAllXLabels ? 1.0 : Math.floor(filteredResiduesFiltered.size() / (dataArea.getWidth() / minDistanceBetweenLabelsX));
+                    double skippingFactorY = canDisplayAllYLabels ? 1.0 : Math.floor(filteredResiduesFiltered.size() / (dataArea.getHeight() / minDistanceBetweenLabelsY));
+
+                    double heightRatioAdjustment = (originalWindowHeight / (double) originalWindowWidth) * (dataArea.getWidth() / dataArea.getHeight());
+
+                    int resCpt = 0;
+                    for (Residue resi : filteredResiduesFiltered) {
+                        String stringResidue = resi.getSequenceNumber() + "";
+                        int stringWidth = fontMetrics.stringWidth(stringResidue);
+                        int stringHeight = fontMetrics.getHeight();
+
+                        // Draw labels on the x-axis
+                        if (resCpt % skippingFactorX == 0) {
+                            int xPos = (int) (dataArea.getMinX() + resCpt * scaleXFiltered);
+                            int yPos = (int) dataArea.getMaxY() + yOffsetAxis;
+                            g2d.translate(xPos, yPos);
+                            g2d.rotate(Math.toRadians(-45));
+                            g2d.drawString(stringResidue, -stringWidth / 2, stringHeight / 2);
+                            g2d.setTransform(orig);
                         }
-                        g2d.setFont(originalFont);
+
+                        // Draw labels on the y-axis
+                        if (resCpt % (skippingFactorY /**
+                                 * heightRatioAdjustment
+                                 */
+                                ) == 0) {
+                            int yPos = (int) (dataArea.getMaxY() - resCpt * scaleYFiltered);
+                            // Set the position for the label accounting for the rotation and ensuring it doesn't overlap with the plot
+                            int xPos = (int) (dataArea.getMinX() - stringWidth * Math.sqrt(2) / 2) - yOffsetAxis;
+                            g2d.translate(xPos, yPos);
+                            g2d.rotate(Math.toRadians(-45));
+                            g2d.drawString(stringResidue, 0, stringHeight / 2);
+                            g2d.setTransform(orig);
+                        }
+                        resCpt++;
                     }
+                    g2d.setFont(originalFont);
                 }
 
             }
