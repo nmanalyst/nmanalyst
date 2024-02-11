@@ -710,7 +710,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             if (nmaController.getSelTunnelChartMapByStruct().get(selectedStructure) != null) {
 
                 Tunnel t = nmaController.getSelTunnelChartMapByStruct().get(selectedStructure);
-                nmaController.setActiveTunnel(t);
+                nmaController.setActiveTunnel(t, false);
 
             }
             /*else {
@@ -949,7 +949,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (nmaController.getActiveInitialTunnelSnapshotIdMapByTunnel().get(tunnel) == null) {
             nmaController.setActiveInitialTunnelSnapshotId(tunnel);
         }
-        nmaController.setActiveTunnel(tunnel);
+        nmaController.setActiveTunnel(tunnel, false);
         //}
 
         refresh();

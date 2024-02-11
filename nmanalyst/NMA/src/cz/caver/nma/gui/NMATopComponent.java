@@ -1320,16 +1320,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if ((nmaController.getActiveTunnelByStruct(struct) != null && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
-                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() >= 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
                     // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
                     // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
                     ) {
                 log.error("Computing Mode Trajectory failed");
 
-                int reply = JOptionPane.showConfirmDialog(null, "<html><body>The tunnel trajectory is conflicting:<br />   - was imported on a different structure deformation<br />"
+                int reply = JOptionPane.showConfirmDialog(null, "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
                         + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
-                        + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
-                        + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
+                        + "<br />Your tunnel trajectory is going to be recomputed from the available snapshot(s). Would you like to continue?<br />"
+                        + "</body></html>", "NMA Trajectory Computation for structure %s", JOptionPane.YES_NO_OPTION);
                 if (reply == JOptionPane.NO_OPTION) {
                     return;
                 }
@@ -1346,7 +1346,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     if (nmaListSelModel.isEmpty() && nmaResult.isPresent()) {
                         List<NMA> wholeNMAList = new ArrayList<>(nmaResult.get().getNMAs().getNMAList()
                                 .subList(getModeRangeSliderValueLower(), getModeRangeSliderValueUpper()));
-                        // Why do I need to active the combination and what if there is a single mode activated already??
+                        // BE CAREFUL Why do I need to active the combination and what if there is a single mode activated already??
                         nmaController.addModeInActiveCombinationOrCreate(struct, wholeNMAList);
                     }
                 });
@@ -2858,7 +2858,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         modeTrajectoryTest.setChains(nmaController.getActiveChainListByStruct(selectedStructure));
 
         if (this.nmaController.getActiveModeTrajectoryStructSetMap().get(selectedStructure) != null) {
-            if (!this.nmaController.getActiveModeTrajectoryStructSetMap().get(selectedStructure).contains(modeTrajectoryTest)) {
+            // BE CARFEUL here the ModeTrajectory equals does not contain any ModeTrajId
+            //if (!this.nmaController.getActiveModeTrajectoryStructSetMap().get(selectedStructure).contains(modeTrajectoryTest)) {
+            List<Integer> modeTrajInternalIds = this.nmaController.getActiveModeTrajectoryStructSetMap().get(selectedStructure)
+                    .stream().map(ModeTrajectory::getInternalId).collect(Collectors.toList());
+            if (!modeTrajInternalIds.contains(modeTrajectoryTest.getInternalId())) {
                 // filtering out trajectories with empty AtomMapById
 
                 this.nmaController.addActiveModeTrajectorySet(selectedStructure, modeTrajectoryTest);
