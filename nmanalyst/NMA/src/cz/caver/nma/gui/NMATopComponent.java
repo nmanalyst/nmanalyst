@@ -1327,7 +1327,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 log.error("Computing Mode Trajectory failed");
 
                 int reply = JOptionPane.showConfirmDialog(null, "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
-                        + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
+                        + "<br />   - It is not going to be in sync with the calculating structure deformation <br />"
                         + "<br />Your tunnel trajectory is going to be recomputed from the available snapshot(s). Would you like to continue?<br />"
                         + "</body></html>", "NMA Trajectory Computation for structure %s", JOptionPane.YES_NO_OPTION);
                 if (reply == JOptionPane.NO_OPTION) {
@@ -2847,7 +2847,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // We are in the case of having an already computed MD dynamics and no previous mode trajectory
         return null;
         }*/
-        
         this.modeTrajectoryTest = new ModeTrajectory();
 
         modeTrajectoryTest.setAmplitude(this.getAmplitudeSliderValue());
@@ -3627,8 +3626,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void tunnelResultAdded(TunnelEvent e
     ) {
-        SwingUtilities.invokeLater(() -> {
-            refreshComboBoxes(false);
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                Structure structure = e.getStructure();
+                if (structure == null) {
+                    return;
+                }
+
+                // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
+                resetAndRefreshComboBoxes(structure, true);
+
+                refresh(false);
+
+                revalidate();
+                repaint();
+            }
         });
     }
 

@@ -39,10 +39,10 @@ import java.util.stream.IntStream;
 import javax.swing.JOptionPane;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
-import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.TransformerUtils;
 import org.apache.commons.collections4.iterators.IteratorIterable;
+import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.ojalgo.function.UnaryFunction;
@@ -267,8 +267,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         List<Tunnel> returnDisconnectedTunnels = new ArrayList<>();
         for (Tunnel activeTunnel : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
             // BE CAREFUL: Tunnels imported from Caver3 have their snapshot names to null!
-            Boolean isAllSnapshotNameNull = activeTunnel.getTunnelSnapshots().stream().anyMatch(t -> t.getName() == null);
-            if (isAllSnapshotNameNull) {
+            Boolean isAnySnapshotNameNull = activeTunnel.getTunnelSnapshots().stream().anyMatch(t -> t.getName() == null);
+            if (isAnySnapshotNameNull) {
                 // We are here in the Tunnel import mode
                 List<TunnelSnapshot> tunSnapSourceList = activeTunnel.getTunnelSnapshots().stream()
                         .filter(t -> {
@@ -285,7 +285,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             } else {
                 List<TunnelSnapshot> tunSnapZeroList = activeTunnel.getTunnelSnapshots().stream()
                         .filter(t -> {
-                            return t.getName().matches(".*(\\D|^)0\\.0$") && !t.getName().contains("_2_");
+                            return t.getName().matches(".*(\\D|^)0\\.0$") && !t.getName().contains("_2_")
+                                    && t.getSnapshotId() <= this.trajRangeNegPos;
                         })
                         .collect(Collectors.toList());
 
@@ -293,50 +294,48 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     activeTunnel.getTunnelSnapshots().removeIf(t -> {
                         boolean zeroBool = !t.getName().matches(".*(\\D|^)0\\.0$") || t.getName().contains("_2_");
                         return zeroBool;
-                        //|| !t.getName().equals(sourcePdbFileNameFinal);
                     });
                 } else {
-                    List<TunnelSnapshot> tunSnapSourceList = activeTunnel.getTunnelSnapshots().stream()
-                            .filter(t -> t.getName().equals(sourcePdbFileNameFinal))
-                            .collect(Collectors.toList());
-                    if (tunSnapSourceList.size() == 1) {
-                        activeTunnel.getTunnelSnapshots().removeIf(t -> !t.getName().equals(sourcePdbFileNameFinal));
-                    } else {
-                        /**
-                         * there is neither the base structure, nor the 0.0 one
-                         * which has a tunnel corresponding to the active one.
-                         * in that case, should it be ignored or should we
-                         * select a specific snapshot?
-                         *
-                         */
-
-                        /* List<TunnelSnapshot> tunSnapIdForcedList = activeTunnel.getTunnelSnapshots().stream()
-                    .filter(t -> t.getSnapshotId() == mainIndex)
+                    /*List<TunnelSnapshot> tunSnapSourceList = activeTunnel.getTunnelSnapshots().stream()
+                    .filter(t -> t.getName().equals(sourcePdbFileNameFinal))
                     .collect(Collectors.toList());
-                    
-                    if (tunSnapIdForcedList.size() == 1) {
-                    activeTunnel.getTunnelSnapshots().removeIf(t -> !t.equals(tunSnapIdForcedList.get(0)));
-                    }*/
-                        /**
-                         * Helper functions from the tunnleController
-                         */
-                        //tunnelController.removeActiveDataItem(tunnel);
-                        //tunnelController.removeActiveTunnel(tunnel);
-                        //tunnelController.hasActiveTunnels() // Checks whether there are some tunnels activeDataItems.
-                        //tunnelController.hasTunnels(structure) //Determines, whether structure has any channels.
-                        //tunnelController.refreshTunnelResult(structure, result, params);
-                        // Fucntions for asynchronous task handling
-                        //tunnelController.cancelAsyncTask();
-                        //tunnelController.isAsyncTaskPending()
-                        // consider disabling broadcasting on charts associated with current tunnel?
-                        //tunnelController.disableBroadcast()
-                        //tunnelController.removeTunnelEventListener(nmaController); 
-                        log.error("Removing tunnel");
+                    if (tunSnapSourceList.size() == 1) {
+                    activeTunnel.getTunnelSnapshots().removeIf(t -> !t.getName().equals(sourcePdbFileNameFinal));
+                    } else {*/
+                    /**
+                     * there is neither the base structure, nor the 0.0 one
+                     * which has a tunnel corresponding to the active one. in
+                     * that case, should it be ignored or should we select a
+                     * specific snapshot?
+                     *
+                     */
+
+                    List<TunnelSnapshot> tunSnapInitialList = activeTunnel.getTunnelSnapshots().stream()
+                            .filter(t -> {
+                                return t.getSnapshotId() == mainIndex;
+                            })
+                            .collect(Collectors.toList());
+                    /**
+                     * Helper functions from the tunnleController
+                     */
+                    //tunnelController.removeActiveDataItem(tunnel);
+                    //tunnelController.removeActiveTunnel(tunnel);
+                    //tunnelController.hasActiveTunnels() // Checks whether there are some tunnels activeDataItems.
+                    //tunnelController.hasTunnels(structure) //Determines, whether structure has any channels.
+                    //tunnelController.refreshTunnelResult(structure, result, params);
+                    // Fucntions for asynchronous task handling
+                    //tunnelController.cancelAsyncTask();
+                    //tunnelController.isAsyncTaskPending()
+                    // consider disabling broadcasting on charts associated with current tunnel?
+                    //tunnelController.disableBroadcast()
+                    //tunnelController.removeTunnelEventListener(nmaController); 
+                    if (tunSnapInitialList.size() == 1) {
+                        activeTunnel.getTunnelSnapshots().removeIf(t -> t.getSnapshotId() != mainIndex);
+                    } else {
 
                         returnDisconnectedTunnels.add(activeTunnel);
-
-                        //tunnelController.removeTunnel(activeTunnel);
                     }
+                    //}
                 }
             }
         }
@@ -508,7 +507,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             this.computeRMSD(posi, positions);
         });
 
-        removeAllNonMidSnapshotsFromActiveTunnel();
+        nmaController.removeAllNonMidSnapshotsFromActiveTunnel(this.structure, mainindex, false);
 
         /**
          * When 1st loop, remove the 0 initialStruct structure
@@ -520,8 +519,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         /**
+         * =====================================================================
          * Add the snapshots for trajectory oscillation Remove the last
          * structure snapshot (10) for oscillation
+         * =====================================================================
          */
         if (!currSnapList.isEmpty()) {
             currSnapList.remove(currSnapList.size() - 1);
@@ -562,32 +563,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(structure);
 
         return false;
-    }
-
-    public void removeAllNonMidSnapshotsFromActiveTunnel() {
-        if ((nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveTunnelByStruct(structure).getStructure().equals(structure))
-                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            // No Caver3 trajectory has been computed before this traj.
-            // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
-
-            //if ((!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
-            //        || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) 
-            int currentMidTrajId = (this.trajRangeNegPos / 2);
-            TunnelResult myTunnelResult = nmaController.getLatestActiveTunnelResultByStruct(structure);
-            for (Tunnel tun : myTunnelResult.getTunnels()) {
-                Iterator snapIt = tun.getTunnelSnapshots().iterator();
-                while (snapIt.hasNext()) {
-                    TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
-                    if (tun.getTunnelSnapshotCount() == 1) {
-                        ts.setSnapshotId(currentMidTrajId + 1, currentMidTrajId);
-                    } else if (ts.getSnapshotId() != currentMidTrajId
-                            && (!tun.equals(nmaController.getActiveTunnelByStruct(structure))
-                            || nmaController.isTrajToAllTunnels())) {
-                        snapIt.remove();
-                    }
-                }
-            }
-        }
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {

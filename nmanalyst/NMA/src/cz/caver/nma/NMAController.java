@@ -867,8 +867,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     };
 
     public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, Boolean isTunnelLoaded) {
-        tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
-        structureController.updateStructure(structureController.getFirstActiveStructure());
+        tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
+        structureController.updateStructure(struct);
         Tunnel activeTunnel = getActiveTunnelByStruct(struct);
         int initialActiveTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         if (activeTunnel != null || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(struct).isEmpty())) {
@@ -4930,7 +4930,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         setActiveInitialStructureSnapshotIdFromModeTraj(structure);
 
-        activeModeTraj.removeAllNonMidSnapshotsFromActiveTunnel();
+        removeAllNonMidSnapshotsFromActiveTunnel(structure, mainindex, false);
 
         if (isTrajToAllTunnels()) {
             for (Tunnel tunnel : getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
@@ -4945,13 +4945,33 @@ public class NMAController extends AbstractVisController implements StructureLis
         fixTunnelSnapshotOnTrajectory(activeModeTraj, structure, true);
     }
 
-    @Override
-    public void tunnelResultAdded(TunnelEvent e) {
-        // Set the first tunnel as active, although it is nopt selected in the structure/tunnel topComp??
-        TunnelResult currentTunnelResult = e.getTunnelResult();
-        if (currentTunnelResult == null) {
-            return;
+    public void removeAllNonMidSnapshotsFromActiveTunnel(Structure structure, int trajIdToKeep, Boolean isActiveTunnelDisregarded) {
+        if ((getActiveTunnelByStruct(structure) != null && getActiveTunnelByStruct(structure).getStructure().equals(structure))
+                || (isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+            // No Caver3 trajectory has been computed before this traj.
+            // TODO Tunnel trajectory has been computed for a specific modeCombination/singleMode, should detect this
+
+            //if ((!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
+            //        || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure))) 
+            TunnelResult myTunnelResult = getLatestActiveTunnelResultByStruct(structure);
+            for (Tunnel tun : myTunnelResult.getTunnels()) {
+                Iterator snapIt = tun.getTunnelSnapshots().iterator();
+                while (snapIt.hasNext()) {
+                    TunnelSnapshot ts = (TunnelSnapshot) snapIt.next();
+                    if (tun.getTunnelSnapshotCount() == 1) {
+                        ts.setSnapshotId(trajIdToKeep + 1, trajIdToKeep);
+                    } else if (ts.getSnapshotId() != trajIdToKeep
+                            && (isActiveTunnelDisregarded || (!tun.equals(getActiveTunnelByStruct(structure))
+                            || isTrajToAllTunnels()))) {
+                        snapIt.remove();
+                    }
+                }
+            }
         }
+    }
+
+    public Tunnel setFirstTunnelActiveFromTunnelResult(TunnelResult currentTunnelResult) {
+        // Set the first tunnel as active, although it is nopt selected in the structure/tunnel topComp??
         Tunnel firstActiveTunnel = currentTunnelResult.getTunnel(0);
 
         // Initialize the tunnelComputedByModeTraj map 
@@ -4973,7 +4993,20 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         LinkedHashSet<TunnelResult> newSet = new LinkedHashSet<>();
         newSet.add(currentTunnelResult);
-        activeTunnelResultStructSetMap.put(e.getStructure(), newSet);
+        activeTunnelResultStructSetMap.put(currentTunnelResult.getStructure(), newSet);
+
+        return firstActiveTunnel;
+    }
+
+    @Override
+    public void tunnelResultAdded(TunnelEvent e) {
+        // Set the first tunnel as active, although it is nopt selected in the structure/tunnel topComp??
+        TunnelResult currentTunnelResult = e.getTunnelResult();
+        if (currentTunnelResult == null) {
+            return;
+        }
+
+        Tunnel firstActiveTunnel = setFirstTunnelActiveFromTunnelResult(currentTunnelResult);
 
         /**
          * =====================================================================
@@ -5109,6 +5142,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         + "<br />The first tunnel snapshot is going to be loaded into your structure.<br />"
                         + "</body></html>", "Tunnel loading for structure: %s", JOptionPane.OK_OPTION);
                 // Just Load (L) but detect it later on when Trajectory is recomputed
+                removeAllNonMidSnapshotsFromActiveTunnel(structure, 0, true);
             }
         }
     }
@@ -5129,12 +5163,25 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void tunnelRemoved(TunnelEvent e) {
-        Tunnel currentActiveTunnel = getActiveTunnelByStruct(e.getStructure());
-        if (getActiveTunnelByStruct(e.getStructure()) != null && e.getTunnel().equals(currentActiveTunnel)) {
+        Structure structure = e.getStructure();
+        if (structure == null) {
+            return;
+        }
+
+        Tunnel currentActiveTunnel = getActiveTunnelByStruct(structure);
+        if (getActiveTunnelByStruct(structure) != null && e.getTunnel().equals(currentActiveTunnel)) {
             removeActiveTunnelFromMaps(currentActiveTunnel);
             clearDataset(NMADataType.NMA);
             //getDataset(NMADataType.NMA).repaintJFreeChart();
             //setActiveTunnel();
+        }
+
+        // If the tunnel removed was the active one, set the first tunnel active
+        if (getActiveTunnelByStruct(structure) == null) {
+            TunnelResult tunnelResult = getLatestActiveTunnelResultByStruct(structure);
+            if (tunnelResult != null) {
+                setFirstTunnelActiveFromTunnelResult(tunnelResult);
+            }
         }
     }
 
