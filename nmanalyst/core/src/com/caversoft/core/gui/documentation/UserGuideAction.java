@@ -41,7 +41,7 @@ public final class UserGuideAction implements ActionListener {
     /**
      * PDF user guide file.
      */
-    public static final String USER_GUIDE_PDF = "CAVER Analyst 2.0 BETA User Guide.pdf";
+    public static final String USER_GUIDE_PDF = "NMAnalyst 1.0 User Guide.pdf";
     /**
      * HTML user guide JAR file.
      */
@@ -104,7 +104,7 @@ public final class UserGuideAction implements ActionListener {
             //ex.printStackTrace();
         }
 
-        helpSet.setTitle("CAVER Analyst user guide");
+        helpSet.setTitle("NMAnalyst user guide");
         helpBroker = helpSet.createHelpBroker();
 
         helpBroker.initPresentation();

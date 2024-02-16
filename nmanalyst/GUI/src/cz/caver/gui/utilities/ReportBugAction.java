@@ -13,9 +13,9 @@ import org.openide.util.NbBundle.Messages;
  * 
  * @author <a href="author03@nmanalyst.invalid">Katarína Furmanová</a>
  */
-@ActionID(category = "Help", id = "com.caversoft.core.gui.documentation.ReportBugAction")
-@ActionRegistration(displayName = "#CTL_ReportBugAction")
-@ActionReference(path = "Menu/Help", position = 180, separatorAfter = 190)
+//@ActionID(category = "Help", id = "com.caversoft.core.gui.documentation.ReportBugAction")
+//@ActionRegistration(displayName = "#CTL_ReportBugAction")
+//@ActionReference(path = "Menu/Help", position = 180, separatorAfter = 190)
 @Messages("CTL_ReportBugAction=Report Bug")
 public final class ReportBugAction implements ActionListener {
     
@@ -24,5 +24,4 @@ public final class ReportBugAction implements ActionListener {
         ReportDialog rd = new ReportDialog();
         rd.setVisible(true);
     }
-    
 }

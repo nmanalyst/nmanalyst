@@ -18,12 +18,12 @@ import org.openide.windows.WindowManager;
  * This action implements a tunnel computation toggle button on the main
  * toolbar.
  */
-@ActionID(category = "Window", id = "cz.caver.gui.tunnel.TunnelComputationToggleAction")
-@ActionRegistration(displayName = "#CTL_TunnelComputationToggleAction", lazy = false)
-@ActionReferences({
-    @ActionReference(path = "Menu/Tunnel", position = 10),
-    @ActionReference(path = "Toolbars/Computation", position = 10)
-})
+//@ActionID(category = "Window", id = "cz.caver.gui.tunnel.TunnelComputationToggleAction")
+//@ActionRegistration(displayName = "#CTL_TunnelComputationToggleAction", lazy = false)
+//@ActionReferences({
+//    @ActionReference(path = "Menu/Tunnel", position = 10),
+//    @ActionReference(path = "Toolbars/Computation", position = 10)
+//})
 @Messages("CTL_TunnelComputationToggleAction=Computation")
 public final class TunnelComputationToggleAction extends BooleanStateAction implements PropertyChangeListener {
 

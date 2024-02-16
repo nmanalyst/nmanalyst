@@ -29,16 +29,16 @@ import cz.visitlab.visualization.properties.PropertyID;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@TopComponent.Description(preferredID = MoleCollarTopComponent.UNIQUE_NAME, iconBase = "resources/contours.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "visualization", openAtStartup = false, position = 60)
-@ActionID(category = "Window", id = "#UNIQUE_PACKAGE" + "." + MoleCollarTopComponent.UNIQUE_NAME)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_ContourTopComponent", preferredID = MoleCollarTopComponent.UNIQUE_NAME)
+//@TopComponent.Description(preferredID = MoleCollarTopComponent.UNIQUE_NAME, iconBase = "resources/contours.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "visualization", openAtStartup = false, position = 60)
+//@ActionID(category = "Window", id = "#UNIQUE_PACKAGE" + "." + MoleCollarTopComponent.UNIQUE_NAME)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_ContourTopComponent", preferredID = MoleCollarTopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
     "CTL_ContourTopComponent=Contours",
     "HINT_ContourTopComponent=Contours",
     "UNIQUE_PACKAGE=cz.caver.visualization.tunnel.molecollar.gui"
 })
-@WorkspaceMember(uuid = "9f0f4d81-87f7-4cd1-85b2-8510f61137b5", dependecies = {"cz.caver.visualization.tunnel.molecollar.MoleCollarController", "cz.caver.visualization.tunnel.aam.AnimoAminoMinerController"})
+//@WorkspaceMember(uuid = "9f0f4d81-87f7-4cd1-85b2-8510f61137b5", dependecies = {"cz.caver.visualization.tunnel.molecollar.MoleCollarController", "cz.caver.visualization.tunnel.aam.AnimoAminoMinerController"})
 public final class MoleCollarTopComponent extends AbstractTopComponent<MoleCollarController> implements MoleCollarListener, WorkspaceListener {
 
     /**

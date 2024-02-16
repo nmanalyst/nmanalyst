@@ -15,12 +15,12 @@ import org.openide.windows.WindowManager;
  * 
  * @author <a href="mailto:author07@nmanalyst.invalid">Ondřej Strnad</a>
  */
-@ActionID(category = "Window", id = "cz.caver.gui.search.DeleteAction")
-@ActionRegistration(iconBase = "resources/delete.png", displayName = "Delete from Structure...")
-@ActionReferences({
-    @ActionReference(path = "Menu/Structure", position = 36, separatorAfter = 37),
-    @ActionReference(path = "Toolbars/File", position = 36),
-    @ActionReference(path = "Shortcuts", name= "D-D")})
+//@ActionID(category = "Window", id = "cz.caver.gui.search.DeleteAction")
+//@ActionRegistration(iconBase = "resources/delete.png", displayName = "Delete from Structure...")
+//@ActionReferences({
+//    @ActionReference(path = "Menu/Structure", position = 36, separatorAfter = 37),
+//    @ActionReference(path = "Toolbars/File", position = 36),
+//    @ActionReference(path = "Shortcuts", name= "D-D")})
 public class DeleteAction extends AbstractAction {
 
     private static final String TITLE = "Delete from Structure";

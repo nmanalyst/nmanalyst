@@ -22,7 +22,7 @@ public class LicenceAgreementDialog extends javax.swing.JDialog {
         super(parent, modal);
         initComponents();
 
-        this.setTitle("CAVER Analyst - Licence Agreement");
+        this.setTitle("NMAnalyst - Licence Agreement");
         this.agreementTextPane.setEditable(false);
 
         this.setLicenceAgreement();

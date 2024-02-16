@@ -50,13 +50,13 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 /**
  * Computing mutation dialog.
  */
-@ConvertAsProperties(dtd = "-//cz.caver.gui.mutagenesis//Mutagenesis//EN", autostore = false)
-@TopComponent.Description(preferredID = "MutagenesisTopComponent", iconBase = "resources/mutagenesis.png",
-        persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 102)
-@ActionID(category = "Structure", id = "cz.caver.gui.mutagenesis.MutagenesisTopComponent")
-@ActionReference(path = "Menu/Structure", position = 3333)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_MutagenesisAction", preferredID = "MutagenesisTopComponent")
+//@ConvertAsProperties(dtd = "-//cz.caver.gui.mutagenesis//Mutagenesis//EN", autostore = false)
+//@TopComponent.Description(preferredID = "MutagenesisTopComponent", iconBase = "resources/mutagenesis.png",
+//        persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 102)
+//@ActionID(category = "Structure", id = "cz.caver.gui.mutagenesis.MutagenesisTopComponent")
+//@ActionReference(path = "Menu/Structure", position = 3333)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_MutagenesisAction", preferredID = "MutagenesisTopComponent")
 @Messages({
     "CTL_MutagenesisAction=Mutagenesis",
     "CTL_MutagenesisTopComponent=Mutagenesis",

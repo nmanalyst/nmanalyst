@@ -30,8 +30,8 @@ public class CaverScriptRunAction implements ActionListener {
         JFileChooser fc = new JFileChooser((String) conf.getParameter(Configuration.PARAM_SCRIPT_DIR));
         fc.setMultiSelectionEnabled(true);
         fc.setFileSelectionMode(JFileChooser.FILES_ONLY);
-        fc.setDialogTitle("Select CAVER Analyst Script File...");
-        fc.addChoosableFileFilter(new FileNameExtensionFilter("CAVER Analyst Script (.cas)", "cas"));
+        fc.setDialogTitle("Select NMAnalyst Script File...");
+        fc.addChoosableFileFilter(new FileNameExtensionFilter("NMAnalyst Script (.cas)", "cas"));
 
         if (fc.showDialog(null, "Select") == JFileChooser.APPROVE_OPTION) {
             try {

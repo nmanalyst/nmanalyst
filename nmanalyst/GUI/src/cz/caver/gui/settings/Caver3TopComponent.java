@@ -40,11 +40,11 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author07@nmanalyst.invalid">Ondřej Strnad</a>
  */
 @ConvertAsProperties(dtd = "-//cz.caver.gui.settings//Caver3//EN", autostore = false)
-@TopComponent.Description(preferredID = "Caver3TopComponent", iconBase = "resources/caver3settings.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 120)
-@ActionID(category = "Window", id = "cz.caver.gui.settings.Caver3TopComponent")
-@ActionReference(path = "Menu/Tunnel", position = 32)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_Caver3Action", preferredID = "Caver3TopComponent")
+//@TopComponent.Description(preferredID = "Caver3TopComponent", iconBase = "resources/caver3settings.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 120)
+//@ActionID(category = "Window", id = "cz.caver.gui.settings.Caver3TopComponent")
+//@ActionReference(path = "Menu/Tunnel", position = 32)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_Caver3Action", preferredID = "Caver3TopComponent")
 @Messages({
     "CTL_Caver3Action=Advanced Settings",
     "CTL_Caver3TopComponent=Tunnel Advanced Settings",

@@ -56,10 +56,10 @@ import org.openide.util.actions.SystemAction;
 import org.openide.windows.TopComponent;
 
 @ConvertAsProperties(dtd = "-//cz.caver.asymmetric.gui//Asymmetric//EN", autostore = false)
-@TopComponent.Description(preferredID = "AsymmetricTopComponent", iconBase = "resources/tunnel_asymetric_computation.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 60)
-@ActionID(category = "Window", id = "com.caversoft.asymmetric.gui.AsymmetricTopComponent")
-@TopComponent.OpenActionRegistration(displayName = "#CTL_AsymmetricAction", preferredID = "AsymmetricTopComponent")
+//@TopComponent.Description(preferredID = "AsymmetricTopComponent", iconBase = "resources/tunnel_asymetric_computation.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 60)
+//@ActionID(category = "Window", id = "com.caversoft.asymmetric.gui.AsymmetricTopComponent")
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_AsymmetricAction", preferredID = "AsymmetricTopComponent")
 @NbBundle.Messages({
     "CTL_AsymmetricAction=Asymmetric Tunnels",
     "CTL_AsymmetricTopComponent=Asymmetric Tunnel Computation",

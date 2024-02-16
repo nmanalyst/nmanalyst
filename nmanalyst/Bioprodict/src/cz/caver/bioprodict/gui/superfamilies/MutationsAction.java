@@ -18,10 +18,10 @@ import org.openide.awt.*;
  *
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
  */
-@ActionID(category = "3DM", id = "cz.caver.bioprodict.gui.Mutations")
-@ActionRegistration(displayName = "Mutations")
-@ActionReferences({
-    @ActionReference(path = "Menu/3DM/Show Super-Family Data", position = 60)})
+//@ActionID(category = "3DM", id = "cz.caver.bioprodict.gui.Mutations")
+//@ActionRegistration(displayName = "Mutations")
+//@ActionReferences({
+//    @ActionReference(path = "Menu/3DM/Show Super-Family Data", position = 60)})
 public final class MutationsAction implements ActionListener {
 
     public MutationsAction() {

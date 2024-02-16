@@ -75,7 +75,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public String getName() {
-        return "Cartoon";
+        return "Correlation Sticks";
     }
 
     @Override

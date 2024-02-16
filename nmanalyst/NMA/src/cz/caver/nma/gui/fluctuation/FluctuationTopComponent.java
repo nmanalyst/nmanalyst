@@ -34,8 +34,8 @@ import org.openide.windows.WindowManager;
 @TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_FluctuationTopComponent" + "." + FluctuationTopComponent.UNIQUE_NAME)
 @ActionReferences({
-    @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6),
-    @ActionReference(path = "Toolbars/Computation", position = 5)})
+    @ActionReference(path = "Menu/NMA", position = 5, separatorAfter = 6),
+    @ActionReference(path = "Toolbars/NMA", position = 5)})
 @TopComponent.OpenActionRegistration(displayName = "#CTL_FluctuationTopComponent", preferredID = FluctuationTopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
     "CTL_FluctuationTopComponent=Fluctuation Chart",

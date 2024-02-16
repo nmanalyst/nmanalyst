@@ -14,12 +14,12 @@ import org.openide.util.NbBundle;
  * @see AnimoAminoMinerTopComponent
  * @see AbstractToggleAction
  */
-@ActionID(category = "Window", id = "cz.caver.visualization.tunnel.aam.gui.AnimoAminoMinerToggleAction")
-@ActionRegistration(displayName = "#CTL_AnimoAminoMinerToggleAction", lazy = false)
-@ActionReferences({
-    @ActionReference(path = "Menu/Tunnel", position = 21),
-    @ActionReference(path = "Toolbars/Computation", position = 13)
-})
+//@ActionID(category = "Window", id = "cz.caver.visualization.tunnel.aam.gui.AnimoAminoMinerToggleAction")
+//@ActionRegistration(displayName = "#CTL_AnimoAminoMinerToggleAction", lazy = false)
+//@ActionReferences({
+//    @ActionReference(path = "Menu/Tunnel", position = 21),
+//    @ActionReference(path = "Toolbars/Computation", position = 13)
+//})
 @NbBundle.Messages("CTL_AnimoAminoMinerToggleAction=Residue Graph")
 public final class AnimoAminoMinerToggleAction extends AbstractToggleAction {
 

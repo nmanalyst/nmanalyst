@@ -43,7 +43,7 @@ public class PLYStructureExporter extends AbstractStructureFileExporter {
             // header
             stream.println("ply");
             stream.println("format ascii 1.0");
-            stream.println("comment This file was created by CAVER Analyst (www.caversoft.cz).");
+            stream.println("comment This file was created by NMAnalyst.");
             stream.println("element vertex " + mesh.getVertices().size());
             stream.println("property float x");
             stream.println("property float y");

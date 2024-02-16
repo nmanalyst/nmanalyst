@@ -95,10 +95,10 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 /**
  * Tunnel computation window.
  */
-@ConvertAsProperties(dtd = "-//cz.caver.gui.tunnel//TunnelTopComponent//EN", autostore = false)
-@TopComponent.Description(preferredID = TunnelTopComponent.ID, iconBase = "resources/channel_subdivision.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
-@ActionID(category = "Window", id = "cz.caver.gui.tunnel.TunnelTopComponent")
+//@ConvertAsProperties(dtd = "-//cz.caver.gui.tunnel//TunnelTopComponent//EN", autostore = false)
+//@TopComponent.Description(preferredID = TunnelTopComponent.ID, iconBase = "resources/channel_subdivision.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
+//@ActionID(category = "Window", id = "cz.caver.gui.tunnel.TunnelTopComponent")
 @Messages({
     "CTL_TunnelTopComponent=Tunnel Computation",
     "HINT_TunnelTopComponent=Controls tunnel computation"

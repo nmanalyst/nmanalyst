@@ -34,12 +34,12 @@ final class GeneralPanel extends javax.swing.JPanel {
             + "The maximum heap size might be set to a very limited value only, such as 1200 MB.</html>";
     
     private static final String IDE_INSTANCE = "<html>"
-            + "It seems that you are running CAVER Analyst from IDE. It is not allowed to adjust<br/>"
+            + "It seems that you are running NMAnalyst from IDE. It is not allowed to adjust<br/>"
             + "the maximum heap size while running the application from IDE."
             + "</html>";
     
     private static final String MULTIPLE_INSTANCES = "<html>"
-            + "It seems that you are running multiple instances of CAVER Analyst. It is not allowed to adjust<br/>"
+            + "It seems that you are running multiple instances of NMAnalyst. It is not allowed to adjust<br/>"
             + "the maximum heap size while running multiple instances of the application.<br/>"
             + "<br/>"
             + "Please, close all your running instances and run a fresh single instance in order to be able to adjust<br/>"

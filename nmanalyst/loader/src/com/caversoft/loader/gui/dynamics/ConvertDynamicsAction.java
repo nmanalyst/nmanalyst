@@ -20,12 +20,12 @@ import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
 import org.openide.awt.ActionRegistration;
 
-@ActionID(category = "File", id = "com.caversoft.loader.gui.ConvertDynamicsAction")
-@ActionRegistration(iconBase = "resources/icons/structure_export_dynamics.png", displayName = "Convert Dynamics...")
-@ActionReferences({
-    @ActionReference(path = "Menu/File", position = 36, separatorAfter = 37),
-    @ActionReference(path = "Toolbars/File", position = 34)
-})
+//@ActionID(category = "File", id = "com.caversoft.loader.gui.ConvertDynamicsAction")
+//@ActionRegistration(iconBase = "resources/icons/structure_export_dynamics.png", displayName = "Convert Dynamics...")
+//@ActionReferences({
+//    @ActionReference(path = "Menu/File", position = 36, separatorAfter = 37),
+//    @ActionReference(path = "Toolbars/File", position = 34)
+//})
 public final class ConvertDynamicsAction implements ActionListener {
 
     /**

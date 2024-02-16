@@ -29,9 +29,9 @@ import org.openide.windows.TopComponent;
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 @ConvertAsProperties(dtd = "-//VideoCapture//VideoCapture//EN", autostore = false)
-@TopComponent.Description(preferredID = "VideoCaptureTopComponent", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "tools", openAtStartup = false, position = 50)
-@ActionID(category = "Window", id = "VideoCapture.VideoCaptureTopComponent")
+//@TopComponent.Description(preferredID = "VideoCaptureTopComponent", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "tools", openAtStartup = false, position = 50)
+//@ActionID(category = "Window", id = "VideoCapture.VideoCaptureTopComponent")
 @Messages({
     "CTL_VideoCaptureTopComponent=Video Capture",
     "HINT_VideoCaptureTopComponent=Video Capture Control"

@@ -50,7 +50,7 @@ public class LoaderTasks {
                         + " Structure with specified code doesn't exist!", structureId);
             } else if (cause instanceof StructureDownloadException) {
                 message = String.format("Downloading of structure with PDB code %s failed! "
-                        + "Please check your internet connection and firewall settings for CAVER Analyst.", structureId);
+                        + "Please check your internet connection and firewall settings for NMAnalyst.", structureId);
             }
             if (message == null) {
                 message = String.format("Downloading of structure with PDB code %s failed.\n%s",

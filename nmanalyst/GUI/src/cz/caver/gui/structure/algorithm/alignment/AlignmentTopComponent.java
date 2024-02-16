@@ -38,11 +38,11 @@ import org.openide.windows.TopComponent;
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 @ConvertAsProperties(dtd = "-//cz.caver.gui.structure.algorithm.alignment//Alignment//EN", autostore = false)
-@TopComponent.Description(preferredID = "AlignmentTopComponent", iconBase = "resources/alignment.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "tools", openAtStartup = false, position = 20)
-@ActionID(category = "Window", id = "cz.caver.gui.structure.algorithm.alignment.AlignmentTopComponent")
-@ActionReference(path = "Menu/Structure", position = 30)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_AlignmentAction", preferredID = "AlignmentTopComponent")
+//@TopComponent.Description(preferredID = "AlignmentTopComponent", iconBase = "resources/alignment.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "tools", openAtStartup = false, position = 20)
+//@ActionID(category = "Window", id = "cz.caver.gui.structure.algorithm.alignment.AlignmentTopComponent")
+//@ActionReference(path = "Menu/Structure", position = 30)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_AlignmentAction", preferredID = "AlignmentTopComponent")
 @Messages({
     "CTL_AlignmentAction=Alignment",
     "CTL_AlignmentTopComponent=Alignment",

@@ -18,15 +18,15 @@ public class ListCommand extends AbstractCommand {
 
     public ListCommand() {
         command = "list";
-        description = "Lists all available variables of CAVER Analyst, which are modifiable by the user.";
+        description = "Lists all available variables of NMAnalyst, which are modifiable by the user.";
         syntax.build();
         // examples
-        addExample("list", "lists CAVER Analyst variables");
+        addExample("list", "lists NMAnalyst variables");
     }
 
     @Override
     public String getDescripiton() {
-        return "lists all available CAVER Analyst's variables";
+        return "lists all available NMAnalyst's variables";
     }
 
     @Override

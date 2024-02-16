@@ -58,7 +58,7 @@ import javax.swing.SwingUtilities;
 @TopComponent.Registration(mode = "controller", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_SingleNMATopComponent" + "." + SingleNMATopComponent.UNIQUE_NAME)
 @ActionReferences({
-    @ActionReference(path = "Menu/Structure", position = 5, separatorAfter = 6),
+    @ActionReference(path = "Menu/NMA", position = 5, separatorAfter = 6),
     @ActionReference(path = "Toolbars/Computation", position = 6)})
 @TopComponent.OpenActionRegistration(displayName = "#CTL_SingleNMATopComponent", preferredID = SingleNMATopComponent.UNIQUE_NAME)
 @NbBundle.Messages({

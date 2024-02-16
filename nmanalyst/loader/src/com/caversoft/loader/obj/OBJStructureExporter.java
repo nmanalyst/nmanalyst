@@ -37,7 +37,7 @@ public class OBJStructureExporter extends AbstractStructureFileExporter {
         try {
             stream = new PrintWriter(outputFile, "UTF-8");
             // header
-            stream.println("#File created by CAVER Analyst (www.caversoft.cz).");
+            stream.println("#File created by NMAnalyst.");
 
             // vertices
             stream.println("# vertices");

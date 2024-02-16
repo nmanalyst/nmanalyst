@@ -37,11 +37,11 @@ import org.openide.windows.TopComponent;
  * Tunnel graph main window
  */
 @ConvertAsProperties(dtd = "-//cz.caver.tunnelgraph//TunnelGraph//EN", autostore = false)
-@TopComponent.Description(preferredID = "TunnelGraphTopComponent", iconBase = "resources/graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "visualization", openAtStartup = false, position = 20)
-@ActionID(category = "Window", id = "cz.caver.tunnelgraph.TunnelGraphTopComponent")
-@ActionReference(path = "Menu/Tunnel", position = 31)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_TunnelGraphAction", preferredID = "TunnelGraphTopComponent")
+//@TopComponent.Description(preferredID = "TunnelGraphTopComponent", iconBase = "resources/graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "visualization", openAtStartup = false, position = 20)
+//@ActionID(category = "Window", id = "cz.caver.tunnelgraph.TunnelGraphTopComponent")
+//@ActionReference(path = "Menu/Tunnel", position = 31)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_TunnelGraphAction", preferredID = "TunnelGraphTopComponent")
 @NbBundle.Messages({
     "CTL_TunnelGraphAction=Graph",
     "CTL_TunnelGraphTopComponent=Tunnel Graph",

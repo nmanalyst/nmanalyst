@@ -26,7 +26,7 @@
     <folder name="Menu">
         <file name="3DM_hidden"/>
         <file name="BuildProject_hidden"/>
-        <file name="Development"/>
+        <file name="Development_hidden"/>
         <folder name="File">
             <attr name="position" intvalue="100"/>
             <file name="Separator2.instance_hidden"/>
@@ -67,7 +67,7 @@
         <folder name="Structure">
             <attr name="position" intvalue="400"/>
         </folder>
-        <folder name="Tunnel">
+        <folder name="Tunnel_hidden">
             <attr name="position" intvalue="500"/>
         </folder>
         <!-- AJ: removed from v2.0 -->
@@ -117,6 +117,9 @@
         </folder>
         <folder name="Workspace">
             <attr name="position" intvalue="200"/>
+        </folder>
+        <folder name="NMA">
+            <attr name="position" intvalue="250"/>
         </folder>
         <folder name="Computation">
             <attr name="position" intvalue="300"/>

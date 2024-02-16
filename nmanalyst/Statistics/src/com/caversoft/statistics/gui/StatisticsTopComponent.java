@@ -49,21 +49,21 @@ import org.openide.windows.TopComponent;
  * Tunnel statistics window.
  */
 @ConvertAsProperties(dtd = "-//cz.caver.gui.statistics//ComputationStatistics//EN", autostore = false)
-@TopComponent.Description(preferredID = StatisticsTopComponent.ID, iconBase = "resources/tunnel_statistics.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "controller", openAtStartup = false, position = 100)
-@ActionID(category = "Window", id = "cz.caver.gui.statistics.ComputationStatisticsTopComponent")
-@ActionReference(path = "Menu/Tunnel", position = 30)
-@TopComponent.OpenActionRegistration(
-        displayName = "#CTL_ComputationStatisticsAction",
-        preferredID = StatisticsTopComponent.ID)
+//@TopComponent.Description(preferredID = StatisticsTopComponent.ID, iconBase = "resources/tunnel_statistics.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "controller", openAtStartup = false, position = 100)
+//@ActionID(category = "Window", id = "cz.caver.gui.statistics.ComputationStatisticsTopComponent")
+//@ActionReference(path = "Menu/Tunnel", position = 30)
+//@TopComponent.OpenActionRegistration(
+//        displayName = "#CTL_ComputationStatisticsAction",
+//        preferredID = StatisticsTopComponent.ID)
 @Messages({
     "CTL_ComputationStatisticsAction=Statistics",
     "CTL_ComputationStatisticsTopComponent=Tunnel Statistics",
     "HINT_ComputationStatisticsTopComponent=Tunnel computation statistics window"
 })
-@WorkspaceMember(uuid = "673204f1-0130-49a4-af8b-c67262c552e7",
-        dependecies = { "com.caversoft.loader.LoaderController", "com.caversoft.tunnel.controller.TunnelController" },
-        priority = Priority.LOW)
+//@WorkspaceMember(uuid = "673204f1-0130-49a4-af8b-c67262c552e7",
+//        dependecies = { "com.caversoft.loader.LoaderController", "com.caversoft.tunnel.controller.TunnelController" },
+//        priority = Priority.LOW)
 public final class StatisticsTopComponent extends TopComponent implements TunnelListener, StructureListener, StatisticsTableClickedListener, WorkspaceListener {
     
     public static final String ID = "ComputationStatisticsTopComponent";

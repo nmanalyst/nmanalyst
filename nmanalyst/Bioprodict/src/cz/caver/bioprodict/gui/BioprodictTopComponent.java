@@ -31,14 +31,14 @@ import org.openide.windows.TopComponent;
 /**
  * Top component which displays something.
  */
-@ConvertAsProperties(dtd = "-//cz.caver.bioprodict.gui//BioprodictStatistics//EN", autostore = false)
-@TopComponent.Description(preferredID = "BioprodictTopComponent", iconBase = "resources/tunnel_statistics.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 200)
-@ActionID(category = "Window", id = "cz.caver.bioprodict.gui.BioprodictTopComponent")
-@ActionReference(path = "Menu/Tools", position = 11)
-@TopComponent.OpenActionRegistration(
-        displayName = "#CTL_ComputationStatisticsAction",
-        preferredID = "BioprodictTopComponent")
+//@ConvertAsProperties(dtd = "-//cz.caver.bioprodict.gui//BioprodictStatistics//EN", autostore = false)
+//@TopComponent.Description(preferredID = "BioprodictTopComponent", iconBase = "resources/tunnel_statistics.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 200)
+//@ActionID(category = "Window", id = "cz.caver.bioprodict.gui.BioprodictTopComponent")
+//@ActionReference(path = "Menu/Tools", position = 11)
+//@TopComponent.OpenActionRegistration(
+//        displayName = "#CTL_ComputationStatisticsAction",
+//        preferredID = "BioprodictTopComponent")
 @Messages({
     "CTL_ComputationStatisticsAction=Bioprodict 3DM",
     "CTL_ComputationStatisticsTopComponent=Bioprodict 3DM",

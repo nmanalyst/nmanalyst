@@ -35,15 +35,15 @@ import cz.caver.visualization.properties.PropertyController_OLD;
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@TopComponent.Description(preferredID = AnimoAminoMinerTopComponent.UNIQUE_NAME, iconBase = "resources/residue_graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "controller", openAtStartup = false, position = 10)
-@ActionID(category = "Window", id = "#UNIQUE_PACKAGE" + "." + AnimoAminoMinerTopComponent.UNIQUE_NAME)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_AnimoAminoMinerTopComponent", preferredID = AnimoAminoMinerTopComponent.UNIQUE_NAME)
+//@TopComponent.Description(preferredID = AnimoAminoMinerTopComponent.UNIQUE_NAME, iconBase = "resources/residue_graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "controller", openAtStartup = false, position = 10)
+//@ActionID(category = "Window", id = "#UNIQUE_PACKAGE" + "." + AnimoAminoMinerTopComponent.UNIQUE_NAME)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_AnimoAminoMinerTopComponent", preferredID = AnimoAminoMinerTopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
     "CTL_AnimoAminoMinerTopComponent=Residue Graph",
     "UNIQUE_PACKAGE=cz.caver.visualization.tunnel.aam.gui"
 })
-@WorkspaceMember(uuid = "7ec9ee64-39a2-471d-9634-1bed28147167", dependecies = {"cz.caver.visualization.tunnel.aam.AnimoAminoMinerController"})
+//@WorkspaceMember(uuid = "7ec9ee64-39a2-471d-9634-1bed28147167", dependecies = {"cz.caver.visualization.tunnel.aam.AnimoAminoMinerController"})
 public final class AnimoAminoMinerTopComponent extends StructureTunnelProviderTopComponent<AnimoAminoMinerController> implements WorkspaceListener {
 
     /**

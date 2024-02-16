@@ -19,7 +19,7 @@ public class ExitCommand extends AbstractCommand {
         description = "Closes the application.";
         syntax.build();
         // examples
-        addExample("exit", "closes CAVER Analyst");
+        addExample("exit", "closes NMAnalyst");
     }
 
     @Override

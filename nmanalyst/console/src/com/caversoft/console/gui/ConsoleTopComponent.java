@@ -58,11 +58,11 @@ import org.openide.windows.TopComponent;
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 @ConvertAsProperties(dtd = "-//com.caversoft.console//Console//EN", autostore = false)
-@TopComponent.Description(preferredID = ConsoleTopComponent.ID, iconBase = "com/caversoft/console/gui/console.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
-@TopComponent.Registration(mode = "controller", openAtStartup = true, position = 1)
-@ActionID(category = "Window", id = "com.caversoft.console.gui.ConsoleTopComponent")
-@ActionReference(path = "Menu/File", position = 90, separatorAfter = 100)
-@TopComponent.OpenActionRegistration(displayName = "#CTL_ConsoleAction", preferredID = "ConsoleTopComponent")
+//@TopComponent.Description(preferredID = ConsoleTopComponent.ID, iconBase = "com/caversoft/console/gui/console.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Registration(mode = "controller", openAtStartup = true, position = 1)
+//@ActionID(category = "Window", id = "com.caversoft.console.gui.ConsoleTopComponent")
+//@ActionReference(path = "Menu/File", position = 90, separatorAfter = 100)
+//@TopComponent.OpenActionRegistration(displayName = "#CTL_ConsoleAction", preferredID = "ConsoleTopComponent")
 @Messages({
     "CTL_ConsoleAction=Console",
     "CTL_ConsoleTopComponent=Console",
@@ -759,10 +759,10 @@ public final class ConsoleTopComponent extends TopComponent implements ConsoleCa
     private void exportScriptButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_exportScriptButtonActionPerformed
         Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
         
-        FileFilter filter = new FileNameExtensionFilter("CAVER Analyst Script (.cas)", "cas");
+        FileFilter filter = new FileNameExtensionFilter("NMAnalyst Script (.cas)", "cas");
         JFileChooser chooser = new JFileChooser((String) configuration.getParameter(Configuration.PARAM_SCRIPT_DIR));
         chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
-        chooser.setDialogTitle("Select CAVER Analyst Script File...");
+        chooser.setDialogTitle("Select NMAnalyst Script File...");
         chooser.addChoosableFileFilter(filter);
         chooser.setFileFilter(filter);
 
@@ -797,7 +797,7 @@ public final class ConsoleTopComponent extends TopComponent implements ConsoleCa
                 IOUtils.write(sb, fos, StandardCharsets.US_ASCII);
                 fos.close();
             } catch (IOException ex) {
-                log.error("Failed to write CAVER Analyst script to file " + chooser.getSelectedFile(), ex);
+                log.error("Failed to write NMAnalyst script to file " + chooser.getSelectedFile(), ex);
             }
         }
         

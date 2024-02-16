@@ -10,7 +10,7 @@ import org.openide.util.NbBundle.Messages;
 @ActionID(category = "Help", id = "cz.caver.gui.utilities.AboutAction")
 @ActionRegistration(displayName = "#CTL_AboutAction")
 @ActionReference(path = "Menu/Help", position = 1250)
-@Messages("CTL_AboutAction=About CAVER Analyst")
+@Messages("CTL_AboutAction=About NMAnalyst")
 public final class AboutAction implements ActionListener {
 
     @Override

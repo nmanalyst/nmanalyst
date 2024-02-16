@@ -207,7 +207,7 @@ public class LogController {
         result.append("Severity level: ").append(level).append("\n");
         result.append("Version:        ").append(System.getProperty("app.version")).append("\n");
         result.append("User dir:       ").append(Places.getUserDirectory().getAbsolutePath()).append("\n");
-        result.append("CAVER home dir: ").append(configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR)).append("\n");
+        result.append("Home dir:       ").append(configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR)).append("\n");
         result.append("System:         ").append(System.getProperty("os.name")).append(" ")
                 .append(System.getProperty("os.version")).append("\n");
         result.append("Java version:   ").append(System.getProperty("java.version")).append("\n");

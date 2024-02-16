@@ -20,12 +20,12 @@ import org.openide.windows.WindowManager;
  * @author Koc
  */
 
-@ActionID(category = "Window", id = "cz.caver.asymmetric.gui.AssymetricTunnelsToggleAction")
-@ActionRegistration(displayName = "#CTL_AssymetricTunnelsToggleAction", lazy = false)
-@ActionReferences({
-    @ActionReference(path = "Menu/Tunnel", position = 12, separatorAfter = 13),
-    @ActionReference(path = "Toolbars/Computation", position = 12)
-})
+//@ActionID(category = "Window", id = "cz.caver.asymmetric.gui.AssymetricTunnelsToggleAction")
+//@ActionRegistration(displayName = "#CTL_AssymetricTunnelsToggleAction", lazy = false)
+//@ActionReferences({
+//    @ActionReference(path = "Menu/Tunnel", position = 12, separatorAfter = 13),
+//    @ActionReference(path = "Toolbars/Computation", position = 12)
+//})
 @NbBundle.Messages("CTL_AssymetricTunnelsToggleAction=Asymmetric Tunnels")
 
 public final class AssymetricTunnelsToggleAction extends BooleanStateAction implements PropertyChangeListener {

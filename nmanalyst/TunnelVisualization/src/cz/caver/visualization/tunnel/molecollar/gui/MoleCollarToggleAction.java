@@ -16,12 +16,12 @@ import org.openide.util.NbBundle;
  * @see ResidueGraphTopComponent
  * @see AbstractToggleAction
  */
-@ActionID(category = "Window", id = "cz.caver.visualization.tunnel.contours.gui.MoleCollarToggleAction")
-@ActionRegistration(displayName = "#CTL_ContourToggleAction", lazy = false)
-@ActionReferences({
-    @ActionReference(path = "Menu/Tunnel", position = 22, separatorAfter = 23),
-    @ActionReference(path = "Toolbars/Computation", position = 14)
-})
+//@ActionID(category = "Window", id = "cz.caver.visualization.tunnel.contours.gui.MoleCollarToggleAction")
+//@ActionRegistration(displayName = "#CTL_ContourToggleAction", lazy = false)
+//@ActionReferences({
+//    @ActionReference(path = "Menu/Tunnel", position = 22, separatorAfter = 23),
+//    @ActionReference(path = "Toolbars/Computation", position = 14)
+//})
 @NbBundle.Messages("CTL_ContourToggleAction=Contours")
 public final class MoleCollarToggleAction extends AbstractToggleAction implements PropertyChangeListener {
 

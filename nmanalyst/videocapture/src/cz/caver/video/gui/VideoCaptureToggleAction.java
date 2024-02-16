@@ -13,9 +13,9 @@ import static org.openide.util.actions.BooleanStateAction.PROP_BOOLEAN_STATE;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
-@ActionID(category = "Tools", id = "cz.caver.video.gui.VideoCaptureToggleAction")
-@ActionRegistration(displayName = "#CTL_VideoCaptureToggleAction", lazy = false)
-@ActionReference(path = "Toolbars/Tools", position = 25)
+//@ActionID(category = "Tools", id = "cz.caver.video.gui.VideoCaptureToggleAction")
+//@ActionRegistration(displayName = "#CTL_VideoCaptureToggleAction", lazy = false)
+//@ActionReference(path = "Toolbars/Tools", position = 25)
 @Messages("CTL_VideoCaptureToggleAction=Video Capture")
 public final class VideoCaptureToggleAction extends BooleanStateAction implements PropertyChangeListener {
 

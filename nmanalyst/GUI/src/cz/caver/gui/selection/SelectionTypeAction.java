@@ -31,11 +31,11 @@ import org.openide.util.actions.CallableSystemAction;
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
-@ActionID(category = SelectionTypeAction.CATEGORY, id = SelectionTypeAction.ID)
-@ActionRegistration(displayName = "#CTL_SelectionTypeAction", lazy = false)
-@ActionReferences({
-    @ActionReference(path = "Toolbars/Tools", position = 100), //@ActionReference(path = "Menu/Visualization", position = 10)
-})
+//@ActionID(category = SelectionTypeAction.CATEGORY, id = SelectionTypeAction.ID)
+//@ActionRegistration(displayName = "#CTL_SelectionTypeAction", lazy = false)
+//@ActionReferences({
+//    @ActionReference(path = "Toolbars/Tools", position = 100), //@ActionReference(path = "Menu/Visualization", position = 10)
+//})
 @NbBundle.Messages("CTL_SelectionTypeAction=Selection Tool")
 public class SelectionTypeAction extends CallableSystemAction {
 

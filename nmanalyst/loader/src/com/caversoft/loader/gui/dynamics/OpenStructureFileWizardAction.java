@@ -16,12 +16,12 @@ import org.openide.util.Lookup;
 /**
  * Action for triggering the structure opening wizard.
  */
-@ActionID(category = "File", id = "cz.caver.gui.structure.OpenStructureFileWizardAction")
-@ActionRegistration(iconBase = "resources/icons/structure_wizard.png", displayName = "Open Molecular Dynamics...")
-@ActionReferences({
-    @ActionReference(path = "Menu/File", position = 20),
-    @ActionReference(path = "Toolbars/File", position = 20)
-})
+//@ActionID(category = "File", id = "cz.caver.gui.structure.OpenStructureFileWizardAction")
+//@ActionRegistration(iconBase = "resources/icons/structure_wizard.png", displayName = "Open Molecular Dynamics...")
+//@ActionReferences({
+//    @ActionReference(path = "Menu/File", position = 20),
+//    @ActionReference(path = "Toolbars/File", position = 20)
+//})
 public final class OpenStructureFileWizardAction implements ActionListener {
 
     /**
