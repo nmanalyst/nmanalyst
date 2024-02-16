@@ -8755,7 +8755,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         activeModeStructMap.remove(struct);
 
         if (checkModeSelectedForCombination) {
-            checkModeSelectedForCombinationByStruct(struct);
+            checkModeSelectedForCombinationByStruct(struct, null);
         }
 
         // Color change for FLuctuations
@@ -9051,7 +9051,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         } else {
             getActiveCombinationStructMap().put(struct, nmaCombination);
         }
-        checkModeSelectedForCombinationByStruct(struct);
+        checkModeSelectedForCombinationByStruct(struct, null);
 
         removeModeInActiveModeStructMap(struct, true);
 
@@ -9062,25 +9062,27 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @param struct
      */
-    public void checkModeSelectedForCombinationByStruct(Structure struct) {
+    public Set<NMA> checkModeSelectedForCombinationByStruct(Structure struct, Set<NMA> nmaSetFromArgs) {
         List<NMA> activeNmaListSel = getActiveNmaListSelMapByStruct(struct);
-        NMACombination activeCombination = getActiveCombinationByStruct(struct);
 
-        if (activeCombination == null || activeNmaListSel == null || activeNmaListSel.isEmpty()) {
-            return;
+        if (getActiveCombinationByStruct(struct) == null || activeNmaListSel == null || activeNmaListSel.isEmpty()) {
+            return null;
         }
 
-        Set<NMA> nmaSetFromComb = new HashSet<>(activeCombination.getNmalist());
+        // Use nmaSetFromArgs if not null, otherwise get from the active combination.
+        Set<NMA> nmaSetFromComb = nmaSetFromArgs != null ? nmaSetFromArgs : getActiveCombinationByStruct(struct).getNmalist();
 
-        boolean updateNeeded = nmaSetFromComb.size() != activeNmaListSel.size()
-                || !nmaSetFromComb.containsAll(activeNmaListSel);
+        // Determine if update is needed based on the size, containment, and selection status.
+        boolean updateNeeded = !nmaSetFromComb.isEmpty() && (nmaSetFromComb.size() != activeNmaListSel.size()
+                || !nmaSetFromComb.containsAll(activeNmaListSel)
+                || nmaSetFromComb.stream().anyMatch(m -> !m.isSelected()));
 
         if (updateNeeded) {
-            // Select NMAs in the combination and deselect those not in the combination
-            for (NMA nma : activeNmaListSel) {
-                nma.setSelected(nmaSetFromComb.contains(nma), true);
-            }
+            // Update selection status for NMAs.
+            activeNmaListSel.forEach(nma -> nma.setSelected(nmaSetFromComb.contains(nma), true));
         }
+
+        return nmaSetFromComb;
     }
 
     private Structure findStructureWithShortestResidueSequence() {
@@ -9131,16 +9133,19 @@ public class NMAController extends AbstractVisController implements StructureLis
             NMACombination activeCombination = getActiveCombinationByStruct(struct);
             if (activeCombination != null) {
                 if (!activeCombination.getNmalist().containsAll(nmaListForStruct)) {
-                    activeCombination.getNmalist().addAll(nmaListForStruct);
+                    addAllToActiveCombinationByStruct(struct, nmaListForStruct);
 
-                    checkModeSelectedForCombinationByStruct(struct);
+                    checkModeSelectedForCombinationByStruct(struct, null);
 
                     fireActiveNMACombinationsChangedEvent(struct, activeCombination);
                 } else if (activeCombination.getNmalist().isEmpty()) {
                     // The case where the combination is NOT null but empty, coming from addModeButtonActionPerformed only?
-                    activeCombination.getNmalist().addAll(nmaListForStruct);
+                    addAllToActiveCombinationByStruct(struct, nmaListForStruct);
 
-                    checkModeSelectedForCombinationByStruct(struct);
+                    checkModeSelectedForCombinationByStruct(struct, null);
+                } else {
+                    // Signal that the state is stable
+                    getAsyncStateHandler().signalStateStable();
                 }
             } else {
                 LinkedHashSet<NMA> nmaSet = new LinkedHashSet<>();
@@ -9209,7 +9214,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        checkModeSelectedForCombinationByStruct(struct);
+        checkModeSelectedForCombinationByStruct(struct, null);
 
         // Repaint the chart if applicable
         if (getDataset(NMADataType.NMA) != null) {
@@ -9290,6 +9295,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public NMACombination getActiveCombinationByStruct(Structure struct) {
         return activeCombinationStructMap.get(struct);
+    }
+
+    public void addAllToActiveCombinationByStruct(Structure struct, List<NMA> nmaListForStruct) {
+        getActiveCombinationByStruct(struct).getNmalist().addAll(nmaListForStruct);
     }
 
     public TreeSet<NMA> getActiveModes(Structure struct) {
