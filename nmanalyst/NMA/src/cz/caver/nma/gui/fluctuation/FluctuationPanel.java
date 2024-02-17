@@ -240,7 +240,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             for (Structure struct : structureController.getStructures()) {
                 if (struct != null) {
                     int structureIndex = structureController.getStructures().indexOf(struct);
-                    // TODO will through NPE if Align Structures has not been run
+                    // TODO will throw NPE if Align Structures has not been run
                     List<String> residuesWithGaps = controller.getReturnAlignment().get(structureIndex);
                     String resWithGapsConcat = String.join("", residuesWithGaps);
                     createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);

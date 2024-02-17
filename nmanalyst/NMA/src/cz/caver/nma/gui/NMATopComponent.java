@@ -49,8 +49,11 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.InputEvent;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -161,6 +164,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private ListSelectionListener mySelectionListener;
     private boolean isUpdatingList = false;
 
+    private volatile boolean ctrlPressed = false; // Thread-safe flag to track CTRL key state
+
     public NMATopComponent() {
         // The super constructors registers automatically this as a listener.
 
@@ -182,6 +187,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
         structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
+
+        nmaListSel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                // Update ctrlPressed based on whether CTRL is pressed
+                ctrlPressed = (e.getModifiersEx() & InputEvent.CTRL_DOWN_MASK) == InputEvent.CTRL_DOWN_MASK;
+            }
+
+            /*@Override
+            public void mouseReleased(MouseEvent e) {
+            // Reset ctrlPressed after processing
+            ctrlPressed = false;
+            }*/
+        });
 
         // TODO finish
         mySelectionListener = new ListSelectionListener() {
@@ -1716,8 +1735,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         NMACombination previouslyActiveCombination = nmaController.getActiveCombinationByStruct(struct);
 
         if (previouslyActiveMode != null) {
-            // Reactivate the previously active single mode
-            nmaController.setActiveModeByStruct(struct, previouslyActiveMode);
+            if (nmaListSelIndexSet.size() == 1
+                    && nmaListSelContent.indexOf(previouslyActiveMode) == nmaListSelIndexSet.iterator().next()
+                    && ctrlPressed) {
+                // Case of CTRL + Click to deseloect the current active mode
+                // Ative modeCombination
+                // Replace to modeCombination. And remove activeModeStruct to only consider modeCombination
+                nmaController.setNmaListSelIndexMapByStruct(struct, new HashSet<>());
+                nmaController.replaceOrCreateModeListInActiveCombination(struct, nmaListSelContent, true, true);
+                if (nmaController.getActiveModeByStruct(struct) != null) {
+                    nmaController.removeModeInActiveModeStructMap(struct, true);
+                }
+
+                ctrlPressed = false;
+            } else {
+                // Reactivate the previously active single mode
+                nmaController.setActiveModeByStruct(struct, previouslyActiveMode);
+            }
         } else if (previouslyActiveCombination != null && !previouslyActiveCombination.getNmalist().isEmpty()) {
             // Reactivate the previously active mode combination
             nmaController.setActiveCombinationByStruct(struct, previouslyActiveCombination);
@@ -1797,20 +1831,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // Invoke the computation
             nmaController.loadNormalModesAsync(structure, chooser.getSelectedFile(), result -> {
-                setNmaListSelWholeModeRangeSync(true);
-
-                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                    List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                    if (!nmaListSelModel.isEmpty()) {
-                        log.log(SeverityLevel.WARN, "importButtonActionPerformed");
-                        nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent);
-                    }
-                });
-                // re-enable all GUI components
+                if (result != null) {
+                    setNmaListSelWholeModeRangeSync(true);
+                    
+                    nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                        List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                        if (!nmaListSelModel.isEmpty()) {
+                            log.log(SeverityLevel.WARN, "importButtonActionPerformed");
+                            nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent);
+                        }
+                    });
+                }
+                // Re-enable the GUI components regardless of the loading outcome
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                     setGUIEnabled(true, false, false);
                 });
             });
+
         }
     }//GEN-LAST:event_importButtonActionPerformed
 

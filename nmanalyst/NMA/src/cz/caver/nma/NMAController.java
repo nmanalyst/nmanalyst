@@ -395,6 +395,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public boolean isColorStrategyFluctWanted = false;
     public boolean isComparativeModeFlucts = false;
     public boolean isStructuralAlignmentToggle = false;
+    public boolean isAlignementButtonActivable = true;
 
     private HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
 
@@ -3764,24 +3765,25 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
             NMAResult nmaRes = loadFile(structure, file);
-            if (nmaRes == null) {
-                return null;
-            }
             LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
-            set.add(nmaRes);
-            return set;
+            if (nmaRes != null) {
+                set.add(nmaRes);
+            }
+            return set; // Always return a set, even if it's empty
         };
 
         // Start a new computation task using the computeAsyncTask method from AbstractController
         Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Computing Normal Modes", computation);
 
         task.thenAccept(nmaResultSet -> {
-            if (nmaResultSet != null) {
+            if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
                 nmaResultSet.forEach(this::updateState);
-                if (!nmaResultSet.isEmpty()) {
-                    // Safely call the callback on the Event Dispatch Thread
-                    SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
-                }
+                // Safely call the callback on the Event Dispatch Thread with the result
+                SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
+            } else {
+                // If loading failed (set is empty or null), still call the callback to indicate failure
+                // This ensures that the GUI is re-enabled even in case of failure
+                SwingUtilities.invokeLater(() -> callback.accept(null));
             }
         });
 
@@ -11291,6 +11293,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
+    }
+
+    public boolean isAlignmentButtonActivable() {
+        return isAlignementButtonActivable;
+    }
+
+    public void setIsAlignmentButtonActivable(boolean isAlignmentButtonActivable) {
+        this.isAlignementButtonActivable = isAlignmentButtonActivable;
     }
 
     public boolean isStructuralAlignmentToggle() {

@@ -14,7 +14,6 @@ import java.util.List;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
-import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
@@ -241,7 +240,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
                     });
         } catch (Exception ex) {
-            Exceptions.printStackTrace(ex);
+            throw new NullPointerException(ex.getMessage());
         } finally {
             // TODO Better manage the exceptions?
             for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
@@ -275,16 +274,19 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
                 && jButton1 != null) {
-            structuralAlignmentToggleButton.setEnabled((!nmaController.getReturnAlignment().isEmpty()
+            structuralAlignmentToggleButton.setEnabled((nmaController.getReturnAlignment() != null
+                    && !nmaController.getReturnAlignment().isEmpty()
                     && structureController.getStructureCount() > 1) || structuralAlignmentToggleButton.isSelected());
             comparativeToggleButton.setEnabled((structureController.getStructureCount() > 1
                     && nmaController.getFluctMapByStruct().size() > 1) || comparativeToggleButton.isSelected());
-            jButton1.setEnabled(structureController.getStructureCount() > 1);
+            jButton1.setEnabled(structureController.getStructureCount() > 1
+                    && nmaController.isAlignmentButtonActivable());
         }
     }
 
     @Override
     public void structureAdded(StructureEvent e) {
+        nmaController.setIsAlignmentButtonActivable(true);
         refresh();
     }
 
@@ -347,5 +349,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     @Override
     public void onStructuresAlignementComputed() {
         setGUIEnabled(true);
+        if (nmaController.getReturnAlignment() != null
+                && !nmaController.getReturnAlignment().isEmpty()) {
+            nmaController.setIsAlignmentButtonActivable(false);
+        }
     }
 }

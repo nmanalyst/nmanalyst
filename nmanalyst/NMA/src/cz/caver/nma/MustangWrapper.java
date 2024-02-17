@@ -40,6 +40,8 @@ public class MustangWrapper {
 
     private File outputFile; // path to output file for alignment results
 
+    private List<String> error = new ArrayList<>(); // error stream from stderr
+
     private static final Log LOG_NMA = new Log(Functions.class);
 
     public MustangWrapper(String[] inputAbsolutPathPdbs, File outputFile) {
@@ -113,6 +115,7 @@ public class MustangWrapper {
             output.add(line);
         }
         while ((line = stderr.readLine()) != null) {
+            error.add(line);
             LOG_NMA.error("Mustang STDERR: " + line);
         }
         return output;
@@ -171,9 +174,26 @@ public class MustangWrapper {
 
         if (exitCode != 0) {
             LOG_NMA.error("Mustang alignment failed with exit code " + exitCode);
-            Dialogs.showMessageDialog("<html><body>Mustang alignment failed.</body></html>",
-                    "NMA Mustang Computation",
-                    NotifyDescriptor.ERROR_MESSAGE);
+            if (!error.isEmpty()) {
+                StringBuilder messageBuilder = new StringBuilder("<html><body>");
+                messageBuilder.append("Mustang alignment failed.<br><br>");
+
+                // Iterate over each error message and append it to the messageBuilder
+                for (String errorMessage : error) {
+                    // Directly append the errorMessage including the empty ones for visual spacing
+                    messageBuilder.append(errorMessage).append("<br>");
+                }
+
+                messageBuilder.append("</body></html>");
+
+                Dialogs.showMessageDialog(messageBuilder.toString(),
+                        "NMA Mustang Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            } else {
+                Dialogs.showMessageDialog("<html><body>Mustang alignment failed.</body></html>",
+                        "NMA Mustang Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            }
             return null;
         } else {
             LOG_NMA.info("Mustang alignment completed successfully.");
