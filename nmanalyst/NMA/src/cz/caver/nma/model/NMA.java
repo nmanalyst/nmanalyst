@@ -66,9 +66,9 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     private Map<Atom, Vector3f> vibrationalAtomMap;
     private double temperature = 300.;
     private final NMAs nmas;
-    
+
     private static final Log log = new Log(Functions.class);
-    
+
     public NMA(int number, NMAs nmas) throws IncompleteDataException {
         //super(NMAPropertyID.MODE);
         this.number = number;
@@ -102,7 +102,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public String getName() {
         return name;
     }
-    
+
     public static NMA getModeByNameByStruct(Structure struct, String name) {
         for (NMA nma : NMAController.getNmaListByStruct(struct)) {
             if (nma.name.equals(name)) {
@@ -120,19 +120,19 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setName(String name) {
         this.name = name;
     }
-    
+
     public void setCalculationSettings(CompnmaSettings cs) {
         cs_ = cs;
     }
-    
+
     public Map<Atom, Vector3f> getModeAtomMap() {
         return modeAtomMap;
     }
-    
+
     public void setModeAtomMap(Map<Atom, Vector3f> modeAtomMap) {
         this.modeAtomMap = modeAtomMap;
     }
-    
+
     public void initModeAtomMap(List<String> AaLetters) {
         Residue res = null;
         for (String aaletters : AaLetters) {
@@ -157,9 +157,9 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             }
         }
     }
-    
+
     public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode) {
-        List<String> activeChains = nmaController.getActiveChainCompSelListByStruct(this.getStructure());
+        List<String> activeChains = nmaController.getActiveChainCompSelectionByStruct(this.getStructure());
         List<Residue> residues = this.getStructure().getResidues().stream().filter(r -> r.isAminoAcid()
                 && !r.isSolvent()
                 && r.getAlphaCarbon() != null
@@ -177,15 +177,15 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             line_cpt += 3;
         }
     }
-    
+
     public void setModeArray(List<Vector3f> array) {
         this.modeArray = array;
     }
-    
+
     public void setVibrationalArray(List<Vector3f> array) {
         this.vibrationalArray = array;
     }
-    
+
     public void initModeArray(int size) {
         List<Vector3f> myModeArray = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
@@ -193,7 +193,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
         this.modeArray = myModeArray;
     }
-    
+
     public void initModeArrayFromVectors(double[] myEigenVectorsMode) {
         if (this.modeArray.isEmpty()) {
             for (int i = 0; i < myEigenVectorsMode.length - 2; i += 3) {
@@ -203,23 +203,23 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             }
         }
     }
-    
+
     public List<Vector3f> getModeArrayList() {
         return this.modeArray;
     }
-    
+
     public List<Vector3f> getVibrationalArrayList() {
         return this.vibrationalArray;
     }
-    
+
     public int getModeArraySize() {
         return this.modeArray.size();
     }
-    
+
     public void addModeArray(Vector3f vec) {
         this.modeArray.add(vec);
     }
-    
+
     public void setX(int residueIndex, float value) {
         this.modeArray.get(residueIndex).x = value;
         Structure struct = this.getStructure();
@@ -231,7 +231,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             this.modeAtomMap.get(atom).x = value;
         }
     }
-    
+
     public void setY(int residueIndex, float value) {
         this.modeArray.get(residueIndex).y = value;
         Structure struct = this.getStructure();
@@ -243,7 +243,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             this.modeAtomMap.get(atom).y = value;
         }
     }
-    
+
     public void setZ(int residueIndex, float value) {
         this.modeArray.get(residueIndex).z = value;
         Structure struct = this.getStructure();
@@ -255,93 +255,93 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             this.modeAtomMap.get(atom).z = value;
         }
     }
-    
+
     public float getX(int residueIndex) {
         return this.modeArray.get(residueIndex).x;
     }
-    
+
     public float getY(int residueIndex) {
         return this.modeArray.get(residueIndex).y;
     }
-    
+
     public float getZ(int residueIndex) {
         return this.modeArray.get(residueIndex).z;
     }
-    
+
     public float getAtomX(int residueIndex) {
         Structure struct = this.getStructure();
         return this.modeAtomMap.get(struct
                 .getResiduesById(residueIndex).getAlphaCarbon()).x;
     }
-    
+
     public float getAtomY(int residueIndex) {
         Structure struct = this.getStructure();
         return this.modeAtomMap.get(struct
                 .getResiduesById(residueIndex).getAlphaCarbon()).y;
     }
-    
+
     public float getAtomZ(int residueIndex) {
         Structure struct = this.getStructure();
         return this.modeAtomMap.get(struct
                 .getResiduesById(residueIndex).getAlphaCarbon()).z;
     }
-    
+
     public Map<Atom, Vector3f> getVibrationalAtomMap() {
         return vibrationalAtomMap;
     }
-    
+
     public void setVibrationalAtomMap(Map<Atom, Vector3f> vibrationalAtomMap) {
         this.vibrationalAtomMap = vibrationalAtomMap;
     }
-    
+
     public float getVibrationalX(int residueIndex) {
         return this.vibrationalArray.get(residueIndex).x;
     }
-    
+
     public float getVibrationalY(int residueIndex) {
         return this.vibrationalArray.get(residueIndex).y;
     }
-    
+
     public float getVibrationalZ(int residueIndex) {
         return this.vibrationalArray.get(residueIndex).z;
     }
-    
+
     public float getVibrationalAtomX(Atom calphaAtom) {
         return this.vibrationalAtomMap.get(calphaAtom).x;
     }
-    
+
     public float getVibrationalAtomY(Atom calphaAtom) {
         return this.vibrationalAtomMap.get(calphaAtom).y;
     }
-    
+
     public float getVibrationalAtomZ(Atom calphaAtom) {
         return this.vibrationalAtomMap.get(calphaAtom).z;
     }
-    
+
     public Universe getUniverse() {
         return this.universe;
     }
-    
+
     public void setUniverse(Universe uni) {
         this.universe = uni;
     }
-    
+
     public Boolean getIsVibrational() {
         return this.isVibrational;
     }
-    
+
     public void setIsVibrational(Boolean b) {
         this.isVibrational = b;
     }
-    
+
     @Override
     public boolean equals(Object obj) {
         if (!(obj instanceof NMA)) {
             return false;
         }
-        
+
         NMA other = (NMA) obj;
-        
+
         return !(number != other.getNumber() || internalId != other.internalId);
     }
 
@@ -355,7 +355,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
         return null;
     }
-    
+
     public ArrayList<Double> omegaSqToLambda(ArrayList<Double> omegaSq) {
         ArrayList<Double> lambda = new ArrayList<>();
         for (Double omgsq : omegaSq) {
@@ -363,7 +363,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
         return lambda;
     }
-    
+
     public void rawModeToVibrational() throws IOException {
         double unitskB = (1.3806513e-23) * (6.0221367e23) / (1.0e3) / 1.;
         ArrayList<Double> eigen = this.getNmas().getEigenvalues();
@@ -386,7 +386,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         this.setVibrationalAtomMap(newModeAtomMap);
         this.setIsVibrational(Boolean.TRUE);
     }
-    
+
     public boolean isModeVibrationalMapCompForChain() {
         boolean bool = false;
         if (getVibrationalAtomMap() != null && !getVibrationalAtomMap().isEmpty()) {
@@ -397,23 +397,23 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
         return bool;
     }
-    
+
     public double getTemperature() {
         return this.temperature;
     }
-    
+
     public void setTemperature(double temp) {
         this.temperature = temp;
     }
-    
+
     public NMAs getNmas() {
         return nmas;
     }
-    
+
     public Structure getStructure() {
         return this.getNmas().getNMAResult().getStructure();
     }
-    
+
     @Override
     public int hashCode() {
         int hash = 7;
@@ -421,24 +421,24 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         hash = 79 * hash + internalId;
         return hash;
     }
-    
+
     @Override
     public int compareTo(NMA o) {
         int result = Integer.compare(internalId, o.internalId);
-        
+
         return result;
     }
-    
+
     @Override
     public Iterator<NMA> iterator() {
         throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
-    
+
     @Override
     public String toString() {
         return name;
     }
-    
+
     @Override
     protected void onSelectionChanged() {
         super.onSelectionChanged();

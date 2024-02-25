@@ -14,7 +14,8 @@ public class GUIState implements Comparable<GUIState> {
     private final Set<Integer> selectedNmaListSelIndices;
     private final List<String> computedForChains;
     private final List<String> chainCompSelList;
-    private final List<Integer> selectedChainIndices;
+    private final Set<Integer> selectedChainCompSelListIndices;
+    private final List<Integer> selectedChainIndices; // chains of chainList for computing trajectories
     private final List<String> chainList;
     private final List<NMA> nmaList;
     private final int modeRangeSliderValueLower;
@@ -26,6 +27,7 @@ public class GUIState implements Comparable<GUIState> {
         this.selectedNmaListSelIndices = new HashSet<>();
         this.computedForChains = new ArrayList<>();
         this.chainCompSelList = new ArrayList<>();
+        this.selectedChainCompSelListIndices = new HashSet<>();
         this.chainList = new ArrayList<>();
         this.nmaList = new ArrayList<>();
         this.nmaListSel = new ArrayList<>();
@@ -40,6 +42,7 @@ public class GUIState implements Comparable<GUIState> {
         this.selectedNmaListSelIndices = new HashSet<>(other.selectedNmaListSelIndices);
         this.computedForChains = new ArrayList<>(other.computedForChains);
         this.chainCompSelList = new ArrayList<>(other.chainCompSelList);
+        this.selectedChainCompSelListIndices = new HashSet<>(other.selectedChainCompSelListIndices);
         this.chainList = new ArrayList<>(other.chainList);
         this.nmaList = new ArrayList<>(other.nmaList);
         this.nmaListSel = new ArrayList<>(other.nmaListSel);
@@ -54,6 +57,7 @@ public class GUIState implements Comparable<GUIState> {
             Set<Integer> selectedNmaListSelIndices,
             List<String> computedForChains,
             List<String> chainCompSelList,
+            Set<Integer> selectedChainCompSelListIndices,
             List<String> chainList,
             List<NMA> nmaList,
             List<NMA> nmaListSel,
@@ -65,6 +69,7 @@ public class GUIState implements Comparable<GUIState> {
         this.selectedNmaListSelIndices = new HashSet<>(selectedNmaListSelIndices);
         this.computedForChains = new ArrayList<>(computedForChains);
         this.chainCompSelList = new ArrayList<>(chainCompSelList);
+        this.selectedChainCompSelListIndices = new HashSet<>(selectedChainCompSelListIndices);
         this.chainList = new ArrayList<>(chainList);
         this.nmaList = new ArrayList<>(nmaList);
         this.nmaListSel = new ArrayList<>(nmaListSel);
@@ -87,6 +92,10 @@ public class GUIState implements Comparable<GUIState> {
 
     public List<String> getChainCompSelList() {
         return new ArrayList<>(chainCompSelList);
+    }
+
+    public List<Integer> getSelectedChainCompSelListIndices() {
+        return new ArrayList<>(selectedChainCompSelListIndices);
     }
 
     public List<String> getChainList() {
@@ -117,6 +126,7 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 this.computedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.nmaList,
                 this.nmaListSel,
@@ -132,6 +142,7 @@ public class GUIState implements Comparable<GUIState> {
                 newSelectedNmaListSelIndices,
                 this.computedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.nmaList,
                 this.nmaListSel,
@@ -147,6 +158,7 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 newComputedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.nmaList,
                 this.nmaListSel,
@@ -162,6 +174,23 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 this.computedForChains,
                 newChainCompSelList,
+                this.selectedChainCompSelListIndices,
+                this.chainList,
+                this.nmaList,
+                this.nmaListSel,
+                this.modeRangeSliderValueLower,
+                this.modeRangeSliderValueUpper
+        );
+    }
+
+    public GUIState withSelectedChainCompSelListIndices(Set<Integer> newSelectedChainCompSelListIndices) {
+        return new GUIState(
+                this.id,
+                this.selectedChainIndices,
+                this.selectedNmaListSelIndices,
+                this.computedForChains,
+                this.chainCompSelList,
+                newSelectedChainCompSelListIndices,
                 this.chainList,
                 this.nmaList,
                 this.nmaListSel,
@@ -177,6 +206,7 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 this.computedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 newChainList,
                 this.nmaList,
                 this.nmaListSel,
@@ -192,6 +222,7 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 this.computedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 this.chainList,
                 newNmaList,
                 this.nmaListSel,
@@ -207,6 +238,7 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 this.computedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.nmaList,
                 newNmaListSel,
@@ -222,6 +254,7 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedNmaListSelIndices,
                 this.computedForChains,
                 this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.nmaList,
                 this.nmaListSel,
@@ -252,6 +285,7 @@ public class GUIState implements Comparable<GUIState> {
                 && Objects.equals(selectedNmaListSelIndices, otherState.selectedNmaListSelIndices)
                 && Objects.equals(computedForChains, otherState.computedForChains)
                 && Objects.equals(chainCompSelList, otherState.chainCompSelList)
+                && Objects.equals(selectedChainCompSelListIndices, otherState.selectedChainCompSelListIndices)
                 && Objects.equals(chainList, otherState.chainList)
                 && Objects.equals(nmaList, otherState.nmaList)
                 && Objects.equals(nmaListSel, otherState.nmaListSel)
