@@ -90,6 +90,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.NumberFormatter;
+import net.tascalate.concurrent.Promise;
 import org.apache.commons.lang3.ArrayUtils;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -1777,7 +1778,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // Invoke the computation
-        nmaController.computeNormalModesAsync(selectedStructure, result -> {
+        Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(selectedStructure, result -> {
             setNmaListSelWholeModeRangeSync(true);
 
             nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
@@ -1790,15 +1791,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 setGUIEnabled(true, false, false);
             });
-        }).handle((result, error) -> {
-
-            // re-enable GUI components
-            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                setGUIEnabled(true, false, false);
-            });
-
-            return result;
         });
+        if (promisedComputation != null) {
+            promisedComputation.handle((result, error) -> {
+
+                // re-enable GUI components
+                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    setGUIEnabled(true, false, false);
+                });
+
+                return result;
+            });
+        }
     }
 
 
@@ -1845,6 +1849,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_importButtonActionPerformed
 
     private void chainListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainListValueChanged
+        if (evt.getValueIsAdjusting() || isUpdatingList) {
+            return; // Skip processing if the event is part of an ongoing change
+        }
+
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
@@ -1866,6 +1879,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_chainListValueChanged
 
     private void chainCompSelListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainCompSelListValueChanged
+        if (evt.getValueIsAdjusting() || isUpdatingList) {
+            return; // Skip processing if the event is part of an ongoing change
+        }
+
         Structure structure = getSelectedStructure();
         if (structure == null) {
             return;
@@ -2360,6 +2377,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void refreshChainListContent(Structure structure, Boolean isGUIStateUpdated) {
+        if (structure != nmaController.getSelectedStructure()) {
+            return; // Abort if it doesn't match the expected structure
+        }
+
         // chainList for Trajectory computations
         chainListModel.removeAllElements();
         structure.getChains().forEach(ch -> chainListModel.addElement(ch.getIdentifier()));
@@ -2465,6 +2486,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void updateComputedForChainsLabel(Structure structure, List<Integer> selectedChainIndices) {
+        if (structure == null) {
+            return;
+        }
+
+        if (structure != nmaController.getSelectedStructure()) {
+            return; // Abort if it doesn't match the expected structure
+        }
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (!nmaResult.isPresent()) {
             computedForChainsjLabel.setText("");
@@ -2486,8 +2515,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void updateChainSelectionFromComputedForChainList(Structure structure, List<String> computedForChainList, List<Integer> selectedChainIndices) {
-        if (structure == null) {
-            return;
+        if (structure != nmaController.getSelectedStructure() || structure == null) {
+            return; // Abort if it doesn't match the expected structure
         }
 
         List<String> chainListString = IntStream.range(0, chainListModel.size()).mapToObj(chainListModel::get).collect(Collectors.toList());
@@ -2527,18 +2556,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    protected void refreshDefaultSelectionChainList() {
-        Structure struct = getSelectedStructure();
-        if (struct == null) {
-            return;
+    protected void refreshDefaultSelectionChainList(Structure structure) {
+        // selectedStructure is the forefront GUIState being displayed
+        if (structure != nmaController.getSelectedStructure() || structure == null) {
+            return; // Abort if it doesn't match the expected structure
         }
 
         List<String> allChainList = IntStream.range(0, chainListModel.size()).mapToObj(chainListModel::get).collect(Collectors.toList());
 
         List<Integer> allChainListEnabledIndex = IntStream.range(0, chainListModel.size()).boxed()
                 .filter(i -> {
-                    if (enabledFlagsChainByStruct.get(struct) != null) {
-                        return enabledFlagsChainByStruct.get(struct)[i];
+                    if (enabledFlagsChainByStruct.get(structure) != null) {
+                        return enabledFlagsChainByStruct.get(structure)[i];
                     } else {
                         return false;
                     }
@@ -2553,17 +2582,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .mapToObj(allChainList::get)
                         .collect(Collectors.toList());
 
-        List<Chain> structChains = struct.getChains().stream()
+        List<Chain> structChains = structure.getChains().stream()
                 .filter(c -> filteredList.contains(c.getIdentifier()))
                 .collect(Collectors.toList());
 
         // Update the state
-        GUIState updatedState = nmaController.getGuiStateByStruct(struct).withSelectedChainIndices(allChainListEnabledIndex);
-        nmaController.setGuiStateByStruct(updatedState, struct);
+        GUIState updatedState = nmaController.getGuiStateByStruct(structure).withSelectedChainIndices(allChainListEnabledIndex);
+        nmaController.setGuiStateByStruct(updatedState, structure);
 
         chainList.setSelectedIndices(allChainListEnabledIndex.stream().mapToInt(Integer::intValue).toArray());
 
-        nmaController.setActiveChainListByStruct(struct, structChains);
+        nmaController.setActiveChainListByStruct(structure, structChains);
     }
 
     protected void refreshChainList(Structure structure, JList<String> listToRefresh) {
@@ -2576,9 +2605,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         List<String> selectedChains = listToRefresh.getSelectedValuesList();
 
         // check if some selection where made from another structure
-        Set<Integer> activeChainComSelListSelectionInd = nmaController.getActiveSelectedChainCompSelListIndicesByStruct(structure);
-        if (activeChainComSelListSelectionInd != null) {
-            ind = activeChainComSelListSelectionInd;
+        Set<Integer> activeChainCompSelListSelectionInd = nmaController.getActiveSelectedChainCompSelListIndicesByStruct(structure);
+        if (activeChainCompSelListSelectionInd != null) {
+            ind = activeChainCompSelListSelectionInd;
         } else {
             for (String st : selectedChains) {
                 ind.add(structListString.indexOf(st));
@@ -2586,9 +2615,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // refresh the list based on structure chains
-        listModel.removeAllElements();
-        for (Chain ch : structure.getChains()) {
-            listModel.addElement(ch.getIdentifier());
+        // TODO be careful here, removeAllElements calls list valueChanged
+        try {
+            //listModel.removeListSelectionListener(mySelectionListener);
+            isUpdatingList = true;
+            listModel.removeAllElements();
+            for (Chain ch : structure.getChains()) {
+                listModel.addElement(ch.getIdentifier());
+            }
+        } finally {
+            //listModel.addListSelectionListener(mySelectionListener);
+            isUpdatingList = false;
         }
 
         Integer[] indices = new Integer[ind.size()];
@@ -3092,7 +3129,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // force first time selection of chainList for default mode actions
                     if (!chainListModel.isEmpty()) {
                         if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(addingStructure)) {
-                            refreshDefaultSelectionChainList();
+                            refreshDefaultSelectionChainList(addingStructure);
                         } else {
                             // Update the state
                             GUIState updatedState = nmaController.getGuiStateByStruct(addingStructure).withSelectedChainIndices(new ArrayList<Integer>() {
@@ -3197,7 +3234,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // force first time selection of chainList for default mode actions
                 if (/*chainList.getSelectedValuesList().isEmpty() &&*/!chainListModel.isEmpty()) {
                     if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(e.getStructure())) {
-                        refreshDefaultSelectionChainList();
+                        refreshDefaultSelectionChainList(structure);
                     } else {
                         // Update the state
                         GUIState updatedState = nmaController.getGuiStateByStruct(structure).withSelectedChainIndices(new ArrayList<Integer>() {

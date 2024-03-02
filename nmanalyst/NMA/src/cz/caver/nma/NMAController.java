@@ -4232,7 +4232,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         RealMatrix h = null;
         try {
-            h = buildH(caAtomListFilter, caAtomVecList, ks, diss);
+            h = buildH(selectedStrucure, caAtomListFilter, caAtomVecList, ks, diss);
         } catch (NotStrictlyPositiveException e) {
             throw new NotStrictlyPositiveException(e.getArgument());
         }
@@ -4460,12 +4460,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    public RealMatrix buildH(List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
+    public RealMatrix buildH(Structure structure, List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
         int n = caAtomListFilter.size();
         double[][][][] h = new double[n][n][3][3];
         double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
-        Structure structure = getSelectedStructure();
+
         HashMap<Residue, Double> mass = null;
         HashMap<Residue, Double> massMap = getMyMassValuesMapByStruct(structure);
         if (massMap != null) {
@@ -10189,13 +10189,17 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (activeChainCompSelListByStruct != null
                     && activeSelectedChainCompSelListIndicesByStruct != null) {
                 List<String> currentChainCompSelList = getActiveChainCompSelListByStruct(structure);
-                if (currentChainCompSelList != null) {
-                    for (int index : activeSelectedChainCompSelListIndicesByStruct.get(structure)) {
+                Set<Integer> currentSelectedChainCompSelListIndices = getActiveSelectedChainCompSelListIndicesByStruct(structure);
+                if (currentChainCompSelList != null
+                        && !currentChainCompSelList.isEmpty()
+                        && currentSelectedChainCompSelListIndices != null) {
+                    for (int index : currentSelectedChainCompSelListIndices) {
                         if (index >= 0 && index < currentChainCompSelList.size()) {
                             extractedStrings.add(currentChainCompSelList.get(index));
                         } else {
                             // Handle index out of bounds if needed
-                            throw new NullPointerException("Index " + index + " is out of bounds.");
+                            // throw new NullPointerException("Index " + index + " is out of bounds.");
+                            return extractedStrings;
                         }
                     }
                 }
