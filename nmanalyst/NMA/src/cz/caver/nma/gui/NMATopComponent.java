@@ -1792,6 +1792,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 setGUIEnabled(true, false, false);
             });
         });
+
+        //Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsyncForTesting(selectedStructure);
         if (promisedComputation != null) {
             promisedComputation.handle((result, error) -> {
 
@@ -2391,8 +2393,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void handleNmaListSelection(Structure structure, Boolean isGUIStateUpdated) {
-        if (structure == null) {
-            return;
+        if (structure == null || structure != nmaController.getSelectedStructure()) {
+            return; // Abort if it doesn't match the expected structure
         }
 
         // Wait for the future to be completed        
@@ -3626,7 +3628,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .collect(Collectors.toList());
 
         if (!tempListint.isEmpty()
-                /*&& tempListint.size() < nmaListSelModel.getSize()*/
                 && tempListint.size() != nmaListSelModel.getSize()) {
             Integer[] indices = tempListint.toArray(new Integer[0]);
             SETSelectedIndicesNmaListSel(indices);
@@ -3658,9 +3659,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * All calls are wrapped in waitForState().thenRun()
      */
     public void ADDModeToNmaListSelByStruct(Structure structure, NMA mode) {
+        nmaController.getAsyncStateHandler().signalStateChange();  // Signal that a state change is about to happen
         if (!nmaListSelModel.contains(mode)) {
             nmaListSelModel.addElement(mode);
         }
+        nmaController.getAsyncStateHandler().signalStateStable();  // Signal that the state is stable
 
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
             List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
@@ -3725,14 +3728,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         removeAllModesFromNmaListSEL();
 
-        modesToReplace.stream().filter(mode -> (!nmaListSelModel.contains(mode))).forEachOrdered(mode -> {
-            nmaListSelModel.addElement(mode);
-        });
-        nmaController.getAsyncStateHandler().signalStateStable();// Signal that a state is stable
+        nmaController.getAsyncStateHandler().signalStateStable(); // Signal that a state is stable
 
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-            nmaController.setActiveNmaListSelMapByStruct(structure, nmaListSelContent);
+            nmaController.getAsyncStateHandler().signalStateChange(); // Signal that a state change is about to happen
+            modesToReplace.stream().filter(mode -> (!nmaListSelModel.contains(mode))).forEachOrdered(mode -> {
+                nmaListSelModel.addElement(mode);
+            });
+            nmaController.getAsyncStateHandler().signalStateStable();// Signal that a state is stable
+
+            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                nmaController.setActiveNmaListSelMapByStruct(structure, nmaListSelContent);
+            });
         });
     }
 

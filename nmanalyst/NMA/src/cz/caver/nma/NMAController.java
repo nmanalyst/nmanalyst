@@ -163,9 +163,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -371,9 +368,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final HashMap<Structure, GUIState> previousGuiStateMapByStruct = new HashMap<>();
 
     // PRIVATE FINAL THREAD COMPUTATION Variables
-    private final Map<Structure, Future<LinkedHashSet<NMAResult>>> activeNMAResultStructSetMap = new ConcurrentHashMap<>();
-    private final Map<Structure, Promise<LinkedHashSet<NMAResult>>> tasks = new ConcurrentHashMap<>();
-    private final ExecutorService executorService = Executors.newFixedThreadPool(10);
+    private final Map<Structure, Promise<LinkedHashSet<NMAResult>>> activeNMAResultStructPromiseSetMap = new ConcurrentHashMap<>();
 
     /**
      * PRIVATE TUNNEL MAPS Variables
@@ -858,6 +853,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 
+    private class ModeController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Normal Modes.", runnable);
+        }
+    }
+    private ModeController modeControler = new ModeController() {
+    };
+
     private class TrajectoryController extends AbstractController {
 
         public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
@@ -866,6 +870,15 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private TrajectoryController trajControler = new TrajectoryController() {
+    };
+
+    private class SNMVController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Single Normal Mode View.", runnable);
+        }
+    }
+    private SNMVController snmvControler = new SNMVController() {
     };
 
     public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, Boolean isTunnelLoaded) {
@@ -2931,15 +2944,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return snmvControler.runComputation(runnable).thenApply(r -> null);
     }
 
-    private class SNMVController extends AbstractController {
-
-        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
-            return computeAsyncTask("Computing Single Normal Mode View.", runnable);
-        }
-    }
-    private SNMVController snmvControler = new SNMVController() {
-    };
-
     public float getMaxDist(List<Vector3f> pos, Vector3f center) {
         float max = 0;
         for (int i = 0; i < pos.size(); i++) {
@@ -3715,9 +3719,23 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         return modeControler.runComputation(runnable).thenApply(r -> null);
     }*/
-    public Promise<LinkedHashSet<NMAResult>> computeNormalModesAsync(Structure structure, Consumer<NMAResult> callback) /*throws RuntimeException*/ {
+    public Promise<LinkedHashSet<NMAResult>> computeNormalModesAsyncForTesting(Structure structure) {
+        long startTime = System.currentTimeMillis();
+        Callable<LinkedHashSet<NMAResult>> computation = () -> {
+            LinkedHashSet<NMAResult> resultSet = new LinkedHashSet<>();
+            resultSet.add(compNormalModes(structure)); // Assume this directly computes and returns result
+            long endTime = System.currentTimeMillis();
+            System.out.println("[DIAGNOSTIC]: Computation for structure: " + structure.getId() + " started at: " + startTime + " and completed in " + (endTime - startTime) + "ms");
+            return resultSet;
+        };
+
+        // Submit computation task and return a Promise
+        return computeAsyncTask("Diagnostic Normal Modes Computation", computation);
+    }
+
+    public Promise<LinkedHashSet<NMAResult>> computeNormalModesAsync(Structure structure, Consumer<NMAResult> callback) {
         // Check if there is already a computation in progress for this structure
-        Promise<LinkedHashSet<NMAResult>> existingTask = tasks.get(structure);
+        Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
         if (existingTask != null && !existingTask.isDone()) {
             // If a computation is already in progress, do nothing
             return null;
@@ -3733,7 +3751,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - file content is corrupted<br />Please, try again.</body></html>",
                         "NMA Computation",
                         NotifyDescriptor.ERROR_MESSAGE);
-                //throw new RuntimeException("Computing Normal Modes failed", ex);
             }
             return set;
         };
@@ -3745,19 +3762,24 @@ public class NMAController extends AbstractVisController implements StructureLis
             nmaResultSet.forEach(this::updateState);
             if (!nmaResultSet.isEmpty()) {
                 // Safely call the callback on the Event Dispatch Thread
-                SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
+                SwingUtilities.invokeLater(() -> {
+                    callback.accept(nmaResultSet.iterator().next());
+                });
             }
         });
 
         // Store the task in the tasks map
-        tasks.put(structure, task);
+        // TODO Do we need to use Synchronized here?
+        synchronized (activeNMAResultStructPromiseSetMap) {
+            activeNMAResultStructPromiseSetMap.put(structure, task);
+        }
 
         return task;
     }
 
     public void loadNormalModesAsync(Structure structure, File file, Consumer<NMAResult> callback) {
         // Check if there is already a computation in progress for this structure
-        Promise<LinkedHashSet<NMAResult>> existingTask = tasks.get(structure);
+        Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
         if (existingTask != null && !existingTask.isDone()) {
             // If a computation is already in progress, do nothing
             return;
@@ -3789,17 +3811,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
 
         // Store the task in the tasks map
-        tasks.put(structure, task);
-    }
-
-    private class ModeController extends AbstractController {
-
-        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
-            return computeAsyncTask("Computing Normal Modes.", runnable);
+        synchronized (activeNMAResultStructPromiseSetMap) {
+            activeNMAResultStructPromiseSetMap.put(structure, task);
         }
     }
-    private ModeController modeControler = new ModeController() {
-    };
 
     public Promise<Void> minimizeNormalModes(Structure struct) {
         ListenableRunnable runnable;
@@ -4349,7 +4364,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void updateState(NMAResult nmaResult) {
         Structure structure = nmaResult.getStructure();
 
-        Promise<LinkedHashSet<NMAResult>> existingTasks = tasks.get(structure);
+        Promise<LinkedHashSet<NMAResult>> existingTasks = activeNMAResultStructPromiseSetMap.get(structure);
         if (existingTasks != null && !existingTasks.isDone()) {
             Dialogs.showMessageDialog("<html><body>A computation is still ongoing for structure " + structure + ". Ignoring update request.</body></html>",
                     "NMA Computation",
@@ -4365,10 +4380,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void addToActiveNMAResult(@NonNull Structure struct, @NonNull NMAResult nmaResult) {
-        Promise<LinkedHashSet<NMAResult>> existingTasks = tasks.get(struct);
-        if (existingTasks != null) {
-            existingTasks.thenAccept(set -> {
-                // Add the new NMAResult to the set
+        // Check if there's already an ongoing or completed computation for the given structure
+        Promise<LinkedHashSet<NMAResult>> existingPromise = activeNMAResultStructPromiseSetMap.get(struct);
+
+        if (existingPromise != null) {
+            // If there's an existing computation, add the new result to it once it's done
+            existingPromise.thenAcceptAsync(set -> {
                 synchronized (set) {
                     set.add(nmaResult);
 
@@ -4381,16 +4398,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             });
         } else {
-            // If there is no existing task for this structure, create a new set with the NMAResult
-            Callable<LinkedHashSet<NMAResult>> computation = () -> {
-                LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
-                newSet.add(nmaResult);
-                return newSet;
-            };
-
-            // Utilize the computeAsyncTask method from AbstractController to create a new Promise
-            Promise<LinkedHashSet<NMAResult>> newTask = computeAsyncTask("Creating NMAResult Set", computation);
-            activeNMAResultStructSetMap.put(struct, newTask);
+            // If there's no computation for this structure, create a new set and wrap it in a new Promise
+            LinkedHashSet<NMAResult> newSet = new LinkedHashSet<>();
+            newSet.add(nmaResult);
+            // Since Promise does not have a direct way to create a completed promise,
+            // we use a workaround by immediately completing a new async task
+            Callable<LinkedHashSet<NMAResult>> callable = () -> newSet;
+            Promise<LinkedHashSet<NMAResult>> newPromise = computeAsyncTask("Creating NMAResult Set", callable);
+            synchronized (activeNMAResultStructPromiseSetMap) {
+                activeNMAResultStructPromiseSetMap.put(struct, newPromise);
+            }
         }
     }
 
@@ -9571,17 +9588,16 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void removeModeInActiveNMAResult(Structure struct, List<NMAResult> nmaResultList) {
-        synchronized (tasks) {
-            // First, attempt to cancel any running task for the given structure.
-            Promise<LinkedHashSet<NMAResult>> promiseTask = tasks.get(struct);
+        // First, attempt to cancel any running task for the given structure.
+        for (Promise<?> promiseTask : new ArrayList<>(tasks)) {
             if (promiseTask != null) {
                 promiseTask.cancel(true);
-                tasks.remove(struct);
+                tasks.remove(promiseTask);
             }
         }
 
-        synchronized (activeNMAResultStructSetMap) {
-            Future<LinkedHashSet<NMAResult>> futureResultSet = activeNMAResultStructSetMap.get(struct);
+        synchronized (activeNMAResultStructPromiseSetMap) {
+            Promise<LinkedHashSet<NMAResult>> futureResultSet = activeNMAResultStructPromiseSetMap.get(struct);
             if (futureResultSet != null) {
                 // Define the computation to be performed asynchronously
                 Callable<LinkedHashSet<NMAResult>> computation = () -> {
@@ -9599,10 +9615,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 task.thenAccept(resultSet -> {
                     if (resultSet.isEmpty()) {
-                        activeNMAResultStructSetMap.remove(struct);
+                        activeNMAResultStructPromiseSetMap.remove(struct);
                     } else {
                         // Re-insert the updated result set into the map
-                        activeNMAResultStructSetMap.put(struct, task);
+                        synchronized (activeNMAResultStructPromiseSetMap) {
+                            activeNMAResultStructPromiseSetMap.put(struct, task);
+                        }
                     }
 
                     //fireActiveNMAResultsChangedEvent(struct, getFirstActiveNMAResultByStruct(struct));
@@ -9622,52 +9640,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    /*    public Map<Structure, LinkedHashSet<NMAResult>> getActiveNMAResultStructSetMap() {
-    return activeNMAResultStructSetMap;
-    }*/
- /*    public NMAResult getFirstActiveNMAResultByStruct(Structure struct) {
-    if (activeNMAResultStructSetMap.get(struct) != null) {
-    //if (activeNMAResultStructSetMap.get(struct).size() == 1) {
-    Iterator<NMAResult> resIterator = activeNMAResultStructSetMap.get(struct).iterator();
-    if (resIterator != null && resIterator.hasNext()) {
-    return resIterator.next();
-    } else {
-    return null;
-    }
-    //}
-    }
-    return null;
-    }*/
- /*    public NMAResult getFirstActiveNMAResultByStruct(Structure struct, NMAResult nmaResult) {
-    if (activeNMAResultStructSetMap.get(struct) != null) {
-    //if (activeNMAResultStructSetMap.get(struct).size() == 1) {
-    Iterator nmaResultIt = activeNMAResultStructSetMap.get(struct).iterator();
-    if (nmaResultIt.hasNext()) {
-    return (NMAResult) nmaResultIt.next();
-    } else {
-    // StructSetMap has the structure but nmaResultSet is empty: been removed
-    activeNMAResultStructSetMap.get(struct).add(nmaResult);
-    }
-    }
-    return null;
-    }*/
- /*    public NMAResult getLatestActiveNMAResultByStruct(Structure struct) {
-    if (activeNMAResultStructSetMap.get(struct) != null) {
-    if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
-    NMAResult last = null;
-    for (NMAResult e : activeNMAResultStructSetMap.get(struct)) {
-    last = e;
-    }
-    return last;
-    } else {
-    return getFirstActiveNMAResultByStruct(struct);
-    }
-    }
-    return null;
-    }*/
     public Optional<NMAResult> getLatestCompletedNMAResultByStructure(Structure struct) {
         if (struct != null) {
-            Promise<LinkedHashSet<NMAResult>> futureResults = tasks.get(struct);
+            Promise<LinkedHashSet<NMAResult>> futureResults = activeNMAResultStructPromiseSetMap.get(struct);
 
             if (futureResults != null) {
                 try {
@@ -9752,14 +9727,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    /*    public void clearActiveNMAResultSet(Structure struct) {
-    if (activeNMAResultStructSetMap.get(struct) != null) {
-    if (!activeNMAResultStructSetMap.get(struct).isEmpty()) {
-    activeNMAResultStructSetMap.put(struct, activeNMAResultStructSetMap.get(struct).stream().filter(x -> !x.getNMAs().getComputedForChainList().isEmpty())
-    .collect(Collectors.toCollection(LinkedHashSet::new)));
-    }
-    }
-    }*/
     public Boolean getBoolRMSDSel() {
         return isRMSDSel;
     }
@@ -10913,8 +10880,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         returnSortedMapByStruct.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
-        activeNMAResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
-        tasks.keySet().removeIf(k -> k.equals(struct));
+        activeNMAResultStructPromiseSetMap.keySet().removeIf(k -> k.equals(struct));
 
         guiStateMapByStruct.keySet().removeIf(k -> k.equals(struct));
         previousGuiStateMapByStruct.keySet().removeIf(k -> k.equals(struct));

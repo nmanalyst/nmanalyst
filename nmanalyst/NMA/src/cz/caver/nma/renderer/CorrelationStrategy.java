@@ -208,9 +208,9 @@ private Color getColorBasedOnScore(float score) {
                     //Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
                     Color lineColor = getColorBasedOnScore(correlation);
 
-                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure)),
-                            r2.getAlphaCarbon().getPosition(NMAController.getDefault().getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
-                        if ((correlation > NMAController.getDefault().getCorrelationThresholdPos()) && (correlation <= 1.0)) {
+                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(structure)),
+                            r2.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
+                        if ((correlation > controller.getCorrelationThresholdPos()) && (correlation <= 1.0)) {
                             if (tubeBatchPos.isAlmostFull() || tubeBatchPos.isFull()) {
                                 tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
                                 CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
@@ -221,7 +221,7 @@ private Color getColorBasedOnScore(float score) {
                                 System.err.println("Batch overflowed:" + ex.getMessage());
                             }
                         }
-                        if ((correlation < NMAController.getDefault().getCorrelationThresholdNeg()) && (correlation >= -1.0) /*&& correlation < 0.*/) {
+                        if ((correlation < controller.getCorrelationThresholdNeg()) && (correlation >= -1.0) /*&& correlation < 0.*/) {
                             if (tubeBatchNeg.isAlmostFull() || tubeBatchNeg.isFull()) {
                                 tubeBatchNeg = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
                                 CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
