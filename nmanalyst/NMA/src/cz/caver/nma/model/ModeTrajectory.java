@@ -102,16 +102,16 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
          * 05022024 BE CAREFUL added again for Set duplicates removal
          * =====================================================================
          */
-        if (internalId != other.getInternalId()) {
+        if (this.internalId != other.getInternalId()) {
             return false;
         }
         /**
          * =====================================================================
          */
-        if (!chains.equals(other.getChains())
-                || structure != other.getStructure()
-                || amplitude != other.getAmplitude()
-                || tunnel != other.getTunnel()) {
+        if (!this.chains.equals(other.getChains())
+                || this.structure != other.getStructure()
+                || this.amplitude != other.getAmplitude()
+                || this.tunnel != other.getTunnel()) {
             return false;
         }
 
@@ -125,8 +125,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //        return hash;
         return new HashCodeBuilder(). // two randomly chosen prime numbers
                 // if deriving: appendSuper(super.hashCode()).
-                append(structure).
-                append(chains).
+                append(this.structure).
+                append(this.chains).
                 append(amplitude).
                 append(tunnel).
                 toHashCode();
@@ -250,22 +250,22 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     public void resolveCaver3ComputedTunnelsBeforeTrajectory(int mainIndex) {
         // TODO for Caver3 computed tunnels, the base snapshot is placed on snapshotId 5?
-        List<File> sourcePdbFileList = nmaController.getSelectedStructure().getSources().stream().filter(s -> !s.getName().matches("^.*\\d$"))
+        List<File> sourcePdbFileList = this.structure.getSources().stream().filter(s -> !s.getName().matches("^.*\\d$"))
                 .collect(Collectors.toList());
         String sourcePdbFileName = "";
         if (!sourcePdbFileList.isEmpty()) {
             sourcePdbFileName = sourcePdbFileList.get(0).getName();
-        } else if (nmaController.getSelectedStructure().getSources().get(mainIndex - 1) != null) {
-            sourcePdbFileName = nmaController.getSelectedStructure().getSources().get(mainIndex - 1).getName();
+        } else if (this.structure.getSources().get(mainIndex - 1) != null) {
+            sourcePdbFileName = this.structure.getSources().get(mainIndex - 1).getName();
         } else {
-            Optional<File> sourcePdbFile = nmaController.getSelectedStructure().getSources().stream().findFirst();
+            Optional<File> sourcePdbFile = this.structure.getSources().stream().findFirst();
             if (sourcePdbFile.isPresent()) {
                 sourcePdbFileName = sourcePdbFile.get().getName();
             }
         }
         final String sourcePdbFileNameFinal = sourcePdbFileName;
         List<Tunnel> returnDisconnectedTunnels = new ArrayList<>();
-        for (Tunnel activeTunnel : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
+        for (Tunnel activeTunnel : nmaController.getLatestActiveTunnelResultByStruct(this.structure).getTunnels()) {
             // BE CAREFUL: Tunnels imported from Caver3 have their snapshot names to null!
             Boolean isAnySnapshotNameNull = activeTunnel.getTunnelSnapshots().stream().anyMatch(t -> t.getName() == null);
             if (isAnySnapshotNameNull) {
@@ -303,7 +303,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     activeTunnel.getTunnelSnapshots().removeIf(t -> !t.getName().equals(sourcePdbFileNameFinal));
                     } else {*/
                     /**
-                     * there is neither the base structure, nor the 0.0 one
+                     * there is neither the base this.structure, nor the 0.0 one
                      * which has a tunnel corresponding to the active one. in
                      * that case, should it be ignored or should we select a
                      * specific snapshot?
@@ -321,8 +321,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     //tunnelController.removeActiveDataItem(tunnel);
                     //tunnelController.removeActiveTunnel(tunnel);
                     //tunnelController.hasActiveTunnels() // Checks whether there are some tunnels activeDataItems.
-                    //tunnelController.hasTunnels(structure) //Determines, whether structure has any channels.
-                    //tunnelController.refreshTunnelResult(structure, result, params);
+                    //tunnelController.hasTunnels(this.structure) //Determines, whether this.structure has any channels.
+                    //tunnelController.refreshTunnelResult(this.structure, result, params);
                     // Fucntions for asynchronous task handling
                     //tunnelController.cancelAsyncTask();
                     //tunnelController.isAsyncTaskPending()
@@ -343,7 +343,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (!returnDisconnectedTunnels.isEmpty()) {
             String htmlMessage = String.format("<html><body>Your tunnel trajectory imported from Caver3 computation:<br />"
                     + "<br />Your tunnel(s) %s will be removed,<br />"
-                    + "<br />as they are not present in the intial structure key-frame.<br />"
+                    + "<br />as they are not present in the intial this.structure key-frame.<br />"
                     //+ "<br />Would you like to continue?<br />"
                     + "</body></html>", returnDisconnectedTunnels.stream().map(t -> t.getName()).collect(Collectors.toList()).toString());
 
@@ -351,14 +351,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             /*if (reply == JOptionPane.NO_OPTION) {
         return;
         }*/
-            Tunnel activeTunnelByStruct = nmaController.getActiveTunnelByStruct(structure);
-            TunnelResult activeTunnelResult = nmaController.getLatestActiveTunnelResultByStruct(structure);
+            Tunnel activeTunnelByStruct = nmaController.getActiveTunnelByStruct(this.structure);
+            TunnelResult activeTunnelResult = nmaController.getLatestActiveTunnelResultByStruct(this.structure);
             Collection<TunnelResultPanel> tunnelResultPanels = null;
             TunnelResultPanel tunnelResultPanel = null;
             StructureTopComponent ntc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
             if (ntc != null) {
-                tunnelResultPanels = ntc.getStructurePanel(structure).getTunnelResultPanels();
-                tunnelResultPanel = ntc.getStructurePanel(structure).getTunnelResultPanel(activeTunnelResult);
+                tunnelResultPanels = ntc.getStructurePanel(this.structure).getTunnelResultPanels();
+                tunnelResultPanel = ntc.getStructurePanel(this.structure).getTunnelResultPanel(activeTunnelResult);
             }
 
             if (tunnelResultPanels != null && tunnelResultPanels.contains(tunnelResultPanel)) {
@@ -380,23 +380,23 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         DoubleStream stream1 = DoubleStream.of(0);
         DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
         /*tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
-                .getActiveCombinationByStruct(nmaController.getSelectedStructure());
+                .getActiveCombinationByStruct(this.structure);
         tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
-                .getActiveModeByStruct(nmaController.getSelectedStructure());*/
-        AtomPositions ap = structure.getAtomPositions();
+                .getActiveModeByStruct(this.structure);*/
+        AtomPositions ap = this.structure.getAtomPositions();
         int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
-        if ((nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveTunnelByStruct(structure).getStructure().equals(structure))
+        if ((nmaController.getActiveTunnelByStruct(this.structure) != null && nmaController.getActiveTunnelByStruct(this.structure).getStructure().equals(this.structure))
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(structure))
-                    && nmaController.getActiveTunnelByStruct(structure).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
-                    // && !nmaController.getActiveCombinationByStruct(structure).getNmalist().isEmpty())
-                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
+            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(this.structure))
+                    && nmaController.getActiveTunnelByStruct(this.structure).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(this.structure)) 
+                    // && !nmaController.getActiveCombinationByStruct(this.structure).getNmalist().isEmpty())
+                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(this.structure)))
                     ) {
                 /*log.error("Computing Mode Trajectory failed");
 
-                int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different structure deformation<br />"
-                        + "<br />   - is not going to be in sync with the calculating structure deformation <br />"
+                int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different this.structure deformation<br />"
+                        + "<br />   - is not going to be in sync with the calculating this.structure deformation <br />"
                         + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
                         + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
                 if (reply == JOptionPane.NO_OPTION) {
@@ -415,16 +415,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         /**
-         * Setting the mid trajectory if the structure is already dynamical else
-         * 0 if it is the first trajectory computation or imported from a MD
+         * Setting the mid trajectory if the this.structure is already dynamical
+         * else 0 if it is the first trajectory computation or imported from a
+         * MD
          */
-        nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(structure);
+        nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
 
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
-        List<File> files = new ArrayList<>(structure.getSources());
+        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
+        List<File> files = new ArrayList<>(this.structure.getSources());
         List<List<Vector3f>> currSnapList = new ArrayList<>();
 
-        final List<Atom> allAtoms = nmaController.getStructureAllAtoms(structure);
+        final List<Atom> allAtoms = nmaController.getStructureAllAtoms(this.structure);
 
         List<Atom> calphaAtomsByChain = nmaController.getStructureCAlphaAtomsByChain(this.structure, this.chains, allAtoms);
 
@@ -447,13 +448,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             // Get the coeffs from the amplitude
             List<Float> coeffFloatList = new ArrayList<>();
             double divCpt = 0;
-            if (nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getPhases().isEmpty()) {
+            if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
                 for (NMA nm : nmaList) {
                     divCpt = divCpt + (coeff / nmaList.size());
                     coeffFloatList.add((float) divCpt);
                 }
             } else {
-                for (Float phase : nmaController.getActiveCombinationByStruct(nmaController.getSelectedStructure()).getPhases()) {
+                for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
                     divCpt = divCpt + (coeff / nmaList.size());
                     if (Math.signum(phase) == -1) {
                         coeffFloatList.add(-1f * (float) divCpt);
@@ -510,7 +511,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         nmaController.removeAllNonMidSnapshotsFromActiveTunnel(this.structure, mainindex, false);
 
         /**
-         * When 1st loop, remove the 0 initialStruct structure
+         * When 1st loop, remove the 0 initialStruct this.structure
          */
         if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
             ap.removeSnapshot(0);
@@ -521,7 +522,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         /**
          * =====================================================================
          * Add the snapshots for trajectory oscillation Remove the last
-         * structure snapshot (10) for oscillation
+         * this.structure snapshot (10) for oscillation
          * =====================================================================
          */
         if (!currSnapList.isEmpty()) {
@@ -545,14 +546,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         if (nmaController.isTrajToAllTunnels()) {
-            for (Tunnel tunnel : nmaController.getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
+            for (Tunnel tunnel : nmaController.getLatestActiveTunnelResultByStruct(this.structure).getTunnels()) {
                 nmaController.setActiveInitialTunnelSnapshotId(tunnel);
             }
         } else {
-            nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnelByStruct(structure));
+            nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnelByStruct(this.structure));
         }
 
-        structure.setSources(files);
+        this.structure.setSources(files);
         //setIsTrajAlreadyComputed(true);
 
         /**
@@ -560,7 +561,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
          * time, from an imported MD, or not. Now the initial Structure Id is
          * set
          */
-        nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(structure);
+        nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
 
         return false;
     }
@@ -608,7 +609,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public double computeRMSD2(HashMap<Atom, Vector3f> atoms, HashMap<Atom, Vector3f> reconstructed) {
         List<Float> dist = new ArrayList<>();
         for (Atom atom : atoms.keySet()) {
-            Vector3f p1 = atom.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure));
+            Vector3f p1 = atom.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
             Vector3f p2 = reconstructed.get(atom);
             dist.add(VecmathUtils.distance(p1, p2));
         }
@@ -689,7 +690,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> listModeVec = getAtomModeVecList(at, nmaList);
             Vector3f modeDispl = compLinearCombVec(listModeVec, coeffList);
             //TODO : at.getPosition(X) per atom is slow? Fix for performance
-            Vector3f tempVec = new Vector3f(at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
+            Vector3f tempVec = new Vector3f(at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
             Vector3f displTempVec = new Vector3f((tempVec.x * 0.1f + modeDispl.x) / 0.1f,
                     (tempVec.y * 0.1f + modeDispl.y) / 0.1f,
                     (tempVec.z * 0.1f + modeDispl.z) / 0.1f);
@@ -717,19 +718,19 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (atomList.size() != result2.size()) {
             List<Atom> list = new ArrayList<>(CollectionUtils.disjunction(atomList, result2));
             for (Atom at : list) {
-                AtomVecMap.put(at, at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
+                AtomVecMap.put(at, at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
             }
         }
 
         // Handle normal mode space minimization
         Map<Atom, Vector3f> minmizedCurrSnapCAMap = new HashMap<>();
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(this.structure);
         if (nmaResult.isPresent()) {
             Map<Integer, String> filenames = nmaResult.get().getFilenames();
             // Force minimization only on COMPUTED modes
             if (nmaController.isTrajMinimized() && filenames.isEmpty()
                     && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true)) {
-                minmizedCurrSnapCAMap = nmaController.miniNormalModeAtomMap(structure, AtomVecMap);
+                minmizedCurrSnapCAMap = nmaController.miniNormalModeAtomMap(this.structure, AtomVecMap);
             } else {
                 minmizedCurrSnapCAMap = AtomVecMap;
             }
@@ -744,10 +745,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         List<Vector3f> currSnapCA = new ArrayList<>();
         List<Vector3f> currSnapTrans;
         List<Atom> atoms = null;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            atoms = structure.getAllAtoms();
+        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
+            atoms = this.structure.getAllAtoms();
         } else {
-            atoms = structure.getAtoms();
+            atoms = this.structure.getAtoms();
         }
 
         if (Objects.equals(mode.getIsVibrational(), Boolean.FALSE) || !mode.isModeVibrationalMapCompForChain()) {
@@ -792,17 +793,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             currSnap.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
 //                currSnap.add(new Vector3f(p.x + 10, p.y + 10, p.z + 10));
         }
-        if (structure.getSnapshotCount() > 1 && structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRangeNegPos / 2) + 1 && coeff == 0.0) {
+        if (this.structure.getSnapshotCount() > 1 && this.structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRangeNegPos / 2) + 1 && coeff == 0.0) {
             currSnapTrans = currSnap;
         } else {
-            List<Atom> calphaAtoms = nmaController.getStructureCAlphaAtomsByChain(structure, chains, atoms);
+            List<Atom> calphaAtoms = nmaController.getStructureCAlphaAtomsByChain(this.structure, this.chains, atoms);
 
             List<Vector3f> minmizedCurrSnapCA = new ArrayList<>();
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(this.structure);
             if (nmaResult.isPresent()) {
                 Map<Integer, String> filenames = nmaResult.get().getFilenames();
                 if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
-                    minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(structure, currSnapCA, true);
+                    minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(this.structure, currSnapCA, true);
                 } else {
                     minmizedCurrSnapCA = currSnapCA;
                 }
@@ -836,9 +837,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         HashMap<Atom, Vector3f> resultVecMap = new HashMap<>();
 
         // Change 02022020: Get first after removing them all
-        List<Atom> cAlphaAtomList = structure.getCAlphaAtoms();
+        List<Atom> cAlphaAtomList = this.structure.getCAlphaAtoms();
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
         for (Atom atom : selCalphaTunnelList) {
             res = atom.getResidue();
             if (!res.isSolvent() && res.isAminoAcid()
@@ -884,7 +885,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
                 // Transform the whole residue of the 1st atom;
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure) != null && nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure) != null && nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -912,7 +913,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
             } else /*if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation())*/ {
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure) != null && nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure) != null && nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -928,7 +929,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         /*else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain())) {
                 // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -940,7 +941,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
             } else if (res.getAlphaCarbon() == null) {
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -971,14 +972,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // Iiterate over all Atoms and then filter Calpha atoms
         int id = 0;
         List<Atom> allAtoms = null;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            allAtoms = new ArrayList<>(structure.getAllAtoms());
+        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
+            allAtoms = new ArrayList<>(this.structure.getAllAtoms());
         } else {
-            allAtoms = new ArrayList<>(structure.getAtoms());
+            allAtoms = new ArrayList<>(this.structure.getAtoms());
         }
         Residue resPrev = Residue.newInstance(allAtoms.get(allAtoms.size() - 1)
                 .getResidue(), allAtoms.get(allAtoms.size() - 1).getChain());
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
             if (atom.isAlphaCarbon()) {
@@ -1087,7 +1088,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     Matrix4f rotationB = sa.getRotationMatrix();
 
                     List<Atom> allResidueAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(structure)) {
+                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                         allResidueAtoms = new ArrayList<>(res.getAllAtoms());
                     } else {
                         allResidueAtoms = new ArrayList<>(res.getAtoms());
@@ -1115,7 +1116,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     }
                 } else if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation()) {
                     List<Atom> allResAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(structure)) {
+                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                         allResAtoms = new ArrayList<>(res.getAllAtoms());
                     } else {
                         allResAtoms = new ArrayList<>(res.getAtoms());
@@ -1130,7 +1131,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain())) {
                 // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -1142,7 +1143,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
             } else if (res.getAlphaCarbon() == null) {
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -1310,7 +1311,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     private List<Atom> getAllResidueAtoms(Residue residue) {
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
+        if (nmaController.getIsStructAlternateMap().get(residue.getStructure())) {
             return new ArrayList<>(residue.getAllAtoms());
         } else {
             return new ArrayList<>(residue.getAtoms());
@@ -1408,22 +1409,22 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Iiterate over all Atoms and then filter Calpha atoms
         List<Atom> structureAllAtoms = null;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            structureAllAtoms = new ArrayList<>(structure.getAllAtoms());
+        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
+            structureAllAtoms = new ArrayList<>(this.structure.getAllAtoms());
         } else {
-            structureAllAtoms = new ArrayList<>(structure.getAtoms());
+            structureAllAtoms = new ArrayList<>(this.structure.getAtoms());
         }
 
         // Initialize previous residue
         Residue resPrev = Residue.newInstance(structureAllAtoms.get(structureAllAtoms.size() - 1)
                 .getResidue(), structureAllAtoms.get(structureAllAtoms.size() - 1).getChain());
 
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
 
         for (Atom atom : structureAllAtoms) {
             res = atom.getResidue();
             List<Atom> allResidueAtoms = null;
-            if (nmaController.getIsStructAlternateMap().get(structure)) {
+            if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                 allResidueAtoms = new ArrayList<>(res.getAllAtoms());
             } else {
                 allResidueAtoms = new ArrayList<>(res.getAtoms());
@@ -1563,8 +1564,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // Calculate mass weighting for the atoms to transform
-        HashMap<Residue, Double> massesOfAtomsToTransformMap = null;
-        HashMap<Residue, Double> myMassValuesMap = nmaController.getMyMassValuesMapByStruct(nmaController.getSelectedStructure());
+        Map<Residue, Double> massesOfAtomsToTransformMap = null;
+        Map<Residue, Double> myMassValuesMap = nmaController.getMassesDataByStruct(this.structure);
         if (myMassValuesMap != null) {
             massesOfAtomsToTransformMap = myMassValuesMap;
         }
@@ -1753,15 +1754,15 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // Iiterate over all Atoms and then filter Calpha atoms
         int id = 0;
         List<Atom> allAtoms = null;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            allAtoms = new ArrayList<>(structure.getAllAtoms());
+        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
+            allAtoms = new ArrayList<>(this.structure.getAllAtoms());
         } else {
-            allAtoms = new ArrayList<>(structure.getAtoms());
+            allAtoms = new ArrayList<>(this.structure.getAtoms());
         }
         // Change 14062020: The first residue for residue previous test
         Residue resPrev = Residue.newInstance(allAtoms.get(allAtoms.size() - 1)
                 .getResidue(), allAtoms.get(allAtoms.size() - 1).getChain());
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
 
@@ -1843,7 +1844,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain()) || res.getId() == resPrev.getId()) {
                 // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(structure)) {
+                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
                 } else {
                     allResAtoms = new ArrayList<>(res.getAtoms());
@@ -1868,15 +1869,15 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         int chainOffset = 0;
         Chain chain;
         Residue res;
-        String tempChainStr = structure.getChains().get(0).toString();
+        String tempChainStr = this.structure.getChains().get(0).toString();
         Chain previousChain = null;
         int tempResNb = Integer.MAX_VALUE;
         int id = 0;
         List<Atom> allAtoms = null;
-        if (nmaController.getIsStructAlternateMap().get(structure)) {
-            allAtoms = new ArrayList<>(structure.getAllAtoms());
+        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
+            allAtoms = new ArrayList<>(this.structure.getAllAtoms());
         } else {
-            allAtoms = new ArrayList<>(structure.getAtoms());
+            allAtoms = new ArrayList<>(this.structure.getAtoms());
         }
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
@@ -1934,7 +1935,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     Vector3f[] modeCaPos = new Vector3f[ref.size()];
                     for (int i = 0; i < ref.size(); i++) {
                         // Change 02022020: Get first after removing them all
-                        refCaPos[i] = new Vector3f(ref.get(i).getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(structure)));
+                        refCaPos[i] = new Vector3f(ref.get(i).getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
                         modeCaPos[i] = new Vector3f(ref2.get(i));
                     }
                     StructureAlignment sa = ce.align(modeCaPos, refCaPos);
@@ -1955,14 +1956,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 //                    }
                     // Transform the whole residue of the 1st atom
                     List<Atom> allResAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(structure)) {
+                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                         allResAtoms = new ArrayList<>(res.getAllAtoms());
                     } else {
                         allResAtoms = new ArrayList<>(res.getAtoms());
                     }
                     for (Atom atRes : allResAtoms) {
                         // The Calpha atoms already got modified by the compTrajectory function
-                        // Here, the ordering of the atoms have to be the same in List<Vector3f> and structure.getAtoms()
+                        // Here, the ordering of the atoms have to be the same in List<Vector3f> and this.structure.getAtoms()
                         if (!atRes.isAlphaCarbon()) {
                             //  Translating the vector by translationB
                             Vector3f tempVec = new Vector3f(atomModePos.get(atRes.getId()).x + translationB.x,
@@ -1986,7 +1987,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 } else {
                     // If its solvent or wrong chain id, add all atom of the scanned residue   
                     List<Atom> allResAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(structure)) {
+                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                         allResAtoms = new ArrayList<>(res.getAllAtoms());
                     } else {
                         allResAtoms = new ArrayList<>(res.getAtoms());
@@ -2033,7 +2034,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public void setChains(List<Chain> chains) {
 //        chain = chain.replaceAll("[^A-Za-z]+", "");
 //        List<String> chainList = new ArrayList <> (Arrays.asList(chain.split("[^\\w']+")));      
-        if (structure != null) {
+        if (this.structure != null) {
             this.chains = new ArrayList<>();
 //            chains.stream().filter((ch) -> (structure.chainExists(ch))).forEachOrdered((ch) -> {
 //                this.chains.add(ch);
@@ -2042,7 +2043,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 this.chains.add(ch);
             });
             if (this.chains.isEmpty()) {
-                log.error("Creation of structure from selection failed");
+                log.error("Creation of this.structure from selection failed");
             }
         }
     }

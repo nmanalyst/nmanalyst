@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Matcher;
@@ -151,10 +152,7 @@ public class Loading implements AutoCloseable {
         }
 
         // computing mass data after loading the normal mode file
-        HashMap<Residue, Double> massMap = nmaController.getMyMassValuesMapByStruct(struct);
-        if (massMap == null) {
-            nmaController.getMassesData(struct);
-        }
+        nmaController.getMassesDataByStruct(struct);
 
         return nmaResult.getNMAs();
     }

@@ -129,10 +129,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         return modeAtomMap;
     }
 
-    public void setModeAtomMap(Map<Atom, Vector3f> modeAtomMap) {
-        this.modeAtomMap = modeAtomMap;
-    }
-
     public void initModeAtomMap(List<String> AaLetters) {
         Residue res = null;
         for (String aaletters : AaLetters) {

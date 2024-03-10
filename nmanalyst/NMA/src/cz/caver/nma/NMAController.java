@@ -314,12 +314,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<NMA, Double> nmaSortTunnelOverlapMap = new HashMap();
 
     /**
-     * PUBLIC Double MAPS Variables for Normal Mode computation
+     * PRIVATE Double MAPS Variables for Normal Mode computation
      */
     private double[][] ks = null;
     private double[][] myEigenVectorsNOSlice = null;
     private double[] myEigenValuesNOSlice = null;
-    private double[] myMassValuesArray = null;
 
     /**
      * PRIVATE STATIC STRUCTURE MAPS Variables
@@ -334,7 +333,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeExploration>> activeModeExplorationStructSetMap = new HashMap<>();
-    private Map<Structure, HashMap<Residue, Double>> myMassValuesMapByStruct = new HashMap<>();
     private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
     private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
     private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
@@ -369,6 +367,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     // PRIVATE FINAL THREAD COMPUTATION Variables
     private final Map<Structure, Promise<LinkedHashSet<NMAResult>>> activeNMAResultStructPromiseSetMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Structure, Map<Residue, Double>> myMassValuesMapByStruct = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Structure, NMAResult> latestCompletedNMAResultMap = new ConcurrentHashMap<>();
 
     /**
      * PRIVATE TUNNEL MAPS Variables
@@ -730,29 +730,35 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Promise<Void> computeCombineTrajFromChart() throws IllegalArgumentException, Exception {
         int workunits = 1; //just  1 mode selected at first
         ListenableRunnable runnable;
-        ModeTrajectory modeTraj = getTopCompModeTrajectory(getSelectedStructure());
+
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return null;
+        }
+
+        ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
         runnable = new ListenableRunnable(workunits) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                if (getActiveCombinationByStruct(getSelectedStructure()) != null) {
+                if (getActiveCombinationByStruct(structure) != null) {
                     try {
                         computeCombineFromChart(modeTraj, this::progress);
                     } catch (InterruptedException | IOException | IncompleteDataException ex) {
                         Exceptions.printStackTrace(ex);
                     }
-                    //tunnelController.getParams().setEndFrame(structureController.getFirstActiveStructure().getSnapshotCount());
-                    //structureController.updateStructure(structureController.getFirstActiveStructure());
+                    //tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
+                    //structureController.updateStructure(structure);
                     if (getActiveTunnelByStruct(modeTraj.getStructure()) != null
                             || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(modeTraj.getStructure()).isEmpty())) {
                         try {
-                            fixTunnelSnapshotOnTrajectory(modeTraj, getSelectedStructure(), false);
+                            fixTunnelSnapshotOnTrajectory(modeTraj, structure, false);
                         } catch (IndexOutOfBoundsException ex) {
                             Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
                                     + "Please, try again.</body></html>",
                                     "NMA trajectory Computation",
                                     NotifyDescriptor.ERROR_MESSAGE);
                             LOG_NMA.error("Tunnel chart computation error");
-                            removeFirstActiveModeTrajectoryByStruct(structureController.getFirstActiveStructure());
+                            removeFirstActiveModeTrajectoryByStruct(structure);
                             return;
                         }
                     }
@@ -774,16 +780,20 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     /* Compute NMA trajectory from selected NMA in the nmaComboBoxModel in NMATopComponent */
     public Promise<Void> computeTraj(Structure struct) throws IllegalArgumentException, Exception {
-        int workunits = 1; //just  1 mode selected at first
+        int workunits = 1;
         ListenableRunnable runnable;
+
+        if (struct == null) {
+            return null;
+        }
 
         ModeTrajectory modeTraj = getTopCompModeTrajectory(struct);
         runnable = new ListenableRunnable(workunits) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 boolean isTrajectoryAborted = false;
-                // Change 27082018: add NMAResult tr to the list corresponding to the Structure
-                if (getActiveCombinationByStruct(getSelectedStructure()) != null
+                // TODO Change 27082018: add NMAResult tr to the list corresponding to the Structure
+                if (getActiveCombinationByStruct(struct) != null
                         || getActiveModeByStruct(struct) != null/*&& getActiveCombination().getNmalist().size() == 1*/) {
 
                     if (getActiveTunnelByStruct(struct) != null) {
@@ -796,7 +806,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         } catch (IOException | InterruptedException | IncompleteDataException ex) {
                             Exceptions.printStackTrace(ex);
                         }
-                    } else if (getActiveCombinationByStruct(getSelectedStructure()).getNmalist().size() > 1) {
+                    } else if (getActiveCombinationByStruct(struct).getNmalist().size() > 1) {
                         try {
                             isTrajectoryAborted = computeCombine(modeTraj, this::progress);
                         } catch (InterruptedException | IOException | IncompleteDataException ex) {
@@ -828,14 +838,33 @@ public class NMAController extends AbstractVisController implements StructureLis
         // disable structure removal when a computation is being performed.
         StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
         if (stp != null) {
-            stp.getStructurePanel(structureController.getFirstActiveStructure()).setCloseEnabled(false);
+            stp.getStructurePanel(struct).setCloseEnabled(false);
         }
 
         // TODO replace with runAsyncTask or change result type
+        // Support for cancel
         if (trajControler.isAsyncTaskPending()) {
             trajControler.cancelAsyncTask();
         }
-        return trajControler.runComputation(runnable).thenApply(r -> null);
+        return trajControler.runComputation(runnable).thenApply(r -> {
+            /*// This is executed after the computation task completes.
+            // Schedule the cleanup operations to be run on the EDT.
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+            structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
+            tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
+            structureController.updateStructure(struct);
+            
+            // Re-enable structure removal or any other UI components that were disabled during computation.
+            if (stp != null) {
+            stp.getStructurePanel(struct).setCloseEnabled(true);
+            }
+            
+            // Optionally, refresh the UI or notify the user that the computation and cleanup have completed.
+            StatusDisplayer.getDefault().setStatusText("Trajectory computation and cleanup completed for " + struct.getName() + ".");
+            });*/
+
+            return null;
+        });
     }
 
     @Override
@@ -1304,12 +1333,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (progress != null) {
             progress.accept(1);
         }
+
         Structure structure = modeTraj.getStructure();
+        if (structure == null) {
+            return;
+        }
+
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent() && nmaResult.get().getNMAs().getResidueMassMap().isEmpty()) {
             nmaResult.get().getNMAs().getMassesData();
         }
-        structureController.lockStructureWrite(structureController.getFirstActiveStructure());
+        structureController.lockStructureWrite(structure);
         try {
             // Perform Traj computation
             modeTraj.compTrajectoryUnified(getActiveCombinationByStruct(getSelectedStructure()).getNmalist());
@@ -1321,7 +1355,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             Exceptions.printStackTrace(ex);
             return;
         } finally {
-            structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
+            structureController.unlockStructureWrite(structure);
             // Would be on a second for loop for all the snapshots of the trajectory
             tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
             structureController.updateStructure(structure);
@@ -1338,10 +1372,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (Thread.interrupted()) {
             throw new InterruptedException();
         }
+
         if (progress != null) {
             progress.accept(1);
         }
+
         Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return true;
+        }
+
         boolean isTrajectoryAborted = false;
 
         if (getActiveCombinationByStruct(getSelectedStructure()).getNmalist().iterator().next().getNmas().getResidueMassMap().isEmpty()) {
@@ -1351,7 +1391,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             getActiveCombinationByStruct(getSelectedStructure()).setPhases(new ArrayList<Float>());
         }
         // Perform Traj computation
-        structureController.lockStructureWrite(structureController.getFirstActiveStructure());
+        structureController.lockStructureWrite(structure);
         try {
             isTrajectoryAborted = modeTraj.compTrajectoryUnified(getActiveCombinationByStruct(getSelectedStructure()).getNmalist());
         } catch (IndexOutOfBoundsException ex) {
@@ -1380,15 +1420,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Would be necessary to check computation parameter file
         // modeTrajectory object construction
         Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return true;
+        }
+
         boolean isTrajectoryAborted = false;
 
         if (nma.getNmas().getResidueMassMap().isEmpty()) {
             nma.getNmas().getMassesData();
         }
         // Perform Traj computation
-        structureController.lockStructureWrite(structureController.getFirstActiveStructure());
-        isTrajectoryAborted = modeTraj.compTrajectoryUnified(new HashSet<NMA>(Arrays.asList(nma)));
-        structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
+        structureController.lockStructureWrite(structure);
+        isTrajectoryAborted = modeTraj.compTrajectoryUnified(new HashSet<>(Arrays.asList(nma)));
+        structureController.unlockStructureWrite(structure);
 
         // Would be on a second for loop for all the snapshots of the trajectory
         tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
@@ -3759,20 +3803,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Computing Normal Modes", computation);
 
         task.thenAccept(nmaResultSet -> {
-            nmaResultSet.forEach(this::updateState);
-            if (!nmaResultSet.isEmpty()) {
-                // Safely call the callback on the Event Dispatch Thread
+            if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
+                nmaResultSet.forEach(this::updateState);
+                NMAResult latestResult = nmaResultSet.iterator().next(); // Assuming the latest result is the next one
+                latestCompletedNMAResultMap.put(structure, latestResult);
+
                 SwingUtilities.invokeLater(() -> {
-                    callback.accept(nmaResultSet.iterator().next());
+                    callback.accept(latestResult);
                 });
             }
         });
 
         // Store the task in the tasks map
-        // TODO Do we need to use Synchronized here?
-        synchronized (activeNMAResultStructPromiseSetMap) {
-            activeNMAResultStructPromiseSetMap.put(structure, task);
-        }
+        activeNMAResultStructPromiseSetMap.put(structure, task);
 
         return task;
     }
@@ -3801,8 +3844,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         task.thenAccept(nmaResultSet -> {
             if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
                 nmaResultSet.forEach(this::updateState);
+                NMAResult latestResult = nmaResultSet.iterator().next(); // Assuming the latest result is the next one
+                latestCompletedNMAResultMap.put(structure, latestResult);
                 // Safely call the callback on the Event Dispatch Thread with the result
-                SwingUtilities.invokeLater(() -> callback.accept(nmaResultSet.iterator().next()));
+                SwingUtilities.invokeLater(() -> callback.accept(latestResult));
             } else {
                 // If loading failed (set is empty or null), still call the callback to indicate failure
                 // This ensures that the GUI is re-enabled even in case of failure
@@ -3811,9 +3856,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
 
         // Store the task in the tasks map
-        synchronized (activeNMAResultStructPromiseSetMap) {
-            activeNMAResultStructPromiseSetMap.put(structure, task);
-        }
+        activeNMAResultStructPromiseSetMap.put(structure, task);
     }
 
     public Promise<Void> minimizeNormalModes(Structure struct) {
@@ -3856,7 +3899,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             ArrayList<Vector3f> caAtomVectorList = new ArrayList<>(currSnapshotVecList);
             // TODO build_g introduces error
             double[] g = build_g(caAtomVectorList, CAs_refSortedVecList, ks);
-            double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
+            double[][] gProj = build_gProj(struct, g, myEigenVectorsNOSlice);
 
             double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
 
@@ -3916,7 +3959,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         if (ks != null) {
             double[] g = build_g(filterCurrSnapshotList, CAs_refSortedList, ks);
-            double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
+            double[][] gProj = build_gProj(struct, g, myEigenVectorsNOSlice);
 
             double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
 
@@ -3948,7 +3991,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .collect(Collectors.toList());
             if (ks != null) {
                 double[] g = build_g(currentCaModeDeformedSortedList, CAs_refSortedList, ks);
-                double[][] gProj = build_gProj(g, myEigenVectorsNOSlice);
+                double[][] gProj = build_gProj(struct, g, myEigenVectorsNOSlice);
 
                 double[] hNR = build_hNR(gProj, myEigenVectorsNOSlice, myEigenValuesNOSlice);
 
@@ -4040,31 +4083,44 @@ public class NMAController extends AbstractVisController implements StructureLis
         return g;
     }
 
-    public double[][] build_gProj(double[] g, double[][] eVectorsSlice) throws IOException {
-        // Convert masses to weights
-        //mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
-        double[] myWeightValuesArray = new double[myMassValuesArray.length];
-        for (int i = 0; i < myMassValuesArray.length; i++) {
-            myWeightValuesArray[i] = Math.pow(myMassValuesArray[i], 0.5);
-        }
+    public double[][] build_gProj(Structure structure, double[] g, double[][] eVectorsSlice) throws IOException {
+        double[][] gProj = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
+        List<Residue> orderedResidues = structure.getAminoAcidResidues()
+                .stream().filter(r -> !r.isEmpty() && !r.isSolvent()).collect(Collectors.toList()); // Assuming this returns residues in the correct order
+        Map<Residue, Double> massMap = getMassesDataByStruct(structure);
 
-        // np.repeat(mass, 3)
-        int m = 0;
-        double[] myWeightValuesArray3 = new double[myMassValuesArray.length * 3];
-        for (int i = 0; i < myWeightValuesArray.length; i++) {
-            for (int j = 0; j < 3; j++) {
-                myWeightValuesArray3[m++] = myWeightValuesArray[i];
+        if (massMap != null && orderedResidues != null) {
+            double[] myWeightValuesArray = new double[orderedResidues.size()];
+
+            for (int i = 0; i < orderedResidues.size(); i++) {
+                Residue residue = orderedResidues.get(i);
+                Double mass = massMap.get(residue);
+                if (mass != null) {
+                    // Compute the square root of the mass to get the weight
+                    myWeightValuesArray[i] = Math.sqrt(mass);
+                } else {
+                    // Handle the case where a residue does not have a mass in the map, if necessary
+                    myWeightValuesArray[i] = 0; // or throw an exception
+                }
+            }
+
+            int m = 0;
+            double[] myWeightValuesArray3 = new double[myWeightValuesArray.length * 3];
+            for (int k = 0; k < myWeightValuesArray.length; k++) {
+                for (int j = 0; j < 3; j++) {
+                    myWeightValuesArray3[m++] = myWeightValuesArray[k];
+                }
+            }
+
+            // TODO: ERROR would be in mass normalizing g
+            double[] gMassNormalized = _mass_weight_normalize_array(g, myWeightValuesArray3);
+            for (int j = 6; j < eVectorsSlice[0].length; j++) {
+                double[] mode = _mass_weight_normalize_array(GetColumn(eVectorsSlice, j), myWeightValuesArray3);
+                double massWeightedDotProduct = _mass_weighted_dot_product_other(mode, gMassNormalized, myWeightValuesArray3);
+                SetScalarColumnArray(gProj, massWeightedDotProduct, j - 6);
             }
         }
 
-        double[][] gProj = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
-        // TODO: ERROR would be in mass normalizing g
-        double[] gMassNormalized = _mass_weight_normalize_array(g, myWeightValuesArray3);
-        for (int j = 6; j < eVectorsSlice[0].length; j++) {
-            double[] mode = _mass_weight_normalize_array(GetColumn(eVectorsSlice, j), myWeightValuesArray3);
-            double massWeightedDotProduct = _mass_weighted_dot_product_other(mode, gMassNormalized, myWeightValuesArray3);
-            SetScalarColumnArray(gProj, massWeightedDotProduct, j - 6);
-        }
         return gProj;
     }
 
@@ -4329,7 +4385,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaResult.getNMAs().getNMAList().forEach((mode) -> {
             //mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
             mode.initModeAtomMapFromVectors(myEigenVectorsNOSlice);
-            //mode.initModeAtomMap(nmaResult.getNMAs().getAaLetters());
         });
         // Set the chains for which the modes have initially been computed
         List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
@@ -4405,9 +4460,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             // we use a workaround by immediately completing a new async task
             Callable<LinkedHashSet<NMAResult>> callable = () -> newSet;
             Promise<LinkedHashSet<NMAResult>> newPromise = computeAsyncTask("Creating NMAResult Set", callable);
-            synchronized (activeNMAResultStructPromiseSetMap) {
-                activeNMAResultStructPromiseSetMap.put(struct, newPromise);
-            }
+            activeNMAResultStructPromiseSetMap.put(struct, newPromise);
         }
     }
 
@@ -4483,13 +4536,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
 
-        HashMap<Residue, Double> mass = null;
-        HashMap<Residue, Double> massMap = getMyMassValuesMapByStruct(structure);
+        Map<Residue, Double> mass = null;
+        Map<Residue, Double> massMap = getMassesDataByStruct(structure);
         if (massMap != null) {
             mass = massMap;
         } else {
-            getMassesData(structure);
-            mass = getMyMassValuesMapByStruct(structure);
+            mass = massMap;
         }
         // Convert masses to weights
         mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
@@ -4579,52 +4631,56 @@ public class NMAController extends AbstractVisController implements StructureLis
         return A;
     }
 
-    public void getMassesData(Structure structure) throws FileNotFoundException, IOException {
-//        String myDir = System.getProperty("user.dir");
-        File currentDirectory = new File("");
-        String myPath = currentDirectory.getAbsolutePath();
-        List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
-        if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
-            myPathList.remove(myPathList.size() - 1);
-        }
-        myPathList.add("cz.caver.nma");
-        myPath = String.join(File.separator, myPathList);
-        File dir = new File(myPath + File.separator + "data" + File.separator + "residues");
-        File[] directoryListing = dir.listFiles();
-        int fileCpt = 0;
-        int i = 0;
-        myMassValuesArray = new double[structure.getAminoAcidResidues().size()];
-        HashMap<Residue, Double> myMassValuesMap = new HashMap<>();
-        if (directoryListing != null) {
-            for (Residue res : structure.getAminoAcidResidues()) {
-                for (File child : directoryListing) {
-                    // Do something with child
-                    if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
-                        try (BufferedReader br = new BufferedReader(new FileReader(child))) {
-                            String line;
-                            while ((line = br.readLine()) != null) {
-                                // process the line.
-                                if (line.startsWith("mass")) {
-                                    Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
-                                    myMassValuesMap.put(res, sub);
-                                    myMassValuesArray[i] = sub;
-                                    fileCpt += 1;
-                                    i += 1;
+    public Map<Residue, Double> getMassesDataByStruct(Structure structure) throws FileNotFoundException, IOException {
+        // Try to get the mass data map from the cache first
+        Map<Residue, Double> myMassValuesMap = myMassValuesMapByStruct.get(structure);
+
+        if (myMassValuesMap == null) {
+            File currentDirectory = new File("");
+            String myPath = currentDirectory.getAbsolutePath();
+            List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
+            if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
+                myPathList.remove(myPathList.size() - 1);
+            }
+            myPathList.add("cz.caver.nma");
+            myPath = String.join(File.separator, myPathList);
+            File dir = new File(myPath + File.separator + "data" + File.separator + "residues");
+            File[] directoryListing = dir.listFiles();
+            int fileCpt = 0;
+            int i = 0;
+            myMassValuesMap = new HashMap<>();
+            if (directoryListing != null) {
+                for (Residue res : structure.getAminoAcidResidues()) {
+                    for (File child : directoryListing) {
+                        // Do something with child
+                        if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
+                            try (BufferedReader br = new BufferedReader(new FileReader(child))) {
+                                String line;
+                                while ((line = br.readLine()) != null) {
+                                    // process the line.
+                                    if (line.startsWith("mass")) {
+                                        Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
+                                        myMassValuesMap.put(res, sub);
+                                        fileCpt += 1;
+                                        i += 1;
+                                    }
                                 }
                             }
                         }
                     }
+                    if (fileCpt == 0) {
+                        System.err.printf(res.toString());
+                    }
+                    fileCpt = 0;
                 }
-                if (fileCpt == 0) {
-                    System.err.printf(res.toString());
-                }
-                fileCpt = 0;
+            } else {
+                // dir is not a directory.
+                // Checking dir.isDirectory() not be sufficient to avoid race conditions
             }
-        } else {
-            // dir is not a directory.
-            // Checking dir.isDirectory() not be sufficient to avoid race conditions
+            myMassValuesMapByStruct.put(structure, myMassValuesMap);
         }
-        setMyMassValuesMapByStruct(structure, myMassValuesMap);
+
+        return myMassValuesMap;
     }
 
     @Deprecated
@@ -6996,7 +7052,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                 }
             }
-            // Change vdEdge color for selected edges
+            // TODO Change vdEdge color for selected edges
             if (selectedVdEdgeMap.get(snapId) != null) {
                 for (Integer ind : selectedVdEdgeMap.get(snapId).keySet()) {
                     voronoiSphereColorMap.get(snapId).get(structure).set(ind, com.caversoft.color.Color.YELLOW);
@@ -7669,7 +7725,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         ).collect(Collectors.toList());
 
         double[][] caAtomListFilterArray = TransformListAtomTo2DArray(caAtomListFilter,
-                getActiveInitialStructureSnapshotIdByStruct(structureController.getFirstActiveStructure()));
+                getActiveInitialStructureSnapshotIdByStruct(getSelectedStructure()));
 
         List<Vector3f> positionsInit = structureController.getFirstStructure().getCurrentAtomPositions();
         double[][] positionsInitArray = TransformListVector3fTo2DArray(positionsInit);
@@ -8482,7 +8538,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return returnAlignment;
     }
 
-    public Vector3f calculateCenterOfMass(Structure protein, HashMap<Residue, Double> residueMasses) {
+    public Vector3f calculateCenterOfMass(Structure protein, Map<Residue, Double> residueMasses) {
         Vector3f centerOfMass = new Vector3f();
         float totalMass = 0;
 
@@ -8562,21 +8618,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f translation = new Matrix4f();
         translation.setIdentity();
         translation.setTranslation(translationB);
-        HashMap<Residue, Double> myMassValuesMapS1 = getMyMassValuesMapByStruct(s1);
-        HashMap<Residue, Double> massValuesMapS1 = null;
+        Map<Residue, Double> myMassValuesMapS1 = getMassesDataByStruct(s1);
+        Map<Residue, Double> massValuesMapS1 = null;
         if (myMassValuesMapS1 != null) {
             massValuesMapS1 = myMassValuesMapS1;
         } else {
-            getMassesData(s1);
-            massValuesMapS1 = getMyMassValuesMapByStruct(s1);
+            massValuesMapS1 = getMassesDataByStruct(s1);
         }
-        HashMap<Residue, Double> myMassValuesMapS2 = getMyMassValuesMapByStruct(s2);
-        HashMap<Residue, Double> massValuesMapS2 = null;
+        Map<Residue, Double> myMassValuesMapS2 = getMassesDataByStruct(s2);
+        Map<Residue, Double> massValuesMapS2 = null;
         if (myMassValuesMapS2 != null) {
             massValuesMapS2 = myMassValuesMapS2;
         } else {
-            getMassesData(s2);
-            massValuesMapS2 = getMyMassValuesMapByStruct(s2);
+            massValuesMapS2 = getMassesDataByStruct(s2);
         }
         Vector3f com1 = calculateCenterOfMass(s1, massValuesMapS1);
         Vector3f com2 = calculateCenterOfMass(s2, massValuesMapS2);
@@ -9587,6 +9641,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    @Deprecated
     public void removeModeInActiveNMAResult(Structure struct, List<NMAResult> nmaResultList) {
         // First, attempt to cancel any running task for the given structure.
         for (Promise<?> promiseTask : new ArrayList<>(tasks)) {
@@ -9618,9 +9673,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                         activeNMAResultStructPromiseSetMap.remove(struct);
                     } else {
                         // Re-insert the updated result set into the map
-                        synchronized (activeNMAResultStructPromiseSetMap) {
-                            activeNMAResultStructPromiseSetMap.put(struct, task);
-                        }
+
+                        activeNMAResultStructPromiseSetMap.put(struct, task);
+
                     }
 
                     //fireActiveNMAResultsChangedEvent(struct, getFirstActiveNMAResultByStruct(struct));
@@ -9642,6 +9697,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public Optional<NMAResult> getLatestCompletedNMAResultByStructure(Structure struct) {
         if (struct != null) {
+            // check cached result from previous computations first
+            NMAResult result = latestCompletedNMAResultMap.get(struct);
+            if (result != null) {
+                return Optional.of(result);
+            }
+
             Promise<LinkedHashSet<NMAResult>> futureResults = activeNMAResultStructPromiseSetMap.get(struct);
 
             if (futureResults != null) {
@@ -11401,28 +11462,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setTunnelComputedByModeTraj(Tunnel tunnel, boolean isTunnelComputedByModeTraj) {
         this.tunnelsComputedByModeTrajMap.put(tunnel, isTunnelComputedByModeTraj);
-    }
-
-    public double[] getMyMassValuesArray() {
-        return myMassValuesArray;
-    }
-
-    public HashMap<Residue, Double> getMyMassValuesMapByStruct(Structure struct) {
-        if (myMassValuesMapByStruct != null && myMassValuesMapByStruct.get(struct) != null) {
-            return myMassValuesMapByStruct.get(struct);
-        }
-        return null;
-    }
-
-    public void setMyMassValuesMapByStruct(Structure struct, HashMap<Residue, Double> map) {
-        myMassValuesMapByStruct.put(struct, map);
-    }
-
-    public void setEntryMyMassValuesMapByStruct(Structure struct, Residue res, Double dbl) {
-        HashMap<Residue, Double> myMap = getMyMassValuesMapByStruct(struct);
-        if (myMap != null) {
-            myMap.put(res, dbl);
-        }
     }
 
     public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
