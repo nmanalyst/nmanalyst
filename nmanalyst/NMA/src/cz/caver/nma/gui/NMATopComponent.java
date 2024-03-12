@@ -28,6 +28,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import static cz.caver.nma.gui.OpenModeFileWizardAction.showOpenWizard;
+import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -166,6 +167,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private volatile boolean ctrlPressed = false; // Thread-safe flag to track CTRL key state
     private volatile boolean isUpdatingList = false;
+    private volatile Promise<CorrelationDataset> currentCorrelationTask = null;
 
     public NMATopComponent() {
         // The super constructors registers automatically this as a listener.
@@ -1625,12 +1627,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaResult.isPresent()) {
-            nmaController.computeCorrelations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
+            // Cancel the ongoing correlation computation if any
+            if (currentCorrelationTask != null && !currentCorrelationTask.isDone()) {
+                currentCorrelationTask.cancel(true);
+            }
+
+            // Start a new correlation computation
+            currentCorrelationTask = nmaController.computeCorrelations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
                     .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+
+                        // Originally from the controller
+                        nmaController.setDatasetCorrelationNMAResultMap(r, nmaResult.get());
+                        nmaController.setCorrelationDataset(r);
+
+                        // Re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, true, true));
                         renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
                     });
+        } else {
+            setGUIEnabled(true, true, true); // Re-enable GUI if no computation is started
         }
     }//GEN-LAST:event_corrButton1ActionPerformed
 

@@ -910,6 +910,15 @@ public class NMAController extends AbstractVisController implements StructureLis
     private SNMVController snmvControler = new SNMVController() {
     };
 
+    private class CorrelationController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Correlations.", runnable);
+        }
+    }
+    private CorrelationController correlationController = new CorrelationController() {
+    };
+
     public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, Boolean isTunnelLoaded) {
         tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
         structureController.updateStructure(struct);
@@ -3424,16 +3433,23 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Promise<CorrelationDataset> computeCorrelations(@NonNull NMAResult nmaRes, List<String> chains) {
-        Callable<CorrelationDataset> callable = () -> compCorrs(nmaRes, chains);
-        return computeAsyncTask(
-                "Computing Mode correlations.", callable)
-                .thenApply(r -> {
-                    datasetCorrelationNMAResultMap.put(r, nmaRes);
-                    return setCorrelationDataset(r);
-                });
+        ListenableRunnable runnable;
+        runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException, IOException {
+                compCorrs(nmaRes, chains);
+            }
+        };
+
+        // TODO replace with runAsyncTask or change result type
+        if (correlationController.isAsyncTaskPending()) {
+            correlationController.cancelAsyncTask();
+        }
+
+        return correlationController.runComputation(runnable).thenApply(r -> null);
     }
 
-    private CorrelationDataset setCorrelationDataset(CorrelationDataset dataset) {
+    public CorrelationDataset setCorrelationDataset(CorrelationDataset dataset) {
         setDataset(NMADataType.CORRELATION, dataset);
         return dataset;
     }
@@ -3466,7 +3482,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         return residueIndex >= numProcessedResidues;
     }
 
-    public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException {
+    public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException, InterruptedException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+        }
+
         for (NMA mode : nmaRes.getNMAs().getNMAList()) {
             if (!mode.getIsVibrational()) {
                 if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
@@ -3485,15 +3505,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toList());
 
         List<Residue> chainListResidues = chainList.stream()
-                .flatMap(c -> c.getResidues().stream().filter(r -> {
-            boolean filter = r.isAminoAcid() && !r.isSolvent() && !r.isLigand();
-            return filter && !isResidueOutOfRange(r);
-        }))
+                .flatMap(c -> c.getResidues().stream())
+                .filter(r -> r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r))
                 .collect(Collectors.toList());
         int natomsFromChains = chainListResidues.size();
 
         //---- Begining of Mode Correlations computation ---- 
         NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct);
+
         if (!precomputedCorrelationDatasetByStruct.containsKey(nmasCorrelationChartResult)) {
             double[][] corr = _expected_inner_product(nmaRes);
             double[][] correlations = _standardize(corr, natomsFromChains);
@@ -3512,9 +3531,13 @@ public class NMAController extends AbstractVisController implements StructureLis
             for (Residue r1 : chainListResidues) {
                 int j = 0;
                 for (Residue r2 : chainListResidues) {
-                    // TODO: Trying to workaround missing Calphas in Structure vs imported modes which just skip it
                     double corrValue = correlations[i][j];
                     float coorValueFloat = (float) corrValue;
+                    if (Thread.currentThread().isInterrupted()) {
+                        // Cleanup or reset any partially modified data structures here before exiting
+                        cleanupCorrelationData(nmasCorrelationChartResult);
+                        throw new InterruptedException("Operation was cancelled.");
+                    }
                     if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
                         CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
                         if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct)),
@@ -3565,7 +3588,25 @@ public class NMAController extends AbstractVisController implements StructureLis
             mergedCorrelationDataset.addDataItems(precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems());
         }
 
+        if (Thread.currentThread().isInterrupted()) {
+            // Again, ensure any necessary resource cleanup here
+            throw new InterruptedException("Thread was interrupted after computation, before completion.");
+        }
+
         return mergedCorrelationDataset;
+    }
+
+    private void cleanupCorrelationData(NMAsCorrelationChartResult nmasCorrelationChartResult) {
+        // Check if the corrMapByStruct contains the key for the current computation
+        if (corrMapByStruct.containsKey(nmasCorrelationChartResult)) {
+            // Remove the entry for the current computation to reset its state
+            corrMapByStruct.remove(nmasCorrelationChartResult);
+        }
+
+        // Additionally, consider if you need to reset or clear any associated data in NMAsCorrelationChartResult itself
+        nmasCorrelationChartResult.getOut().clear();
+        // Log or notify that cleanup has occurred
+        System.out.println("Cleanup completed for NMAsCorrelationChartResult with ID: " + nmasCorrelationChartResult.getInternalId());
     }
 
     /**
@@ -3577,7 +3618,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @return
      */
-    public double[][] _standardize(double[][] correlations, int natoms) {
+    public double[][] _standardize(double[][] correlations, int natoms) throws InterruptedException {
         double[] diagonals = new double[natoms];
         for (int i = 0; i < natoms; i++) {
             for (int j = 0; j < natoms; j++) {
@@ -3586,6 +3627,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
         }
+
+        if (Thread.currentThread().isInterrupted()) {
+            // Ensure maps or any other resources are cleared or reset as needed here
+            throw new InterruptedException("Thread was interrupted, computation cancelled.");
+        }
+
         double[][] correlation_matrix = new double[natoms][natoms];
         for (int i = 0; i < natoms; i++) {
             for (int j = 0; j < natoms; j++) {
@@ -3595,8 +3642,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         return correlation_matrix;
     }
 
-    public double[][] _expected_inner_product(NMAResult nmaRes) {
+    public double[][] _expected_inner_product(NMAResult nmaRes) throws InterruptedException {
         double[][] covariances = _calculate_covariance_matrix(nmaRes);
+
+        if (Thread.currentThread().isInterrupted()) {
+            // Ensure maps or any other resources are cleared or reset as needed here
+            throw new InterruptedException("Thread was interrupted, computation cancelled.");
+        }
 
         // Prepare exp_ip matrix
         int natoms = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
@@ -3611,12 +3663,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         return exp_ip;
     }
 
-    public double[][] _calculate_covariance_matrix(NMAResult nmaRes) {
+    public double[][] _calculate_covariance_matrix(NMAResult nmaRes) throws InterruptedException {
         List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(nmaRes.getNMAs().getEigenvalues());
         // Resize eigenArray
         for (int r = 0; r < 6; r++) {
             eigenvalues.remove(0);
         }
+
+        if (Thread.currentThread().isInterrupted()) {
+            // Ensure maps or any other resources are cleared or reset as needed here
+            throw new InterruptedException("Thread was interrupted, computation cancelled.");
+        }
+
         Double[] eigenArray = eigenvalues.toArray(new Double[0]);
         for (int i = 0; i < eigenArray.length; i++) {
             eigenArray[i] = 1f / (eigenArray[i] * eigenArray[i]);
@@ -3631,6 +3689,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
         }
+
+        if (Thread.currentThread().isInterrupted()) {
+            // Ensure maps or any other resources are cleared or reset as needed here
+            throw new InterruptedException("Thread was interrupted, computation cancelled.");
+        }
+
         // Building modes matrix. Is vibrational??
         double[][] modesMatrix = new double[3 * nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size()][nmaRes.getNMACount() - 6];
 //        int i = 2;
@@ -3653,7 +3717,19 @@ public class NMAController extends AbstractVisController implements StructureLis
             i.set(2);
 //        }
         });
+
+        if (Thread.currentThread().isInterrupted()) {
+            // Ensure maps or any other resources are cleared or reset as needed here
+            throw new InterruptedException("Thread was interrupted, computation cancelled.");
+        }
+
         RealMatrix modesMatrixT = MatrixUtils.createRealMatrix(modesMatrix).transpose();
+
+        if (Thread.currentThread().isInterrupted()) {
+            // Ensure maps or any other resources are cleared or reset as needed here
+            throw new InterruptedException("Thread was interrupted, computation cancelled.");
+        }
+
         RealMatrix modesMatrixR = MatrixUtils.createRealMatrix(modesMatrix);
         RealMatrix eigenMatrixR = MatrixUtils.createRealMatrix(eigenMatrix);
         RealMatrix temp_matrix = modesMatrixR.multiply(eigenMatrixR).multiply(modesMatrixT);
@@ -11467,5 +11543,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
         Boolean isTunnelComputedByModeTraj = this.tunnelsComputedByModeTrajMap.get(tunnel);
         this.tunnelsComputedByModeTrajMap.put(tunnel, !isTunnelComputedByModeTraj);
+    }
+
+    public Map<CorrelationDataset, NMAResult> getDatasetCorrelationNMAResultMap() {
+        return datasetCorrelationNMAResultMap;
+    }
+
+    public void setDatasetCorrelationNMAResultMap(CorrelationDataset corrDat, NMAResult nmaRes) {
+        this.datasetCorrelationNMAResultMap.put(corrDat, nmaRes);
     }
 }
