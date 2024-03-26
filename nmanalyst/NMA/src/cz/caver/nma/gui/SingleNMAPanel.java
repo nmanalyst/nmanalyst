@@ -172,7 +172,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 List<NMA> myList = new ArrayList<>(Arrays.asList(Arrays.stream(replace1.split(","))
                         .map(String::trim).toArray(String[]::new))).stream()
                         .map(x -> NMA.getModeByNameByStruct(nmaController.getSelectedStructure(), x)).collect(Collectors.toList());
-                NMAController.getDefault().getNmaCombinationMapByStruct(nmaController.getSelectedStructure()).entrySet().stream().filter((entry) -> (entry.getKey().getNmalist().containsAll(myList) && entry.getKey().getNmalist().size() == myList.size())).map((entry) -> {
+                NMAController.getDefault().getNmaCombinationMapByStruct(nmaController.getSelectedStructure()).entrySet().stream().filter((entry) -> (entry.getKey().getNmaSet().containsAll(myList) && entry.getKey().getNmaSet().size() == myList.size())).map((entry) -> {
                     g2d.setPaint(entry.getKey().getColor());
                     return entry;
                 }).map((_item) -> {
@@ -201,8 +201,8 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                                 if (!NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).isEmpty()) {
                                     getPopupMenu().add(new JPopupMenu.Separator(), 0);
                                     for (Entry<NMACombination, Double> comb : NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).entrySet()) {
-                                        if (comb.getKey().getNmalist().contains(nma)) {
-                                            MyJMenuItem menuItem = new MyJMenuItem(comb.getKey().getNmalist().toString());
+                                        if (comb.getKey().getNmaSet().contains(nma)) {
+                                            MyJMenuItem menuItem = new MyJMenuItem(comb.getKey().getNmaSet().toString());
                                             menuItem.addActionListener(new ActionListener() {
                                                 @Override
                                                 public void actionPerformed(ActionEvent e) {

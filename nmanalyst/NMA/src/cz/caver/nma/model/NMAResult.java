@@ -172,6 +172,13 @@ public class NMAResult implements Comparable<NMAResult> {
                 .orElse(null);
     }
 
+    public NMA getNMAByNumber(int number) {
+        return nmas.getNMAList().stream()
+                .filter(t -> t.getNumber() == number)
+                .findAny()
+                .orElse(null);
+    }
+    
     /**
      * Removes nma from list.
      *

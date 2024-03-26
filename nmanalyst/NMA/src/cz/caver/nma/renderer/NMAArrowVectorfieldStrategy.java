@@ -191,8 +191,8 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
         mode = nmaCont.getActiveModeByStruct(structure);
         if (mode == null) {
             if (nmaCont.getActiveCombinationByStruct(structure) != null
-                    && !nmaCont.getActiveCombinationByStruct(structure).getNmalist().isEmpty()) {
-                mode = nmaCont.getActiveCombinationByStruct(structure).getNmalist().iterator().next();
+                    && !nmaCont.getActiveCombinationByStruct(structure).getNmaSet().isEmpty()) {
+                mode = nmaCont.getActiveCombinationByStruct(structure).getNmaSet().iterator().next();
             }
         }
     }

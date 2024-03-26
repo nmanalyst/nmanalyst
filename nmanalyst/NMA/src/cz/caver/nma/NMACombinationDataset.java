@@ -41,7 +41,7 @@ public class NMACombinationDataset extends NMADataset {
     public IDataItem_OLD getColumnKeyDataItem(PropertyValue_OLD value) {
         for (NMACombination modeComb : NMAController.getNMACombinationListByStruct(NMAController.getDefault().getSelectedStructure())) {
             List<Integer> returnList = new ArrayList<>();
-            Iterator<NMA> it2 = modeComb.getNmalist().iterator();
+            Iterator<NMA> it2 = modeComb.getNmaSet().iterator();
             Iterator<Float> it3 = modeComb.getPhases().iterator();
             while (it2.hasNext() && it3.hasNext()) {
                 if (Math.signum(it3.next()) == -1) {

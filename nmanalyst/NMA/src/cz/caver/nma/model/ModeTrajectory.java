@@ -390,7 +390,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(this.structure))
                     && nmaController.getActiveTunnelByStruct(this.structure).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(this.structure)) 
-                    // && !nmaController.getActiveCombinationByStruct(this.structure).getNmalist().isEmpty())
+                    // && !nmaController.getActiveCombinationByStruct(this.structure).getNmaSet().isEmpty())
                     // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(this.structure)))
                     ) {
                 /*log.error("Computing Mode Trajectory failed");

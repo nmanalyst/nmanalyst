@@ -27,7 +27,7 @@ public class ModePhaseProperty extends CategoricalProperty_OLD<NMADataItem> {
     @Override
     public String computeValue(NMADataItem item) {
         List<Integer> returnList = new ArrayList<>();
-        Iterator<NMA> it2 = item.getModeCombination().getNmalist().iterator();
+        Iterator<NMA> it2 = item.getModeCombination().getNmaSet().iterator();
         Iterator<Float> it3 = item.getModeCombination().getPhases().iterator();
         while (it2.hasNext() && it3.hasNext()) {
             if (Math.signum(it3.next()) == -1) {
