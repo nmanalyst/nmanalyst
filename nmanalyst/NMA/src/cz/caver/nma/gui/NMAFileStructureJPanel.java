@@ -8,6 +8,8 @@ import cz.caver.nma.NMAController;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JScrollPane;
 import javax.swing.UIManager;
@@ -59,9 +61,13 @@ public class NMAFileStructureJPanel extends javax.swing.JPanel {
         try {
             Loading.readAaLine(this.file, (Structure) jComboBox1.getSelectedItem());
             StringBuilder sb = new StringBuilder();
-            Lookup.getDefault().lookup(NMAController.class).getComputedForChainFileListMap().get(this.file)
-                    .forEach(s -> sb.append(s).append(", "));
-            sb.setLength(sb.length() - 2);
+            HashMap<File, List<String>> computedFroChainByFileMap = Lookup.getDefault().lookup(NMAController.class).getComputedForChainFileListMap();
+            if (computedFroChainByFileMap != null) {
+                if (computedFroChainByFileMap.get(this.file) != null) {
+                    computedFroChainByFileMap.get(this.file).forEach(s -> sb.append(s).append(", "));
+                }
+            }
+            sb.setLength(sb.length() == 0 ? sb.length() : sb.length() - 2);
             computedForChainsJLabel.setText(sb.toString());
         } catch (IncompleteDataException | FileNotFoundException ex) {
             Exceptions.printStackTrace(ex);
