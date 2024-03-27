@@ -2589,7 +2589,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             List<Integer> listIntMiddleInitial = IntStream.range(initialLowerSliderValueMapByStruct.get(structure), initialUpperSliderValueMapByStruct.get(structure)).boxed().collect(Collectors.toList());
 
             List<Integer> listIntLowerLeftRight = IntStream.range(initialLowerSliderValueMapByStruct.get(structure), this.modeRangeSlider.getLowerValue()).boxed().collect(Collectors.toList());
-            //List<Integer> listIntLowerRightLeft = IntStream.range(this.modeRangeSlider.getLowerValue(), initialLowerSliderValueMapByStruct.get(structure)).boxed().collect(Collectors.toList());
+            List<Integer> listIntLowerRightLeft = IntStream.range(this.modeRangeSlider.getLowerValue(), initialLowerSliderValueMapByStruct.get(structure)).boxed().collect(Collectors.toList());
             List<Integer> listIntMiddle = IntStream.range(this.modeRangeSlider.getLowerValue(), this.modeRangeSlider.getUpperValue() + 1).boxed().collect(Collectors.toList());
             //List<Integer> listIntUpperLeftRight = IntStream.range(initialUpperSliderValueMapByStruct.get(structure), this.modeRangeSlider.getUpperValue()).boxed().collect(Collectors.toList());
             List<Integer> listIntUpperRightLeft = IntStream.range(this.modeRangeSlider.getUpperValue(), initialUpperSliderValueMapByStruct.get(structure)).boxed().collect(Collectors.toList());
@@ -2604,7 +2604,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     if (listIntLowerLeftRight.contains(modeNumberReplaced)) {
                         // the mode is "outside" the current slider range
                         listIterator.remove();
-                    } else if (listIntMiddle.contains(modeNumberReplaced)) {
+                    } else if (listIntMiddle.contains(modeNumberReplaced)
+                            || listIntLowerRightLeft.contains(modeNumberReplaced)) {
                         NMA modeReplaced = nmaResult.get().getNMAByNumber(modeNumberReplaced - 1);
 
                         int indexOfModeReplaced = getIndexOfElementInLinkedSet(modes, modeReplaced);
@@ -2623,16 +2624,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             alreadySelectedIndex.addAll(alreadySelectedIndTemp);
             nmaController.setNmaListSelIndexMapByStruct(structure, alreadySelectedIndex);
         }
-        if (activeMode != null && modesToRemove.size() == 1) {
-            // In this case, regardless of the activeMode, the combination from the slider will be forced
-            nmaController.removeModeInActiveModeStructMap(structure, false);
-            // The passed nmaCombination is empty, since we were with an activeMode
-            setNmaListSelWholeRangeAsync(structure, true, true);
+        if (activeMode != null) {
+            if (modesToRemove.size() == 1) {
+                // In this case, regardless of the activeMode, the combination from the slider will be forced
+                nmaController.removeModeInActiveModeStructMap(structure, false);
+                // The passed nmaCombination is empty, since we were with an activeMode
+                setNmaListSelWholeRangeAsync(structure, true, true);
 
-            // This call has a GUI State update
-            SETSelectedIndicesNmaListSel(ArrayUtils.toObject(alreadySelectedIndex.stream().mapToInt(Number::intValue).toArray()));
+                // This call has a GUI State update
+                SETSelectedIndicesNmaListSel(ArrayUtils.toObject(alreadySelectedIndex.stream().mapToInt(Number::intValue).toArray()));
 
-            handleIndexNmaListSelContentStructureMatch(structure, activeModes);
+                handleIndexNmaListSelContentStructureMatch(structure, activeModes);
+            } else if (modesToRemove.isEmpty()) {
+                if (!nmaController.isActiveByStruct(structure, activeMode)) {
+                    nmaController.setActiveModeByStruct(structure, activeMode);
+                }
+                // This call has a GUI State update
+                SETSelectedIndicesNmaListSel(ArrayUtils.toObject(alreadySelectedIndex.stream().mapToInt(Number::intValue).toArray()));
+            }
         } else if (nmaComb != null) {
             // Be careful, here nmaComb.getNmaSet() is the whole mode set still!
 
