@@ -2364,7 +2364,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // import/trajectory buttons are not excluded as structure is null
             revalidate();
-            setGUIEnabled(false, false, false);
+            setGUIEnabled(true, false, false);
 
             return;
         }
@@ -2395,7 +2395,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             List<Integer> selectedChainIndices = getSelectedChainIndices(structure);
 
             // This call has GUI State update
-            refreshChainListContent(structure, true);
+            refreshChainListAndChainCompSelListContent(structure, true);
 
             // This call has GUI State update
             sortAndRefreshNmaListContent(structure, true);
@@ -2417,43 +2417,45 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @param refreshNma
      */
     private void handleNoSelectedStructure(boolean refreshNma) {
-        if (refreshNma) {
-            chainListModel.removeAllElements();
-
-            if (nmaController.hasGuiStateChangedForStruct(nmaController.getPreviousStructure())) {
-                chainCompSelListModel.removeAllElements();
-            }
-
-            // Handle the case when the TopComponent is opened after structure loading
-            if (!nmaController.getIsInitializationCompleted()) {
-                if (structureController.getActiveStructureCount() > 0) {
-                    Structure structure = structureController.getActiveDataItems().iterator().next();
-                    refreshChainListContent(structure, true);
-                    refreshChainList(structure, chainCompSelList);
-                }
-            }
-
-            nmaController.getAsyncStateHandler().signalStateChange(); // Signal that state is about to change
-            removeAllModesFromNmaList();
-            nmaController.getAsyncStateHandler().signalStateStable(); // Signal that state is stable
-
-            // Update the state for ALL structures
-            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                for (Structure structure : structureController.getStructures()) {
-                    nmaController.getAsyncStateHandler().signalStateChange(); // Signal that state is about to change
-                    GUIState guiState = nmaController.getGuiStateByStruct(structure);
-                    if (guiState != null) {
-                        GUIState updatedStateNmaList = guiState.withNmaList(new ArrayList<>());
-                        nmaController.setGuiStateByStruct(updatedStateNmaList, structure);
-                    }
-                    nmaController.getAsyncStateHandler().signalStateStable(); // Signal that state is stable
-
-                    nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                        removeAllElementsFromNmaListSELForStruct(structure, true);
-                    });
-                }
-            });
+        if (!refreshNma) {
+            return;
         }
+        chainListModel.removeAllElements();
+
+        if (nmaController.getPreviousStructure() == null || nmaController.hasGuiStateChangedForStruct(nmaController.getPreviousStructure())) {
+            chainCompSelListModel.removeAllElements();
+            computedForChainsjLabel.setText("");
+        }
+
+        // Handle the case when the TopComponent is opened after structure loading
+        if ((nmaController.getIsInitializationCompleted() && nmaController.getPreviousStructure() == null) || !nmaController.getIsInitializationCompleted()) {
+            if (structureController.getActiveStructureCount() > 0) {
+                Structure structure = structureController.getActiveDataItems().iterator().next();
+                refreshChainListAndChainCompSelListContent(structure, true);
+                //refreshChainCompSelList(structure, chainCompSelList);
+            }
+        }
+
+        nmaController.getAsyncStateHandler().signalStateChange(); // Signal that state is about to change
+        removeAllModesFromNmaList();
+        nmaController.getAsyncStateHandler().signalStateStable(); // Signal that state is stable
+
+        // Update the state for ALL structures
+        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+            for (Structure structure : structureController.getStructures()) {
+                nmaController.getAsyncStateHandler().signalStateChange(); // Signal that state is about to change
+                GUIState guiState = nmaController.getGuiStateByStruct(structure);
+                if (guiState != null) {
+                    GUIState updatedStateNmaList = guiState.withNmaList(new ArrayList<>());
+                    nmaController.setGuiStateByStruct(updatedStateNmaList, structure);
+                }
+                nmaController.getAsyncStateHandler().signalStateStable(); // Signal that state is stable
+
+                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                    removeAllElementsFromNmaListSELForStruct(structure, true);
+                });
+            }
+        });
     }
 
     private void refreshSelectionComboBox() {
@@ -2490,7 +2492,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .collect(Collectors.toList());
     }
 
-    private void refreshChainListContent(Structure structure, Boolean isGUIStateUpdated) {
+    private void refreshChainListAndChainCompSelListContent(Structure structure, Boolean isGUIStateUpdated) {
         if (structure != nmaController.getSelectedStructure()) {
             return; // Abort if it doesn't match the expected structure
         }
@@ -2501,7 +2503,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // refresh the list content and selected values
         // has a call to GUIState
-        refreshChainList(structure, chainCompSelList);
+        refreshChainCompSelList(structure, chainCompSelList);
     }
 
     private void handleNmaListSelection(Structure structure, Boolean isGUIStateUpdated) {
@@ -2834,7 +2836,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setActiveChainListByStruct(structure, structChains);
     }
 
-    protected void refreshChainList(Structure structure, JList<String> listToRefresh) {
+    protected void refreshChainCompSelList(Structure structure, JList<String> listToRefresh) {
         DefaultListModel<String> listModel = (DefaultListModel<String>) listToRefresh.getModel();
 
         List<String> structListString = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
@@ -3109,6 +3111,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (importButton != null && modeWizardButton != null && computeModes != null) {
             importButton.setEnabled(enabled);
             modeWizardButton.setEnabled(enabled);
+            chainCompSelList.setEnabled(enabled);
             nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
                 computeModes.setEnabled(enabled
                         && nmaController.getActiveChainCompSelectionByStruct(getSelectedStructure()) != null
@@ -3313,7 +3316,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void structureRemoved(StructureEvent e) {
         //SwingUtilities.invokeLater(() -> {
-        log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
         refreshComboBoxes(null, true);
         //});
     }
@@ -4355,8 +4357,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void activeTunnelsChanged(TunnelEvent e
     ) {
         SwingUtilities.invokeLater(() -> {
-            // strange bug when unselecting ALL structures in structure panel
-            refreshComboBoxes(e.getStructure(), true);
+            // TODO strange bug when unselecting ALL structures in structure panel
+            refreshComboBoxes(e.getStructure(), false);
         });
     }
 

@@ -25,6 +25,8 @@ import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.renderer.NMAActiveChainListener;
+import cz.caver.nma.renderer.NMARenderingType;
+import cz.caver.renderer.RenderManager;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
@@ -76,6 +78,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      */
     public final static String UNIQUE_NAME = "SingleNMATopComponent";
     private final NMAController nmaController;
+    private RenderManager renderManager;
     private final StructureController structureController;
     private final TunnelController tunnelController;
     private final WorkspaceController workspaceController;
@@ -99,6 +102,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         structureController = Lookup.getDefault().lookup(StructureController.class);
         tunnelController = Lookup.getDefault().lookup(TunnelController.class);
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
+
+        renderManager = Lookup.getDefault().lookup(RenderManager.class);
+
         // Initialize all components.
         initComponents();
 
@@ -120,6 +126,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
+
+        renderManager.registerListener(this);
 
         GenericProperty selSphereOverlapProp = (GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
         nmaController.setSelGenericPropByStruct(nmaController.getSelectedStructure(), selSphereOverlapProp);
@@ -159,8 +167,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         jLabel2 = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         maxModeSlider1 = new javax.swing.JLabel();
-        jButton1 = new javax.swing.JButton();
-        jButton2 = new javax.swing.JButton();
+        jToggleVectors = new javax.swing.JButton();
+        selectTunnelResJButton = new javax.swing.JButton();
         nmaSingleChartPanel = new javax.swing.JPanel();
         computeSuggestButton = new javax.swing.JButton();
         computeSuggestEnhanceButton = new javax.swing.JButton();
@@ -247,17 +255,17 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         org.openide.awt.Mnemonics.setLocalizedText(maxModeSlider1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.maxModeSlider1.text")); // NOI18N
 
-        org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jButton1.text")); // NOI18N
-        jButton1.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(jToggleVectors, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jToggleVectors.text")); // NOI18N
+        jToggleVectors.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton1ActionPerformed(evt);
+                jToggleVectorsActionPerformed(evt);
             }
         });
 
-        org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jButton2.text")); // NOI18N
-        jButton2.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(selectTunnelResJButton, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.selectTunnelResJButton.text")); // NOI18N
+        selectTunnelResJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton2ActionPerformed(evt);
+                selectTunnelResJButtonActionPerformed(evt);
             }
         });
 
@@ -295,9 +303,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 .addGap(46, 46, 46)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addComponent(jButton1)
+                        .addComponent(jToggleVectors)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(jButton2))
+                        .addComponent(selectTunnelResJButton))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addGap(10, 10, 10)
                         .addComponent(tunnelPropertySinglePanel)
@@ -312,8 +320,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaTunnelPanelLayout.createSequentialGroup()
                         .addContainerGap()
                         .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                            .addComponent(jButton1)
-                            .addComponent(jButton2))
+                            .addComponent(jToggleVectors)
+                            .addComponent(selectTunnelResJButton))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(tunnelPropertySinglePanel)
@@ -562,13 +570,36 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     }//GEN-LAST:event_jToggleSortingButtonActionPerformed
 
-    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-        // TODO add your handling code here:
-    }//GEN-LAST:event_jButton2ActionPerformed
+    private void selectTunnelResJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_selectTunnelResJButtonActionPerformed
+        Tunnel tunnel = nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure());
+        if (tunnel == null) {
+            return;
+        }
 
-    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        // TODO add your handling code here:
-    }//GEN-LAST:event_jButton1ActionPerformed
+        if (!nmaController.precomputedTunnelLiningResidues.containsKey(tunnel)) {
+            nmaController.selectActiveTunnelLiningResidues(tunnel);
+        }
+    }//GEN-LAST:event_selectTunnelResJButtonActionPerformed
+
+    private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
+        Structure selectedStructure = getSelectedStructure();
+        if (selectedStructure == null) {
+            return;
+        }
+
+        structureController.lockStructureWrite(selectedStructure);
+
+        Boolean currentState = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
+        boolean newState = !currentState;
+
+        // Update the state in the NMA controller
+        nmaController.setVectorFieldBooleanStructMap(selectedStructure, newState);
+
+        jToggleVectorsAction(selectedStructure, newState);
+
+        structureController.unlockStructureWrite(selectedStructure);
+        setGUIEnabled(true, true);
+    }//GEN-LAST:event_jToggleVectorsActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel amplitudeLabel2;
@@ -577,17 +608,17 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JCheckBox colorByAverageOverlapCheckBox2;
     private javax.swing.JButton computeSuggestButton;
     private javax.swing.JButton computeSuggestEnhanceButton;
-    private javax.swing.JButton jButton1;
-    private javax.swing.JButton jButton2;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JToggleButton jToggleSortingButton;
+    private javax.swing.JButton jToggleVectors;
     private javax.swing.JLabel maxModeSlider1;
     private javax.swing.JLabel modeLabel;
     private javax.swing.JPanel nmaSingleChartPanel;
     private javax.swing.JSlider nmaSlider2;
     private javax.swing.JPanel nmaTunnelPanel;
+    private javax.swing.JButton selectTunnelResJButton;
     private cz.caver.nma.gui.SingleNMAPanel singleNMAPanel2;
     private javax.swing.JCheckBox sortByAverageOverlapCheckBox4;
     private javax.swing.JButton spheresButton;
@@ -598,6 +629,26 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public SingleNMAPanel getSingleNMAPanel2() {
         return singleNMAPanel2;
+    }
+
+    private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
+
+        if (newState) {
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+            if (nmaResult.isPresent()) {
+                renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
+            }
+        } else {
+            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
+        }
+
+        jToggleVectors.setSelected(newState);
+    }
+
+    private void updateToggleButtonsState(Structure selectedStructure) {
+        Boolean currentStateVectors = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
+
+        jToggleVectors.setSelected(currentStateVectors);
     }
 
     /**
@@ -648,6 +699,17 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+
+        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+            boolean vectorfieldCondition = nmaResult.isPresent() && nmaController.getActiveModeByStruct(structure) != null /*&& !nmaListSelModel.isEmpty()*/;
+            jToggleVectors.setEnabled(vectorfieldCondition);
+        });
+
+        if (nmaResult.isPresent() && structure != null) {
+            updateToggleButtonsState(structure);
+        }
+
+        selectTunnelResJButton.setEnabled(nmaResult.isPresent() && nmaController.getActiveTunnelByStruct(structure) != null);
     }
 
     public void setSingleModeChartGUIEnabled(boolean enabled) {
@@ -828,6 +890,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
         refreshComboBoxes(false);
+
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+
+                // Manage reselecting the mode vector if back from combined mode
+                jToggleVectorsAction(e.getStructure(), nmaController.getVectorFieldBooleanStructMap().getOrDefault(e.getStructure(), false));
+            }
+        });
     }
 
     @Override

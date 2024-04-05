@@ -9912,6 +9912,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
+    public Map<Tunnel, List<Residue>> getPrecomputedTunnelLiningResidues() {
+        return precomputedTunnelLiningResidues;
+    }   
+    
     private void fireNMAActiveChainChanged() {
         getSpecificListeners(NMAActiveChainListener.class
         ).stream().forEach((listener) -> {
