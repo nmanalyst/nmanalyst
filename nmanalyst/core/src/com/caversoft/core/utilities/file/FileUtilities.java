@@ -23,7 +23,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
  */
 public final class FileUtilities {
 
-    public static final String CAVER_HOME_FOLDER = System.getProperty("user.home") + System.getProperty("file.separator") + "caver";
+    public static final String CAVER_HOME_FOLDER = System.getProperty("user.home") + System.getProperty("file.separator") + "nmanalyst";
     /**
      * File name extension filter for CWS files.
      */

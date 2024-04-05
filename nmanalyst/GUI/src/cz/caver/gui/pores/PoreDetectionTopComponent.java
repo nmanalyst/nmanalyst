@@ -82,13 +82,13 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
  * Pore computation dialog.
  */
 @ConvertAsProperties(dtd = "-//cz.caver.gui.pores//Pore//EN", autostore = false)
-@TopComponent.Description(preferredID = "PoreDetectionTopComponent", iconBase = "resources/pores.png",
-        persistenceType = TopComponent.PERSISTENCE_ALWAYS)
+//@TopComponent.Description(preferredID = "PoreDetectionTopComponent", iconBase = "resources/pores.png",
+//        persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 //@TopComponent.Registration(mode = "settings", openAtStartup = false, position = 11)
 //@ActionID(category = "Window", id = "cz.caver.gui.pores.PoreDetectionTopComponent")
-@ActionReferences({ //@ActionReference(path = "Menu/Pore", position = 30),
+//@ActionReferences({ @ActionReference(path = "Menu/Pore", position = 30),
 //@ActionReference(path = "Toolbars/Computation", position = 30)
-})
+//})
 //@TopComponent.OpenActionRegistration(displayName = "#CTL_PoreDetectionAction", preferredID = "PoreDetectionTopComponent")
 @Messages({
     "CTL_PoreDetectionAction=Pore Computation",

@@ -275,13 +275,13 @@ public final class SelectionPanel extends javax.swing.JPanel implements Colorabl
         popupMenu.add(invertMenuItem);
         popupMenu.add(clearMenuItem);
         popupMenu.addSeparator();
-        popupMenu.add(convertToBindingSiteMenuItem);
+        //popupMenu.add(convertToBindingSiteMenuItem);
         //popupMenu.add(convertToStructureMenuItem);
         //popupMenu.addSeparator();
         //popupMenu.add(propertiesMenuItem);
         popupMenu.add(renameMenuItem);
         popupMenu.addSeparator();
-        popupMenu.add(removeAtomsMenuItem);
+        //popupMenu.add(removeAtomsMenuItem);
         popupMenu.add(removeSelectionMenuItem);
         popupMenu.addSeparator();
         popupMenu.add(showOverviewMenuItem);

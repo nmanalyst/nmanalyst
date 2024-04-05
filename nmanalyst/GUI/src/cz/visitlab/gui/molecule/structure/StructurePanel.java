@@ -192,19 +192,19 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
 //                StructureRenderingType.STRUCTURE_LABELS);
         // Popup menu (Tunnel Computation)
         popupMenu.addSeparator();
-        JMenu tunnelComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Tunnel Computation", singleActivePanelActivator);
-        popupMenu.add(MENU_ITEM, "Compute Tunnels...", GUIUtils.getIcon("/resources/tunnel_computation.png"), tunnelComputationMenu, this::openTunnelTopComponent, singleActivePanelActivator);
-        popupMenu.add(MENU_ITEM, "Import Tunnels...", tunnelComputationMenu, this::importTunnels, singleActivePanelActivator);
-        popupMenu.add(MENU_ITEM, "Import Caver 3 Outputs...", tunnelComputationMenu, this::importCaver3Outputs, singleActivePanelActivator);
+        //JMenu tunnelComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Tunnels", singleActivePanelActivator);
+        //popupMenu.add(MENU_ITEM, "Compute Tunnels...", GUIUtils.getIcon("/resources/tunnel_computation.png"), tunnelComputationMenu, this::openTunnelTopComponent, singleActivePanelActivator);
+        popupMenu.add(MENU_ITEM, "Import Tunnels...", this::importTunnels, singleActivePanelActivator);
+        popupMenu.add(MENU_ITEM, "Import Caver 3 Outputs...", this::importCaver3Outputs, singleActivePanelActivator);
 
         // Popup menu (Hydrogen Computation)
-        JMenu hydrogenComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Hydrogen Computation");
-        popupMenu.add(MENU_ITEM, "Compute Hydrogens", hydrogenComputationMenu, this::computeHydrogens);
-        popupMenu.add(MENU_ITEM, "Configure Protonation of Titratable Residues...", hydrogenComputationMenu, this::openTitratableResiduesConfigurationDialog, singleActivePanelActivator);
+        //JMenu hydrogenComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Hydrogen Computation");
+        //popupMenu.add(MENU_ITEM, "Compute Hydrogens", hydrogenComputationMenu, this::computeHydrogens);
+       // popupMenu.add(MENU_ITEM, "Configure Protonation of Titratable Residues...", hydrogenComputationMenu, this::openTitratableResiduesConfigurationDialog, singleActivePanelActivator);
 
         // Popup menu (Align With)
-        popupMenu.addSeparator();
-        popupMenu.add(MENU_ITEM, "Align With...", this::openAlignmentTopComponent, singleActivePanelActivator);
+        //popupMenu.addSeparator();
+        //popupMenu.add(MENU_ITEM, "Align With...", this::openAlignmentTopComponent, singleActivePanelActivator);
 
         // Popup menu (Select)
         popupMenu.addSeparator();
@@ -284,7 +284,7 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
         removeMenu = (JMenu) popupMenu.add(SUB_MENU, "Remove");
         popupMenu.add(MENU_ITEM, "Structure", removeMenu, this::removeStructureMenuItem);
         popupMenu.add(MENU_ITEM, "Water Molecules", removeMenu, this::removeWaterResiduesMenuItem);
-        popupMenu.add(MENU_ITEM, "Hydrogens", removeMenu, this::removeHydrogensMenuItem);
+        //popupMenu.add(MENU_ITEM, "Hydrogens", removeMenu, this::removeHydrogensMenuItem);
         popupMenu.add(MENU_ITEM, "All Tunnels", removeMenu, this::removeTunnelsMenuItem);
         popupMenu.add(MENU_ITEM, "Ligands...", removeMenu, this::removeLigandsMenuItem);
 

@@ -12,11 +12,11 @@ import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.util.NbPreferences;
 
-@OptionsPanelController.SubRegistration(
-        location = "Structure",
-        displayName = "#AdvancedOption_DisplayName_BindingSites",
-        keywords = "#AdvancedOption_Keywords_BindingSites",
-        keywordsCategory = "Structure/BindingSites")
+//@OptionsPanelController.SubRegistration(
+//        location = "Structure",
+//        displayName = "#AdvancedOption_DisplayName_BindingSites",
+//        keywords = "#AdvancedOption_Keywords_BindingSites",
+//        keywordsCategory = "Structure/BindingSites")
 @NbBundle.Messages({
     "AdvancedOption_DisplayName_BindingSites=Binding Sites",
     "AdvancedOption_Keywords_BindingSites=binding sites"

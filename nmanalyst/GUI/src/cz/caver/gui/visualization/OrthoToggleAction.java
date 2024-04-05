@@ -17,12 +17,12 @@ import org.openide.util.NbBundle.Messages;
 import org.openide.util.actions.BooleanStateAction;
 import org.openide.util.actions.Presenter;
 
-@ActionID(category = "Visualization",
-id = "cz.caver.gui.visualization.OrthoToggleAction")
-@ActionRegistration(displayName = "#CTL_OrthoToggleAction", lazy = false)
-@ActionReferences({
-    @ActionReference(path = "Menu/View", position = 60)
-})
+//@ActionID(category = "Visualization",
+//id = "cz.caver.gui.visualization.OrthoToggleAction")
+//@ActionRegistration(displayName = "#CTL_OrthoToggleAction", lazy = false)
+//@ActionReferences({
+//    @ActionReference(path = "Menu/View", position = 60)
+//})
 @Messages("CTL_OrthoToggleAction=Orthographic Projection")
 public final class OrthoToggleAction extends BooleanStateAction implements SettingsListener, Presenter.Menu {
 

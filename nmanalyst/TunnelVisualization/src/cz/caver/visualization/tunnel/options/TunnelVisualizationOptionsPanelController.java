@@ -10,13 +10,13 @@ import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 import org.openide.util.NbPreferences;
 
-@OptionsPanelController.TopLevelRegistration(
-        categoryName = "#OptionsCategory_Name_TunnelVisualization",
-        iconBase = "resources/residue_graph_contours.png",
-        keywords = "#OptionsCategory_Keywords_TunnelVisualization",
-        keywordsCategory = "TunnelVisualization",
-        position = 600
-)
+//@OptionsPanelController.TopLevelRegistration(
+//        categoryName = "#OptionsCategory_Name_TunnelVisualization",
+//        iconBase = "resources/residue_graph_contours.png",
+//        keywords = "#OptionsCategory_Keywords_TunnelVisualization",
+//        keywordsCategory = "TunnelVisualization",
+//        position = 600
+//)
 @org.openide.util.NbBundle.Messages({
     "OptionsCategory_Name_TunnelVisualization=<html><div style=\"text-align: center\">Residue Graph<br/>Contours</div></html>",
     "OptionsCategory_Keywords_TunnelVisualization=residue graph, contours"
