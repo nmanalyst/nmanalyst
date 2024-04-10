@@ -169,7 +169,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -3499,61 +3498,51 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
     private final ExecutorService computationExecutor = Executors.newCachedThreadPool();
-    private ScheduledFuture<?> scheduledFuture = null;
-    private Future<CorrelationDataset> currentComputationTask = null;
-    private final Object lock = new Object();
+    private final AtomicReference<Future<?>> latestTask = new AtomicReference<>(null);
 
     public Promise<CorrelationDataset> computeCorrelations(@NonNull NMAResult nmaRes, List<String> chains) {
-        final AtomicReference<CorrelationDataset> corrDataRef = new AtomicReference<>();
-
-        // Prepare your computation as a callable to fit the ProgressMonitor requirements
+        CompletableFuture<CorrelationDataset> future = new CompletableFuture<>();
+        // Callable for the actual computation
         Callable<CorrelationDataset> computationTask = () -> compCorrs(nmaRes, chains);
 
-        synchronized (lock) {
-            if (scheduledFuture != null && !scheduledFuture.isDone()) {
-                scheduledFuture.cancel(true);
-            }
-
-            // Initialize ProgressMonitor with the callable wrapped in a singleton collection
-            ProgressMonitor pm = new ProgressMonitor("Computing Correlations", Collections.singleton(computationTask), correlationController::cancelAsyncTask);
-
-            scheduledFuture = scheduler.schedule(() -> {
-                computationExecutor.submit(() -> {
-                    try {
-                        // Update progress monitor to indicate the start of the computation
-                        //pm.start();
-                        CorrelationDataset corrData = computationTask.call();
-                        corrDataRef.set(corrData);
-                        // Computation finished, update progress monitor
-                        pm.finish();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt(); // Handle thread interruption
-                        // Update progress monitor in case of interruption
-                        //pm.cancel();
-                    } catch (Exception e) {
-                        // Handle other exceptions as needed
-                        //pm.error(e.getMessage()); // Update progress monitor with error
-                    }
-                });
-            }, 1000, TimeUnit.MILLISECONDS); // Debounce delay
+        // Debounce mechanism
+        Future<?> previousTask = latestTask.getAndSet(null);
+        if (previousTask != null) {
+            previousTask.cancel(true);  // Cancel previous task if it exists
         }
 
-        CompletableFuture<CorrelationDataset> future = new CompletableFuture<>();
-        computationExecutor.submit(() -> {
-            while (!Thread.currentThread().isInterrupted()) {
-                if (corrDataRef.get() != null) {
-                    future.complete(corrDataRef.get());
-                    break;
-                }
+        // Schedule a new task with a delay to act as a debounce mechanism
+        Future<?> newTask = scheduler.schedule(() -> {
+            // Initialize ProgressMonitor for the current computation task
+            ProgressMonitor pm = new ProgressMonitor(
+                    "Computing Correlations", Collections.singleton(computationTask), correlationController::cancelAsyncTask);
+            try {
+                // Actual computation
+                Future<CorrelationDataset> computationFuture = computationExecutor.submit(() -> {
+                    try {
+                        return computationTask.call();
+                    } finally {
+                        // Finish the progress monitor in a finally block to ensure it's called even if an exception occurs
+                        pm.finish();
+                    }
+                });
+                // Set the latest task to the computation future
+                latestTask.set(computationFuture);
                 try {
-                    Thread.sleep(50);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                    // Wait for the result and complete the future
+                    CorrelationDataset result = computationFuture.get();
+                    future.complete(result);
+                } catch (Exception e) {
                     future.completeExceptionally(e);
-                    //pm.cancel(); // Ensure progress monitor is canceled on interruption
                 }
+            } catch (Exception e) {
+                // If we catch an exception here, it means there was an issue submitting the task, not during its execution
+                future.completeExceptionally(e);
             }
-        });
+        }, 200, TimeUnit.MILLISECONDS); // Short debounce time
+
+        // Set the latest task reference to the new debounced task
+        latestTask.set(newTask);
 
         return Promises.from(future);
     }
@@ -3690,7 +3679,25 @@ public class NMAController extends AbstractVisController implements StructureLis
                         }
                         // Optional: Sleep a bit to reduce busy waiting
                         try {
+                            if (Thread.currentThread().isInterrupted()) {
+                                // Cancel the asynchronous operation
+                                addDataItemsFuture.cancel(true);
+                                // Perform cleanup
+                                cleanupCorrelationData(nmasCorrelationChartResult);
+                                mergedCorrelationDataset.removeDataItems();
+                                throw new InterruptedException("Operation was cancelled during addDataItems execution.");
+                            }
+
                             Thread.sleep(50); // Adjust the sleep duration as needed
+
+                            if (Thread.currentThread().isInterrupted()) {
+                                // Cancel the asynchronous operation
+                                addDataItemsFuture.cancel(true);
+                                // Perform cleanup
+                                cleanupCorrelationData(nmasCorrelationChartResult);
+                                mergedCorrelationDataset.removeDataItems();
+                                throw new InterruptedException("Operation was cancelled during addDataItems execution.");
+                            }
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt(); // Re-interrupt the thread
                             // Cleanup due to interruption during sleep
@@ -3725,6 +3732,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void shutdownExecutors() {
         scheduler.shutdownNow();
         computationExecutor.shutdownNow();
+        Future<?> lastTask = latestTask.getAndSet(null);
+        if (lastTask != null) {
+            lastTask.cancel(true);
+        }
     }
 
     private void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
