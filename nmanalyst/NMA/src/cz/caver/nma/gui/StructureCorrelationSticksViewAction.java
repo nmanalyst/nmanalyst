@@ -153,9 +153,11 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void onCorrelationsComputed() {
-        if (verifyEnabled() != null) {
-            setEnabled(verifyEnabled());
-        }
+        SwingUtilities.invokeLater(() -> {
+            if (verifyEnabled() != null) {
+                setEnabled(verifyEnabled());
+            }
+        });
     }
 
     @Override
@@ -170,7 +172,9 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void onCorrelationSticksChanged() {
-        updateButtonState();
+        SwingUtilities.invokeLater(() -> {
+            updateButtonState();
+        });
     }
 
     @Override

@@ -238,14 +238,14 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addComponent(jPanel1, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 922, Short.MAX_VALUE)
+            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 902, Short.MAX_VALUE)
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
                 .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 344, Short.MAX_VALUE))
+                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 342, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -400,9 +400,11 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     private void setSelectionGUIEnabled(boolean enabled) {
         if (jButton1 != null && jButton2 != null && jButton3 != null) {
             jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0);
             jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0);
             jButton3.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
             distanceThreshold.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null

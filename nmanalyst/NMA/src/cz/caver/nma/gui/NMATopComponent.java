@@ -66,10 +66,12 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.swing.DefaultComboBoxModel;
@@ -168,7 +170,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private volatile boolean ctrlPressed = false; // Thread-safe flag to track CTRL key state
     private volatile boolean isUpdatingList = false;
-    private volatile Promise<CorrelationDataset> currentCorrelationTask = null;
+    //private volatile Promise<CorrelationDataset> currentCorrelationTask = null;
     private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
 
@@ -1682,21 +1684,55 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaResult.isPresent()) {
             // Cancel the ongoing correlation computation if any
-            if (currentCorrelationTask != null && !currentCorrelationTask.isDone()) {
-                currentCorrelationTask.cancel(true);
-            }
+            /*CorrelationController corrController = nmaController.correlationController;
+            if (corrController != null && corrController.isAsyncTaskPending()) {
+            corrController.cancelAsyncTask();
+            }*/
+
 
             // Start a new correlation computation
-            currentCorrelationTask = nmaController.computeCorrelations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
+            /*currentCorrelationTask =*/ nmaController.computeCorrelations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
                     .whenComplete((r, t) -> {
+                        // Handle successful completion or non-interrupted failure
+                        if (t == null) { // No error occurred, or it wasn't an interruption
+                            nmaController.setDatasetCorrelationNMAResultMap(r, nmaResult.get());
+                            nmaController.setCorrelationDataset(r);
 
-                        // Originally from the controller
-                        nmaController.setDatasetCorrelationNMAResultMap(r, nmaResult.get());
-                        nmaController.setCorrelationDataset(r);
-
-                        // Re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, true, true));
-                        renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+                            // Re-enable all GUI components
+                            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, true, true));
+                        } else {
+                            // Check if the exception is InterruptedException or wraps one
+                            Throwable rootCause = t;
+                            while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
+                                rootCause = rootCause.getCause();
+                            }
+                            if (rootCause instanceof InterruptedException) {
+                                // Specific handling for InterruptedException
+                                log.log(SeverityLevel.WARN, "Operation was interrupted.");
+                            } else {
+                                // General error handling
+                                log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                            }
+                        }
+                    })
+                    .exceptionally(t -> {
+                        // Here, you already handled all cases, including InterruptedException, in the whenComplete block.
+                        // This block can be used for additional error logging or fallback operations if not handled in whenComplete.
+                        // It's important to return a default value for exceptionally block to complete the future chain.
+                        return null; // Adjust as necessary for your method return type
+                    })
+                    .thenRun(() -> {
+                        // This will run after either successful completion or handling in exceptionally.
+                        // Activate NMARenderingType if it's not dependent on the success of the previous operations
+                        Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = Lookup.getDefault().lookup(NMAController.class).getDatasetCorrelationNMAResultMap();
+                        synchronized (datasetCorrelationNMAResultMap) {
+                            boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
+                                    .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
+                                    && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(nmaResult.get().getStructure()));
+                            if (isStructurePresentInDatasetCorrelationNMAResultMap) {
+                                renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+                            }
+                        }
                     });
         } else {
             setGUIEnabled(true, true, true); // Re-enable GUI if no computation is started

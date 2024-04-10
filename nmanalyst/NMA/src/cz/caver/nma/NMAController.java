@@ -114,6 +114,7 @@ import cz.caver.workspace.WorkspaceListener;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.core.controller.progress.ListenableRunnable;
+import cz.visitlab.core.controller.progress.ProgressMonitor;
 import cz.visitlab.gui.molecule.structure.StructurePanel;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.visitlab.gui.molecule.tunnel.TunnelResultPanel;
@@ -160,13 +161,20 @@ import java.util.Stack;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -185,6 +193,7 @@ import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
+import net.tascalate.concurrent.Promises;
 import one.util.streamex.StreamEx;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
@@ -913,13 +922,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     private SNMVController snmvControler = new SNMVController() {
     };
 
-    private class CorrelationController extends AbstractController {
+    public class CorrelationController extends AbstractController {
 
         public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
             return computeAsyncTask("Computing Correlations.", runnable);
         }
     }
-    private CorrelationController correlationController = new CorrelationController() {
+    public CorrelationController correlationController = new CorrelationController() {
     };
 
     public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, Boolean isTunnelLoaded) {
@@ -2670,6 +2679,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             return computeAsyncTask(
                     "Filter Correlation Chart based on selection.", runnable)
+                    //return correlationController.runComputation(runnable)
                     .thenAccept(r -> {
                         //SwingUtilities.invokeLater(() -> {
                         dataset.restoreBroadcast();
@@ -3435,21 +3445,23 @@ public class NMAController extends AbstractVisController implements StructureLis
         renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
     }
 
-    public Promise<CorrelationDataset> computeCorrelations(@NonNull NMAResult nmaRes, List<String> chains) {
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
+    public Promise<CorrelationDataset> computeCorrelationsOld(@NonNull NMAResult nmaRes, List<String> chains) {
+        final AtomicReference<CorrelationDataset> corrDataRef = new AtomicReference<>();
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                compCorrs(nmaRes, chains);
+                CorrelationDataset corrData = compCorrs(nmaRes, chains);
+                corrDataRef.set(corrData);
             }
         };
 
-        // TODO replace with runAsyncTask or change result type
+        // Cancel the async task if pending
         if (correlationController.isAsyncTaskPending()) {
             correlationController.cancelAsyncTask();
         }
 
-        return correlationController.runComputation(runnable).thenApply(r -> null);
+        // Execute the computation and return the result when it's done
+        return correlationController.runComputation(runnable).thenApply(r -> corrDataRef.get());
     }
 
     public CorrelationDataset setCorrelationDataset(CorrelationDataset dataset) {
@@ -3485,12 +3497,77 @@ public class NMAController extends AbstractVisController implements StructureLis
         return residueIndex >= numProcessedResidues;
     }
 
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
+    private final ExecutorService computationExecutor = Executors.newCachedThreadPool();
+    private ScheduledFuture<?> scheduledFuture = null;
+    private Future<CorrelationDataset> currentComputationTask = null;
+    private final Object lock = new Object();
+
+    public Promise<CorrelationDataset> computeCorrelations(@NonNull NMAResult nmaRes, List<String> chains) {
+        final AtomicReference<CorrelationDataset> corrDataRef = new AtomicReference<>();
+
+        // Prepare your computation as a callable to fit the ProgressMonitor requirements
+        Callable<CorrelationDataset> computationTask = () -> compCorrs(nmaRes, chains);
+
+        synchronized (lock) {
+            if (scheduledFuture != null && !scheduledFuture.isDone()) {
+                scheduledFuture.cancel(true);
+            }
+
+            // Initialize ProgressMonitor with the callable wrapped in a singleton collection
+            ProgressMonitor pm = new ProgressMonitor("Computing Correlations", Collections.singleton(computationTask), correlationController::cancelAsyncTask);
+
+            scheduledFuture = scheduler.schedule(() -> {
+                computationExecutor.submit(() -> {
+                    try {
+                        // Update progress monitor to indicate the start of the computation
+                        //pm.start();
+                        CorrelationDataset corrData = computationTask.call();
+                        corrDataRef.set(corrData);
+                        // Computation finished, update progress monitor
+                        pm.finish();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt(); // Handle thread interruption
+                        // Update progress monitor in case of interruption
+                        //pm.cancel();
+                    } catch (Exception e) {
+                        // Handle other exceptions as needed
+                        //pm.error(e.getMessage()); // Update progress monitor with error
+                    }
+                });
+            }, 1000, TimeUnit.MILLISECONDS); // Debounce delay
+        }
+
+        CompletableFuture<CorrelationDataset> future = new CompletableFuture<>();
+        computationExecutor.submit(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                if (corrDataRef.get() != null) {
+                    future.complete(corrDataRef.get());
+                    break;
+                }
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    future.completeExceptionally(e);
+                    //pm.cancel(); // Ensure progress monitor is canceled on interruption
+                }
+            }
+        });
+
+        return Promises.from(future);
+    }
+
     public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Thread was interrupted, exiting gracefully...");
         }
 
         for (NMA mode : nmaRes.getNMAs().getNMAList()) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+            }
+
             if (!mode.getIsVibrational()) {
                 if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
                     nmaRes.getNMAs().getMassesData();
@@ -3503,8 +3580,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
         List<Chain> chainList = getSelectedStructure().getChains().stream()
-                .filter(c -> getTempComputedForChainListByStruct(getSelectedStructure())
-                .contains(c.getIdentifier()))
+                .filter(c -> {
+                    List<String> compForChain = getTempComputedForChainListByStruct(getSelectedStructure());
+                    if (compForChain != null) {
+                        return compForChain.contains(c.getIdentifier());
+                    } else {
+                        return false;
+                    }
+                })
                 .collect(Collectors.toList());
 
         List<Residue> chainListResidues = chainList.stream()
@@ -3515,6 +3598,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         //---- Begining of Mode Correlations computation ---- 
         NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct);
+        if (nmasCorrelationChartResult == null) {
+            return mergedCorrelationDataset;
+        }
 
         if (!precomputedCorrelationDatasetByStruct.containsKey(nmasCorrelationChartResult)) {
             double[][] corr = _expected_inner_product(nmaRes);
@@ -3574,29 +3660,78 @@ public class NMAController extends AbstractVisController implements StructureLis
             corrListPosMapByStruct.get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
             corrListNegMapByStruct.get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
 
-            if (!corrListPosMapByStruct.isEmpty()) {
-                setIsCorrelationStickEnabledStructMap(struct, true);
-                setCorrelationStickBooleanStructMap(struct, true);
+            // Define ExecutorService for asynchronous task execution
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            Future<?> addDataItemsFuture = null; // Future to manage the asynchronous operation
 
-                mergedCorrelationDataset.addDataItems(items);
-                precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, mergedCorrelationDataset);
+            try {
+                if (!corrListPosMapByStruct.isEmpty()) {
+                    setIsCorrelationStickEnabledStructMap(struct, true);
+                    setCorrelationStickBooleanStructMap(struct, true);
 
-                getSpecificListeners(NMACorrelationListener.class
-                ).stream().forEach((listener) -> {
-                    listener.onCorrelationsComputed();
-                });
+                    // Prepare the asynchronous task for adding data items
+                    Callable<Void> addDataItemsTask = () -> {
+                        mergedCorrelationDataset.addDataItems(items);
+                        return null; // Callable must return a value; return null for Void
+                    };
+
+                    // Execute the task asynchronously
+                    addDataItemsFuture = executor.submit(addDataItemsTask);
+
+                    // Periodically check for interruption while the asynchronous task is running
+                    while (!addDataItemsFuture.isDone()) {
+                        if (Thread.currentThread().isInterrupted()) {
+                            // Cancel the asynchronous operation
+                            addDataItemsFuture.cancel(true);
+                            // Perform cleanup
+                            cleanupCorrelationData(nmasCorrelationChartResult);
+                            mergedCorrelationDataset.removeDataItems();
+                            throw new InterruptedException("Operation was cancelled during addDataItems execution.");
+                        }
+                        // Optional: Sleep a bit to reduce busy waiting
+                        try {
+                            Thread.sleep(50); // Adjust the sleep duration as needed
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt(); // Re-interrupt the thread
+                            // Cleanup due to interruption during sleep
+                            cleanupCorrelationData(nmasCorrelationChartResult);
+                            mergedCorrelationDataset.removeDataItems();
+                            throw e; // Rethrow to handle the interruption properly
+                        }
+                    }
+
+                    // Post-execution steps remain unchanged
+                    precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, mergedCorrelationDataset);
+                    notifyListeners(nmasCorrelationChartResult, struct); // Assuming this is refactored into a method
+                }
+                // Final interruption check before method returns
+                if (Thread.currentThread().isInterrupted()) {
+                    cleanupCorrelationData(nmasCorrelationChartResult);
+                    mergedCorrelationDataset.removeDataItems();
+                    throw new InterruptedException("Thread was interrupted after addDataItems completion.");
+                }
+
+                return mergedCorrelationDataset;
+            } finally {
+                executor.shutdownNow(); // Ensure executor service is properly shutdown
             }
-
         } else {
             mergedCorrelationDataset.addDataItems(precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems());
         }
 
-        if (Thread.currentThread().isInterrupted()) {
-            // Again, ensure any necessary resource cleanup here
-            throw new InterruptedException("Thread was interrupted after computation, before completion.");
-        }
-
         return mergedCorrelationDataset;
+    }
+
+    public void shutdownExecutors() {
+        scheduler.shutdownNow();
+        computationExecutor.shutdownNow();
+    }
+
+    private void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
+        getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
+            // Listener notification logic
+            listener.onCorrelationsComputed();
+        });
     }
 
     private void cleanupCorrelationData(NMAsCorrelationChartResult nmasCorrelationChartResult) {
@@ -9914,8 +10049,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public Map<Tunnel, List<Residue>> getPrecomputedTunnelLiningResidues() {
         return precomputedTunnelLiningResidues;
-    }   
-    
+    }
+
     private void fireNMAActiveChainChanged() {
         getSpecificListeners(NMAActiveChainListener.class
         ).stream().forEach((listener) -> {
