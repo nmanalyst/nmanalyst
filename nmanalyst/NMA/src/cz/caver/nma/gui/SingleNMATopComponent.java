@@ -134,6 +134,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         initTextLabel(maxModeSlider1, "max");
 
+        // Update the state in the NMA controller
+        nmaController.setVectorFieldBooleanStructMap(getSelectedStructure(), false);
+
         refreshComboBoxes(false);
     }
 
@@ -683,6 +686,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             nmaSlider2.setEnabled(false);
             modeLabel.setEnabled(false);
             amplitudeSlider2.setEnabled(false);
+            jToggleVectors.setEnabled(false);
+            selectTunnelResJButton.setEnabled(false);
             return;
         }
 
@@ -701,13 +706,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
 
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            boolean vectorfieldCondition = nmaResult.isPresent() && nmaController.getActiveModeByStruct(structure) != null /*&& !nmaListSelModel.isEmpty()*/;
+            boolean vectorfieldCondition = nmaResult.isPresent() && nmaController.getActiveModeByStruct(structure) != null /*&& !nmaListSelModel.isEmpty()*/
+                    && nmaController.getActiveCombinationByStruct(structure).getNmaSet().isEmpty();
             jToggleVectors.setEnabled(vectorfieldCondition);
-        });
+            //});
 
-        if (nmaResult.isPresent() && structure != null) {
-            updateToggleButtonsState(structure);
-        }
+            /*if (nmaResult.isPresent()) {
+        updateToggleButtonsState(structure);
+        }*/
+        });
 
         selectTunnelResJButton.setEnabled(nmaResult.isPresent() && nmaController.getActiveTunnelByStruct(structure) != null);
     }
@@ -895,8 +902,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             @Override
             public void run() {
 
+                Structure structure = e.getStructure();
+                if (structure == null) {
+                    return;
+                }
+
                 // Manage reselecting the mode vector if back from combined mode
-                jToggleVectorsAction(e.getStructure(), nmaController.getVectorFieldBooleanStructMap().getOrDefault(e.getStructure(), false));
+                jToggleVectorsAction(structure, nmaController.getVectorFieldBooleanStructMap().getOrDefault(structure, false));
             }
         });
     }
@@ -904,6 +916,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMASetsChanged() {
         setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+
+        refreshComboBoxes(false);
 
         refresh();
     }
@@ -1059,7 +1073,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeNMACombinationSetsChanged() {
-
+        refreshComboBoxes(false);
     }
 
     @Override

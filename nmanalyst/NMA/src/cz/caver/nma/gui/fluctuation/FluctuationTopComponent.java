@@ -328,7 +328,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onFluctuationsComputed() {
-
+        setGUIEnabled(true);
     }
 
     @Override
