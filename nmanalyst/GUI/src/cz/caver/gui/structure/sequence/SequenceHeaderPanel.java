@@ -90,7 +90,10 @@ public class SequenceHeaderPanel extends javax.swing.JPanel {
     
     public void refreshChain(int x) {
         StructureColorProfile colorProfile = (StructureColorProfile) colorController
-                .getColorProfile(StructureColoringGroup.ATOMS_AND_BONDS, structure);
+                .getColorProfile(StructureColoringGroup.ATOMS_AND_BONDS, structure); 
+        if (colorProfile == null){
+            return;
+        }
         
         chain = sequencePanel.findClosestFollowingChainAt(x);
         if (chain == null) {

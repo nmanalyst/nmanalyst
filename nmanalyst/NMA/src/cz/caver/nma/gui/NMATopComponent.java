@@ -2612,6 +2612,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         LinkedHashSet<NMA> modes = activeModes.isEmpty() ? (activeMode == null ? modesFromCombination
                 : new LinkedHashSet<>(Arrays.asList(activeMode))) : activeModes;
+        if (modes.isEmpty()) {
+            return;
+        }
 
         List<Boolean> selectionMatchList = doesIndexSelectionMatchActiveModes(structure, alreadySelectedIndex, modes);
 
@@ -2639,25 +2642,31 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 while (listIterator.hasNext()) {
                     int currentIndex = listIterator.next(); // Move the iterator forward and get the current index
 
-                    Integer modeNumberReplaced = listIntMiddleInitial.get(currentIndex);
-                    if (nmaResult.isPresent()) {
-                        if (listIntLowerLeftRight.contains(modeNumberReplaced)) {
-                            // the mode is "outside" the current slider range
-                            listIterator.remove();
-                        } else if (listIntMiddle.contains(modeNumberReplaced)
-                                || listIntLowerRightLeft.contains(modeNumberReplaced)) {
-                            NMA modeReplaced = nmaResult.get().getNMAByNumber(modeNumberReplaced - 1);
+                    if (currentIndex >= 0 && currentIndex < listIntMiddleInitial.size()) {
+                        Integer modeNumberReplaced = listIntMiddleInitial.get(currentIndex);
 
-                            int indexOfModeReplaced = getIndexOfElementInLinkedSet(modes, modeReplaced);
-                            if (indexOfModeReplaced != currentIndex) {
+                        if (nmaResult.isPresent()) {
+                            if (listIntLowerLeftRight.contains(modeNumberReplaced)) {
+                                // the mode is "outside" the current slider range
+                                listIterator.remove();
+                            } else if (listIntMiddle.contains(modeNumberReplaced)
+                                    || listIntLowerRightLeft.contains(modeNumberReplaced)) {
+                                NMA modeReplaced = nmaResult.get().getNMAByNumber(modeNumberReplaced - 1);
+
+                                int indexOfModeReplaced = getIndexOfElementInLinkedSet(modes, modeReplaced);
+                                if (indexOfModeReplaced != currentIndex) {
+                                    listIterator.remove();
+                                }
+
+                                alreadySelectedIndTemp.add(indexOfModeReplaced);
+                            } else if (listIntUpperRightLeft.contains(modeNumberReplaced)) {
+                                // the mode is "outside" the current slider range
                                 listIterator.remove();
                             }
-
-                            alreadySelectedIndTemp.add(indexOfModeReplaced);
-                        } else if (listIntUpperRightLeft.contains(modeNumberReplaced)) {
-                            // the mode is "outside" the current slider range
-                            listIterator.remove();
                         }
+                    } else {
+                        // Handle the case where currentIndex is out of bounds
+                        log.log(SeverityLevel.ERROR, "Invalid index accessed: " + currentIndex + ", list size: " + listIntMiddleInitial.size());
                     }
                     i++;
                 }
@@ -2961,6 +2970,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void onCorrelationsComputed() {
+        setGUIEnabled(true, false, true);
     }
 
     @Override

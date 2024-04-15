@@ -54,6 +54,9 @@ public class ChainColoringStrategy extends AbstractAtomColoringStrategy {
      * @return chain color
      */
     public static Color getColor(Chain chain, ColorProfile colorProfile) {
+        if (colorProfile ==  null){
+            return Color.DEFAULT_COLOR;
+        }
         int elementId = StructureHelper.toChainIdentifierIndex(chain.getIdentifier());
         int index = toColorIndex(elementId);
         // effectively delegates to instance of this strategy

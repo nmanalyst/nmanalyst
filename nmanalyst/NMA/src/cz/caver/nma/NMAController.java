@@ -11134,7 +11134,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         correlationStickBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
         isCorrelationStickEnabledStructMap.keySet().removeIf(k -> k.equals(struct));
         fluctuationBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
-        vectorFieldBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+        if (vectorFieldBooleanStructMap != null && !vectorFieldBooleanStructMap.isEmpty()
+                && !vectorFieldBooleanStructMap.containsKey(null)) {
+            vectorFieldBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+        }
         isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
         isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
