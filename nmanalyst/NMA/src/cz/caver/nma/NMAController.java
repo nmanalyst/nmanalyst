@@ -339,6 +339,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     private Map<Structure, NMA> activeModeStructMap = new HashMap<>();
     private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
+    private Map<Structure, Set<NMA>> previousActiveNmaListSelContentStructMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeExploration>> activeModeExplorationStructSetMap = new HashMap<>();
     private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
@@ -1971,7 +1972,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LinkedHashMap<NMA, Double> tempSortedMapSingleMode = getReturnSortedMapSingleModeMapByStruct(structure);
                 for (int i = 1; i < 3; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) tempSortedMapSingleMode.entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
-                    nmaComb.getNmaSet().add(suggestEntry.getKey());
+                    nmaComb.addToNmaSet(suggestEntry.getKey());
                     if (Math.signum(suggestEntry.getValue()) == 1) {
                         nmaComb.getPhases().add(1f);
                     } else if (Math.signum(suggestEntry.getValue()) == -1) {
@@ -1986,7 +1987,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 double value2 = 0;
                 for (int i = 1; i < 4; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
-                    nmaComb2.getNmaSet().add(suggestEntry.getKey());
+                    nmaComb2.addToNmaSet(suggestEntry.getKey());
                     if (Math.signum(suggestEntry.getValue()) == 1) {
                         nmaComb2.getPhases().add(1f);
                     } else if (Math.signum(suggestEntry.getValue()) == -1) {
@@ -2000,7 +2001,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 double value3 = 0;
                 for (int i = 1; i < 5; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
-                    nmaComb3.getNmaSet().add(suggestEntry.getKey());
+                    nmaComb3.addToNmaSet(suggestEntry.getKey());
                     if (Math.signum(suggestEntry.getValue()) == 1) {
                         nmaComb3.getPhases().add(1f);
                     } else if (Math.signum(suggestEntry.getValue()) == -1) {
@@ -9497,7 +9498,9 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param isNMACombinationChangedFired Indicates if an event should be fired
      * when the active mode combination changes.
      */
-    public void replaceOrCreateModeListInActiveCombination(Structure struct, List<NMA> nmaList, boolean isNMACombinationChangedFired, boolean isActiveCombinedOrSingleModesRefreshed) {
+    public void replaceOrCreateModeListInActiveCombination(Structure struct, List<NMA> nmaList,
+            boolean isNMACombinationChangedFired,
+            boolean isActiveCombinedOrSingleModesRefreshed) {
         // Filter NMA list for the given structure
         List<NMA> nmaListForStruct = nmaList.stream()
                 .filter(p -> p.getStructure().equals(struct))
@@ -9605,6 +9608,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public NMACombination getActiveCombinationByStruct(Structure struct) {
         return activeCombinationStructMap.get(struct);
+    }
+
+    public Set<NMA> getPreviousActiveNmaListSelContentSetStructMap(Structure structure) {
+        return previousActiveNmaListSelContentStructMap.get(structure);
+    }
+
+    public void setPreviousActiveNmaListSelContentSetStructMap(Structure structure, Set<NMA> previousActiveNmaListSelContentSet) {
+        this.previousActiveNmaListSelContentStructMap.put(structure, previousActiveNmaListSelContentSet);
     }
 
     public void addAllToActiveCombinationByStruct(Structure struct, List<NMA> nmaListForStruct) {

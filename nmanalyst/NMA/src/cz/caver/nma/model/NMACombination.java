@@ -41,6 +41,10 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
         this.internalId = ++idCounter;
     }
 
+    public void addToNmaSet(NMA nmaToAdd){
+        nmaSet.add(nmaToAdd);
+    }
+    
     public LinkedHashSet<NMA> getNmaSet() {
         return nmaSet;
     }
