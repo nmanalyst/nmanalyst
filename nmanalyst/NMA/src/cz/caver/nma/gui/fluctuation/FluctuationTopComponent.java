@@ -1,14 +1,19 @@
 package cz.caver.nma.gui.fluctuation;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
+import com.caversoft.structure.controller.StructureModificationListener;
 import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
+import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 import org.openide.awt.ActionID;
@@ -36,7 +41,8 @@ import org.openide.windows.WindowManager;
     "HINT_FluctuationTopComponent=Fluctuation Chart",
     "PACKAGE_FluctuationTopComponent=cz.caver.nma.gui.fluctuation"
 })
-public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener {
+public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener,
+        SelectionActivityListener, SelectionListener, StructureModificationListener {
 
 //==============================================================================
 // Variables
@@ -81,7 +87,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private void init() {
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
+        structureController.addStructureModificationListener(this);
 
+        selectionController.addSelectionListener(this);
+        
         nmaController.registerListener(this);
 
         fluctuationPanel1.recomputeDataset(false);
@@ -202,7 +211,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
 
-        fluctuationPanel1.createSelection();
+            fluctuationPanel1.createSelection();
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
     private void comparativeToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comparativeToggleButtonActionPerformed
@@ -281,6 +290,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     && nmaController.getFluctMapByStruct().size() > 1) || comparativeToggleButton.isSelected());
             jButton1.setEnabled(structureController.getStructureCount() > 1
                     && nmaController.isAlignmentButtonActivable());
+            newSelectionButton.setEnabled(selectionController.getSelections().size() >= 1
+                    && structureController.getStructureCount() >= 1
+                    && fluctuationPanel1.globalSelection == null);
         }
     }
 
@@ -353,5 +365,40 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 && !nmaController.getReturnAlignment().isEmpty()) {
             nmaController.setIsAlignmentButtonActivable(false);
         }
+    }
+
+    @Override
+    public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void selectionAdded(GlobalSelection selection) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void selectionRemoved(GlobalSelection selection) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void selectionPropertiesChanged(GlobalSelection selection) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void structureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void structureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

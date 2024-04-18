@@ -1165,7 +1165,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         public MyXYPlot(XYDataset dataset, ValueAxis domainAxis, ValueAxis rangeAxis, XYItemRenderer renderer) {
             super(dataset, domainAxis, rangeAxis, renderer);
-            this.setNoDataMessage("There are no data items to display, please compute some data first.");
+            this.setNoDataMessage("There are no data items to display, please toggle the Fluctuations first.");
         }
 
         @Override
