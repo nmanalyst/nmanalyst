@@ -70,7 +70,10 @@ import org.jfree.chart.entity.ChartEntity;
 import org.jfree.chart.entity.XYItemEntity;
 import org.jfree.chart.plot.Plot;
 import org.jfree.chart.plot.PlotOrientation;
+import org.jfree.chart.plot.PlotRenderingInfo;
+import org.jfree.chart.plot.PlotState;
 import org.jfree.chart.plot.XYPlot;
+import org.jfree.chart.renderer.xy.XYItemRenderer;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.data.xy.XYDataset;
 import org.jfree.data.xy.XYSeries;
@@ -219,7 +222,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             mainCollection.removeAllSeries();
         }
 
-        XYPlot plot = (XYPlot) getChart().getPlot();
+        MyXYPlot plot = (MyXYPlot) getChart().getPlot();
 
         // Comparative mode flucts + Structural alignment
         if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
@@ -369,13 +372,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 renderer.setSeriesStroke(i, new BasicStroke(1.0f));
             }
         }
+        
         recomputeSelections();
 
         if (structure != null) {
             if (!nmaController.getFluctMapByStruct(structure).isEmpty()) {
                 plot.setDataset(mainCollection);
+                plot.isNoMessageDrawn = false;
             } else if (nmaController.getFluctMapByStruct(structure).isEmpty()) {
                 plot.setDataset(null);
+                plot.isNoMessageDrawn = true;
             }
         }
     }
@@ -552,15 +558,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void recomputeSelections() {
-        Structure structure = getActiveStructure();
-        if (structure == null) {
-            return;
-        }
+        Structure structure = getActiveStructure();     
 
         if (selectedCollection.getSeriesCount() > 0) {
             selectedCollection.removeAllSeries();
         }
 
+         if (structure == null) {
+            return;
+        }
+        
         XYPlot plot = (XYPlot) getChart().getPlot();
         XYLineAndShapeRenderer selectionRenderer = (XYLineAndShapeRenderer) plot.getRenderer(1);
 
@@ -709,7 +716,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // Get the chart panel's insets
             Insets chartInsets = this.getInsets();
 
-            XYPlot plot = (XYPlot) this.getChart().getPlot();
+            MyXYPlot plot = (MyXYPlot) this.getChart().getPlot();
             RectangleInsets axisOffset = plot.getAxisOffset();
 
             // Updates the area excluding the legend.
@@ -719,6 +726,20 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     area.getWidth() - (chartInsets.left + chartInsets.right + axisOffset.getLeft() + axisOffset.getRight()),
                     area.getHeight() - (chartInsets.top + chartInsets.bottom + axisOffset.getTop() + axisOffset.getBottom())
             );
+
+            AxisSpace space = plot.myCalculateAxisSpace(g2d, area);
+            Rectangle2D dataArea2 = space.shrink(area, null);
+            plot.getAxisOffset().trim(dataArea2);
+
+            dataArea2 = plot.integerise(dataArea2);
+
+            // DONE : set it back at the end to avoid any confusion later
+            Rectangle clipBounds = g2d.getClipBounds();
+
+            dataArea2.setRect(dataArea2.getX(), dataArea2.getY(), dataArea2.getWidth(), dataArea2.getHeight() + 3);
+
+            g2d.clip(dataArea2); // like a mask
+
             ValueAxis domainAxis = plot.getDomainAxis();
             double axisLowerBound = domainAxis.getLowerBound();
             double axisUpperBound = domainAxis.getUpperBound();
@@ -877,6 +898,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     }
                 }
             }
+            // restor the expected clip bounds (masking)
+            g2d.clip(clipBounds);
         }
     }
 
@@ -1136,9 +1159,42 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return residue.getSequenceNumber() /*+ residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1*/;
     }
 
+    class MyXYPlot extends XYPlot {
+
+        public boolean isNoMessageDrawn = true;
+
+        public MyXYPlot(XYDataset dataset, ValueAxis domainAxis, ValueAxis rangeAxis, XYItemRenderer renderer) {
+            super(dataset, domainAxis, rangeAxis, renderer);
+            this.setNoDataMessage("There are no data items to display, please compute some data first.");
+        }
+
+        @Override
+        public void draw(Graphics2D g2d, Rectangle2D area, Point2D anchor, PlotState parentState, PlotRenderingInfo info) {
+            if (isNoMessageDrawn) {
+                this.drawNoDataMessage(g2d, area);
+            } else {
+                super.draw(g2d, area, anchor, parentState, info);
+
+            }
+        }
+
+        public Rectangle integerise(Rectangle2D rect) {
+            int x0 = (int) Math.ceil(rect.getMinX());
+            int y0 = (int) Math.ceil(rect.getMinY());
+            int x1 = (int) Math.floor(rect.getMaxX());
+            int y1 = (int) Math.floor(rect.getMaxY());
+            return new Rectangle(x0, y0, (x1 - x0), (y1 - y0));
+        }
+
+        public AxisSpace myCalculateAxisSpace(Graphics2D g2d, Rectangle2D area) {
+            return super.calculateAxisSpace(g2d, area);
+        }
+
+    }
 //==============================================================================
 // AbstractVisPanel
 //==============================================================================
+
     /**
      * {@inheritDoc}
      */
@@ -1152,7 +1208,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         // Main renderer for the fluctuation line.
         XYLineAndShapeRenderer mainRenderer = new XYLineAndShapeRenderer(true, false);
-        XYPlot plot = new XYPlot(mainCollection, xAxis, yAxis, mainRenderer);
+        MyXYPlot plot = new MyXYPlot(mainCollection, xAxis, yAxis, mainRenderer);
         mainRenderer.setSeriesPaint(0, Color.black);
 
         plot.setOrientation(PlotOrientation.VERTICAL);
