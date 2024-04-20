@@ -2,14 +2,17 @@ package cz.caver.nma.gui.correlation;
 
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
+import com.caversoft.structure.controller.StructureModificationListener;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
+import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
@@ -46,7 +49,7 @@ import org.openide.windows.TopComponent;
     "PACKAGE_CorrelationTopComponent=cz.caver.nma.gui.correlation"
 })
 public class CorrelationTopComponent extends TopComponent implements NMACorrelationListener,
-        StructureListener, IStructureActivityListener, SelectionActivityListener {
+        StructureListener, IStructureActivityListener, SelectionActivityListener, SelectionListener, StructureModificationListener {
 
 //==============================================================================
 // Variables
@@ -64,6 +67,9 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private final StructureController structureController;
     private final NMAController nmaController;
+    private final SelectionController selectionController;
+
+    private volatile boolean isSelectionBeingAdded = false;
 
     //==============================================================================
 // Constructors
@@ -81,6 +87,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         structureController = Lookup.getDefault().lookup(StructureController.class);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
+        selectionController = Lookup.getDefault().lookup(SelectionController.class);
 
         init();
         refreshGUI();
@@ -91,6 +98,9 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         nmaController.registerListener(this);
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
+        structureController.addStructureModificationListener(this);;
+
+        selectionController.addSelectionListener(this);
     }
 
     public void refresh() {
@@ -122,14 +132,14 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         correlationPanel1 = new cz.caver.nma.gui.correlation.CorrelationPanel();
         jPanel1 = new javax.swing.JPanel();
-        jLabel1 = new javax.swing.JLabel();
-        computedForChainsjLabel = new javax.swing.JLabel();
         jButton2 = new javax.swing.JButton();
         distanceThreshold = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         distanceSelectionSlider = new javax.swing.JSlider();
-        jButton1 = new javax.swing.JButton();
-        jButton3 = new javax.swing.JButton();
+        matrixSelectionFilterJButton = new javax.swing.JButton();
+        resetJButton = new javax.swing.JButton();
+        jPanel2 = new javax.swing.JPanel();
+        computedForChainsjLabel = new javax.swing.JLabel();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -141,14 +151,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         );
         correlationPanel1Layout.setVerticalGroup(
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 344, Short.MAX_VALUE)
+            .addGap(0, 347, Short.MAX_VALUE)
         );
-
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jLabel1.text")); // NOI18N
-
-        computedForChainsjLabel.setBackground(new java.awt.Color(255, 255, 255));
-        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.text")); // NOI18N
-        computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton2.text")); // NOI18N
         jButton2.addActionListener(new java.awt.event.ActionListener() {
@@ -170,30 +174,50 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             }
         });
 
-        org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton1.text")); // NOI18N
-        jButton1.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(matrixSelectionFilterJButton, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.matrixSelectionFilterJButton.text")); // NOI18N
+        matrixSelectionFilterJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton1ActionPerformed(evt);
+                matrixSelectionFilterJButtonActionPerformed(evt);
             }
         });
 
-        org.openide.awt.Mnemonics.setLocalizedText(jButton3, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton3.text")); // NOI18N
-        jButton3.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(resetJButton, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.resetJButton.text")); // NOI18N
+        resetJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton3ActionPerformed(evt);
+                resetJButtonActionPerformed(evt);
             }
         });
+
+        jPanel2.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jPanel2.border.title"))); // NOI18N
+
+        computedForChainsjLabel.setBackground(new java.awt.Color(255, 255, 255));
+        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.text")); // NOI18N
+        computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
+
+        javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
+        jPanel2.setLayout(jPanel2Layout);
+        jPanel2Layout.setHorizontalGroup(
+            jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel2Layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(73, Short.MAX_VALUE))
+        );
+        jPanel2Layout.setVerticalGroup(
+            jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel2Layout.createSequentialGroup()
+                .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(0, 2, Short.MAX_VALUE))
+        );
 
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
         jPanel1Layout.setHorizontalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(20, 20, 20)
-                .addComponent(jLabel1)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(84, 84, 84)
+                .addContainerGap()
+                .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 146, Short.MAX_VALUE)
                 .addComponent(jButton2)
                 .addGap(10, 10, 10)
                 .addComponent(distanceThreshold)
@@ -202,35 +226,31 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 .addGap(28, 28, 28)
                 .addComponent(distanceSelectionSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 130, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(57, 57, 57)
-                .addComponent(jButton1)
+                .addComponent(matrixSelectionFilterJButton)
                 .addGap(18, 18, 18)
-                .addComponent(jButton3))
+                .addComponent(resetJButton)
+                .addContainerGap())
         );
         jPanel1Layout.setVerticalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(26, 26, 26)
-                .addComponent(jButton2))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(30, 30, 30)
-                .addComponent(distanceThreshold))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(30, 30, 30)
-                .addComponent(jLabel3))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(26, 26, 26)
-                .addComponent(distanceSelectionSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(26, 26, 26)
-                .addComponent(jButton1))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(26, 26, 26)
-                .addComponent(jButton3))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(17, 17, 17)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jLabel1)))
+                .addContainerGap()
+                .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(jButton2)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGap(4, 4, 4)
+                        .addComponent(distanceThreshold))
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGap(4, 4, 4)
+                        .addComponent(jLabel3))
+                    .addComponent(distanceSelectionSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(matrixSelectionFilterJButton)
+                    .addComponent(resetJButton))
+                .addGap(20, 20, 20))
         );
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
@@ -238,18 +258,18 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addComponent(jPanel1, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 902, Short.MAX_VALUE)
+            .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 940, Short.MAX_VALUE)
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 58, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 342, Short.MAX_VALUE))
+                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 347, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
-    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
+    private void matrixSelectionFilterJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_matrixSelectionFilterJButtonActionPerformed
         Structure structure = nmaController.getSelectedStructure();
 
         Promise<Void> filterPromise = nmaController.filterCorrelationChart(structure);
@@ -263,7 +283,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                         //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                     });
         }
-    }//GEN-LAST:event_jButton1ActionPerformed
+    }//GEN-LAST:event_matrixSelectionFilterJButtonActionPerformed
 
     private Vector3f calculateCentroid(GlobalSelection selection, List<Vector3f> atomPositions) {
         Vector3f centroid = new Vector3f();
@@ -304,7 +324,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         return gs;
     }
 
-    private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
+    private void resetJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_resetJButtonActionPerformed
         Structure structure = nmaController.getSelectedStructure();
 
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
@@ -316,7 +336,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 nmaController.resetFilteredCorrelationChart(structure, dataset);
             }
         }
-    }//GEN-LAST:event_jButton3ActionPerformed
+    }//GEN-LAST:event_resetJButtonActionPerformed
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
         NMAController controller = NMAController.getDefault();
@@ -350,12 +370,12 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     private cz.caver.nma.gui.correlation.CorrelationPanel correlationPanel1;
     private javax.swing.JSlider distanceSelectionSlider;
     private javax.swing.JLabel distanceThreshold;
-    private javax.swing.JButton jButton1;
     private javax.swing.JButton jButton2;
-    private javax.swing.JButton jButton3;
-    private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JPanel jPanel1;
+    private javax.swing.JPanel jPanel2;
+    private javax.swing.JButton matrixSelectionFilterJButton;
+    private javax.swing.JButton resetJButton;
     // End of variables declaration//GEN-END:variables
 
     /**
@@ -398,15 +418,17 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     private void setSelectionGUIEnabled(boolean enabled) {
-        if (jButton1 != null && jButton2 != null && jButton3 != null) {
-            jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
+        if (matrixSelectionFilterJButton != null && jButton2 != null && resetJButton != null) {
+            matrixSelectionFilterJButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0);
+                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0
+                    || isSelectionBeingAdded);
             jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0);
-            jButton3.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
+            resetJButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
+                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
+                    && !Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()).isEmpty());
             distanceThreshold.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
                     && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
             distanceSelectionSlider.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
@@ -509,10 +531,39 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 && nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
             nmaController.filterCorrelationChart(structure);
         }
+
+        setGUIEnabled(true);
     }
 
     @Override
     public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
-        // DO NOTHING for ht moment
+        setGUIEnabled(false);
+    }
+
+    @Override
+    public void selectionAdded(GlobalSelection selection) {
+        isSelectionBeingAdded = true;
+        setGUIEnabled(true);
+        isSelectionBeingAdded = false;
+    }
+
+    @Override
+    public void selectionRemoved(GlobalSelection selection) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void selectionPropertiesChanged(GlobalSelection selection) {
+        setGUIEnabled(true);
+    }
+
+    @Override
+    public void structureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void structureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

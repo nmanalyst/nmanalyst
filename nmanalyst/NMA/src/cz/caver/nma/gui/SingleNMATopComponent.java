@@ -25,7 +25,6 @@ import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.renderer.NMAActiveChainListener;
-import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.renderer.RenderManager;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
@@ -170,7 +169,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         jLabel2 = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         maxModeSlider1 = new javax.swing.JLabel();
-        jToggleVectors = new javax.swing.JButton();
         selectTunnelResJButton = new javax.swing.JButton();
         nmaSingleChartPanel = new javax.swing.JPanel();
         computeSuggestButton = new javax.swing.JButton();
@@ -230,6 +228,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         spheresButton.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
         org.openide.awt.Mnemonics.setLocalizedText(spheresButton, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.spheresButton.text")); // NOI18N
         spheresButton.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.spheresButton.toolTipText")); // NOI18N
+        spheresButton.setPreferredSize(new java.awt.Dimension(200, 23));
         spheresButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 spheresButtonActionPerformed(evt);
@@ -258,14 +257,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         org.openide.awt.Mnemonics.setLocalizedText(maxModeSlider1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.maxModeSlider1.text")); // NOI18N
 
-        org.openide.awt.Mnemonics.setLocalizedText(jToggleVectors, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jToggleVectors.text")); // NOI18N
-        jToggleVectors.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jToggleVectorsActionPerformed(evt);
-            }
-        });
-
         org.openide.awt.Mnemonics.setLocalizedText(selectTunnelResJButton, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.selectTunnelResJButton.text")); // NOI18N
+        selectTunnelResJButton.setPreferredSize(new java.awt.Dimension(200, 23));
         selectTunnelResJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 selectTunnelResJButtonActionPerformed(evt);
@@ -278,7 +271,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(spheresButton)
+                .addComponent(spheresButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(40, 40, 40)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
@@ -303,55 +296,43 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                         .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(maxModeSlider1)))
-                .addGap(46, 46, 46)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addComponent(jToggleVectors)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(selectTunnelResJButton))
-                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addGap(10, 10, 10)
+                        .addGap(18, 18, 18)
                         .addComponent(tunnelPropertySinglePanel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 129, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(64, Short.MAX_VALUE))
+                        .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 129, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addGap(39, 39, 39)
+                        .addComponent(selectTunnelResJButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addGap(239, 239, 239))
         );
         nmaTunnelPanelLayout.setVerticalGroup(
             nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaTunnelPanelLayout.createSequentialGroup()
-                        .addContainerGap()
-                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                            .addComponent(jToggleVectors)
-                            .addComponent(selectTunnelResJButton))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                            .addComponent(tunnelPropertySinglePanel)
-                            .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addGap(3, 3, 3)
+                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(tunnelAmplitudeLabel)
+                            .addComponent(amplitudeLabel2)
+                            .addComponent(modeLabel)
+                            .addComponent(tunnelModeLabel)
+                            .addComponent(tunnelPropertySinglePanel)
+                            .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                                .addGap(20, 20, 20)
-                                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(amplitudeSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(jLabel2)
-                                    .addComponent(jLabel1)))
-                            .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                    .addComponent(tunnelAmplitudeLabel)
-                                    .addComponent(amplitudeLabel2)
-                                    .addComponent(modeLabel)
-                                    .addComponent(tunnelModeLabel))
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(jLabel3)
-                                    .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(maxModeSlider1)))))
+                            .addComponent(jLabel3)
+                            .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                .addComponent(maxModeSlider1)
+                                .addComponent(selectTunnelResJButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(amplitudeSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(jLabel2)
+                            .addComponent(jLabel1)))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addContainerGap()
-                        .addComponent(spheresButton)))
+                        .addComponent(spheresButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
                 .addGap(31, 31, 31))
         );
 
@@ -437,11 +418,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             .addGroup(layout.createSequentialGroup()
                 .addGap(5, 5, 5)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 1785, Short.MAX_VALUE)
+                    .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 1948, Short.MAX_VALUE)
                     .addGroup(layout.createSequentialGroup()
-                        .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 974, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 553, Short.MAX_VALUE)
+                        .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 796, Short.MAX_VALUE)
                         .addGap(168, 168, 168)))
                 .addGap(5, 5, 5))
         );
@@ -584,26 +565,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         }
     }//GEN-LAST:event_selectTunnelResJButtonActionPerformed
 
-    private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
-        Structure selectedStructure = getSelectedStructure();
-        if (selectedStructure == null) {
-            return;
-        }
-
-        structureController.lockStructureWrite(selectedStructure);
-
-        Boolean currentState = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
-        boolean newState = !currentState;
-
-        // Update the state in the NMA controller
-        nmaController.setVectorFieldBooleanStructMap(selectedStructure, newState);
-
-        jToggleVectorsAction(selectedStructure, newState);
-
-        structureController.unlockStructureWrite(selectedStructure);
-        setGUIEnabled(true, true);
-    }//GEN-LAST:event_jToggleVectorsActionPerformed
-
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel amplitudeLabel2;
     private javax.swing.JSlider amplitudeSlider2;
@@ -615,7 +576,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JToggleButton jToggleSortingButton;
-    private javax.swing.JButton jToggleVectors;
     private javax.swing.JLabel maxModeSlider1;
     private javax.swing.JLabel modeLabel;
     private javax.swing.JPanel nmaSingleChartPanel;
@@ -632,26 +592,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public SingleNMAPanel getSingleNMAPanel2() {
         return singleNMAPanel2;
-    }
-
-    private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
-
-        if (newState) {
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-            if (nmaResult.isPresent()) {
-                renderManager.activateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-            }
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_ARROW_VECTORFIELD);
-        }
-
-        jToggleVectors.setSelected(newState);
-    }
-
-    private void updateToggleButtonsState(Structure selectedStructure) {
-        Boolean currentStateVectors = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
-
-        jToggleVectors.setSelected(currentStateVectors);
     }
 
     /**
@@ -686,7 +626,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             nmaSlider2.setEnabled(false);
             modeLabel.setEnabled(false);
             amplitudeSlider2.setEnabled(false);
-            jToggleVectors.setEnabled(false);
             selectTunnelResJButton.setEnabled(false);
             return;
         }
@@ -704,17 +643,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
-
-        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            boolean vectorfieldCondition = nmaResult.isPresent() && nmaController.getActiveModeByStruct(structure) != null /*&& !nmaListSelModel.isEmpty()*/
-                    && nmaController.getActiveCombinationByStruct(structure).getNmaSet().isEmpty();
-            jToggleVectors.setEnabled(vectorfieldCondition);
-            //});
-
-            /*if (nmaResult.isPresent()) {
-        updateToggleButtonsState(structure);
-        }*/
-        });
 
         selectTunnelResJButton.setEnabled(nmaResult.isPresent() && nmaController.getActiveTunnelByStruct(structure) != null);
     }
@@ -897,20 +825,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
         refreshComboBoxes(false);
-
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-
-                Structure structure = e.getStructure();
-                if (structure == null) {
-                    return;
-                }
-
-                // Manage reselecting the mode vector if back from combined mode
-                jToggleVectorsAction(structure, nmaController.getVectorFieldBooleanStructMap().getOrDefault(structure, false));
-            }
-        });
     }
 
     @Override
