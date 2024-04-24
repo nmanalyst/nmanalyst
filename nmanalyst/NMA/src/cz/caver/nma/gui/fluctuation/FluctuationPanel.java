@@ -587,6 +587,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             List<Residue> residuesFromStuctureSelections = selection.getStructureSelections().get(structure).getResidues().stream()
                     .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
 
+            /**
+             * NOT Comparative Mode
+             */
             if (!controller.isComparativeModeFlucts) {
                 if (!selection.getResidues().isEmpty()
                         && controller.getActiveChainListByStruct(structure) != null
@@ -607,7 +610,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     selectionRenderer.setSeriesPaint(selectionSeriesID, color.toColor());
                     selectionRenderer.setSeriesShape(selectionSeriesID, ShapeUtilities.createDiamond(3f));
                     selectionSeriesID++;
-                } // isComparativeModeFlucts + NOT structural alignment
+                }
+                /**
+                 * isComparativeModeFlucts + NOT structural alignment
+                 */
             } else if (!controller.isStructuralAlignmentToggle) {
 
                 for (Structure struct : structureController.getStructures()) {
@@ -615,10 +621,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             && controller.getActiveChainListByStruct(struct) != null
                             && uniqueChainList.stream().anyMatch(controller.getActiveChainListByStruct(struct)::contains)) {
 
+                        List<Residue> residuesStuctureSelectionsAllStructs = selection.getStructureSelections().get(struct).getResidues().stream()
+                                .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
+
                         // Selection series for the selected structure
                         XYSeries series = new XYSeries(selectionSeriesID);
 
-                        for (Residue residue : residuesFromStuctureSelections) {
+                        for (Residue residue : residuesStuctureSelectionsAllStructs) {
                             double fluctuation = controller.getFluctuationByStruct(struct, residue);
                             series.add(residue.getSequenceNumber(), fluctuation);
                         }
@@ -638,6 +647,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     if (!selection.getResidues().isEmpty()
                             && controller.getActiveChainListByStruct(struct) != null
                             && uniqueChainList.stream().anyMatch(controller.getActiveChainListByStruct(struct)::contains)) {
+
+                        List<Residue> residuesStuctureSelectionsAllStructs = selection.getStructureSelections().get(struct).getResidues().stream()
+                                .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
 
                         Long lastKey = 0L;
                         if (selectionSeriesID == 0) {
@@ -666,7 +678,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                 //int minRes = (int) Math.min(start.getX(), end.getX());
                                 //int maxRes = (int) Math.max(start.getX(), end.getX());
                                 // If need the XYSeries object itself use selectedXYSeries.get()
-                                for (Residue residue : residuesFromStuctureSelections) {
+                                for (Residue residue : residuesStuctureSelectionsAllStructs) {
                                     AtomicInteger sequencAtomic = new AtomicInteger(residue.getSequenceNumber());
                                     Optional<Integer> residueOpt = mappingResidueSequResidueIndexComparativeByStruct.get(struct).parallelStream()
                                             .filter(mapEntry -> Integer.valueOf(mapEntry.getValue().getSequenceNumber()).equals(sequencAtomic.get()))
@@ -790,7 +802,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                         if (residuesStructures.size() == 1) {
                             if (residuesStructures.iterator().next().equals(structure)) {
-                                sequences1 = getSequences(selection1.getResidues(), this::calculateResidueId);
+                                Set<Residue> structureResidues = selection1.getResidues().stream().filter(r
+                                        -> r.isAminoAcid() && !r.isSolvent()
+                                ).collect(Collectors.toSet());
+                                sequences1 = getSequences(structureResidues, this::calculateResidueId);
                                 drawSelectionCases(sequences1, dataArea, g2d, color1, spaceX);
                             }
                         } else {
@@ -818,9 +833,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                      * button))
                      */
                     // Comparative Mode Flucts + NOT Structure alignment
+
                     // Make sure we have all the residues selected from all the structures
                     Set<Residue> allStructResidues = structureController.getStructures().stream()
-                            .flatMap(m -> selection1.getStructureSelections().get(m).getResidues().stream())
+                            .flatMap(m -> selection1.getStructureSelections().get(m).getResidues().stream()
+                            //.filter(r -> r.isAminoAcid() && !r.isSolvent())
+                            )
                             .collect(Collectors.toSet());
                     List<Residue> orderedResidues = new ArrayList<>(allStructResidues);
                     /*Collections.sort(orderedResidues, new Comparator<Residue>() {
@@ -991,8 +1009,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
         } else {
             // Comparative Mode (several structures)
-            if (structureActiveList.stream().allMatch(s -> controller.getTempComputedForChainListByStruct(s) != null
-                    && !controller.getTempComputedForChainListByStruct(s).isEmpty())) {
+            if (structureActiveList.stream().anyMatch(s -> {
+                return controller.getTempComputedForChainListByStruct(s) != null
+                        && !controller.getTempComputedForChainListByStruct(s).isEmpty();
+            })) {
 
                 List<Residue> returnedChainsResidueStartList = new ArrayList<>();
                 List<Residue> returnedChainsResidueEndList = new ArrayList<>();
@@ -1011,10 +1031,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                      * others, causing null residueSequence1End
                      */
                     returnedChainsResidueStartList = structureActiveList.stream()
+                            .filter(structure -> controller.getTempComputedForChainListByStruct(structure) != null)
                             .map(structure -> findResidueCompModeStructures(structure, sequence1.start))
                             .filter(r -> r != null)
                             .collect(Collectors.toList());
                     returnedChainsResidueEndList = structureActiveList.stream()
+                            .filter(structure -> controller.getTempComputedForChainListByStruct(structure) != null)
                             .map(structure -> findResidueCompModeStructures(structure, sequence1.end))
                             .filter(r -> r != null)
                             .collect(Collectors.toList());
