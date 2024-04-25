@@ -643,7 +643,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         jPanel7.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel7.border.title"))); // NOI18N
 
-        jScrollPane1.setPreferredSize(new java.awt.Dimension(100, 130));
+        jScrollPane1.setPreferredSize(new java.awt.Dimension(258, 130));
 
         chainList.setModel(chainListModel);
         chainList.setCursor(new java.awt.Cursor(java.awt.Cursor.DEFAULT_CURSOR));
@@ -660,7 +660,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jPanel7Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel7Layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap())
         );
         jPanel7Layout.setVerticalGroup(
@@ -2701,17 +2701,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
 
         // Create a list to collect NMAs that are selected based on 'alreadySelectedIndex'
-        List<NMA> selectedModes = alreadySelectedIndex.stream()
-                .filter(index -> index >= 0 && index < nmaListSelContent.size()) // Ensure the index is within the range
-                .map(sortedModeContentList::get) // Map indices to NMA objects
-                .collect(Collectors.toList());
+        List<Boolean> result;
+        if (alreadySelectedIndex.size() != activeModes.size()) {
+            List<NMA> selectedModes = alreadySelectedIndex.stream()
+                    .filter(index -> index >= 0 && index < nmaListSelContent.size()) // Ensure the index is within the range
+                    .map(sortedModeContentList::get) // Map indices to NMA objects
+                    .collect(Collectors.toList());
 
-        Set<NMA> modeContentToTest = (activeModes.size() == 1) ? new HashSet<>(nmaListSelContent) : activeModes;
+            Set<NMA> modeContentToTest = (activeModes.size() == 1) ? new HashSet<>(nmaListSelContent) : activeModes;
 
-        // Determine if each selected mode is included in the current active modes
-        List<Boolean> result = selectedModes.stream()
-                .map(modeContentToTest::contains)
-                .collect(Collectors.toList());
+            // Determine if each selected mode is included in the current active modes
+            result = selectedModes.stream()
+                    .map(modeContentToTest::contains)
+                    .collect(Collectors.toList());
+        } else {
+            result = modeContent.stream().map(m -> true).collect(Collectors.toList());
+        }
 
         return result;
     }
@@ -3507,14 +3512,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // Wait for the future to be completed        
                 nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
 
-                    setMaxModeValueToSliderAndLabel(structure);
+                    Structure selectedStructure = getSelectedStructure();
+                    if (selectedStructure != null && structure.equals(selectedStructure)) {
+                        setMaxModeValueToSliderAndLabel(structure);
 
-                    // Explicitly removing the active mode without checking mode activatiomm for the comvination 
-                    nmaController.removeModeInActiveModeStructMap(structure, true);
+                        // Explicitly removing the active mode without checking mode activatiomm for the comvination 
+                        nmaController.removeModeInActiveModeStructMap(structure, true);
 
-                    // Also force first time selection of chainList for default mode actions
-                    // through refreshComboBoxes(true) call
-                    actionSetWholeModeListFromSliderAsync(structure, false, false); // has a call to refreshComboBoxes already
+                        // Also force first time selection of chainList for default mode actions
+                        // through refreshComboBoxes(true) call
+                        actionSetWholeModeListFromSliderAsync(structure, false, false); // has a call to refreshComboBoxes already
+                    }
 
                     // force first time selection of chainList for default mode actions
                     if (/*chainList.getSelectedValuesList().isEmpty() &&*/!chainListModel.isEmpty()) {
