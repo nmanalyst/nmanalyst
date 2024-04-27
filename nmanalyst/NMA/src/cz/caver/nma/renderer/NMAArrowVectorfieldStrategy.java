@@ -89,6 +89,8 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
             atomRadiusScale = 1.0f;// TODO FIX
 
+            gl.glDisable(GL.GL_CULL_FACE);
+
             prepareRendering(gl);
 
             Camera camera = Lookup.getDefault().lookup(DisplayManager.class).getCamera(DisplayType.DEFAULT);
