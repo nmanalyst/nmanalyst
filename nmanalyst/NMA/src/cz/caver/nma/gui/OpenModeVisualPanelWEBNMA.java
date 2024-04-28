@@ -100,7 +100,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
 
     private void init() {
         listModel.addListDataListener(this);
-        newJPanel12.removeAll();
+        nMAFileJScrollPaneJPanel1.getViewportPanel().removeAll();
     }
 
     @Override
@@ -217,7 +217,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
         jScrollPane1 = new javax.swing.JScrollPane();
         pdbList = new javax.swing.JList<>();
         jLabel2 = new javax.swing.JLabel();
-        newJPanel12 = new cz.caver.nma.gui.NMAFileFlowLayoutJPanel();
+        nMAFileJScrollPaneJPanel1 = new cz.caver.nma.gui.NMAFileJScrollPaneJPanel();
 
         org.openide.awt.Mnemonics.setLocalizedText(addButton, org.openide.util.NbBundle.getMessage(OpenModeVisualPanelWEBNMA.class, "OpenModeVisualPanelWEBNMA.addButton.text")); // NOI18N
         addButton.setFocusable(false);
@@ -250,9 +250,6 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
         org.openide.awt.Mnemonics.setLocalizedText(jLabel2, org.openide.util.NbBundle.getMessage(OpenModeVisualPanelWEBNMA.class, "OpenModeVisualPanelWEBNMA.jLabel2.text")); // NOI18N
         jLabel2.setToolTipText(org.openide.util.NbBundle.getMessage(OpenModeVisualPanelWEBNMA.class, "OpenModeVisualPanelWEBNMA.jLabel2.toolTipText")); // NOI18N
 
-        newJPanel12.setMaximumSize(new java.awt.Dimension(660, 4800));
-        newJPanel12.setPreferredSize(new java.awt.Dimension(606, 125));
-
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
@@ -260,20 +257,27 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             .addGroup(layout.createSequentialGroup()
                 .addContainerGap()
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jLabel1)
                     .addGroup(layout.createSequentialGroup()
-                        .addComponent(addButton, javax.swing.GroupLayout.PREFERRED_SIZE, 103, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(removeButton))
-                    .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 462, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jLabel2)
-                    .addComponent(newJPanel12, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addContainerGap(185, Short.MAX_VALUE))
+                        .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jLabel1)
+                            .addGroup(layout.createSequentialGroup()
+                                .addComponent(addButton, javax.swing.GroupLayout.PREFERRED_SIZE, 103, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                                .addComponent(removeButton))
+                            .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 462, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addContainerGap())
+                    .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addGroup(layout.createSequentialGroup()
+                            .addComponent(jLabel2)
+                            .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addGroup(layout.createSequentialGroup()
+                            .addComponent(nMAFileJScrollPaneJPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 736, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addContainerGap()))))
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addContainerGap()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(jLabel1)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
@@ -284,8 +288,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(jLabel2)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(newJPanel12, javax.swing.GroupLayout.PREFERRED_SIZE, 217, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(27, Short.MAX_VALUE))
+                .addComponent(nMAFileJScrollPaneJPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 173, javax.swing.GroupLayout.PREFERRED_SIZE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -305,7 +308,9 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             for (File f : fch.getSelectedFiles()) {
                 NMAFileStructureJPanel p = new NMAFileStructureJPanel(f);
                 panels.add(p);
-                newJPanel12.add(p);
+                nMAFileJScrollPaneJPanel1.getViewportPanel().add(p);
+                nMAFileJScrollPaneJPanel1.getViewportPanel().revalidate();
+                nMAFileJScrollPaneJPanel1.getViewportPanel().repaint();
             }
         }
     }//GEN-LAST:event_addButtonActionPerformed
@@ -320,7 +325,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             listModel.setListenersEnabled(false);
             ListIterator<NMAFileStructureJPanel> itPanels = panels.listIterator(panels.size());
             if (selValues.length == panels.size()) {
-                newJPanel12.removeAll();
+                nMAFileJScrollPaneJPanel1.getViewportPanel().removeAll();
                 listModel.removeAllElements();
                 while (itPanels.hasPrevious()) {
                     itPanels.previous();
@@ -328,7 +333,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
                 }
                 listModel.setListenersEnabled(true);
                 listModel.fireIntervalRemoved(listModel, 0, selValues.length - 1);
-                newJPanel12.repaint();
+                nMAFileJScrollPaneJPanel1.getViewportPanel().repaint();
                 return;
             }
             for (int i = selValues.length - 1; i >= 0; i--) {
@@ -336,9 +341,9 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
                     NMAFileStructureJPanel panel = itPanels.previous();
                     if (listModel.getElementAt(selValues[i]) != null) {
                         if (panel.getFile().getPath() == null ? listModel.getElementAt(selValues[i]) == null : panel.getFile().getPath().equals(listModel.getElementAt(selValues[i]))) {
-                            newJPanel12.remove(panel);
+                            nMAFileJScrollPaneJPanel1.getViewportPanel().remove(panel);
                             itPanels.remove();
-                            newJPanel12.repaint();
+                            nMAFileJScrollPaneJPanel1.getViewportPanel().repaint();
                         }
                     }
                 }
@@ -370,7 +375,7 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JScrollPane jScrollPane1;
-    private cz.caver.nma.gui.NMAFileFlowLayoutJPanel newJPanel12;
+    private cz.caver.nma.gui.NMAFileJScrollPaneJPanel nMAFileJScrollPaneJPanel1;
     private javax.swing.JList<String> pdbList;
     private javax.swing.JButton removeButton;
     // End of variables declaration//GEN-END:variables

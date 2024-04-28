@@ -42,7 +42,7 @@ public final class OpenModeFileWizardAction implements ActionListener {
         // {0} will be replaced by WizardDescriptor.Panel.getComponent().getName()
         // {1} will be replaced by WizardDescriptor.Iterator.name()
         wizardDescriptor.setTitleFormat(new MessageFormat("{0} ({1})"));
-        wizardDescriptor.setTitle("Open Molecular Dynamics");
+        wizardDescriptor.setTitle("Import Normal Modes");
         //wizardDescriptor.setOptions(options);
         //wizardDescriptor.putProperty(WizardDescriptor., Boolean.FALSE);
         wizardDescriptor.putProperty(OpenModeWizardPanel.SELECTED_FILES, pdbFiles);
