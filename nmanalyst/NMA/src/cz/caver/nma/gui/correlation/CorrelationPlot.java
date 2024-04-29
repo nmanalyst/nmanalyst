@@ -438,7 +438,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 for (Chain ch : reverse) {
                     List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
                     axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5); // 0.5 to move the axis tick into the middle
-                    axis.setLabel("Chain " + ch.getIdentifier());
+                    //axis.setLabel("Chain " + ch.getIdentifier());
+                    axis.setLabel("");
 
                     Rectangle2D newRectangleChainVert;
 
