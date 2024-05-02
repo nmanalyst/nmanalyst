@@ -17,6 +17,7 @@ import com.caversoft.caverapi.caver3.api.MultipleFrameProvider;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.core.gui.dialog.Dialogs;
+import com.caversoft.core.gui.util.EventQueueUtils;
 import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
@@ -111,6 +112,7 @@ import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
+import cz.caver.workspace.annotation.WorkspaceMember;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.core.controller.progress.ListenableRunnable;
@@ -228,6 +230,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = NMAController.class)
+@WorkspaceMember(uuid = "abcdab98-c1d7-4586-93b6-3d8e958ecb94", dependecies = {"com.caversoft.loader.LoaderController"})
 public class NMAController extends AbstractVisController implements StructureListener, IStructureActivityListener, DynamicsListener, TunnelListener,
         NMAListener, WorkspaceListener, NMACorrelationListener {
 
@@ -259,8 +262,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     /**
      * PRIVATE Variables
      */
-    private float correlationThreshold = 0.9f;
-    private float correlationThresholdNeg = 0.9f;
+    private float correlationThresholdPos = 0.95f;
+    private float correlationThresholdNeg = 0.95f;
     private double highlightSphereId;
     private int nmaResultIdCounter;
     private int modeSliderValueUpper = 0;
@@ -467,7 +470,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * in parallel.
      */
     public NMAController() {
-//        super(1);
+        //super(1);
 
         propertyController.registerProperty(NMAPropertyID.MODE, new NormalModeProperty());
         propertyController.registerProperty(NMAPropertyID.AMPLITUDE, new AmplitudeProperty());
@@ -502,8 +505,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         dynamicsController.registerListener(this);
         tunnelController.addTunnelEventListener(this);
         registerListener(this);
-        workspaceController.addWorkspaceListener(this);
-//        renderManager.registerRenderingStrategy(
+
+        //workspaceController.addWorkspaceListener(this);
+        //        renderManager.registerRenderingStrategy(
         //                StructureRenderingType.STRUCTURE_TEST, new TestingLineStrategy(8));
         //        renderManager.registerRenderingStrategy(StructureRenderingType.STRUCTURE_VORONOI, new VoronoiStrategy());
     }
@@ -892,6 +896,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     @Override
     public void onCorrelationSticksChanged() {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    //@Override
+    protected void clear() {
     }
 
     private class ModeController extends AbstractController {
@@ -11345,7 +11353,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (struct != null) {
             Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
             if (nmaResult.isPresent()) {
-                return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct)), correlationThreshold);
+                return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct)), correlationThresholdPos);
             }
         }
         return 0f;
@@ -11363,8 +11371,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         return 0f;
     }
 
-    public void setCorrelationThreshold(float threshold) {
-        this.correlationThreshold = threshold;
+    public float getCorrelationThresholdNegSetVariable() {
+        return this.correlationThresholdNeg;
+    }
+
+    public float getCorrelationThresholdPosSetVariable() {
+        return this.correlationThresholdPos;
+    }
+
+    public void setCorrelationThresholdPos(float threshold) {
+        this.correlationThresholdPos = threshold;
 
         getSpecificListeners(NMACorrelationListener.class
         ).stream().forEach((listener) -> {
@@ -11469,7 +11485,16 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     @Override
     public Object save(SaveContext context) throws Exception {
-        return null;
+        StorableCorrelations storableCorrelations = new StorableCorrelations();
+
+        // TODO : check that the variable corrListNegMapByStruct is present to avoid 
+        // just saving a long directly from the threshold instead of the percentile value using getCorrelationPercentile
+        storableCorrelations.correlationThresholdNeg = getCorrelationThresholdNeg() == 0f ? getCorrelationThresholdNegSetVariable()
+                : getCorrelationThresholdNeg();
+        storableCorrelations.correlationThresholdPos = getCorrelationThresholdPos() == 0f ? getCorrelationThresholdPosSetVariable()
+                : getCorrelationThresholdPos();
+
+        return storableCorrelations;
     }
 
     /**
@@ -11479,6 +11504,20 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     @Override
     public void load(Object data, LoadContext context) throws Exception {
+        LOG_NMA.debug("TEST Load Controller");
+
+        StorableCorrelations storableCorrelations = (StorableCorrelations) data;
+
+        // reset any correlation Id field on the class level?
+        // TODO is there a way to do less work on EDT?
+        float storableCorrelationsThesholdNeg = storableCorrelations.correlationThresholdNeg;
+        float storableCorrelationsThesholdPos = storableCorrelations.correlationThresholdPos;
+        EventQueueUtils.invokeAndWait(() -> {
+            setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
+            setCorrelationThresholdPos(storableCorrelationsThesholdPos);
+
+            //context.addObject(storableCorrelations, storableCorrelationsThesholdNeg);
+        });
     }
 
     boolean sorting = false;

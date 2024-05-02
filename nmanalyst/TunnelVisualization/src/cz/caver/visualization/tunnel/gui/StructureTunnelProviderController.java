@@ -4,7 +4,6 @@ import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
-import cz.caver.visualization.tunnel.aam.AnimoAminoMinerController;
 import cz.caver.visualization.tunnel.molecollar.MoleCollarController;
 import org.openide.util.Lookup;
 

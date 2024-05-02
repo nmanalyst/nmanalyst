@@ -56,6 +56,7 @@ import java.awt.event.ItemListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -277,7 +278,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         workspaceController.addWorkspaceStateListener(this);
 
         initNumberSpinner(vertexThresholdSpinner, 0.0, 100.0, 0.4);
-        initNumberSpinner(correlationsSpinner1, 95.0, 100.0, 95.0);
+        initNumberSpinner(correlationsSpinnerPos1, 95.0, 100.0, 95.0);
         initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0);
 
         initTextLabel(maxModeSlider1, "max");
@@ -289,11 +290,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         label.setText(jLabelStringValue);
     }
 
-    private void initNumberSpinner(JSpinner spinner, double min, double max, double value) {
+    private double initNumberSpinner(JSpinner spinner, double min, double max, double value) {
         SpinnerNumberModel numModel = new SpinnerNumberModel(value, min, max, 0.1);
         spinner.setModel(numModel);
         spinner.setEditor(new JSpinner.NumberEditor(spinner, "0.###########"));
         enableImmediateValidation(spinner);
+
+        return value;
     }
 
     public void enableImmediateValidation(JSpinner spinner) {
@@ -360,7 +363,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel4 = new javax.swing.JPanel();
         jPanel9 = new javax.swing.JPanel();
         jLabel12 = new javax.swing.JLabel();
-        correlationsSpinner1 = new javax.swing.JSpinner();
+        correlationsSpinnerPos1 = new javax.swing.JSpinner();
         jLabel14 = new javax.swing.JLabel();
         correlationsSpinnerNeg1 = new javax.swing.JSpinner();
         jLabel15 = new javax.swing.JLabel();
@@ -579,7 +582,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addContainerGap()
                 .addComponent(advancedSettingsCheckBox)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 927, Short.MAX_VALUE)
+            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 733, Short.MAX_VALUE)
         );
         nmaGetPanelLayout.setVerticalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -764,7 +767,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaTrajectoryPanelLayout.setVerticalGroup(
             nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
-                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, 210, Short.MAX_VALUE)
+                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, 210, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap())
         );
 
@@ -933,9 +936,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel12, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel12.text")); // NOI18N
 
-        correlationsSpinner1.addChangeListener(new javax.swing.event.ChangeListener() {
+        correlationsSpinnerPos1.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                correlationsSpinner1StateChanged(evt);
+                correlationsSpinnerPos1StateChanged(evt);
             }
         });
 
@@ -993,7 +996,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addGroup(jPanel4Layout.createSequentialGroup()
                         .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(jLabel12)
-                            .addComponent(correlationsSpinner1, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(jLabel14))
                         .addGap(12, 12, 12)
                         .addComponent(jLabel13)
@@ -1023,7 +1026,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addGroup(jPanel4Layout.createSequentialGroup()
                         .addComponent(jLabel12)
                         .addGap(6, 6, 6)
-                        .addComponent(correlationsSpinner1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(17, 17, 17)
                         .addComponent(jLabel14))
                     .addGroup(jPanel4Layout.createSequentialGroup()
@@ -1061,7 +1064,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(corrButton1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(correlationStrategyButton1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGap(204, 204, 204))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         nmaVisualizationPanel1Layout.setVerticalGroup(
             nmaVisualizationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1079,8 +1082,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaNMAPanel.setLayout(nmaNMAPanelLayout);
         nmaNMAPanelLayout.setHorizontalGroup(
             nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 636, Short.MAX_VALUE)
-            .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, 636, Short.MAX_VALUE)
+            .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 442, Short.MAX_VALUE)
+            .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 442, Short.MAX_VALUE)
         );
         nmaNMAPanelLayout.setVerticalGroup(
             nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1282,16 +1285,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
                 .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                        .addGap(27, 27, 27)
+                        .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 392, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(0, 0, Short.MAX_VALUE))
+                    .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 745, Short.MAX_VALUE)
+                    .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 745, Short.MAX_VALUE)
+                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
                         .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 285, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(nmaNMAPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 648, Short.MAX_VALUE))
-                    .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 939, Short.MAX_VALUE)
-                    .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 939, Short.MAX_VALUE))
-                .addContainerGap())
-            .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addGap(27, 27, 27)
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 392, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addComponent(nmaNMAPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 454, Short.MAX_VALUE)))
+                .addGap(2, 2, 2))
         );
         nmaComputationPanelLayout.setVerticalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1315,8 +1318,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addGap(1, 1, 1))
+                .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 458, Short.MAX_VALUE)
+                .addGap(2, 2, 2))
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1680,9 +1683,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         RenderingRefresher.requestRefresh();
     }//GEN-LAST:event_correlationStrategyButton1ActionPerformed
 
-    private void correlationsSpinner1StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationsSpinner1StateChanged
-        NMAController.getDefault().setCorrelationThreshold((float) getPreciseDoubleValue(correlationsSpinner1) / 100f);
-    }//GEN-LAST:event_correlationsSpinner1StateChanged
+    private void correlationsSpinnerPos1StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationsSpinnerPos1StateChanged
+        NMAController.getDefault().setCorrelationThresholdPos((float) getPreciseDoubleValue(correlationsSpinnerPos1) / 100f);
+    }//GEN-LAST:event_correlationsSpinnerPos1StateChanged
 
     private void correlationsSpinnerNeg1StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_correlationsSpinnerNeg1StateChanged
         NMAController.getDefault().setCorrelationThresholdNeg((float) getPreciseDoubleValue(correlationsSpinnerNeg1) / 100f);
@@ -2077,8 +2080,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel computedForChainsjLabel;
     private javax.swing.JButton corrButton1;
     private javax.swing.JToggleButton correlationStrategyButton1;
-    private javax.swing.JSpinner correlationsSpinner1;
     private javax.swing.JSpinner correlationsSpinnerNeg1;
+    private javax.swing.JSpinner correlationsSpinnerPos1;
     private javax.swing.JSpinner firstSnapshotJSpinner;
     private javax.swing.JButton importButton;
     private javax.swing.JRadioButton isAChainFilterRadioButton;
@@ -2334,6 +2337,26 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return bd.doubleValue();
         }
         return 0d;
+    }
+
+    private void setPreciseDoubleValue(JSpinner spinner, double value) {
+        if (spinner != null) {
+            JSpinner.DefaultEditor editor = (JSpinner.DefaultEditor) spinner.getEditor();
+
+            // Round the value to one decimal place
+            double roundedValue = Math.round(value * 10.0) / 10.0;
+
+            DecimalFormat format;
+            if (roundedValue == (long) roundedValue) {
+                format = new DecimalFormat("#");
+            } else {
+                format = new DecimalFormat("#.#");
+            }
+
+            String formattedValue = format.format(roundedValue);
+            editor.getTextField().setText(formattedValue);
+            spinner.setValue(roundedValue);
+        }
     }
 
     /**
@@ -3151,7 +3174,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
         if (jToggleFluctuation == null || corrButton1 == null || correlationStrategyButton1 == null
-                || correlationsSpinner1 == null || jToggleVectors == null) {
+                || correlationsSpinnerPos1 == null || jToggleVectors == null) {
             return;
         }
 
@@ -3176,7 +3199,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         boolean hasCorrMap = Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(selectedStructure) != null;
         correlationStrategyButton1.setEnabled(resultPresent && hasCorrMap);
 
-        correlationsSpinner1.setEnabled(resultPresent);
+        correlationsSpinnerPos1.setEnabled(resultPresent);
         correlationsSpinnerNeg1.setEnabled(resultPresent);
 
         /*        if (!vectorfieldCondition && vectorfieldRadioButton.isSelected()) {
@@ -4320,6 +4343,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     public void onWorkspaceLoadFinished() {
         loading = false;
+
+        // Display the loaded correlation threshold Neg
+        float spinnerValueNeg = nmaController.getCorrelationThresholdNegSetVariable() == 0f ? (float) initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0)
+                : nmaController.getCorrelationThresholdNegSetVariable();
+        float spinnerValuePos = nmaController.getCorrelationThresholdPosSetVariable() == 0f ? (float) initNumberSpinner(correlationsSpinnerPos1, 95.0, 100.0, 95.0)
+                : nmaController.getCorrelationThresholdPosSetVariable();
+
+        setPreciseDoubleValue(correlationsSpinnerNeg1, spinnerValueNeg * 100);
+        setPreciseDoubleValue(correlationsSpinnerPos1, spinnerValuePos * 100);
+
         SwingUtilities.invokeLater(() -> this.refresh(false));
     }
 

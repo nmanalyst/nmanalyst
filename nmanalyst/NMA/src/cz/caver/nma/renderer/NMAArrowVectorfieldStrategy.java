@@ -89,7 +89,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
             atomRadiusScale = 1.0f;// TODO FIX
 
-            gl.glDisable(GL.GL_CULL_FACE);
+            //gl.glDisable(GL.GL_CULL_FACE);
 
             prepareRendering(gl);
 
@@ -158,6 +158,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
                     // arrow heads
                     gl.glDrawArrays(GL.GL_TRIANGLE_FAN, 1, arrowSegments + 3);
+                    gl.glDrawArrays(GL.GL_TRIANGLE_FAN, arrowSegments + 5, arrowSegments + 3);
                 }
             }
         }

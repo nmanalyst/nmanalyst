@@ -45,7 +45,7 @@ public class ArrowBuffer extends ColoredGeomBuffer {
         // tail
         addColoredVertex(ORIGIN, X_COLOR);
         addColoredVertex(X_AXIS, X_COLOR);
-        
+
         // todo move up and make final
         ARROW_BASE = 0.75f;
         ARROW_RADIUS = SIZE * 0.5f;
@@ -53,15 +53,25 @@ public class ArrowBuffer extends ColoredGeomBuffer {
 
         // arrow head
         addColoredVertex(ArrowBuffer.ARROW_BASE + ArrowBuffer.ARROW_LENGTH, 0f, 0f, X_COLOR.x, X_COLOR.y, X_COLOR.z);
-        for (int i = 0; i < arrowSegments; i++) {
+        for (int i = arrowSegments; i >= 0; i--) {
             double angle = (2.0 * Math.PI * i) / arrowSegments;
             addColoredVertex(ArrowBuffer.ARROW_BASE,
                     ArrowBuffer.ARROW_RADIUS * (float) Math.cos(angle),
                     ArrowBuffer.ARROW_RADIUS * (float) Math.sin(angle),
                     X_COLOR.x, X_COLOR.y, X_COLOR.z);
         }
-        addColoredVertex(ArrowBuffer.ARROW_BASE, ArrowBuffer.ARROW_RADIUS, 0f,
-                X_COLOR.x, X_COLOR.y, X_COLOR.z);
+        // Arrow_Base is the point where the tail meets the head
+        addColoredVertex(ArrowBuffer.ARROW_BASE, 0f, 0f, X_COLOR.x, X_COLOR.y, X_COLOR.z);
+        for (int i = 0; i <= arrowSegments; i++) {
+            double angle = (2.0 * Math.PI * i) / arrowSegments;
+            addColoredVertex(ArrowBuffer.ARROW_BASE,
+                    ArrowBuffer.ARROW_RADIUS * (float) Math.cos(angle),
+                    ArrowBuffer.ARROW_RADIUS * (float) Math.sin(angle),
+                    X_COLOR.x, X_COLOR.y, X_COLOR.z);
+        }
+
+        //addColoredVertex(ArrowBuffer.ARROW_BASE, ArrowBuffer.ARROW_RADIUS, 0f,
+        //        X_COLOR.x, X_COLOR.y, X_COLOR.z);
     }
 
 }
