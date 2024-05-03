@@ -8,6 +8,7 @@ import caver.api.MovingAtomsFromMemory;
 import caver.ui.CalculationException;
 import caver.ui.SettingsException;
 import caver.util.CaverCounter;
+import caver.util.FileOperations;
 import chemistry.MolecularSystem;
 import chemistry.pdb.SnapId;
 import com.caversoft.caverapi.caver3.api.Caver3;
@@ -19,12 +20,14 @@ import com.caversoft.configuration.Configuration;
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.gui.util.EventQueueUtils;
 import com.caversoft.core.utilities.CodeUtils;
+import com.caversoft.core.utilities.file.ZipUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.AtomType;
 import com.caversoft.structure.chemistry.Chemistry;
 import com.caversoft.structure.color.StructureColorController;
+import com.caversoft.structure.controller.StorableStructure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -137,11 +140,13 @@ import java.io.IOException;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.text.SimpleDateFormat;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -198,6 +203,7 @@ import net.tascalate.concurrent.Promises;
 import one.util.streamex.StreamEx;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
@@ -9989,6 +9995,32 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Optional.empty();
     }
 
+    public Map<Structure, NMAResult> getAllLatestCompletedNMAResults() {
+        Map<Structure, NMAResult> resultsMap = new HashMap<>();
+
+        for (Structure struct : latestCompletedNMAResultMap.keySet()) {
+            Optional<NMAResult> latestResult = getLatestCompletedNMAResultByStructure(struct);
+
+            // Only add to map if the result is actually present, avoiding ongoing computations
+            if (latestResult.isPresent()) {
+                resultsMap.put(struct, latestResult.get());
+            }
+        }
+
+        return resultsMap;
+    }
+
+    public boolean hasNMAResults(Structure structure) {
+        Optional<NMAResult> result = getLatestCompletedNMAResultByStructure(structure);
+        if (result != null && result.isPresent()) {
+            if (result.get().getNMACount() > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public NMAResult getLatestCompletedNMAResultByStructureUnwrapped(Structure struct) {
         Optional<NMAResult> result = getLatestCompletedNMAResultByStructure(struct);
         if (result.isPresent()) {
@@ -11485,6 +11517,107 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     @Override
     public Object save(SaveContext context) throws Exception {
+        // NMAs
+        StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = new StorableNMAResultsAndActiveModes();
+
+        // Get all the NMAResults
+        Set<NMAResult> nmaResults = structureController.getStructures().stream()
+                .filter(s -> hasNMAResults(s))
+                .map(s -> getLatestCompletedNMAResultByStructure(s).get())
+                .collect(Collectors.toSet());
+
+        // Generate savable files of NMAResults
+        File tmpNMADataDir = workspaceController.createTempDirectory("data");
+
+        Map<NMAResult, File> nmaResultOutDirs = StreamEx.of(nmaResults)
+                .mapToEntry(nr -> {
+                    String structureName = nr.getStructure().getName();
+                    File outDir = nr.getComputationDirectory();
+
+                    if (outDir == null) {
+                        outDir = new File(tmpNMADataDir, structureName);
+                        outDir.mkdirs();
+
+                        File outTempFile = new File(outDir, structureName + ".dat");
+
+                        try {
+                            NMAExport.exportNMAResult(nr, outTempFile);
+                            System.out.println("Export successful. Data written to " + outTempFile.getAbsolutePath());
+                        } catch (IOException e) {
+                            System.err.println("Failed to write to file: " + e.getMessage());
+                            return null;
+                        }
+                    }
+
+                    Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+                    File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
+
+                    String outDirName = "out_" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()) + "_" + structureName;
+                    File tmpOutDir = FileOperations.safeSub(tmpNMADataDir, outDirName);
+                    tmpOutDir.mkdirs();
+
+                    try {
+                        FileUtils.copyDirectory(outDir, tmpOutDir);
+                        System.out.println("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
+                    } catch (IOException ex) {
+                        LOG_NMA.error("Failed to save results for " + nr.getName() + " in structure " + structureName, ex);
+                    }
+
+                    return new File(caver3Dir, outDirName);
+                }).toMap();
+
+        if (!nmaResults.isEmpty()) {
+            // ZIP temp CAVER 3 output dir if there were some data copied
+            ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
+            System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+        }
+
+        // Local save context of storable NMA(s)
+        Map<NMA, StorableNMA> NMAsContext = new IdentityHashMap<>();
+
+        // Save NMAs
+        storableNMAResultsAndActiveModes.nmas = new HashMap<>();
+        for (Map.Entry<Structure, NMAResult> structureNMAResults : getAllLatestCompletedNMAResults().entrySet()) {
+            // get storable structure previously saved by LoaderController
+            Structure structure = structureNMAResults.getKey();
+            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
+
+            //List<StorableNMAResult> storableNMAResults = new ArrayList<>();
+            NMAResult nr = structureNMAResults.getValue();
+
+            StorableNMAResult snr = new StorableNMAResult(nr);
+
+            // update the computation directory if not already set
+            if (nr.getComputationDirectory() == null) {
+                snr.computationDirectory = nmaResultOutDirs.get(nr);
+            }
+
+            for (NMA nma : nr.getNMAs().getNMAList()) {
+                StorableNMA sn = new StorableNMA(nma.getNumber(), nma.getNmas());
+
+                snr.storableNmas.storableNmas.add(sn);
+
+                // add storable to local and global save contexts
+                NMAsContext.put(nma, sn);
+                context.addStorable(nma, sn);
+            }
+            // add storable tunnel result to the save context
+            context.addStorable(nr, snr);
+
+            storableNMAResultsAndActiveModes.nmas.put(storableStructure, snr);
+
+            // save activeDataItems tunnels
+            if (getActiveModeByStruct(structure) != null) {
+                StorableNMA storableNma = NMAsContext.get(getActiveModeByStruct(structure));
+                storableNMAResultsAndActiveModes.activeStorableMode = storableNma;
+            } else if (getActiveCombinationByStruct(structure) != null) {
+                StorableNMACombination storableNMACombination = new StorableNMACombination(getActiveCombinationByStruct(structure));
+                storableNMAResultsAndActiveModes.activeStorableCombination = storableNMACombination;
+            }
+
+        }
+
+        // Correlations
         StorableCorrelations storableCorrelations = new StorableCorrelations();
 
         // TODO : check that the variable corrListNegMapByStruct is present to avoid 
@@ -11494,7 +11627,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         storableCorrelations.correlationThresholdPos = getCorrelationThresholdPos() == 0f ? getCorrelationThresholdPosSetVariable()
                 : getCorrelationThresholdPos();
 
-        return storableCorrelations;
+        return storableNMAResultsAndActiveModes;
     }
 
     /**

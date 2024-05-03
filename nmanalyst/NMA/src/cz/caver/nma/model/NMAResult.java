@@ -40,10 +40,7 @@ public class NMAResult implements Comparable<NMAResult> {
      * Included nmas. Each nma represents a cluster evolving in time.
      */
     private NMAs nmas;
-    /**
-     * Caver3 computation settings.
-     */
-    private String compnmaConfigData = null;
+
     /**
      * Computation directory of current results.
      */
@@ -153,10 +150,6 @@ public class NMAResult implements Comparable<NMAResult> {
 
     public void setNMAs(NMAs nmas) {
         this.nmas = nmas;
-    }
-
-    public void setCaver3ConfigData(String data) {
-        compnmaConfigData = data;
     }
 
     /**

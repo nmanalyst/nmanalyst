@@ -1,0 +1,45 @@
+/*
+ * To change this license header, choose License Headers in Project Properties.
+ * To change this template file, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package cz.caver.nma;
+
+import com.caversoft.structure.controller.StorableStructure;
+import com.thoughtworks.xstream.annotations.XStreamAlias;
+import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
+import cz.caver.workspace.annotation.WorkspaceType;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ *
+ * @author Pierre
+ */
+@WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
+        fieldOrder = {"nmas", "activeStorableMode", "activeStorableCombination"})
+public class StorableNMAResultsAndActiveModes {
+
+    public static final String UUID = "e4537d81-b699-4bb8-8216-8ef5ddf25937";
+
+    /**
+     * All computed NMAs.
+     */
+    @XStreamAlias("nmas")
+    public Map<StorableStructure, /*List<*/StorableNMAResult> nmas;
+
+    /**
+     * Active single mode.
+     */
+    @XStreamAlias("activeStorableMode")
+    public StorableNMA activeStorableMode;
+
+    /**
+     * Active single mode.
+     */
+    @XStreamAlias("activeStorableCombination")
+    public StorableNMACombination activeStorableCombination;
+
+}
