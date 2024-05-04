@@ -9,6 +9,7 @@ import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.primary.Residue;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.ModeType;
+import cz.caver.nma.model.NMAs;
 import cz.caver.workspace.annotation.WorkspaceType;
 import java.io.File;
 import java.util.AbstractMap;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
+import java.util.TreeSet;
 
 /**
  *
@@ -56,4 +58,17 @@ public class StorableNMAs {
 
     @XStreamAlias("storableNmaResult")
     public StorableNMAResult storableNmaResult;
+
+    public StorableNMAs(NMAs nmas, StorableNMAResult storableNMAResult) {
+        storableNmas = new TreeSet<>();
+        modesFile = nmas.getModesFile();
+        eigenvalues = nmas.getEigenvalues();
+        aaLetters = nmas.getAaLetters();
+        modeType = nmas.getType();
+        computedForChainList = nmas.getComputedForChainList();
+        residueMassMap = nmas.getResidueMassMap();
+        residueMassList = nmas.getResidueMassList();
+        residueMassHashMap = nmas.getResidueMassHashMap();
+        storableNmaResult = storableNMAResult;
+    }
 }

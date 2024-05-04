@@ -11592,8 +11592,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 snr.computationDirectory = nmaResultOutDirs.get(nr);
             }
 
+            // Handle StorableNMAs - representing NMA computation
+            StorableNMAs storableNMAs = new StorableNMAs(nr.getNMAs(), snr);
+
             for (NMA nma : nr.getNMAs().getNMAList()) {
-                StorableNMA sn = new StorableNMA(nma.getNumber(), nma.getNmas());
+                StorableNMA sn = new StorableNMA(nma.getNumber(), nma, storableNMAs);
 
                 snr.storableNmas.storableNmas.add(sn);
 

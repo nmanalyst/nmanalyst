@@ -3,10 +3,7 @@ package cz.caver.nma;
 import com.caversoft.structure.primary.Atom;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.NMA;
-import cz.caver.nma.model.NMAs;
 import cz.caver.workspace.annotation.WorkspaceType;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.vecmath.Vector3f;
@@ -21,7 +18,7 @@ import javax.vecmath.Vector3f;
  * @author <a href="mailto:author02@nmanalyst.invalid">Pierre Bedoucha</a>
  */
 @WorkspaceType(uuid = "6d8d60c1-3fb4-46c8-91f6-52d4bac2c486",
-        fieldOrder = {"number", "name", "modeArray","modeAtomMap", "isVibrational", "vibrationalArray",
+        fieldOrder = {"number", "name", "modeArray", "modeAtomMap", "isVibrational", "vibrationalArray",
             "vibrationalAtomMap", "nmas"})
 public class StorableNMA {
 
@@ -47,20 +44,20 @@ public class StorableNMA {
     public Map<Atom, Vector3f> vibrationalAtomMap;
 
     @XStreamAlias("nmas")
-    public NMAs nmas;
+    public StorableNMAs nmas;
 
     public StorableNMA() {
         // for deserialization
     }
 
-    public StorableNMA(int number, NMAs nmas) {
+    public StorableNMA(int number, NMA nma, StorableNMAs storableNMAs) {
         this.number = number;
         this.name = "Mode#" + (number + 1);
-        this.modeArray = new ArrayList<>();
-        this.modeAtomMap = new HashMap<>();
-        this.vibrationalArray = new ArrayList<>();
-        this.vibrationalAtomMap = new HashMap<>();
-        this.nmas = nmas;
+        this.modeArray = nma.getModeArrayList();
+        this.modeAtomMap = nma.getModeAtomMap();
+        this.vibrationalArray = nma.getVibrationalArrayList();
+        this.vibrationalAtomMap = nma.getVibrationalAtomMap();
+        this.nmas = storableNMAs;
     }
 
 }
