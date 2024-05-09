@@ -18,6 +18,7 @@ import java.awt.Color;
 import cz.caver.workspace.annotation.WorkspaceType;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import org.openide.util.Lookup;
 
 /**
  * Storable counterpart of a {@link NMACombination}.
@@ -60,7 +61,7 @@ public class StorableNMACombination {
         // Example: nmas.add(findNMAById(id));
 
         Color colorObj = convertStringToColor(this.color);
-        NMACombination nmaCombination = new NMACombination(nmas, colorObj);
+        NMACombination nmaCombination = new NMACombination(Lookup.getDefault().lookup(NMAController.class).generateNMACombinationId(), nmas, colorObj);
         nmaCombination.setPhases(new ArrayList<>(this.phases));
         return nmaCombination;
     }

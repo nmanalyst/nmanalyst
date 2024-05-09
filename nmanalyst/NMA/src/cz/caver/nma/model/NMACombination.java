@@ -31,20 +31,19 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
     private final StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
-    private static int idCounter = 0;
     private int internalId;
     private static List<NMACombination> selectedObj = new ArrayList<>();
 
-    public NMACombination(LinkedHashSet<NMA> nmalist, Color color) {
+    public NMACombination(int id, LinkedHashSet<NMA> nmalist, Color color) {
         this.nmaSet = nmalist;
         this.color = color;
-        this.internalId = ++idCounter;
+        this.internalId = id;
     }
 
-    public void addToNmaSet(NMA nmaToAdd){
+    public void addToNmaSet(NMA nmaToAdd) {
         nmaSet.add(nmaToAdd);
     }
-    
+
     public LinkedHashSet<NMA> getNmaSet() {
         return nmaSet;
     }

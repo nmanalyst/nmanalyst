@@ -66,7 +66,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         if (modeCombination != null) {
             return modeCombination;
         } else {
-            return new NMACombination(new LinkedHashSet<>(), new Color(0, 0, 0));
+            return new NMACombination(nmaController.generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
         }
     }
 

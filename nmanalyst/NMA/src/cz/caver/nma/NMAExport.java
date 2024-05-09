@@ -27,7 +27,6 @@ public class NMAExport {
             writer.write("Row 7 to last row: Normal modes vectors (columns: modes index, rows: vectors X1,Y1,Z1, ..., Xn,Yn,Zn where n is the number of atoms)\n");
 
             // Write trivial and actual eigenvalues
-            writer.write("0.0 0.0 0.0 0.0 0.0 0.0 ");  // trivial modes
             List<Double> eigenvalues = nmaResult.getNMAs().getEigenvalues();
             for (Double val : eigenvalues) {
                 writer.write(String.format("%.6f ", val));
@@ -37,7 +36,7 @@ public class NMAExport {
             // Write amino acid sequence
             List<String> aaSequence = nmaResult.getNMAs().getAaLetters();
             for (String aa : aaSequence) {
-                writer.write(aa + " ");
+                writer.write(aa.trim() + " ");
             }
             writer.newLine();
 

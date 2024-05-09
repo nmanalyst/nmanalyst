@@ -1,6 +1,5 @@
 package cz.caver.nma;
 
-import com.caversoft.structure.primary.Atom;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.NMA;
 import cz.caver.workspace.annotation.WorkspaceType;
@@ -32,7 +31,7 @@ public class StorableNMA {
     public List<Vector3f> modeArray;
 
     @XStreamAlias("modeAtomMap")
-    public Map<Atom, Vector3f> modeAtomMap;
+    public Map<Integer, Vector3f> modeAtomMap;
 
     @XStreamAlias("isVibrational")
     public Boolean isVibrational;
@@ -41,7 +40,7 @@ public class StorableNMA {
     public List<Vector3f> vibrationalArray;
 
     @XStreamAlias("vibrationalAtomMap")
-    public Map<Atom, Vector3f> vibrationalAtomMap;
+    public Map<Integer, Vector3f> vibrationalAtomMap;
 
     @XStreamAlias("nmas")
     public StorableNMAs nmas;
@@ -54,9 +53,9 @@ public class StorableNMA {
         this.number = number;
         this.name = "Mode#" + (number + 1);
         this.modeArray = nma.getModeArrayList();
-        this.modeAtomMap = nma.getModeAtomMap();
+        this.modeAtomMap = nma.getModeAtomIntegerMap();
         this.vibrationalArray = nma.getVibrationalArrayList();
-        this.vibrationalAtomMap = nma.getVibrationalAtomMap();
+        this.vibrationalAtomMap = nma.getVibrationalAtomIntegerMap();
         this.nmas = storableNMAs;
     }
 

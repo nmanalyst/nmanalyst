@@ -5,7 +5,6 @@
  */
 package cz.caver.nma;
 
-import com.caversoft.structure.Structure;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.workspace.annotation.WorkspaceType;
@@ -18,7 +17,8 @@ import java.util.Map;
  * @author Pierre
  */
 @WorkspaceType(uuid = "7b7d6c85-d338-4a92-b41d-990c26014299",
-        fieldOrder = {"id", "name", "type", "structure", "storableNmas", "computationDirectory", "filenames"})
+        fieldOrder = {"id", "name", "type", "storableNmas",
+            "computationDirectory", "filenames", "isComputed"})
 public class StorableNMAResult {
 
     // Possible to have a Storable wrapped in a Storable
@@ -34,9 +34,6 @@ public class StorableNMAResult {
     @XStreamAlias("type")
     public String type;
 
-    @XStreamAlias("structure")
-    public Structure structure;
-
     @XStreamAlias("storableNmas")
     public StorableNMAs storableNmas;
 
@@ -46,13 +43,19 @@ public class StorableNMAResult {
     @XStreamAlias("filenames")
     public Map<Integer, String> filenames = new HashMap<>();
 
+    @XStreamAlias("isComputed")
+    public Boolean isComputed;
+
+    public StorableNMAResult() {
+        // For deserialization
+    }
+
     public StorableNMAResult(NMAResult nmaResult) {
         id = nmaResult.getId();
         name = nmaResult.getName();
         type = nmaResult.getType();
-        structure = nmaResult.getStructure();
         computationDirectory = nmaResult.getComputationDirectory();
         filenames = nmaResult.getFilenames();
-
+        isComputed = nmaResult.getIsComputed();
     }
 }

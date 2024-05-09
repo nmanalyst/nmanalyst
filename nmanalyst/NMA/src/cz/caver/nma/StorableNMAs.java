@@ -16,8 +16,6 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.SortedSet;
-import java.util.TreeSet;
 
 /**
  *
@@ -30,7 +28,7 @@ import java.util.TreeSet;
 public class StorableNMAs {
 
     @XStreamAlias("storableNmas")
-    public SortedSet<StorableNMA> storableNmas;
+    public List<StorableNMA> storableNmas;
 
     @XStreamAlias("modesFile")
     public File modesFile;
@@ -59,8 +57,12 @@ public class StorableNMAs {
     @XStreamAlias("storableNmaResult")
     public StorableNMAResult storableNmaResult;
 
+    public StorableNMAs() {
+        
+    }
+    
     public StorableNMAs(NMAs nmas, StorableNMAResult storableNMAResult) {
-        storableNmas = new TreeSet<>();
+        storableNmas = new ArrayList<>();
         modesFile = nmas.getModesFile();
         eigenvalues = nmas.getEigenvalues();
         aaLetters = nmas.getAaLetters();

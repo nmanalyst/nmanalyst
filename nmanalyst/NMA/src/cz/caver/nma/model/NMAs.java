@@ -50,8 +50,8 @@ public class NMAs implements Comparable<NMAs> {
     private final NMAResult nmaResult;
 
     // Class to def Modes
-    public NMAs(NMAResult nmaRes, ModeType modeType) throws IncompleteDataException {
-        this.id = System.identityHashCode(this);
+    public NMAs(int id, NMAResult nmaRes, ModeType modeType) throws IncompleteDataException {
+        this.id = id;
         this.eigenvalues = new ArrayList<>();
         this.modesFile = null;
         this.aaLetters = new ArrayList<>();

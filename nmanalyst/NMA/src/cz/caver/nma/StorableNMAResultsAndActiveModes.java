@@ -19,7 +19,7 @@ import java.util.Set;
  * @author Pierre
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"nmas", "activeStorableMode", "activeStorableCombination"})
+        fieldOrder = {"nmaResults", "activeStorableMode", "activeStorableCombination"})
 public class StorableNMAResultsAndActiveModes {
 
     public static final String UUID = "e4537d81-b699-4bb8-8216-8ef5ddf25937";
@@ -27,8 +27,8 @@ public class StorableNMAResultsAndActiveModes {
     /**
      * All computed NMAs.
      */
-    @XStreamAlias("nmas")
-    public Map<StorableStructure, /*List<*/StorableNMAResult> nmas;
+    @XStreamAlias("nmaResults")
+    public Map<StorableStructure, /*List<*/StorableNMAResult> nmaResults;
 
     /**
      * Active single mode.

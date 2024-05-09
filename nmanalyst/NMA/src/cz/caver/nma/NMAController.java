@@ -247,9 +247,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Lookup.getDefault().lookup(NMAController.class);
     }
 
-    private static final int MIN_NMA_RESULT_ID = 1;
     private static final int MAX_HISTORY_SIZE = 10;
     private static final Map<String, Float> ATOMIC_MASSES;
+
+    private static final int MIN_NMA_ID = 1;
+    private static final int MIN_NMA_COMBINATION_ID = 1;
+    private static final int MIN_NMA_RESULT_ID = 1;
+    private static final int MIN_NMAS_ID = 1;
 
     static {
         ATOMIC_MASSES = new HashMap<>();
@@ -271,7 +275,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     private float correlationThresholdPos = 0.95f;
     private float correlationThresholdNeg = 0.95f;
     private double highlightSphereId;
+    // --- NMA Id Generators ---
     private int nmaResultIdCounter;
+    private int NMAsIdCounter;
+    private int NMAIdCounter;
+    private int NMACombinationIdCounter;
+    // -------------------------
     private int modeSliderValueUpper = 0;
     private int modeSliderValueLower = 0;
     private NMA highlightMode = null;
@@ -556,7 +565,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             switch (lineCount) {
                 case 1:
-                    webnmaIntroList = modeLine.contains("Normal modes text file from WEBnma");
+                    webnmaIntroList = modeLine.contains("Normal modes text file from WEBnma")
+                            || modeLine.contains("Normal modes text file from NMAnalyst");
                     break;
                 case 2:
                     webnmaRow5 = modeLine.contains("Row 5");
@@ -1981,7 +1991,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 colorList.add(new Color(0xfb9a99));
                 colorList.add(new Color(0xe31a1c));
 
-                NMACombination nmaComb = new NMACombination(new LinkedHashSet<>(), new Color(0, 0, 0));
+                NMACombination nmaComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
                 double value = 0;
                 LinkedHashMap<NMA, Double> tempSortedMapSingleMode = getReturnSortedMapSingleModeMapByStruct(structure);
                 for (int i = 1; i < 3; i++) {
@@ -1997,7 +2007,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
                 tempNmaCombinationMap.put(nmaComb, value);
-                NMACombination nmaComb2 = new NMACombination(new LinkedHashSet<>(), new Color(0, 0, 0));
+                NMACombination nmaComb2 = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
                 double value2 = 0;
                 for (int i = 1; i < 4; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
@@ -2011,7 +2021,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     nmaComb2.setColor(colorList.get((i + 2) - 1));
                 }
                 tempNmaCombinationMap.put(nmaComb2, value2);
-                NMACombination nmaComb3 = new NMACombination(new LinkedHashSet<>(), new Color(0, 0, 0));
+                NMACombination nmaComb3 = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
                 double value3 = 0;
                 for (int i = 1; i < 5; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
@@ -2220,7 +2230,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             // Create the reconstructed spheres
                             ArrayList<Vector4f> sphereVecList = compSphereVec(getActiveTunnelByStruct(struct), posInitTunnel, testSnapMap);
                             // Create the modeCombination
-                            NMACombination modeComb = new NMACombination(new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()), Color.CYAN);
+                            NMACombination modeComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()), Color.CYAN);
                             modeComb.setPhases(combMapFloatList);
                             nmaCombinationList.add(modeComb);
                             for (Vector4f sphere : getActiveTunnelByStruct(struct).getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
@@ -2450,7 +2460,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Create the reconstructed spheres
                         ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, testSnapMap, false);
                         // Create the modeCombination
-                        NMACombination modeComb = new NMACombination(new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()), Color.CYAN);
+                        NMACombination modeComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()), Color.CYAN);
                         modeComb.setPhases(combMapFloatList);
                         nmaCombinationList.add(modeComb);
                         for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres()) {
@@ -4599,7 +4609,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         nmaResult.setIsComputed(true);
-        nmaResult.setNMAs(new NMAs(nmaResult, ModeType.COMPUTED));
+        nmaResult.setNMAs(new NMAs(generateNMAsId(), nmaResult, ModeType.COMPUTED));
 
         Double[] doubleArray = ArrayUtils.toObject(myEigenValuesNOSlice);
         List<Double> listVal = Arrays.asList(doubleArray);
@@ -4607,7 +4617,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         ArrayList<NMA> modeList = new ArrayList<>();
         for (int cpt = 0; cpt < nmaResult.getNMAs().getEigenvaluesLen(); cpt++) {
-            NMA t = new NMA(cpt, nmaResult.getNMAs());
+            NMA t = new NMA(generateNMAId(), cpt, nmaResult.getNMAs());
             nmaResult.getNMAs().add(t);
             modeList.add(t);
         }
@@ -9005,6 +9015,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         return nmaResultIdCounter++;
     }
 
+    public int generateNMAsId() {
+        return NMAsIdCounter++;
+    }
+
+    public int generateNMAId() {
+        return NMAIdCounter++;
+    }
+
+    public int generateNMACombinationId() {
+        return NMACombinationIdCounter++;
+    }
+
 //    /**
 //     * Returns all channel sets (= set of tunnels obtained by single
 //     * computation) belonging to the structure.
@@ -9473,7 +9495,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             } else {
                 LinkedHashSet<NMA> nmaSet = new LinkedHashSet<>();
                 nmaSet.addAll(nmaListForStruct);
-                NMACombination newComb = new NMACombination(nmaSet, Color.MAGENTA);
+                NMACombination newComb = new NMACombination(generateNMACombinationId(), nmaSet, Color.MAGENTA);
                 setActiveCombinationByStruct(struct, newComb);
             }
         }
@@ -9533,7 +9555,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             } else {
                 // Create a new combination if none exists
-                NMACombination newComb = new NMACombination(new LinkedHashSet<>(nmaListForStruct), Color.MAGENTA);
+                NMACombination newComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(nmaListForStruct), Color.MAGENTA);
                 setActiveCombinationByStruct(struct, newComb);
                 fireActiveNMACombinationsChangedEvent(struct, newComb);
             }
@@ -11521,6 +11543,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = new StorableNMAResultsAndActiveModes();
 
         // Get all the NMAResults
+        // starts from the NMAResult instead of structure(s). 1--1 relationship
         Set<NMAResult> nmaResults = structureController.getStructures().stream()
                 .filter(s -> hasNMAResults(s))
                 .map(s -> getLatestCompletedNMAResultByStructure(s).get())
@@ -11576,13 +11599,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         Map<NMA, StorableNMA> NMAsContext = new IdentityHashMap<>();
 
         // Save NMAs
-        storableNMAResultsAndActiveModes.nmas = new HashMap<>();
+        storableNMAResultsAndActiveModes.nmaResults = new HashMap<>();
         for (Map.Entry<Structure, NMAResult> structureNMAResults : getAllLatestCompletedNMAResults().entrySet()) {
             // get storable structure previously saved by LoaderController
             Structure structure = structureNMAResults.getKey();
             StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
 
-            //List<StorableNMAResult> storableNMAResults = new ArrayList<>();
             NMAResult nr = structureNMAResults.getValue();
 
             StorableNMAResult snr = new StorableNMAResult(nr);
@@ -11592,24 +11614,25 @@ public class NMAController extends AbstractVisController implements StructureLis
                 snr.computationDirectory = nmaResultOutDirs.get(nr);
             }
 
-            // Handle StorableNMAs - representing NMA computation
+            /*// Handle StorableNMAs - representing NMA computation
             StorableNMAs storableNMAs = new StorableNMAs(nr.getNMAs(), snr);
-
             for (NMA nma : nr.getNMAs().getNMAList()) {
-                StorableNMA sn = new StorableNMA(nma.getNumber(), nma, storableNMAs);
-
-                snr.storableNmas.storableNmas.add(sn);
-
-                // add storable to local and global save contexts
-                NMAsContext.put(nma, sn);
-                context.addStorable(nma, sn);
-            }
+            StorableNMA sn = new StorableNMA(nma.getNumber(), nma, storableNMAs);
+            
+            storableNMAs.storableNmas.add(sn);
+            
+            snr.storableNmas = storableNMAs;
+            
+            // add storable to local and global save contexts
+            NMAsContext.put(nma, sn);
+            context.addStorable(nma, sn);
+            }*/
             // add storable tunnel result to the save context
             context.addStorable(nr, snr);
 
-            storableNMAResultsAndActiveModes.nmas.put(storableStructure, snr);
+            storableNMAResultsAndActiveModes.nmaResults.put(storableStructure, snr);
 
-            // save activeDataItems tunnels
+            // save activeDataItems modes
             if (getActiveModeByStruct(structure) != null) {
                 StorableNMA storableNma = NMAsContext.get(getActiveModeByStruct(structure));
                 storableNMAResultsAndActiveModes.activeStorableMode = storableNma;
@@ -11617,7 +11640,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 StorableNMACombination storableNMACombination = new StorableNMACombination(getActiveCombinationByStruct(structure));
                 storableNMAResultsAndActiveModes.activeStorableCombination = storableNMACombination;
             }
-
         }
 
         // Correlations
@@ -11642,18 +11664,101 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void load(Object data, LoadContext context) throws Exception {
         LOG_NMA.debug("TEST Load Controller");
 
-        StorableCorrelations storableCorrelations = (StorableCorrelations) data;
+        // Normal Modes
+        StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes
+                = (StorableNMAResultsAndActiveModes) data;
 
+        // reset ID generators
+        resetNMAResultIdGenerator();
+        resetNMAsIdGenerator();
+        resetNMAIdGenerator();
+        resetNMACombinationIdGenerator();
+
+        //StorableCorrelations storableCorrelations = (StorableCorrelations) data;
         // reset any correlation Id field on the class level?
         // TODO is there a way to do less work on EDT?
-        float storableCorrelationsThesholdNeg = storableCorrelations.correlationThresholdNeg;
-        float storableCorrelationsThesholdPos = storableCorrelations.correlationThresholdPos;
+        //float storableCorrelationsThesholdNeg = storableCorrelations.correlationThresholdNeg;
+        //float storableCorrelationsThesholdPos = storableCorrelations.correlationThresholdPos;
         EventQueueUtils.invokeAndWait(() -> {
-            setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
-            setCorrelationThresholdPos(storableCorrelationsThesholdPos);
+            // Normal Modes
+            for (Map.Entry<StorableStructure, StorableNMAResult> snmars : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
+                // get structure previously loaded by LoaderController
+                Structure structure = context.getObject(snmars.getKey(), Structure.class);
+                StorableNMAResult snmar = snmars.getValue();
+                if (structure == null) {
+                    // structure may not have been loaded, missing sources or error
+                    LOG_NMA.info("Normal Modes not loaded. Missing structure " + snmars.getKey().name);
+                    continue;
+                }
+                // Instead of loading any time-consuming Storable, reload the
+                // Modes directly from their saved txt.dat files
+                if (snmar.computationDirectory != null) {
+                    File file = getFirstFile(snmar.computationDirectory);
+                    if (file != null) {
+                        // Load the normal modes from the data file
+                        loadNormalModeFileFromWs(file, structure);
+                    } else {
+                        System.out.println("No files found in the directory.");
+                    }
+                }
+            }
 
+            //setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
+            //setCorrelationThresholdPos(storableCorrelationsThesholdPos);
             //context.addObject(storableCorrelations, storableCorrelationsThesholdNeg);
         });
+    }
+
+    public void loadNormalModeFileFromWs(File file, Structure structure) {
+        // disable structure removal when a computation is being performed.
+        StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+        if (stp != null) {
+            stp.getStructurePanel(structure).setCloseEnabled(false);
+        }
+
+        // disable all GUI components
+        NMATopComponent nmatp = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
+        if (nmatp != null) {
+            nmatp.setGUIEnabled(false, false, false);
+        }
+
+        // Invoke the computation
+        loadNormalModesAsync(structure, file, result -> {
+            // Re-enable the GUI components regardless of the loading outcome
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                NMATopComponent nmatp2 = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
+                if (nmatp2 != null) {
+                    nmatp2.setGUIEnabled(true, false, false);
+                }
+            });
+        });
+    }
+
+    private void resetNMAResultIdGenerator() {
+        nmaResultIdCounter = MIN_NMA_RESULT_ID;
+    }
+
+    private void resetNMAsIdGenerator() {
+        NMAsIdCounter = MIN_NMAS_ID;
+    }
+
+    private void resetNMAIdGenerator() {
+        NMAIdCounter = MIN_NMA_ID;
+    }
+
+    private void resetNMACombinationIdGenerator() {
+        NMACombinationIdCounter = MIN_NMA_COMBINATION_ID;
+    }
+
+    // Get the first file in the directory
+    public static File getFirstFile(File directory) {
+        if (directory.isDirectory()) {
+            File[] files = directory.listFiles((dir, name) -> new File(dir, name).isFile());
+            if (files != null && files.length > 0) {
+                return files[0]; // Return the first file found
+            }
+        }
+        return null; // No file found or not a directory
     }
 
     boolean sorting = false;
@@ -11873,10 +11978,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void putSequenceIdComputedForChainMapByStruct(Structure structure, Map<Chain, List<Integer>> inputMap) {
         sequenceIdComputedForChainMapByStruct.put(structure, inputMap);
-    }
-
-    public List<Residue> getResdiuesFromComputedForChainList() {
-        return resdiuesFromComputedForChainList;
     }
 
     public Map<Tunnel, Boolean> getTunnelsComputedByModeTrajMap() {

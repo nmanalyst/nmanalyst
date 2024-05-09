@@ -54,7 +54,7 @@ public class Loading implements AutoCloseable {
         this.file = file;
         this.in = new BufferedReader(new FileReader(file));
         this.nmaResult = new NMAResult(nmaController.generateNMAResultId(), struct);
-        this.nmaResult.setNMAs(new NMAs(this.nmaResult, ModeType.WEBNMA));
+        this.nmaResult.setNMAs(new NMAs(nmaController.generateNMAsId(), this.nmaResult, ModeType.WEBNMA));
         this.struct = struct;
         if (!nmaController.getActiveModeFileStructMap().values().contains(struct)) {
             nmaController.getActiveModeFileStructMap().put(new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
@@ -179,7 +179,7 @@ public class Loading implements AutoCloseable {
                     .collect(Collectors.toList());
             nmaResult.getNMAs().setEigenvalues(listEigenval);
             for (int cpt = 0; cpt < nmaResult.getNMAs().getEigenvaluesLen(); cpt++) {
-                NMA t = new NMA(cpt, nmaResult.getNMAs());
+                NMA t = new NMA(nmaController.generateNMAId(), cpt, nmaResult.getNMAs());
                 nmaResult.getNMAs().add(t);
                 modeList.add(t);
             }

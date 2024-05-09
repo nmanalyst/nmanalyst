@@ -38,10 +38,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
      * private number.
      */
     private int number;
-    /**
-     * Counter for generating of unique ID's.
-     */
-    private static int idCounter = 0;
+
     /**
      * Internal ID of mode
      */
@@ -59,23 +56,25 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     private transient CompnmaSettings cs_;
     private List<Vector3f> modeArray;
     private Map<Atom, Vector3f> modeAtomMap;
+    private final Map<Integer, Vector3f> modeAtomIntegerMap = new HashMap<>();
     private Universe universe;
     private Boolean isVibrational = Boolean.FALSE;
     private List<Vector3f> vibrationalArray;
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private Map<Atom, Vector3f> vibrationalAtomMap;
+    private Map<Integer, Vector3f> vibrationalAtomIntegerMap;
     private double temperature = 300.;
     private final NMAs nmas;
 
     private static final Log log = new Log(Functions.class);
 
-    public NMA(int number, NMAs nmas) throws IncompleteDataException {
+    public NMA(int id, int number, NMAs nmas) throws IncompleteDataException {
         //super(NMAPropertyID.MODE);
         this.number = number;
         this.name = "Mode#" + (number + 1);
         this.modeArray = new ArrayList<>();
         this.modeAtomMap = new HashMap<>();
-        this.internalId = ++idCounter;
+        this.internalId = id;
         this.universe = new Universe();
         this.vibrationalArray = new ArrayList<>();
         this.vibrationalAtomMap = new HashMap<>();
@@ -129,6 +128,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         return modeAtomMap;
     }
 
+    public Map<Integer, Vector3f> getModeAtomIntegerMap() {
+        return modeAtomIntegerMap;
+    }
+
     public void initModeAtomMap(List<String> AaLetters) {
         Residue res = null;
         for (String aaletters : AaLetters) {
@@ -150,6 +153,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             }
             if (res.getIdentifier().equalsIgnoreCase(resLetters)) {
                 modeAtomMap.put(res.getAlphaCarbon(), new Vector3f());
+                modeAtomIntegerMap.put(res.getAlphaCarbon().getSerialNumber(), new Vector3f());
             }
         }
     }
@@ -164,9 +168,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         ).collect(Collectors.toList());
         int line_cpt = 0;
         for (Residue tempRes : residues) {
-            modeAtomMap.put(tempRes.getAlphaCarbon(), new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
+            Vector3f newVec = new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
                     (float) myEigenVectorsMode[line_cpt + 1][this.number],
-                    (float) myEigenVectorsMode[line_cpt + 2][this.number]));
+                    (float) myEigenVectorsMode[line_cpt + 2][this.number]);
+            modeAtomMap.put(tempRes.getAlphaCarbon(), newVec);
+            modeAtomIntegerMap.put(tempRes.getAlphaCarbon().getSerialNumber(), newVec);
             this.modeArray.add(new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
                     (float) myEigenVectorsMode[line_cpt + 1][this.number],
                     (float) myEigenVectorsMode[line_cpt + 2][this.number]));
@@ -176,6 +182,10 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     public void setModeArray(List<Vector3f> array) {
         this.modeArray = array;
+    }
+
+    public void setModeAtomMap(Map<Atom, Vector3f> modeAtomMap) {
+        this.modeAtomMap = modeAtomMap;
     }
 
     public void setVibrationalArray(List<Vector3f> array) {
@@ -212,7 +222,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         return this.modeArray.size();
     }
 
-    public void addModeArray(Vector3f vec) {
+    public void addToModeArray(Vector3f vec) {
         this.modeArray.add(vec);
     }
 
@@ -225,6 +235,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         if (atom != null && res.isAminoAcid()
                 && !res.isSolvent()) {
             this.modeAtomMap.get(atom).x = value;
+            this.modeAtomIntegerMap.get(atom.getSerialNumber()).x = value;
         }
     }
 
@@ -237,6 +248,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         if (atom != null && res.isAminoAcid()
                 && !res.isSolvent()) {
             this.modeAtomMap.get(atom).y = value;
+            this.modeAtomIntegerMap.get(atom.getSerialNumber()).y = value;
         }
     }
 
@@ -249,6 +261,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         if (atom != null && res.isAminoAcid()
                 && !res.isSolvent()) {
             this.modeAtomMap.get(atom).z = value;
+            this.modeAtomIntegerMap.get(atom.getSerialNumber()).z = value;
         }
     }
 
@@ -286,8 +299,16 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         return vibrationalAtomMap;
     }
 
+    public Map<Integer, Vector3f> getVibrationalAtomIntegerMap() {
+        return vibrationalAtomIntegerMap;
+    }
+
     public void setVibrationalAtomMap(Map<Atom, Vector3f> vibrationalAtomMap) {
         this.vibrationalAtomMap = vibrationalAtomMap;
+    }
+
+    public void setVibrationalAtomIntegerMap(Map<Integer, Vector3f> vibrationalAtomMap) {
+        this.vibrationalAtomIntegerMap = vibrationalAtomMap;
     }
 
     public float getVibrationalX(int residueIndex) {
@@ -367,12 +388,14 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         double ampl = Math.sqrt(2. * this.temperature * unitskB) / (2 * Math.PI * lamb.get(this.getNumber()));
         List<Vector3f> newMode = new ArrayList<>();
         Map<Atom, Vector3f> newModeAtomMap = new HashMap<>();
+        Map<Integer, Vector3f> newModeAtomIntegerMap = new HashMap<>();
         for (Map.Entry<Atom, Vector3f> entry : this.getModeAtomMap().entrySet()) {
             float x = (float) (entry.getValue().x * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
             float y = (float) (entry.getValue().y * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
             float z = (float) (entry.getValue().z * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
             Vector3f wModeVec = new Vector3f(x, y, z);
             newModeAtomMap.put(entry.getKey(), wModeVec);
+            newModeAtomIntegerMap.put(entry.getKey().getSerialNumber(), wModeVec);
         }
         newMode = newModeAtomMap.entrySet().stream()
                 .sorted(Comparator.comparing(Map.Entry::getKey))
@@ -380,6 +403,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                 .collect(Collectors.toList());
         this.setVibrationalArray(newMode);
         this.setVibrationalAtomMap(newModeAtomMap);
+        this.setVibrationalAtomIntegerMap(newModeAtomIntegerMap);
         this.setIsVibrational(Boolean.TRUE);
     }
 
