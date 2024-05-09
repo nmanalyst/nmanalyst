@@ -11598,7 +11598,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Local save context of storable NMA(s)
         Map<NMA, StorableNMA> NMAsContext = new IdentityHashMap<>();
 
-        // Save NMAs
+        // ================= NMAResult =========================================
         storableNMAResultsAndActiveModes.nmaResults = new HashMap<>();
         for (Map.Entry<Structure, NMAResult> structureNMAResults : getAllLatestCompletedNMAResults().entrySet()) {
             // get storable structure previously saved by LoaderController
@@ -11640,17 +11640,20 @@ public class NMAController extends AbstractVisController implements StructureLis
                 StorableNMACombination storableNMACombination = new StorableNMACombination(getActiveCombinationByStruct(structure));
                 storableNMAResultsAndActiveModes.activeStorableCombination = storableNMACombination;
             }
+
+            // ================== Correlations =================================
+            storableNMAResultsAndActiveModes.correlations = new HashMap<>();
+            StorableCorrelations storableCorrelations = new StorableCorrelations();
+
+            // TODO : check that the variable corrListNegMapByStruct is present to avoid 
+            // just saving a long directly from the threshold instead of the percentile value using getCorrelationPercentile
+            storableCorrelations.correlationThresholdNeg = getCorrelationThresholdNeg() == 0f ? getCorrelationThresholdNegSetVariable()
+                    : getCorrelationThresholdNeg();
+            storableCorrelations.correlationThresholdPos = getCorrelationThresholdPos() == 0f ? getCorrelationThresholdPosSetVariable()
+                    : getCorrelationThresholdPos();
+
+            storableNMAResultsAndActiveModes.correlations.put(storableStructure, storableCorrelations);
         }
-
-        // Correlations
-        StorableCorrelations storableCorrelations = new StorableCorrelations();
-
-        // TODO : check that the variable corrListNegMapByStruct is present to avoid 
-        // just saving a long directly from the threshold instead of the percentile value using getCorrelationPercentile
-        storableCorrelations.correlationThresholdNeg = getCorrelationThresholdNeg() == 0f ? getCorrelationThresholdNegSetVariable()
-                : getCorrelationThresholdNeg();
-        storableCorrelations.correlationThresholdPos = getCorrelationThresholdPos() == 0f ? getCorrelationThresholdPosSetVariable()
-                : getCorrelationThresholdPos();
 
         return storableNMAResultsAndActiveModes;
     }
@@ -11674,11 +11677,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         resetNMAIdGenerator();
         resetNMACombinationIdGenerator();
 
-        //StorableCorrelations storableCorrelations = (StorableCorrelations) data;
         // reset any correlation Id field on the class level?
         // TODO is there a way to do less work on EDT?
-        //float storableCorrelationsThesholdNeg = storableCorrelations.correlationThresholdNeg;
-        //float storableCorrelationsThesholdPos = storableCorrelations.correlationThresholdPos;
         EventQueueUtils.invokeAndWait(() -> {
             // Normal Modes
             for (Map.Entry<StorableStructure, StorableNMAResult> snmars : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
@@ -11690,6 +11690,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Normal Modes not loaded. Missing structure " + snmars.getKey().name);
                     continue;
                 }
+                // ========== NMAResult ========================================
                 // Instead of loading any time-consuming Storable, reload the
                 // Modes directly from their saved txt.dat files
                 if (snmar.computationDirectory != null) {
@@ -11702,9 +11703,18 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                 }
             }
+            for (Map.Entry<StorableStructure, StorableCorrelations> scorrs : storableNMAResultsAndActiveModes.correlations.entrySet()) {
+                // ========== Correlations =====================================
+                // ========== CorrelationsThresholNeg / Pos ====================
+                StorableCorrelations storableCorrealtion = scorrs.getValue();
+                float storableCorrelationsThesholdNeg = storableCorrealtion.correlationThresholdNeg;
+                float storableCorrelationsThesholdPos = storableCorrealtion.correlationThresholdPos;
 
-            //setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
-            //setCorrelationThresholdPos(storableCorrelationsThesholdPos);
+                setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
+                setCorrelationThresholdPos(storableCorrelationsThesholdPos);
+            }
+
+            // TODO ?
             //context.addObject(storableCorrelations, storableCorrelationsThesholdNeg);
         });
     }
