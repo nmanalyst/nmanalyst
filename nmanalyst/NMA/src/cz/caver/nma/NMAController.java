@@ -23,6 +23,7 @@ import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.utilities.file.ZipUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
+import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.AtomType;
 import com.caversoft.structure.chemistry.Chemistry;
@@ -4094,7 +4095,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
 
         // Start a new computation task using the computeAsyncTask method from AbstractController
-        Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Computing Normal Modes", computation);
+        Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Loading Normal Modes", computation);
 
         task.thenAccept(nmaResultSet -> {
             if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
@@ -9016,7 +9017,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @return new tunnel result ID
      */
-    public int generateNMACorrealtionResultId() {
+    public int generateNMACorrelationResultId() {
         return nmaCorrelationResultIdCounter++;
     }
 
@@ -11732,7 +11733,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         Set<NMACorrelationResult> nmaCorrelationResults = structureController.getStructures().stream()
                 .filter(s -> hasCorrelations(s))
                 .map(s -> {
-                    NMACorrelationResult newCorrRes = new NMACorrelationResult(generateNMACorrealtionResultId(), s);
+                    NMACorrelationResult newCorrRes = new NMACorrelationResult(generateNMACorrelationResultId(), s);
                     newCorrRes.setCorrMapByStruct(getCorrMapByStruct(s));
                     return newCorrRes;
                 })
@@ -11804,10 +11805,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             // TODO : check that the variable corrListNegMapByStruct is present to avoid 
             // just saving a long directly from the threshold instead of the percentile value using getCorrelationPercentile
-            storableCorrelations.correlationThresholdNeg = /*getCorrelationThresholdNeg() == 0f ?*/ getCorrelationThresholdNegSetVariable()
-                    /*: getCorrelationThresholdNeg()*/;
-            storableCorrelations.correlationThresholdPos = /*getCorrelationThresholdPos() == 0f ?*/ getCorrelationThresholdPosSetVariable()
-                    /*: getCorrelationThresholdPos()*/;
+            storableCorrelations.correlationThresholdNeg = /*getCorrelationThresholdNeg() == 0f ?*/ getCorrelationThresholdNegSetVariable() /*: getCorrelationThresholdNeg()*/;
+            storableCorrelations.correlationThresholdPos = /*getCorrelationThresholdPos() == 0f ?*/ getCorrelationThresholdPosSetVariable() /*: getCorrelationThresholdPos()*/;
 
             storableNMAResultsAndActiveModes.correlations.put(storableStructure, storableCorrelations);
         }
@@ -11875,11 +11874,91 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
                 setCorrelationThresholdPos(storableCorrelationsThesholdPos);
+
+                // ========== NMACorrelationResult =============================
+                Structure structure = context.getObject(scorrs.getKey(), Structure.class);
+                // Correaltions directly from their saved txt.dat files
+                if (storableCorrealtion.computationDirectory != null) {
+                    File file = null;
+                    try {
+                        file = getResultFileFromType("corr", storableCorrealtion.computationDirectory);
+                    } catch (IOException ex) {
+                        Exceptions.printStackTrace(ex);
+                    }
+                    if (file != null) {
+                        // Load the normal modes from the data file
+                        loadCorrelationFileFromWs(file, structure);
+                    } else {
+                        System.out.println("No files found in the directory.");
+                    }
+                }
             }
 
             // TODO ?
             //context.addObject(storableCorrelations, storableCorrelationsThesholdNeg);
         });
+    }
+
+    public void loadCorrelationFileFromWs(File file, Structure structure) {
+
+        CorrelationLoader loader = new CorrelationLoader();
+
+        // Invoke the computation
+        loader.loadCrossCorrelationAsync(structure, file, result -> {
+            // Re-enable the GUI components regardless of the loading outcome
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                NMATopComponent nmatp2 = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
+                if (nmatp2 != null) {
+                    nmatp2.setGUIEnabled(true, false, false);
+                }
+            });
+        }).whenComplete((r, t) -> {
+            // Handle successful completion or non-interrupted failure
+            if (t == null) { // No error occurred, or it wasn't an interruption
+                setDatasetCorrelationNMAResultMap(r, getLatestCompletedNMAResultByStructureUnwrapped(structure));
+
+                setCorrelationDataset(r);
+
+                // Re-enable all GUI components
+                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    NMATopComponent nmatp2 = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
+                    if (nmatp2 != null) {
+                        nmatp2.setGUIEnabled(true, false, false);
+                    }
+                });
+            } else {
+                // Check if the exception is InterruptedException or wraps one
+                Throwable rootCause = t;
+                while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
+                    rootCause = rootCause.getCause();
+                }
+                if (rootCause instanceof InterruptedException) {
+                    // Specific handling for InterruptedException
+                    LOG_NMA.log(SeverityLevel.WARN, "Operation was interrupted.");
+                } else {
+                    // General error handling
+                    LOG_NMA.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                }
+            }
+        })
+                .exceptionally(t -> {
+                    // Here, you already handled all cases, including InterruptedException, in the whenComplete block.
+                    // This block can be used for additional error logging or fallback operations if not handled in whenComplete.
+                    // It's important to return a default value for exceptionally block to complete the future chain.
+                    return null; // Adjust as necessary for your method return type
+                })
+                .thenRun(() -> {
+                    // This will run after either successful completion or handling in exceptionally.
+                    // Activate NMARenderingType if it's not dependent on the success of the previous operations
+                    synchronized (datasetCorrelationNMAResultMap) {
+                        boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
+                                .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
+                                && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(structure));
+                        if (isStructurePresentInDatasetCorrelationNMAResultMap) {
+                            renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+                        }
+                    }
+                });
     }
 
     public void loadNormalModeFileFromWs(File file, Structure structure) {
@@ -11928,7 +12007,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     // Get the first file in the directory
-        public static File getResultFileFromType(String fileType, File directory) throws IOException {
+    public static File getResultFileFromType(String fileType, File directory) throws IOException {
         if (directory.isDirectory()) {
             File[] files = directory.listFiles((dir, name) -> new File(dir, name).isFile());
             if (files != null && files.length > 0) {
