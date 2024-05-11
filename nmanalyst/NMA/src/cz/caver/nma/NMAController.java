@@ -114,6 +114,7 @@ import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
+import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
 import cz.visitlab.core.assertion.Assert;
@@ -141,9 +142,11 @@ import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.text.SimpleDateFormat;
+import java.util.AbstractMap;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
@@ -251,6 +254,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private static final Map<String, Float> ATOMIC_MASSES;
 
     private static final int MIN_NMA_ID = 1;
+    private static final int MIN_NMA_CORRELATION_RESULT_ID = 1;
     private static final int MIN_NMA_COMBINATION_ID = 1;
     private static final int MIN_NMA_RESULT_ID = 1;
     private static final int MIN_NMAS_ID = 1;
@@ -277,6 +281,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private double highlightSphereId;
     // --- NMA Id Generators ---
     private int nmaResultIdCounter;
+    private int nmaCorrelationResultIdCounter;
     private int NMAsIdCounter;
     private int NMAIdCounter;
     private int NMACombinationIdCounter;
@@ -9011,6 +9016,10 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @return new tunnel result ID
      */
+    public int generateNMACorrealtionResultId() {
+        return nmaCorrelationResultIdCounter++;
+    }
+
     public int generateNMAResultId() {
         return nmaResultIdCounter++;
     }
@@ -10032,12 +10041,38 @@ public class NMAController extends AbstractVisController implements StructureLis
         return resultsMap;
     }
 
+    public Map<Structure, NMACorrelationResult> getAllNMACorrelationResults(Set<NMACorrelationResult> setNMACorrelationResults) {
+        Map<Structure, NMACorrelationResult> resultsMap = new HashMap<>();
+
+        Iterator nmaCorrIt = setNMACorrelationResults.iterator();
+
+        while (nmaCorrIt.hasNext()) {
+            NMACorrelationResult corrRes = (NMACorrelationResult) nmaCorrIt.next();
+
+            if (corrRes != null && corrRes.getCorrMapByStruct() != null
+                    && !corrRes.getCorrMapByStruct().isEmpty()) {
+                resultsMap.put(corrRes.getStructure(), corrRes);
+            }
+        }
+
+        return resultsMap;
+    }
+
     public boolean hasNMAResults(Structure structure) {
         Optional<NMAResult> result = getLatestCompletedNMAResultByStructure(structure);
         if (result != null && result.isPresent()) {
             if (result.get().getNMACount() > 0) {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    public boolean hasCorrelations(Structure structure) {
+        Map<Residue, Map<Residue, Double>> result = getCorrMapByStruct(structure);
+        if (result != null && !result.isEmpty()) {
+            return true;
         }
 
         return false;
@@ -11533,25 +11568,14 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * {@inheritDoc}
-     * <p>
-     * There is no reaction mapped to this event yet.
+     * Processes NMA results, exports them, and handles directory operations.
+     *
+     * @param nmaResults The collection of NMAResult objects.
+     * @param tmpNMADataDir The temporary NMA data directory.
+     * @param workspaceController The workspace controller with a method to get
+     * the temporary data folder.
      */
-    @Override
-    public Object save(SaveContext context) throws Exception {
-        // NMAs
-        StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = new StorableNMAResultsAndActiveModes();
-
-        // Get all the NMAResults
-        // starts from the NMAResult instead of structure(s). 1--1 relationship
-        Set<NMAResult> nmaResults = structureController.getStructures().stream()
-                .filter(s -> hasNMAResults(s))
-                .map(s -> getLatestCompletedNMAResultByStructure(s).get())
-                .collect(Collectors.toSet());
-
-        // Generate savable files of NMAResults
-        File tmpNMADataDir = workspaceController.createTempDirectory("data");
-
+    public static Map<NMAResult, File> processNMAResults(Collection<NMAResult> nmaResults, File tmpNMADataDir, WorkspaceController workspaceController) {
         Map<NMAResult, File> nmaResultOutDirs = StreamEx.of(nmaResults)
                 .mapToEntry(nr -> {
                     String structureName = nr.getStructure().getName();
@@ -11591,9 +11615,136 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         if (!nmaResults.isEmpty()) {
             // ZIP temp CAVER 3 output dir if there were some data copied
-            ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
-            System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+            try {
+                ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
+                System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+            } catch (IOException e) {
+                System.err.println("Failed to zip folder: " + e.getMessage());
+            }
         }
+        return nmaResultOutDirs;
+    }
+
+    public Map<Structure, Map.Entry<String, File>> makeNMAResultExportGlobalDir(File tmpNMADataDir) {
+
+        Map<Structure, Map.Entry<String, File>> fileResultMap = new HashMap<>();
+
+        structureController.getStructures().stream()
+                .filter(s -> hasNMAResults(s))
+                .forEach(s -> {
+                    String outDirName = "out_" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()) + "_" + s.getName();
+                    File tmpOutDir = FileOperations.safeSub(tmpNMADataDir, outDirName);
+                    tmpOutDir.mkdirs();
+                    fileResultMap.put(s, new AbstractMap.SimpleEntry<>(outDirName, tmpOutDir));
+                });
+
+        return fileResultMap;
+    }
+
+    /**
+     * Processes NMA and NMACorrelation results, exports them, and handles
+     * directory operations.
+     *
+     * @param results The collection of NMAResultBase objects.
+     * @param tmpNMADataDir The temporary NMA data directory.
+     * @param workspaceController The workspace controller with a method to get
+     * the temporary data folder.
+     * @return A map containing the results and their corresponding output
+     * directories.
+     */
+    public static <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(Collection<T> results,
+            File tmpNMADataDir, Map<Structure, Map.Entry<String, File>> returnedFileMap,
+            WorkspaceController workspaceController) {
+        Map<T, File> resultOutDirs = new HashMap<>();
+
+        for (T result : results) {
+            Structure structure = result.getStructure();
+            String structureName = structure.getName();
+            File outDir = result.getComputationDirectory();
+
+            if (outDir == null) {
+                outDir = new File(tmpNMADataDir, structureName);
+                outDir.mkdirs();
+
+                File outTempFile = null;
+                try {
+                    if (result instanceof NMAResult) {
+                        outTempFile = new File(outDir, structureName + "_nma.dat");
+                        NMAExport.exportNMAResult((NMAResult) result, outTempFile);
+                    } else if (result instanceof NMACorrelationResult) {
+                        outTempFile = new File(outDir, structureName + "_corr.dat");
+                        NMACorrelationResult nmaCorreationResult = (NMACorrelationResult) result;
+                        double[][] matrix = nmaCorreationResult.toMatrix();
+                        CorrelationsExport.exportCrossCorrelationMatrix(matrix, outTempFile.getAbsolutePath(), "Cross-correlation matrix of normal modes.");
+                    }
+                    System.out.println("Export successful. Data written to " + outTempFile.getAbsolutePath());
+                } catch (IOException e) {
+                    System.err.println("Failed to write to file: " + e.getMessage());
+                    continue;
+                }
+            }
+
+            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+            File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
+
+            File tmpOutDir = returnedFileMap.get(structure).getValue();
+            try {
+                FileUtils.copyDirectory(outDir, tmpOutDir);
+                System.out.println("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
+            } catch (IOException ex) {
+                LOG_NMA.error("Failed to save results for " + structure.getName() + " in structure " + structureName, ex);
+            }
+
+            resultOutDirs.put(result, new File(caver3Dir, returnedFileMap.get(structure).getKey()));
+        }
+
+        if (!results.isEmpty()) {
+            // ZIP temp CAVER 3 output dir if there were some data copied
+            try {
+                ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
+                System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+            } catch (IOException e) {
+                System.err.println("Failed to zip folder: " + e.getMessage());
+            }
+        }
+
+        return resultOutDirs;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * There is no reaction mapped to this event yet.
+     */
+    @Override
+    public Object save(SaveContext context) throws Exception {
+        // NMAs
+        StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = new StorableNMAResultsAndActiveModes();
+
+        // Get all the NMAResults
+        // starts from the NMAResult instead of structure(s). 1--1 relationship
+        Set<NMAResult> nmaResults = structureController.getStructures().stream()
+                .filter(s -> hasNMAResults(s))
+                .map(s -> getLatestCompletedNMAResultByStructure(s).get())
+                .collect(Collectors.toSet());
+
+        // Get all the Correlations
+        Set<NMACorrelationResult> nmaCorrelationResults = structureController.getStructures().stream()
+                .filter(s -> hasCorrelations(s))
+                .map(s -> {
+                    NMACorrelationResult newCorrRes = new NMACorrelationResult(generateNMACorrealtionResultId(), s);
+                    newCorrRes.setCorrMapByStruct(getCorrMapByStruct(s));
+                    return newCorrRes;
+                })
+                .collect(Collectors.toSet());
+
+        // Generate savable files of NMAResults
+        File tmpNMADataDir = workspaceController.createTempDirectory("data");
+
+        Map<Structure, Map.Entry<String, File>> returnedFileMap = makeNMAResultExportGlobalDir(tmpNMADataDir);
+
+        Map<NMAResult, File> nmaResultOutDirs = processNMAResultsGeneric(nmaResults, tmpNMADataDir, returnedFileMap, workspaceController);
+        Map<NMACorrelationResult, File> nmaCorrelationResultOutDirs = processNMAResultsGeneric(nmaCorrelationResults, tmpNMADataDir, returnedFileMap, workspaceController);
 
         // Local save context of storable NMA(s)
         Map<NMA, StorableNMA> NMAsContext = new IdentityHashMap<>();
@@ -11645,12 +11796,18 @@ public class NMAController extends AbstractVisController implements StructureLis
             storableNMAResultsAndActiveModes.correlations = new HashMap<>();
             StorableCorrelations storableCorrelations = new StorableCorrelations();
 
+            Map<Structure, NMACorrelationResult> nmaCorrelationResultMap = getAllNMACorrelationResults(nmaCorrelationResults);
+
+            if (!nmaCorrelationResultMap.isEmpty()) {
+                storableCorrelations.computationDirectory = nmaCorrelationResultOutDirs.get(nmaCorrelationResultMap.get(structure));
+            }
+
             // TODO : check that the variable corrListNegMapByStruct is present to avoid 
             // just saving a long directly from the threshold instead of the percentile value using getCorrelationPercentile
-            storableCorrelations.correlationThresholdNeg = getCorrelationThresholdNeg() == 0f ? getCorrelationThresholdNegSetVariable()
-                    : getCorrelationThresholdNeg();
-            storableCorrelations.correlationThresholdPos = getCorrelationThresholdPos() == 0f ? getCorrelationThresholdPosSetVariable()
-                    : getCorrelationThresholdPos();
+            storableCorrelations.correlationThresholdNeg = /*getCorrelationThresholdNeg() == 0f ?*/ getCorrelationThresholdNegSetVariable()
+                    /*: getCorrelationThresholdNeg()*/;
+            storableCorrelations.correlationThresholdPos = /*getCorrelationThresholdPos() == 0f ?*/ getCorrelationThresholdPosSetVariable()
+                    /*: getCorrelationThresholdPos()*/;
 
             storableNMAResultsAndActiveModes.correlations.put(storableStructure, storableCorrelations);
         }
@@ -11673,6 +11830,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // reset ID generators
         resetNMAResultIdGenerator();
+        resetNMACorrelationResultIdGenerator();
         resetNMAsIdGenerator();
         resetNMAIdGenerator();
         resetNMACombinationIdGenerator();
@@ -11694,7 +11852,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Instead of loading any time-consuming Storable, reload the
                 // Modes directly from their saved txt.dat files
                 if (snmar.computationDirectory != null) {
-                    File file = getFirstFile(snmar.computationDirectory);
+                    File file = null;
+                    try {
+                        file = getResultFileFromType("nma", snmar.computationDirectory);
+                    } catch (IOException ex) {
+                        Exceptions.printStackTrace(ex);
+                    }
                     if (file != null) {
                         // Load the normal modes from the data file
                         loadNormalModeFileFromWs(file, structure);
@@ -11748,6 +11911,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaResultIdCounter = MIN_NMA_RESULT_ID;
     }
 
+    private void resetNMACorrelationResultIdGenerator() {
+        nmaCorrelationResultIdCounter = MIN_NMA_CORRELATION_RESULT_ID;
+    }
+
     private void resetNMAsIdGenerator() {
         NMAsIdCounter = MIN_NMAS_ID;
     }
@@ -11761,11 +11928,29 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     // Get the first file in the directory
-    public static File getFirstFile(File directory) {
+        public static File getResultFileFromType(String fileType, File directory) throws IOException {
         if (directory.isDirectory()) {
             File[] files = directory.listFiles((dir, name) -> new File(dir, name).isFile());
             if (files != null && files.length > 0) {
-                return files[0]; // Return the first file found
+                for (File file : files) {
+                    try (BufferedReader in = new BufferedReader(new FileReader(file))) {
+                        String firstLine = in.readLine();
+                        switch (fileType) {
+                            case "nma":
+                                if (firstLine.contains("Normal modes text file from")) {
+                                    return file;
+                                }
+                                break;
+                            case "corr":
+                                if (firstLine.contains("Cross-correlation")) {
+                                    return file;
+                                }
+                                break;
+                            default:
+                                continue;
+                        }
+                    }
+                }
             }
         }
         return null; // No file found or not a directory

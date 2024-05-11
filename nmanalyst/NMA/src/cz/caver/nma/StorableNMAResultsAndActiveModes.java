@@ -7,19 +7,15 @@ package cz.caver.nma;
 
 import com.caversoft.structure.controller.StorableStructure;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
-import cz.caver.nma.model.NMA;
-import cz.caver.nma.model.NMACombination;
 import cz.caver.workspace.annotation.WorkspaceType;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  *
  * @author Pierre
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"nmaResults", "correlations","activeStorableMode", "activeStorableCombination"})
+        fieldOrder = {"nmaResults", "correlations", "activeStorableMode", "activeStorableCombination"})
 public class StorableNMAResultsAndActiveModes {
 
     public static final String UUID = "e4537d81-b699-4bb8-8216-8ef5ddf25937";
@@ -28,11 +24,11 @@ public class StorableNMAResultsAndActiveModes {
      * All computed NMAs.
      */
     @XStreamAlias("nmaResults")
-    public Map<StorableStructure, /*List<*/StorableNMAResult> nmaResults;
+    public Map<StorableStructure, /*List<*/ StorableNMAResult> nmaResults;
 
     @XStreamAlias("correlations")
-    public Map<StorableStructure, /*List<*/StorableCorrelations> correlations;
-    
+    public Map<StorableStructure, /*List<*/ StorableCorrelations> correlations;
+
     /**
      * Active single mode.
      */

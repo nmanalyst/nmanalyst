@@ -2,6 +2,7 @@ package cz.caver.nma.model;
 
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.Structure;
+import cz.caver.nma.NMAResultBase;
 import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
@@ -20,7 +21,7 @@ import java.util.Map;
  * @author Martin Bezděka <author15@nmanalyst.invalid>
  * @author Matúš Kotry <author16@nmanalyst.invalid>
  */
-public class NMAResult implements Comparable<NMAResult> {
+public class NMAResult implements NMAResultBase, Comparable<NMAResult> {
 
     /**
      * Unique ID.
@@ -102,10 +103,12 @@ public class NMAResult implements Comparable<NMAResult> {
         this.filenames = filenames;
     }
 
+    @Override
     public void setComputationDirectory(File directory) {
         computationDirectory = directory;
     }
 
+    @Override
     public File getComputationDirectory() {
         return computationDirectory;
     }
@@ -131,6 +134,7 @@ public class NMAResult implements Comparable<NMAResult> {
     }
 
     //TODO ControlalbleStructure
+    @Override
     public Structure getStructure() {
         return structure;
     }
@@ -171,7 +175,7 @@ public class NMAResult implements Comparable<NMAResult> {
                 .findAny()
                 .orElse(null);
     }
-    
+
     /**
      * Removes nma from list.
      *
