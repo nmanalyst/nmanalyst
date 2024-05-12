@@ -484,7 +484,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
 
-    private Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new HashMap<>();
+    private final Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new HashMap<>();
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -2650,6 +2650,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return nMAsCorrelationChartResultTest;
     }
 
+    public Map<NMAsCorrelationChartResult, CorrelationDataset> getPrecomputedCorrelationDatasetMap() {
+        return precomputedCorrelationDatasetByStruct;
+    }
+
     public CorrelationDataset getPrecomputedCorrelationDatasetByStruct(NMAs nmas, Structure structure) {
         return precomputedCorrelationDatasetByStruct.get(getNMAsCorrelationChartResult(nmas, structure));
     }
@@ -3578,6 +3582,26 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Promises.from(future);
     }
 
+    public List<Residue> getChainListResidues(Structure structure) {
+        List<Chain> chainList = structure.getChains().stream()
+                .filter(c -> {
+                    List<String> compForChain = getTempComputedForChainListByStruct(structure);
+                    if (compForChain != null) {
+                        return compForChain.contains(c.getIdentifier());
+                    } else {
+                        return false;
+                    }
+                })
+                .collect(Collectors.toList());
+
+        List<Residue> chainListResidues = chainList.stream()
+                .flatMap(c -> c.getResidues().stream())
+                .filter(r -> r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r))
+                .collect(Collectors.toList());
+
+        return chainListResidues;
+    }
+
     public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Thread was interrupted, exiting gracefully...");
@@ -3599,21 +3623,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         Structure struct = nmaRes.getStructure();
         CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
-        List<Chain> chainList = getSelectedStructure().getChains().stream()
-                .filter(c -> {
-                    List<String> compForChain = getTempComputedForChainListByStruct(getSelectedStructure());
-                    if (compForChain != null) {
-                        return compForChain.contains(c.getIdentifier());
-                    } else {
-                        return false;
-                    }
-                })
-                .collect(Collectors.toList());
+        List<Residue> chainListResidues = getChainListResidues(getSelectedStructure());
 
-        List<Residue> chainListResidues = chainList.stream()
-                .flatMap(c -> c.getResidues().stream())
-                .filter(r -> r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r))
-                .collect(Collectors.toList());
         int natomsFromChains = chainListResidues.size();
 
         //---- Begining of Mode Correlations computation ---- 
@@ -3769,14 +3780,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    private void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
+    public void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
         getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
             // Listener notification logic
             listener.onCorrelationsComputed();
         });
     }
 
-    private void cleanupCorrelationData(NMAsCorrelationChartResult nmasCorrelationChartResult) {
+    public void cleanupCorrelationData(NMAsCorrelationChartResult nmasCorrelationChartResult) {
         // Check if the corrMapByStruct contains the key for the current computation
         if (corrMapByStruct.containsKey(nmasCorrelationChartResult)) {
             // Remove the entry for the current computation to reset its state
@@ -11428,6 +11439,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         return 0;
     }
 
+    public Map<NMAsCorrelationChartResult, List<Float>> getCorrListPosMap() {
+        return corrListPosMapByStruct;
+    }
+
+    public Map<NMAsCorrelationChartResult, List<Float>> getCorrListNegMap() {
+        return corrListNegMapByStruct;
+    }
+
     private float getCorrelationPercentile(List<Float> N, float percent) {
         if (N != null && !N.isEmpty()) {
             int index = (int) Math.ceil(((double) percent) * (double) N.size());
@@ -11485,6 +11504,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         ).stream().forEach((listener) -> {
             listener.onCorrelationThresholdChanged();
         });
+    }
+
+    public Map<NMAsCorrelationChartResult, Map<Residue, Map<Residue, Double>>> getCorrMap() {
+        return corrMapByStruct;
     }
 
     public Map<Residue, Map<Residue, Double>> getCorrMapByStruct(Structure struct) {

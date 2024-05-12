@@ -10,22 +10,36 @@ package cz.caver.nma;
  * @author Pierre
  */
 import com.caversoft.core.gui.dialog.Dialogs;
+import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.gui.correlation.CorrelationDataItem;
+import cz.caver.nma.gui.correlation.CorrelationDataset;
+import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.model.NMAsCorrelationChartResult;
+import cz.caver.visualization.data.molecule.ResidueDataItem;
 import cz.visitlab.core.controller.AbstractController;
+import cz.visitlab.visualization.properties.PropertyID;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 import javax.swing.SwingUtilities;
@@ -40,9 +54,11 @@ public class CorrelationLoader extends AbstractController {
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
 
-// Add these maps to store the active tasks and completed results
-    private final Map<Structure, Promise<LinkedHashSet<NMACorrelationResult>>> activeNMACorrelationResultStructPromiseSetMap = new ConcurrentHashMap<>();
-    private final Map<Structure, NMACorrelationResult> latestCompletedNMACorrelationResultMap = new ConcurrentHashMap<>();
+    private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
+
+    // Add these maps to store the active tasks and completed results
+    private final Map<Structure, Promise<CorrelationDataset>> activeNMACorrelationResultStructPromiseSetMap = new ConcurrentHashMap<>();
+    private final Map<Structure, CorrelationDataset> latestCompletedNMACorrelationResultMap = new ConcurrentHashMap<>();
 
     /**
      * Asynchronously loads cross-correlation data for a structure.
@@ -51,39 +67,27 @@ public class CorrelationLoader extends AbstractController {
      * @param file The cross-correlation data file.
      * @param callback Callback to handle the loaded result.
      */
-    public Promise<LinkedHashSet<NMACorrelationResult>> loadCrossCorrelationAsync(Structure structure, File file, Consumer<NMACorrelationResult> callback) {
+    public Promise<CorrelationDataset> loadCrossCorrelationAsync(Structure structure, File file, Consumer<CorrelationDataset> callback) {
         // Check if there is already a computation in progress for this structure
-        Promise<LinkedHashSet<NMACorrelationResult>> existingTask = activeNMACorrelationResultStructPromiseSetMap.get(structure);
+        Promise<CorrelationDataset> existingTask = activeNMACorrelationResultStructPromiseSetMap.get(structure);
         if (existingTask != null && !existingTask.isDone()) {
             // If a computation is already in progress, do nothing
-            return null;
+            return existingTask;
         }
 
         // Define the asynchronous computation as a Callable
-        Callable<LinkedHashSet<NMACorrelationResult>> computation = () -> {
-            NMACorrelationResult corrRes = loadCorrelationFile(structure, file);
-            LinkedHashSet<NMACorrelationResult> set = new LinkedHashSet<>();
-            if (corrRes != null) {
-                set.add(corrRes);
-            }
-            return set; // Always return a set, even if it's empty
-        };
+        Callable<CorrelationDataset> computation = () -> loadCorrelationFile(structure, file);
 
         // Start a new computation task using the computeAsyncTask method from AbstractController
-        Promise<LinkedHashSet<NMACorrelationResult>> task = computeAsyncTask("Loading Cross-Correlation Data", computation);
+        Promise<CorrelationDataset> task = computeAsyncTask("Loading Cross-Correlation Data", computation);
 
-        task.thenAccept(corrResultSet -> {
-            if (corrResultSet != null && !corrResultSet.isEmpty()) {
-                
-                //corrResultSet.forEach(this::updateState);
-                
-                NMACorrelationResult latestResult = corrResultSet.iterator().next(); // Assuming the latest result is the next one
-                latestCompletedNMACorrelationResultMap.put(structure, latestResult);
+        task.thenAccept(corrDataset -> {
+            if (corrDataset != null) {
+                latestCompletedNMACorrelationResultMap.put(structure, corrDataset);
                 // Safely call the callback on the Event Dispatch Thread with the result
-                SwingUtilities.invokeLater(() -> callback.accept(latestResult));
+                SwingUtilities.invokeLater(() -> callback.accept(corrDataset));
             } else {
-                // If loading failed (set is empty or null), still call the callback to indicate failure
-                // This ensures that the GUI is re-enabled even in case of failure
+                // If loading failed (corrDataset is null), still call the callback to indicate failure
                 SwingUtilities.invokeLater(() -> callback.accept(null));
             }
         });
@@ -106,10 +110,10 @@ public class CorrelationLoader extends AbstractController {
      *
      * @param structure The protein structure.
      * @param file The cross-correlation data file.
-     * @return The loaded NMACorrelationResult.
+     * @return The loaded CorrelationDataset.
      * @throws InterruptedException If the thread is interrupted.
      */
-    public NMACorrelationResult loadCorrelationFile(Structure structure, File file) throws InterruptedException {
+    public CorrelationDataset loadCorrelationFile(Structure structure, File file) throws InterruptedException {
 
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Thread was interrupted, exiting gracefully...");
@@ -135,12 +139,126 @@ public class CorrelationLoader extends AbstractController {
 
         structureController.lockStructureWrite(structure);
 
-        NMACorrelationResult corrResult = new NMACorrelationResult(nmaController.generateNMACorrelationResultId(), structure);
+        CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
         try {
             try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
                 double[][] matrix = readCrossCorrelationMatrix(reader);
-                corrResult.setCorrMapByStruct(matrixToCorrelationMap(structure, matrix));
+                //Map<Residue, Map<Residue, Double>> corrMap = matrixToCorrelationMap(structure, matrix);
+
+                List<Residue> residueChainList = nmaController.getChainListResidues(structure);
+
+                HashSet<CorrelationDataItem> items = new HashSet<>();
+
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                NMAsCorrelationChartResult nmasCorrelationChartResult = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
+
+                // Handle Correlation Map by Structure
+                if (nmaController.getCorrMap().get(nmasCorrelationChartResult) == null) {
+                    Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
+                    nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
+                }
+
+                List<Float> subListCorrValuesPos = new ArrayList<>();
+                List<Float> subListCorrValuesNeg = new ArrayList<>();
+                for (int i = 0; i < matrix.length; i++) {
+                    Residue r1 = residueChainList.get(i);
+                    for (int j = 0; j < matrix[i].length; j++) {
+                        Residue r2 = residueChainList.get(j);
+                        double corrValue = matrix[i][j];
+                        float coorValueFloat = (float) corrValue;
+
+                        CodeUtils.putToMapOfHashMaps(nmaController.getCorrMap().get(nmasCorrelationChartResult), r1, r2, corrValue);
+
+                        if (corrValue > 0) {
+                            subListCorrValuesPos.add(coorValueFloat);
+                            nmaController.getCorrListPosMap().put(nmasCorrelationChartResult, subListCorrValuesPos);
+                        } else if (corrValue < 0) {
+                            subListCorrValuesNeg.add(coorValueFloat);
+                            nmaController.getCorrListNegMap().put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                        }
+
+                        CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
+                        items.add(item);
+                    }
+                }
+                nmaController.getCorrListPosMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+                nmaController.getCorrListPosMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+
+                // Define ExecutorService for asynchronous task execution
+                ExecutorService executor = Executors.newSingleThreadExecutor();
+                Future<?> addDataItemsFuture = null; // Future to manage the asynchronous operation
+
+                try {
+                    if (!nmaController.getCorrListPosMap().isEmpty()) {
+                        nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
+                        nmaController.setCorrelationStickBooleanStructMap(structure, true);
+
+                        // Prepare the asynchronous task for adding data items
+                        Callable<Void> addDataItemsTask = () -> {
+                            mergedCorrelationDataset.addDataItems(items);
+                            return null; // Callable must return a value; return null for Void
+                        };
+
+                        // Execute the task asynchronously
+                        addDataItemsFuture = executor.submit(addDataItemsTask);
+
+                        // Periodically check for interruption while the asynchronous task is running
+                        while (!addDataItemsFuture.isDone()) {
+                            if (Thread.currentThread().isInterrupted()) {
+                                // Cancel the asynchronous operation
+                                addDataItemsFuture.cancel(true);
+                                // Perform cleanup
+                                nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
+                                mergedCorrelationDataset.removeDataItems();
+                                throw new InterruptedException("Operation was cancelled during addDataItems execution.");
+                            }
+                            // Optional: Sleep a bit to reduce busy waiting
+                            try {
+                                if (Thread.currentThread().isInterrupted()) {
+                                    // Cancel the asynchronous operation
+                                    addDataItemsFuture.cancel(true);
+                                    // Perform cleanup
+                                    nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
+                                    mergedCorrelationDataset.removeDataItems();
+                                    throw new InterruptedException("Operation was cancelled during addDataItems execution.");
+                                }
+
+                                Thread.sleep(50); // Adjust the sleep duration as needed
+
+                                if (Thread.currentThread().isInterrupted()) {
+                                    // Cancel the asynchronous operation
+                                    addDataItemsFuture.cancel(true);
+                                    // Perform cleanup
+                                    nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
+                                    mergedCorrelationDataset.removeDataItems();
+                                    throw new InterruptedException("Operation was cancelled during addDataItems execution.");
+                                }
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt(); // Re-interrupt the thread
+                                // Cleanup due to interruption during sleep
+                                nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
+                                mergedCorrelationDataset.removeDataItems();
+                                throw e; // Rethrow to handle the interruption properly
+                            }
+                        }
+
+                        // Post-execution steps remain unchanged
+                        nmaController.getPrecomputedCorrelationDatasetMap().put(nmasCorrelationChartResult, mergedCorrelationDataset);
+                        nmaController.notifyListeners(nmasCorrelationChartResult, structure); // Assuming this is refactored into a method
+                    }
+                    // Final interruption check before method returns
+                    if (Thread.currentThread().isInterrupted()) {
+                        nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
+                        mergedCorrelationDataset.removeDataItems();
+                        throw new InterruptedException("Thread was interrupted after addDataItems completion.");
+                    }
+
+                    return mergedCorrelationDataset;
+                } finally {
+                    executor.shutdownNow(); // Ensure executor service is properly shutdown
+                }
+
             } catch (IOException ex) {
                 LOG_NMA.error("Loading Cross-Correlation Data failed", ex);
                 Dialogs.showMessageDialog("<html><body>No cross-correlation data found due to one of the following reasons:<br />   - selected file type is wrong<br />Please, try again.</body></html>",
@@ -151,15 +269,20 @@ public class CorrelationLoader extends AbstractController {
         } finally {
             structureController.unlockStructureWrite(structure);
         }
+    }
 
-        return corrResult;
+    private ResidueDataItem getOrCreateResidueItem(Residue residue) {
+        if (!residueItems.containsKey(residue)) {
+            residueItems.put(residue, new ResidueDataItem(residue, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER));
+        }
+        return residueItems.get(residue);
     }
 
     private boolean checkInputCorrelationFileIntegrity(File file) throws IOException {
         // Check if the file is a valid cross-correlation data file
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
             String firstLine = reader.readLine();
-            return firstLine != null && firstLine.contains("Cross-correlation");
+            return firstLine != null && firstLine.contains("Cross-correlation matrix of normal modes from");
         }
     }
 
@@ -199,7 +322,7 @@ public class CorrelationLoader extends AbstractController {
                     matrixSize = Integer.parseInt(line.split(":")[1].trim().split(" ")[0]);
                     matrix = new double[matrixSize][matrixSize];
                 }
-                if (line.trim().isEmpty()) {
+                if (line.trim().startsWith("# Rows and columns correspond to residue")) {
                     isHeader = false;
                 }
             } else {
