@@ -187,7 +187,8 @@ private Color getColorBasedOnScore(float score) {
         Set<Residue> residueSetForChain = residues.stream()
                 .filter(r -> NMAController.getDefault().getTempComputedForChainListByStruct(structure)
                 //.contains(c))
-                .contains(r.getChain().getIdentifier()))
+                .contains(r.getChain().getIdentifier())
+                && !r.isSolvent())
                 .collect(Collectors.toSet());
 
         StickBatch tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);

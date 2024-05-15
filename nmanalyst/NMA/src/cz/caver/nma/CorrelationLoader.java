@@ -142,48 +142,65 @@ public class CorrelationLoader extends AbstractController {
         CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
         try {
+
+            HashSet<CorrelationDataItem> items = new HashSet<>();
+
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+            NMAsCorrelationChartResult nmasCorrelationChartResult = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
+
+            // Handle Correlation Map by Structure
+            if (nmaController.getCorrMap().get(nmasCorrelationChartResult) == null) {
+                Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
+                nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
+            }
+
             try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-                double[][] matrix = readCrossCorrelationMatrix(reader);
-                //Map<Residue, Map<Residue, Double>> corrMap = matrixToCorrelationMap(structure, matrix);
 
-                List<Residue> residueChainList = nmaController.getChainListResidues(structure);
-
-                HashSet<CorrelationDataItem> items = new HashSet<>();
-
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                NMAsCorrelationChartResult nmasCorrelationChartResult = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
-
-                // Handle Correlation Map by Structure
-                if (nmaController.getCorrMap().get(nmasCorrelationChartResult) == null) {
-                    Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
-                    nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
-                }
-
+                String line;
+                boolean isHeader = true;
                 List<Float> subListCorrValuesPos = new ArrayList<>();
                 List<Float> subListCorrValuesNeg = new ArrayList<>();
-                for (int i = 0; i < matrix.length; i++) {
-                    Residue r1 = residueChainList.get(i);
-                    for (int j = 0; j < matrix[i].length; j++) {
-                        Residue r2 = residueChainList.get(j);
-                        double corrValue = matrix[i][j];
-                        float coorValueFloat = (float) corrValue;
 
-                        CodeUtils.putToMapOfHashMaps(nmaController.getCorrMap().get(nmasCorrelationChartResult), r1, r2, corrValue);
-
-                        if (corrValue > 0) {
-                            subListCorrValuesPos.add(coorValueFloat);
-                            nmaController.getCorrListPosMap().put(nmasCorrelationChartResult, subListCorrValuesPos);
-                        } else if (corrValue < 0) {
-                            subListCorrValuesNeg.add(coorValueFloat);
-                            nmaController.getCorrListNegMap().put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                while ((line = reader.readLine()) != null) {
+                    if (isHeader) {
+                        if (line.trim().startsWith("# Format: Residue1 Residue2 CorrelationValue within8Angstroms")) {
+                            isHeader = false;
                         }
+                    } else {
+                        String[] tokens = line.split("\\s+");
+                        if (tokens.length == 4) {
+                            int residueId1 = Integer.parseInt(tokens[0]);
+                            int residueId2 = Integer.parseInt(tokens[1]);
+                            double correlationValue = Double.parseDouble(tokens[2]);
+                            boolean within8Angstroms = Boolean.parseBoolean(tokens[3]);
 
-                        CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(r1), getOrCreateResidueItem(r2), (float) corrValue);
-                        items.add(item);
+                            if (within8Angstroms) {
+                                // TODO: Is getResidueByID slow??
+                                Residue res1 = structure.getResiduesById(residueId1);
+                                Residue res2 = structure.getResiduesById(residueId2);
+                                if (res1 != null && res2 != null) {
+
+                                    CodeUtils.putToMapOfHashMaps(nmaController.getCorrMap().get(nmasCorrelationChartResult), res1, res2, correlationValue);
+
+                                    if (correlationValue > 0) {
+                                        subListCorrValuesPos.add((float) correlationValue);
+                                        nmaController.getCorrListPosMap().put(nmasCorrelationChartResult, subListCorrValuesPos);
+                                    } else if (correlationValue < 0) {
+                                        subListCorrValuesNeg.add((float) correlationValue);
+                                        nmaController.getCorrListNegMap().put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                                    }
+
+                                    CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(res1), getOrCreateResidueItem(res2), (float) correlationValue);
+                                    items.add(item);
+
+                                }
+                            }
+                        }
                     }
                 }
+
                 nmaController.getCorrListPosMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
-                nmaController.getCorrListPosMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+                nmaController.getCorrListNegMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
 
                 // Define ExecutorService for asynchronous task execution
                 ExecutorService executor = Executors.newSingleThreadExecutor();

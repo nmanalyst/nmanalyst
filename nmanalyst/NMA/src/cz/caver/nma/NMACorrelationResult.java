@@ -30,19 +30,19 @@ public class NMACorrelationResult implements NMAResultBase, Comparable<NMACorrel
      */
     private File computationDirectory = null;
 
-    private Map<Residue, Map<Residue, Double>> corrMapByStruct = new HashMap<>();
+    private Map<Residue, Map<Residue, Double>> corrMapByStructFromCorrRes = new HashMap<>();
 
     public NMACorrelationResult(int id, Structure structure) {
         this.internalId = id;
         this.structure = structure;
     }
 
-    public Map<Residue, Map<Residue, Double>> getCorrMapByStruct() {
-        return corrMapByStruct;
+    public Map<Residue, Map<Residue, Double>> getCorrMapByStructFromCorrRes() {
+        return corrMapByStructFromCorrRes;
     }
 
-    public void setCorrMapByStruct(Map<Residue, Map<Residue, Double>> corrMapByStruct) {
-        this.corrMapByStruct = corrMapByStruct;
+    public void setCorrMapByStructFromCorrRes(Map<Residue, Map<Residue, Double>> corrMapByStructFromCorrRes) {
+        this.corrMapByStructFromCorrRes = corrMapByStructFromCorrRes;
     }
 
     /**
@@ -57,7 +57,7 @@ public class NMACorrelationResult implements NMAResultBase, Comparable<NMACorrel
         double[][] matrix = new double[numResidues][numResidues];
 
         // Fill the matrix with correlation values
-        for (Map.Entry<Residue, Map<Residue, Double>> entry1 : corrMapByStruct.entrySet()) {
+        for (Map.Entry<Residue, Map<Residue, Double>> entry1 : corrMapByStructFromCorrRes.entrySet()) {
             Residue residue1 = entry1.getKey();
             int index1 = residue1.getId();
 

@@ -10061,8 +10061,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         while (nmaCorrIt.hasNext()) {
             NMACorrelationResult corrRes = (NMACorrelationResult) nmaCorrIt.next();
 
-            if (corrRes != null && corrRes.getCorrMapByStruct() != null
-                    && !corrRes.getCorrMapByStruct().isEmpty()) {
+            if (corrRes != null && corrRes.getCorrMapByStructFromCorrRes() != null
+                    && !corrRes.getCorrMapByStructFromCorrRes().isEmpty()) {
                 resultsMap.put(corrRes.getStructure(), corrRes);
             }
         }
@@ -11676,7 +11676,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @return A map containing the results and their corresponding output
      * directories.
      */
-    public static <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(Collection<T> results,
+    public <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(Collection<T> results,
             File tmpNMADataDir, Map<Structure, Map.Entry<String, File>> returnedFileMap,
             WorkspaceController workspaceController) {
         Map<T, File> resultOutDirs = new HashMap<>();
@@ -11697,9 +11697,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                         NMAExport.exportNMAResult((NMAResult) result, outTempFile);
                     } else if (result instanceof NMACorrelationResult) {
                         outTempFile = new File(outDir, structureName + "_corr.dat");
-                        NMACorrelationResult nmaCorreationResult = (NMACorrelationResult) result;
+                        
+                        /*NMACorrelationResult nmaCorreationResult = (NMACorrelationResult) result;
                         double[][] matrix = nmaCorreationResult.toMatrix();
-                        CorrelationsExport.exportCrossCorrelationMatrix(matrix, outTempFile.getAbsolutePath(), "Cross-correlation matrix of normal modes.");
+                        CorrelationsExport.exportCrossCorrelationMatrix(matrix, outTempFile.getAbsolutePath(), "Cross-correlation matrix of normal modes.");*/
+                        
+                        
+                        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                        if (nmaResult.isPresent()) {
+                        CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(), getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
+                        }
                     }
                     System.out.println("Export successful. Data written to " + outTempFile.getAbsolutePath());
                 } catch (IOException e) {
@@ -11757,7 +11764,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .filter(s -> hasCorrelations(s))
                 .map(s -> {
                     NMACorrelationResult newCorrRes = new NMACorrelationResult(generateNMACorrelationResultId(), s);
-                    newCorrRes.setCorrMapByStruct(getCorrMapByStruct(s));
+                    newCorrRes.setCorrMapByStructFromCorrRes(getCorrMapByStruct(s));
                     return newCorrRes;
                 })
                 .collect(Collectors.toSet());

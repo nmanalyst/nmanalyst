@@ -1,20 +1,22 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package cz.caver.nma;
 
-/**
- *
- * @author Pierre
- */
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.nma.gui.correlation.CorrelationDataItem;
+import cz.caver.nma.gui.correlation.CorrelationDataset;
 import java.io.BufferedWriter;
+import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import org.openide.util.Lookup;
 
 public class CorrelationsExport {
 
+    private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+    
     /**
      * Exports the cross-correlation matrix to a .dat file.
      *
@@ -40,11 +42,45 @@ public class CorrelationsExport {
             // Write the matrix
             for (double[] row : matrix) {
                 for (double value : row) {
-                    writer.write(String.format("%.5f", value) + " ");
+                    writer.write(String.format("%.8f", value) + " ");
                 }
                 writer.newLine();
             }
         }
     }
-}
 
+    /**
+     * Saves the correlation data to a .dat file.
+     *
+     * @param structure The protein structure.
+     * @param file The output file.
+     * @param dataset The correlation dataset.
+     * @param nmaController The NMAController instance.
+     * @throws IOException If an I/O error occurs.
+     */
+    public static void saveCorrelationData(Structure structure, String fileName, CorrelationDataset dataset, NMAController nmaController) throws IOException {
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(fileName))) {
+            List<Residue> residues = structure.getResidues();
+            int size = residues.size();
+            writer.write("# Cross-correlation matrix of normal modes from NMAnalyst");
+            writer.newLine();
+            writer.write("# Matrix size: " + size);
+            writer.newLine();
+            writer.write("# Format: Residue1 Residue2 CorrelationValue within8Angstroms");
+            writer.newLine();
+
+            // Getting the corrMapByStruct for the within distance check
+            Map<Residue, Map<Residue, Double>> corrMap = nmaController.getCorrMapByStruct(structure);
+
+            for (CorrelationDataItem item : dataset.getDataItems()) {
+                Residue res1 = item.getRowResidue().getResidue();
+                Residue res2 = item.getColumnResidue().getResidue();
+                double correlationValue = item.getCorrelation();
+                boolean within8Angstroms = corrMap.containsKey(res1) && corrMap.get(res1).containsKey(res2);
+
+                writer.write(res1.getId() + " " + res2.getId() + " " + correlationValue + " " + within8Angstroms);
+                writer.newLine();
+            }
+        }
+    }
+}
