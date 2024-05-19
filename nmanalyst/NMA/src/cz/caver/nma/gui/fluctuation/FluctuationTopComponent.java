@@ -12,6 +12,7 @@ import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.renderer.NMAFluctuationListener;
+import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.util.Collection;
 import java.util.Iterator;
@@ -42,7 +43,7 @@ import org.openide.windows.WindowManager;
     "PACKAGE_FluctuationTopComponent=cz.caver.nma.gui.fluctuation"
 })
 public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener,
-        SelectionActivityListener, SelectionListener, StructureModificationListener {
+        SelectionActivityListener, SelectionListener, StructureModificationListener, WorkspaceStateListener {
 
 //==============================================================================
 // Variables
@@ -90,7 +91,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         structureController.addStructureModificationListener(this);
 
         selectionController.addSelectionListener(this);
-        
+
         nmaController.registerListener(this);
 
         fluctuationPanel1.recomputeDataset(false);
@@ -143,7 +144,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         newSelectionButton = new javax.swing.JButton();
         comparativeToggleButton = new javax.swing.JToggleButton();
         structuralAlignmentToggleButton = new javax.swing.JToggleButton();
-        jButton1 = new javax.swing.JButton();
+        alignStructuresJButton = new javax.swing.JButton();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -168,10 +169,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         });
 
-        org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.jButton1.text")); // NOI18N
-        jButton1.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(alignStructuresJButton, org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.alignStructuresJButton.text")); // NOI18N
+        alignStructuresJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton1ActionPerformed(evt);
+                alignStructuresJButtonActionPerformed(evt);
             }
         });
 
@@ -184,7 +185,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .addContainerGap()
                 .addComponent(newSelectionButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jButton1)
+                .addComponent(alignStructuresJButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(structuralAlignmentToggleButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
@@ -199,7 +200,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     .addComponent(newSelectionButton)
                     .addComponent(comparativeToggleButton)
                     .addComponent(structuralAlignmentToggleButton)
-                    .addComponent(jButton1))
+                    .addComponent(alignStructuresJButton))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 366, Short.MAX_VALUE))
         );
@@ -211,7 +212,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
 
-            fluctuationPanel1.createSelection();
+        fluctuationPanel1.createSelection();
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
     private void comparativeToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comparativeToggleButtonActionPerformed
@@ -230,11 +231,15 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }//GEN-LAST:event_structuralAlignmentToggleButtonActionPerformed
 
-    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
+    private void alignStructuresJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_alignStructuresJButtonActionPerformed
         List<Structure> structList = structureController.getStructures();
         if (structList.contains(null) || structList.size() <= 1) {
             return;
         }
+
+        // Infom the controller that hte button state has changed
+        Boolean currenButtonState = nmaController.isAlignStructuresToggleButtonState();
+        nmaController.setAlignStructuresToggleButtonState(!currenButtonState);
 
         for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
             Structure struc = it.next();
@@ -257,13 +262,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 structureController.unlockStructureRead(struc);
             }
         }
-    }//GEN-LAST:event_jButton1ActionPerformed
+    }//GEN-LAST:event_alignStructuresJButtonActionPerformed
 
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JButton alignStructuresJButton;
     private javax.swing.JToggleButton comparativeToggleButton;
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
-    private javax.swing.JButton jButton1;
     private javax.swing.JButton newSelectionButton;
     private javax.swing.JToggleButton structuralAlignmentToggleButton;
     // End of variables declaration//GEN-END:variables
@@ -282,13 +287,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private void setGUIEnabled(boolean enabled) {
 
         if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
-                && jButton1 != null) {
+                && alignStructuresJButton != null) {
             structuralAlignmentToggleButton.setEnabled((nmaController.getReturnAlignment() != null
                     && !nmaController.getReturnAlignment().isEmpty()
                     && structureController.getStructureCount() > 1) || structuralAlignmentToggleButton.isSelected());
             comparativeToggleButton.setEnabled((structureController.getStructureCount() > 1
                     && nmaController.getFluctMapByStruct().size() > 1) || comparativeToggleButton.isSelected());
-            jButton1.setEnabled(structureController.getStructureCount() > 1
+            alignStructuresJButton.setEnabled(structureController.getStructureCount() > 1
                     && nmaController.isAlignmentButtonActivable());
             newSelectionButton.setEnabled(selectionController.getSelections().size() >= 1
                     && structureController.getStructureCount() >= 1
@@ -400,5 +405,27 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     @Override
     public void structureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onWorkspaceSaveStarted() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onWorkspaceSaveFinished() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onWorkspaceLoadStarted() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onWorkspaceLoadFinished() {
+        comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
+
+        structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
     }
 }

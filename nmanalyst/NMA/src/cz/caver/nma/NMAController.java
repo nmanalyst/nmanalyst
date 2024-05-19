@@ -289,6 +289,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     // -------------------------
     private int modeSliderValueUpper = 0;
     private int modeSliderValueLower = 0;
+    private int correlationFilterDistanceSelectionSlider = 0;
     private NMA highlightMode = null;
     private Map<Map.Entry<Integer, File>, Structure> activeModeFileStructMap = new HashMap<>();
     private Boolean isRMSDSel = false;
@@ -304,6 +305,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean trajMinimized = false;
     private boolean isScRebuildRMS = false;
     private boolean isInitializationCompleted = false;
+    private boolean matrixSelectionFilterJButtonState = false;
+    private boolean alignStructuresToggleButtonState = false;
+
     /**
      * Last active structure.
      */
@@ -11697,15 +11701,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                         NMAExport.exportNMAResult((NMAResult) result, outTempFile);
                     } else if (result instanceof NMACorrelationResult) {
                         outTempFile = new File(outDir, structureName + "_corr.dat");
-                        
+
                         /*NMACorrelationResult nmaCorreationResult = (NMACorrelationResult) result;
                         double[][] matrix = nmaCorreationResult.toMatrix();
                         CorrelationsExport.exportCrossCorrelationMatrix(matrix, outTempFile.getAbsolutePath(), "Cross-correlation matrix of normal modes.");*/
-                        
-                        
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
-                        CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(), getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
+                            CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(), getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
                         }
                     }
                     System.out.println("Export successful. Data written to " + outTempFile.getAbsolutePath());
@@ -11838,7 +11840,25 @@ public class NMAController extends AbstractVisController implements StructureLis
             storableCorrelations.correlationThresholdNeg = /*getCorrelationThresholdNeg() == 0f ?*/ getCorrelationThresholdNegSetVariable() /*: getCorrelationThresholdNeg()*/;
             storableCorrelations.correlationThresholdPos = /*getCorrelationThresholdPos() == 0f ?*/ getCorrelationThresholdPosSetVariable() /*: getCorrelationThresholdPos()*/;
 
+            storableCorrelations.correlationStrategyButton1State = getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+
+            storableCorrelations.correlationFilterDistanceSelectionSlider = getCorrelationFilterDistanceSelectionSlider();
+
+            storableCorrelations.matrixSelectionFilterJButtonState = isMatrixSelectionFilterJButtonState();
+
             storableNMAResultsAndActiveModes.correlations.put(storableStructure, storableCorrelations);
+
+            // ================== Fluctuations =================================
+            storableNMAResultsAndActiveModes.fluctuations = new HashMap<>();
+            StorableFluctuations storableFluctuations = new StorableFluctuations();
+
+            storableFluctuations.toggleFluctuationsButtonState = getFluctuationBooleanStructMap().getOrDefault(getSelectedStructure(), false);
+
+            storableFluctuations.comparativeToggleButtonState = isComparativeModeFlucts();
+
+            storableFluctuations.structuralAlignmentToggleButtonState = isStructuralAlignmentToggle();
+
+            storableNMAResultsAndActiveModes.fluctuations.put(storableStructure, storableFluctuations);
         }
 
         return storableNMAResultsAndActiveModes;
@@ -11867,7 +11887,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // reset any correlation Id field on the class level?
         // TODO is there a way to do less work on EDT?
         EventQueueUtils.invokeAndWait(() -> {
-            // Normal Modes
+            // ========= Normal Modes ==========================================
             for (Map.Entry<StorableStructure, StorableNMAResult> snmars : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
                 // get structure previously loaded by LoaderController
                 Structure structure = context.getObject(snmars.getKey(), Structure.class);
@@ -11895,23 +11915,38 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                 }
             }
+
+            // ========== Correlations =========================================
             for (Map.Entry<StorableStructure, StorableCorrelations> scorrs : storableNMAResultsAndActiveModes.correlations.entrySet()) {
-                // ========== Correlations =====================================
-                // ========== CorrelationsThresholNeg / Pos ====================
-                StorableCorrelations storableCorrealtion = scorrs.getValue();
-                float storableCorrelationsThesholdNeg = storableCorrealtion.correlationThresholdNeg;
-                float storableCorrelationsThesholdPos = storableCorrealtion.correlationThresholdPos;
+
+                // ==========  NMATopComponent: CorrelationsThresholNeg / Pos ====================
+                StorableCorrelations storableCorrelation = scorrs.getValue();
+                Structure structure = context.getObject(scorrs.getKey(), Structure.class);
+
+                float storableCorrelationsThesholdNeg = storableCorrelation.correlationThresholdNeg;
+                float storableCorrelationsThesholdPos = storableCorrelation.correlationThresholdPos;
 
                 setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
                 setCorrelationThresholdPos(storableCorrelationsThesholdPos);
 
-                // ========== NMACorrelationResult =============================
-                Structure structure = context.getObject(scorrs.getKey(), Structure.class);
+                // ========= NMATopComponent: correlationStrategyButton1State ===================
+                Boolean correlationStrategyButton1State = storableCorrelation.correlationStrategyButton1State;
+                setCorrelationStickBooleanStructMap(structure, correlationStrategyButton1State);
+
+                // ========= CorrelationTopComponent: correlationFilterDistanceSelectionSlider ==========
+                int corrDistSlider = storableCorrelation.correlationFilterDistanceSelectionSlider;
+                setCorrelationFilterDistanceSelectionSlider(corrDistSlider);
+
+                // ========= CorrelationTopComponent: matrixSelectionFilterJButtonState =================
+                boolean matrixSelectionFilterState = storableCorrelation.matrixSelectionFilterJButtonState;
+                setMatrixSelectionFilterJButtonState(matrixSelectionFilterState);
+
+                // ========== NMACorrelationResult =============================               
                 // Correaltions directly from their saved txt.dat files
-                if (storableCorrealtion.computationDirectory != null) {
+                if (storableCorrelation.computationDirectory != null) {
                     File file = null;
                     try {
-                        file = getResultFileFromType("corr", storableCorrealtion.computationDirectory);
+                        file = getResultFileFromType("corr", storableCorrelation.computationDirectory);
                     } catch (IOException ex) {
                         Exceptions.printStackTrace(ex);
                     }
@@ -11921,6 +11956,43 @@ public class NMAController extends AbstractVisController implements StructureLis
                     } else {
                         System.out.println("No files found in the directory.");
                     }
+                }
+            }
+
+            // ========== Fluctuations =====================================
+            for (Map.Entry<StorableStructure, StorableFluctuations> sflucts : storableNMAResultsAndActiveModes.fluctuations.entrySet()) {
+                StorableFluctuations storableFluctuations = sflucts.getValue();
+                Structure structure = context.getObject(sflucts.getKey(), Structure.class);
+
+                // Loading Boolean data values based on stored JToggleButton states
+                setFluctuationBooleanStructMap(structure, storableFluctuations.toggleFluctuationsButtonState);
+
+                setIsComparativeModeFlucts(storableFluctuations.comparativeToggleButtonState);
+
+                setIsStructuralAlignmentToggle(storableFluctuations.structuralAlignmentToggleButtonState);
+
+                // ======== Recompute Fluctuations =============================
+                structureController.lockStructureWrite(getSelectedStructure());
+                Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(getSelectedStructure());
+                if (nmaResult.isPresent()) {
+                    computeFluctuations(nmaResult.get(), getActiveChainListByStruct(structure).stream().map(Chain::getIdentifier).collect(Collectors.toList()))
+                            .whenComplete((r, t) -> {
+                                // either fnished or failed, re-enable all GUI components
+                                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                    // Color change for FLuctuations
+                                    ColoringStrategy nmaColoringStrategy = structureColorController
+                                            .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+                                    try {
+                                        structureColorController.applyColoringStrategy(nmaColoringStrategy);
+                                    } catch (NullPointerException ex) {
+                                        LOG_NMA.error("Failed to save fluctuations for " + structure.getName(), ex);
+                                    } finally {
+                                        structureController.unlockStructureWrite(getSelectedStructure());
+                                    }
+                                    setIsColorStrategyFluctWanted(true);
+                                    structureColorController.fireColoringChanged();
+                                });
+                            });
                 }
             }
 
@@ -12034,6 +12106,30 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private void resetNMACombinationIdGenerator() {
         NMACombinationIdCounter = MIN_NMA_COMBINATION_ID;
+    }
+
+    public int getCorrelationFilterDistanceSelectionSlider() {
+        return correlationFilterDistanceSelectionSlider;
+    }
+
+    public void setCorrelationFilterDistanceSelectionSlider(int correlationFilterDistanceSelectionSlider) {
+        this.correlationFilterDistanceSelectionSlider = correlationFilterDistanceSelectionSlider;
+    }
+
+    public boolean isMatrixSelectionFilterJButtonState() {
+        return matrixSelectionFilterJButtonState;
+    }
+
+    public void setMatrixSelectionFilterJButtonState(boolean matrixSelectionFilterJButtonState) {
+        this.matrixSelectionFilterJButtonState = matrixSelectionFilterJButtonState;
+    }
+
+    public boolean isAlignStructuresToggleButtonState() {
+        return alignStructuresToggleButtonState;
+    }
+
+    public void setAlignStructuresToggleButtonState(boolean alignStructuresToggleButtonState) {
+        this.alignStructuresToggleButtonState = alignStructuresToggleButtonState;
     }
 
     // Get the first file in the directory
@@ -12233,7 +12329,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
-    public boolean isIsComparativeModeFlucts() {
+    public boolean isComparativeModeFlucts() {
         return isComparativeModeFlucts;
     }
 
