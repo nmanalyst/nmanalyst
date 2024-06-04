@@ -7,6 +7,7 @@ package cz.caver.nma;
 
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.workspace.annotation.WorkspaceType;
+import java.io.File;
 
 /**
  *
@@ -14,7 +15,7 @@ import cz.caver.workspace.annotation.WorkspaceType;
  */
 @WorkspaceType(uuid = StorableFluctuations.UUID,
         fieldOrder = {"toggleFluctuationsButtonState", "structuralAlignmentToggleButtonState",
-            "comparativeToggleButtonState"})
+            "comparativeToggleButtonState", "structureAlignmentComputationDirectory"})
 public class StorableFluctuations {
 
     public static final String UUID = "1837b82c-7e80-48c6-b831-1a7fd212f75c";
@@ -36,5 +37,9 @@ public class StorableFluctuations {
      */
     @XStreamAlias("comparativeToggleButtonState")
     public Boolean comparativeToggleButtonState;
+    
+    @XStreamAlias("structureAlignmentComputationDirectory")
+    public File structureAlignmentComputationDirectory;
+            
 
 }

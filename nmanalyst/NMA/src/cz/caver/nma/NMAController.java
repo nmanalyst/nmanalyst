@@ -42,6 +42,7 @@ import com.caversoft.tunnel.color.TunnelColorController;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
+import com.caversoft.tunnel.model.StorableTunnel;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.model.TunnelSnapshot;
@@ -113,6 +114,7 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
+import cz.caver.visualization.workspace.old.StorableDataset;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
@@ -240,7 +242,7 @@ import org.openide.windows.WindowManager;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = NMAController.class)
-@WorkspaceMember(uuid = "abcdab98-c1d7-4586-93b6-3d8e958ecb94", dependecies = {"com.caversoft.loader.LoaderController"})
+@WorkspaceMember(uuid = "abcdab98-c1d7-4586-93b6-3d8e958ecb94", dependecies = {"com.caversoft.loader.LoaderController", "com.caversoft.tunnel.controller.TunnelController"})
 public class NMAController extends AbstractVisController implements StructureListener, IStructureActivityListener, DynamicsListener, TunnelListener,
         NMAListener, WorkspaceListener, NMACorrelationListener {
 
@@ -256,6 +258,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private static final int MIN_NMA_ID = 1;
     private static final int MIN_NMA_CORRELATION_RESULT_ID = 1;
+    private static final int MIN_NMA_FLUCTUATION_RESULT_ID = 1;
     private static final int MIN_NMA_COMBINATION_ID = 1;
     private static final int MIN_NMA_RESULT_ID = 1;
     private static final int MIN_NMAS_ID = 1;
@@ -283,6 +286,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     // --- NMA Id Generators ---
     private int nmaResultIdCounter;
     private int nmaCorrelationResultIdCounter;
+    private int nmaFluctuationResultIdCounter;
     private int NMAsIdCounter;
     private int NMAIdCounter;
     private int NMACombinationIdCounter;
@@ -308,6 +312,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean matrixSelectionFilterJButtonState = false;
     private boolean alignStructuresToggleButtonState = false;
 
+    private MustangWrapper mustangWrapper = null;
     /**
      * Last active structure.
      */
@@ -401,6 +406,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, LinkedHashSet<Residue>> filteredResiduesCorrMatrixByStructMap = new HashMap<>();
     private final HashMap<Structure, GUIState> guiStateMapByStruct = new HashMap<>();
     private final HashMap<Structure, GUIState> previousGuiStateMapByStruct = new HashMap<>();
+    private HashMap<List<Structure>, MustangWrapper> mustangWrapperMapByStructList = new HashMap<>();
 
     // PRIVATE FINAL THREAD COMPUTATION Variables
     private final Map<Structure, Promise<LinkedHashSet<NMAResult>>> activeNMAResultStructPromiseSetMap = new ConcurrentHashMap<>();
@@ -8733,10 +8739,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 })
                 .collect(Collectors.toList()).toArray(new String[0]);
 
-        MustangWrapper mustangWrapper = new MustangWrapper(
+        mustangWrapper = new MustangWrapper(
                 absPathStructArray,
                 new File("testMustang")
         );
+
+        setMustangWrapperMapByStructList(inputStructList, mustangWrapper);
 
         try {
             returnAlignment = mustangWrapper.runAlignmentReloaded();
@@ -9034,6 +9042,10 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     public int generateNMACorrelationResultId() {
         return nmaCorrelationResultIdCounter++;
+    }
+
+    public int generateNMAFluctuationResultId() {
+        return nmaFluctuationResultIdCounter++;
     }
 
     public int generateNMAResultId() {
@@ -10074,6 +10086,22 @@ public class NMAController extends AbstractVisController implements StructureLis
         return resultsMap;
     }
 
+    public Map<Structure, NMAFluctuationResult> getAllNMAFluctuationResults(Set<NMAFluctuationResult> setNMAFluctuationResults) {
+        Map<Structure, NMAFluctuationResult> resultsMap = new HashMap<>();
+
+        Iterator<NMAFluctuationResult> nmaFluctIt = setNMAFluctuationResults.iterator();
+
+        while (nmaFluctIt.hasNext()) {
+            NMAFluctuationResult fluctRes = nmaFluctIt.next();
+
+            if (fluctRes != null) {
+                resultsMap.put(fluctRes.getStructure(), fluctRes);
+            }
+        }
+
+        return resultsMap;
+    }
+
     public boolean hasNMAResults(Structure structure) {
         Optional<NMAResult> result = getLatestCompletedNMAResultByStructure(structure);
         if (result != null && result.isPresent()) {
@@ -10092,6 +10120,34 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         return false;
+    }
+
+    public boolean hasFluctuations(Structure structure) {
+        HashMap<NMA, HashMap<Residue, Double>> result = getFluctMapByStruct(structure);
+        Iterator resultIterator = result.values().iterator();
+        if (result != null && !result.isEmpty()
+                && resultIterator.hasNext()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    public boolean hasMustangWrapper(Structure structure) {
+        Map<List<Structure>, MustangWrapper> resultMustangWrapper = getMustangWrapperMapByStructList();
+        if (resultMustangWrapper != null && resultMustangWrapper.keySet().stream().anyMatch(l -> l.contains(structure))) {
+            return true;
+        }
+
+        return false;
+    }
+
+    public HashMap<List<Structure>, MustangWrapper> getMustangWrapperMapByStructList() {
+        return mustangWrapperMapByStructList;
+    }
+
+    public void setMustangWrapperMapByStructList(List<Structure> listStructure, MustangWrapper mustangWrapper) {
+        this.mustangWrapperMapByStructList.put(listStructure, mustangWrapper);
     }
 
     public NMAResult getLatestCompletedNMAResultByStructureUnwrapped(Structure struct) {
@@ -11771,7 +11827,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                 })
                 .collect(Collectors.toSet());
 
-        // Generate savable files of NMAResults
+        // Get all the FluctuationResults -- Placeholder here, only used for computing directory of structural alignment
+        Set<NMAFluctuationResult> nmaFluctuationResults = structureController.getStructures().stream()
+                .filter(s -> hasMustangWrapper(s) || hasFluctuations(s))
+                .map(s -> {
+                    NMAFluctuationResult newFluctRes = new NMAFluctuationResult(generateNMAFluctuationResultId(), s);
+                    return newFluctRes;
+                })
+                .collect(Collectors.toSet());
+
+        // Generate savable files of NMAResults and Corelations
         File tmpNMADataDir = workspaceController.createTempDirectory("data");
 
         Map<Structure, Map.Entry<String, File>> returnedFileMap = makeNMAResultExportGlobalDir(tmpNMADataDir);
@@ -11781,6 +11846,86 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Local save context of storable NMA(s)
         Map<NMA, StorableNMA> NMAsContext = new IdentityHashMap<>();
+
+        // ========= Fluctuations / Alignment ==================================
+        for (Structure structure : structureController.getStructures()) {
+            // ================== Fluctuations =================================
+            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
+
+            storableNMAResultsAndActiveModes.fluctuations = new HashMap<>();
+            StorableFluctuations storableFluctuations = new StorableFluctuations();
+
+            storableFluctuations.toggleFluctuationsButtonState = getFluctuationBooleanStructMap().getOrDefault(structure, false);
+
+            storableFluctuations.comparativeToggleButtonState = isComparativeModeFlucts();
+
+            storableFluctuations.structuralAlignmentToggleButtonState = isStructuralAlignmentToggle();
+            // Save Generated file for structural alignment             
+            Map<NMAFluctuationResult, File> resultOutDirs = new HashMap<>();
+
+            for (NMAFluctuationResult result : nmaFluctuationResults) {
+                Structure structureFlucts = result.getStructure();
+                String structureName = structureFlucts.getName();
+                File outDir = result.getComputationDirectory();
+
+                if (outDir == null) {
+                    outDir = new File(tmpNMADataDir, structureName);
+                    outDir.mkdirs();
+
+                    File outTempFile = null;
+                    if (!isAlignmentButtonActivable()) {
+                        // The Alignment button is FALSe if the alignment has been run already
+                        if (mustangWrapper != null) {
+
+                            outTempFile = mustangWrapper.getOutputFile();
+
+                            System.out.println("Data will be written to " + outTempFile.getAbsolutePath());
+                        }
+                    }
+
+                }
+
+                Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+                File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
+
+                Map<Structure, Map.Entry<String, File>> fileResultMap = new HashMap<>();
+
+                structureController.getStructures().stream()
+                        .filter(s -> hasNMAResults(s))
+                        .forEach(s -> {
+
+                        });
+
+                File tmpOutDir = new File("test");
+                if (fileResultMap.get(structure) != null) {
+                    tmpOutDir = fileResultMap.get(structure).getValue();
+                }
+                try {
+                    FileUtils.copyDirectory(outDir, tmpOutDir);
+                    System.out.println("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
+                } catch (IOException ex) {
+                    LOG_NMA.error("Failed to save results for " + structure.getName() + " in structure " + structureName, ex);
+                }
+
+                // TODO FIX THE RETURNEDFILEMAP FOR ALIGNMENT
+                resultOutDirs.put(result, new File(caver3Dir, "test"/*returnedFileMap.get(structure).getKey()*/));
+            }
+
+            if (!nmaFluctuationResults.isEmpty()) {
+                // ZIP temp CAVER 3 output dir if there were some data copied
+                try {
+                    ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
+                    System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+                } catch (IOException e) {
+                    System.err.println("Failed to zip folder: " + e.getMessage());
+                }
+            }
+
+            storableFluctuations.structureAlignmentComputationDirectory = resultOutDirs.get(getAllNMAFluctuationResults(nmaFluctuationResults).get(structure));
+
+            storableNMAResultsAndActiveModes.fluctuations.put(storableStructure, storableFluctuations);
+
+        }
 
         // ================= NMAResult =========================================
         storableNMAResultsAndActiveModes.nmaResults = new HashMap<>();
@@ -11848,17 +11993,49 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             storableNMAResultsAndActiveModes.correlations.put(storableStructure, storableCorrelations);
 
-            // ================== Fluctuations =================================
-            storableNMAResultsAndActiveModes.fluctuations = new HashMap<>();
-            StorableFluctuations storableFluctuations = new StorableFluctuations();
+            //=========== SingleNMA Chart ======================================
+            storableNMAResultsAndActiveModes.nmaCharts = new HashMap<>();
+            StorableNMAChart storableNMAChart = new StorableNMAChart();
 
-            storableFluctuations.toggleFluctuationsButtonState = getFluctuationBooleanStructMap().getOrDefault(getSelectedStructure(), false);
+            Tunnel activeTunnel = getActiveTunnelByStruct(structure);
 
-            storableFluctuations.comparativeToggleButtonState = isComparativeModeFlucts();
+            //-------------------------------------------------------------------------
+            if (activeTunnel != null) {
+                // Set storable chart data
+                storableNMAChart.structure = storableStructure;
 
-            storableFluctuations.structuralAlignmentToggleButtonState = isStructuralAlignmentToggle();
+                // Stores the currently active tunnel.
+                StorableTunnel storableActiveTunnel = context.getStorable(activeTunnel, StorableTunnel.class);
 
-            storableNMAResultsAndActiveModes.fluctuations.put(storableStructure, storableFluctuations);
+                ModeExploration modeExpl = getTopCompModeExploration(structure, false);
+                TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
+
+                if (tunnelPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
+                    storableNMAChart.activeTunnel = Optional.of(storableActiveTunnel);
+                }
+
+                // Stores all precomputed tunnels and their respective datasets.
+                Map<StorableTunnel, StorableDataset> datasets = new HashMap<>();
+                tunnelPrecomputedDatasets.keySet().forEach((tunnelChartResult) -> {
+                    StorableTunnel storableTunnel = context.getStorable(tunnelChartResult.getTunnel(), StorableTunnel.class);
+
+                    NMADataset nmaDataset = tunnelPrecomputedDatasets.get(tunnelChartResult);
+
+                    StorableDataset storableDataset = new StorableDataset(precomputedDatasets.get(tunnel), context)
+                    StorableDataset storableDataset = new StorableDataset(nmaDataset, context);
+                    datasets.put(storableTunnel, storableDataset);
+
+                    // add to save context
+                    context.addStorable(nmaDataset, storableDataset);
+                });
+                storableNMAChart.datasets = datasets;
+
+                // Stores the cursors. TODO currently support just for one
+                /*cursors.keySet().forEach((cursor) -> {
+        storableSettings.cursorPosition = cursor.getValue();
+        });*/
+                storableNMAResultsAndActiveModes.nmaCharts.put(storableStructure, storableNMAChart);
+            }
         }
 
         return storableNMAResultsAndActiveModes;
@@ -11880,6 +12057,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // reset ID generators
         resetNMAResultIdGenerator();
         resetNMACorrelationResultIdGenerator();
+        resetNMAFluctuationResultIdGenerator();
         resetNMAsIdGenerator();
         resetNMAIdGenerator();
         resetNMACombinationIdGenerator();
@@ -11890,7 +12068,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             // ========= Normal Modes ==========================================
             for (Map.Entry<StorableStructure, StorableNMAResult> snmars : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
                 // get structure previously loaded by LoaderController
-                Structure structure = context.getObject(snmars.getKey(), Structure.class);
+                Structure structure = context.getObject(snmars.getKey(), Structure.class
+                );
                 StorableNMAResult snmar = snmars.getValue();
                 if (structure == null) {
                     // structure may not have been loaded, missing sources or error
@@ -11913,6 +12092,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                     } else {
                         System.out.println("No files found in the directory.");
                     }
+
+                    // Repopulate TempComputedForChainList
+                    Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(getSelectedStructure());
+                    if (nmaResult.isPresent()) {
+                        List<String> chainList = nmaResult.get().getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
+                                .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
+                        setTempComputedForChainListByStruct(nmaResult.get().getStructure(), chainList);
+                    }
                 }
             }
 
@@ -11921,7 +12108,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 // ==========  NMATopComponent: CorrelationsThresholNeg / Pos ====================
                 StorableCorrelations storableCorrelation = scorrs.getValue();
-                Structure structure = context.getObject(scorrs.getKey(), Structure.class);
+                Structure structure = context.getObject(scorrs.getKey(), Structure.class
+                );
 
                 float storableCorrelationsThesholdNeg = storableCorrelation.correlationThresholdNeg;
                 float storableCorrelationsThesholdPos = storableCorrelation.correlationThresholdPos;
@@ -11962,7 +12150,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             // ========== Fluctuations =====================================
             for (Map.Entry<StorableStructure, StorableFluctuations> sflucts : storableNMAResultsAndActiveModes.fluctuations.entrySet()) {
                 StorableFluctuations storableFluctuations = sflucts.getValue();
-                Structure structure = context.getObject(sflucts.getKey(), Structure.class);
+                Structure structure = context.getObject(sflucts.getKey(), Structure.class
+                );
 
                 // Loading Boolean data values based on stored JToggleButton states
                 setFluctuationBooleanStructMap(structure, storableFluctuations.toggleFluctuationsButtonState);
@@ -11994,6 +12183,61 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 });
                             });
                 }
+            }
+
+            // ========== NMAchart =====================================
+            Tunnel storedActiveTunnel = null;
+            for (Map.Entry<StorableStructure, StorableNMAChart> sNmaCharts : storableNMAResultsAndActiveModes.nmaCharts.entrySet()) {
+                StorableNMAChart storableNMAChart = sNmaCharts.getValue();
+                Structure structure = context.getObject(sNmaCharts.getKey(), Structure.class
+                );
+
+                ModeExploration modeExpl = getTopCompModeExploration(structure, false);
+                TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
+
+                NMADataset sphereDataset = new NMADataset();
+                tunnelPrecomputedDatasets.put(tunnelChartResultFromModeExpl, sphereDataset);
+
+                //for (Map.Entry<StorableTunnel, StorableDataset> storableTunnelNMADatasetEntry : storableNMAChart.datasets.entrySet()) {
+                for (StorableTunnel storableTunnel : storableNMAChart.datasets.keySet()) {
+                    for (TunnelResult tunnelResult : tunnelController.getTunnelResults()) {
+                        for (Tunnel tunnel : tunnelResult.getTunnels()) {
+                            // Loading for stored tunnels only
+                            if (tunnel.getId() == storableTunnel.id) {
+
+                                // restore the saved DAtaset into the tunnelChartResult?
+                                storableNMAChart.datasets.get(storableTunnel).restore(tunnelPrecomputedDatasets.get(tunnelChartResultFromModeExpl), context);
+
+                                if (storableNMAChart.activeTunnel.isPresent() && tunnel.getId() == storableNMAChart.activeTunnel.get().id) {
+                                    storedActiveTunnel = tunnel;
+                                }
+
+                            }
+                        }
+                    }
+                }
+
+                // Restores the dataset values.
+                // Restores the cursors. TODO currently support just for one.
+                /*cursors.keySet().forEach((cursor) -> {
+        cursor.setValue(storableSettings.cursorPosition);
+        if (cursor.getValue() != GraphCursor.INVALID_VALUE) {
+        try {
+        recomputeMoleCollar(cursor, true);
+        } catch (IOException ex) {
+        Exceptions.printStackTrace(ex);
+        }
+        }
+        });*/
+            }
+
+            // Restores the active tunnel if it was stored.
+            if (storedActiveTunnel != null) {
+                setActiveTunnel(storedActiveTunnel, true);
+
+                TunnelChartResult tunnelchartResultFromActiveTunnel = getTunnelChartResultFromTunnelPrecomputedMap(storedActiveTunnel);
+
+                setDataset(NMADataType.NMA, tunnelPrecomputedDatasets.get(tunnelchartResultFromActiveTunnel));
             }
 
             // TODO ?
@@ -12094,6 +12338,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private void resetNMACorrelationResultIdGenerator() {
         nmaCorrelationResultIdCounter = MIN_NMA_CORRELATION_RESULT_ID;
+    }
+
+    private void resetNMAFluctuationResultIdGenerator() {
+        nmaFluctuationResultIdCounter = MIN_NMA_FLUCTUATION_RESULT_ID;
     }
 
     private void resetNMAsIdGenerator() {

@@ -116,7 +116,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     public HashMap<Vector4f, Double> getSphereD() {
-        return sphereO;
+        return sphereD;
     }
 
     public void setMode(NMA mode) {
