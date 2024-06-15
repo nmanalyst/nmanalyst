@@ -3,6 +3,7 @@ package cz.caver.nma;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.NMA;
 import cz.caver.workspace.annotation.WorkspaceType;
+import java.io.Serializable;
 import java.util.List;
 import java.util.Map;
 import javax.vecmath.Vector3f;
@@ -19,7 +20,7 @@ import javax.vecmath.Vector3f;
 @WorkspaceType(uuid = "6d8d60c1-3fb4-46c8-91f6-52d4bac2c486",
         fieldOrder = {"number", "name", "modeArray", "modeAtomMap", "isVibrational", "vibrationalArray",
             "vibrationalAtomMap", "nmas"})
-public class StorableNMA {
+public class StorableNMA implements Serializable {
 
     @XStreamAlias("number")
     public int number;

@@ -78,15 +78,14 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         return sphere;
     }
 
-    public double getSphereId() {
-        Structure selectedStructure = nmaController.getSelectedStructure();
-        if (selectedStructure == null){
+    public double getSphereId(Structure structure) {
+        if (structure == null) {
             return 0d;
         }
-        
-        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnelByStruct(selectedStructure));
-        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnelByStruct(selectedStructure).getTunnelSnapshotById(currentInitialSnap);
-        ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(selectedStructure);
+
+        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnelByStruct(structure));
+        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnelByStruct(structure).getTunnelSnapshotById(currentInitialSnap);
+        ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(structure);
         Tunnel latestTunnel = latestModeExpl.getTunnel();
         //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
         TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.getCurrentInitialTunnelSnapshot();

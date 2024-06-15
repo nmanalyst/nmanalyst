@@ -10,13 +10,14 @@ import com.caversoft.tunnel.model.StorableTunnel;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.visualization.workspace.old.StorableDataset;
 import cz.caver.workspace.annotation.WorkspaceType;
+import java.io.File;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 @WorkspaceType(uuid = "b92e7e0a-4e5f-4c6d-9c78-f13cf1b75ae8",
-        fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition"})
+        fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition",
+            "computationDirectory"})
 public class StorableNMAChart {
 
     @XStreamAlias("structure")
@@ -37,6 +38,9 @@ public class StorableNMAChart {
      */
     @XStreamAlias("cursorPosition")
     public double cursorPosition;
+
+    @XStreamAlias("computationDirectory")
+    public File computationDirectory;
 
     public StorableNMAChart() {
         // For deserialization
