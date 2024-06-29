@@ -72,6 +72,8 @@ public class StorableDataItem {
             return clazz.newInstance();
         } catch (InstantiationException | IllegalAccessException ex) {
             Exceptions.printStackTrace(ex);
+        } catch (Exception ext) {
+            Exceptions.printStackTrace(ext);
         }
         return null;
     }

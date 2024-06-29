@@ -438,13 +438,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }// </editor-fold>//GEN-END:initComponents
 
     private void computeSuggestButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestButtonActionPerformed
-        // Gather modeTrajectory object state
-        nmaController.testModeExploration(false);
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
             return;
         }
 
+        // Gather modeTrajectory object state
+        nmaController.testModeExploration(selectedStructure, false);
+        
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.suggestCompositionChartTunnel(nmaResult.get(),
@@ -468,13 +469,18 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_computeSuggestButtonActionPerformed
 
     private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
+        
         // Gather modeTrajectory object state
-        nmaController.testModeExploration(false);
+        //nmaController.testModeExploration(selectedStructure, false);
+        
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
             return;
         }
 
+        // Gather modeTrajectory object state
+        nmaController.testModeExploration(selectedStructure, false);
+        
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.suggestEnhanceChartTunnel(nmaResult.get(),
@@ -511,12 +517,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_chartComboBoxActionPerformed
 
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
-        nmaController.testModeExploration(false);
-        Structure selectedStructure = getSelectedStructure();
+             Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
             return;
         }
 
+        nmaController.testModeExploration(selectedStructure, false);
+        
         nmaController.setBoolSR(true);
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {

@@ -1501,13 +1501,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // disable all GUI components
         setGUIEnabled(false, false, false);
         nmaController.setBoolSR(false);
-        nmaController.testModeExploration(false);
         Tunnel tunnelFromComp = null;
 
         Structure structure = nmaController.getSelectedStructure();
         if (structure == null) {
             return;
         }
+
+        nmaController.testModeExploration(structure, false);
 
         tunnelFromComp = nmaController.getActiveTunnelByStruct(structure);
 

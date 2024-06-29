@@ -92,7 +92,9 @@ public class SingleNMAChartExport {
      * @return The NMADataset containing the loaded data.
      * @throws IOException If an I/O error occurs.
      */
-    public static NMADataset loadSingleNMAChart(String fileName, Structure structure, NMAController nmaController) throws IOException, IncompleteDataException, ClassNotFoundException {
+    public static NMADataset loadSingleNMAChart(String fileName, Structure structure, 
+            double amplitude,
+            NMAController nmaController) throws IOException, IncompleteDataException, ClassNotFoundException {
         NMADataset dataset = new NMADataset();
         
         try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(fileName)));
@@ -131,7 +133,7 @@ public class SingleNMAChartExport {
                         double sphereRadiusChange = dis.readDouble();
                         double sphereFluctuation = dis.readDouble();
                         
-                        NMADataItem item = new NMADataItem(0.0, new HashMap<>(), 0.0, sphereVector, new HashMap<>(), new HashMap<>());
+                        NMADataItem item = new NMADataItem(0.0, new HashMap<>(), amplitude, sphereVector, new HashMap<>(), new HashMap<>());
                         
                         if (mode != null) {
                             item.setMode(mode);

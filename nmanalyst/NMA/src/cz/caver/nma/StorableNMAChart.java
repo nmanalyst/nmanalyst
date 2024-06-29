@@ -17,7 +17,9 @@ import java.util.Optional;
 
 @WorkspaceType(uuid = "b92e7e0a-4e5f-4c6d-9c78-f13cf1b75ae8",
         fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition",
-            "computationDirectory"})
+            "computationDirectory",
+            "nmaSlider", "amplitudeSlider", "chartComboBoxString", "colorByAverageOverlapCheckBoxState",
+            "sortByAverageOverlapCheckBoxState", "sortingJToggleButtonState"})
 public class StorableNMAChart {
 
     @XStreamAlias("structure")
@@ -41,6 +43,24 @@ public class StorableNMAChart {
 
     @XStreamAlias("computationDirectory")
     public File computationDirectory;
+
+    @XStreamAlias("nmaSlider")
+    public int nmaSlider;
+
+    @XStreamAlias("amplitudeSlider")
+    public float amplitudeSlider;
+
+    @XStreamAlias("chartComboBoxString")
+    public String chartComboBoxString;
+
+    @XStreamAlias("colorByAverageOverlapCheckBoxState")
+    public boolean colorByAverageOverlapCheckBoxState;
+
+    @XStreamAlias("sortByAverageOverlapCheckBoxState")
+    public boolean sortByAverageOverlapCheckBoxState;
+
+    @XStreamAlias("sortingJToggleButtonState")
+    public boolean sortingJToggleButtonState;
 
     public StorableNMAChart() {
         // For deserialization

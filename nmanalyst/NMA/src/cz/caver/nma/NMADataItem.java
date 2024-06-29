@@ -83,8 +83,13 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             return 0d;
         }
 
-        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(nmaController.getActiveTunnelByStruct(structure));
-        TunnelSnapshot activeTunnelSnap = nmaController.getActiveTunnelByStruct(structure).getTunnelSnapshotById(currentInitialSnap);
+        Tunnel activeTunnel = nmaController.getActiveTunnelByStruct(structure);
+        if (activeTunnel == null){
+            return 0d;
+        }
+        
+        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
+        TunnelSnapshot activeTunnelSnap =activeTunnel.getTunnelSnapshotById(currentInitialSnap);
         ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(structure);
         Tunnel latestTunnel = latestModeExpl.getTunnel();
         //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);

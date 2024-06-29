@@ -34,9 +34,9 @@ import cz.visitlab.visualization.properties.SpecialPropertyID;
  * In 2.1. The field dataItems was renamed to items.
  * </li>
  * <li>
- In 2.1. The constructor changed from accepting DefaultDataset to IDataset
- interface.
- </li>
+ * In 2.1. The constructor changed from accepting DefaultDataset to IDataset
+ * interface.
+ * </li>
  * <li>
  * In 2.1. The 'clazz' item was added.
  * </li>
@@ -160,8 +160,10 @@ public class StorableDataset {
         List<IDataItem_OLD> restoredItems = new ArrayList<>();
         items.forEach((storedItem) -> {
             IDataItem_OLD restoredItem = storedItem.getDataItemInstance(context);
-            storedItem.restore(restoredItem, context);
-            restoredItems.add(restoredItem);
+            if (restoredItem != null) {
+                storedItem.restore(restoredItem, context);
+                restoredItems.add(restoredItem);
+            }
         });
 
         ((IDataset<IDataItem_OLD>) dataset).addDataItems(restoredItems);

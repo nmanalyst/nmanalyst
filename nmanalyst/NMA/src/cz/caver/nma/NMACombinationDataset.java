@@ -1,5 +1,6 @@
 package cz.caver.nma;
 
+import com.caversoft.structure.Structure;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
@@ -39,7 +40,12 @@ public class NMACombinationDataset extends NMADataset {
 
     @Override
     public IDataItem_OLD getColumnKeyDataItem(PropertyValue_OLD value) {
-        for (NMACombination modeComb : NMAController.getNMACombinationListByStruct(NMAController.getDefault().getSelectedStructure())) {
+        Structure structure = NMAController.getDefault().getSelectedStructure();
+        if (structure == null){
+            return super.getColumnKeyDataItem(value);
+        }
+        
+        for (NMACombination modeComb : NMAController.getNMACombinationListByStruct(structure)) {
             List<Integer> returnList = new ArrayList<>();
             Iterator<NMA> it2 = modeComb.getNmaSet().iterator();
             Iterator<Float> it3 = modeComb.getPhases().iterator();

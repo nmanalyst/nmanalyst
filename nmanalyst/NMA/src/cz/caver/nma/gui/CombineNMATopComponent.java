@@ -204,11 +204,12 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     }//GEN-LAST:event_combinedChartComboBoxActionPerformed
 
     private void compositionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_compositionButtonActionPerformed
-        nmaController.testModeExploration(true);
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
             return;
         }
+
+        nmaController.testModeExploration(selectedStructure, true);
 
         /*Tunnel tunnelFromComp = null;
         SingleNMATopComponent snmvTp = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent("SingleNMATopComponent");
