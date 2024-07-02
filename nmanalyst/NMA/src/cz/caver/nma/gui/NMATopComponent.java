@@ -1818,6 +1818,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             structureController.lockStructureWrite(getSelectedStructure());
             Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
             if (nmaResult.isPresent()) {
+                // Usual fluctuations computation isFromworkspace is false
+                nmaController.setIsFromWorkspaceVolatile(false);
                 nmaController.computeFluctuations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
                         .whenComplete((r, t) -> {
                             // either fnished or failed, re-enable all GUI components
@@ -2009,7 +2011,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             });
         });
 
-        //Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsyncForTesting(selectedStructure);
         if (promisedComputation != null) {
             promisedComputation.handle((result, error) -> {
 

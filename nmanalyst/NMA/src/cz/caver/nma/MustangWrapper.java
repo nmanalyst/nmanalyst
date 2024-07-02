@@ -293,7 +293,7 @@ public class MustangWrapper {
         }
     }
 
-    private List<List<String>> readAlignmentFromFile(String filepath) throws IOException {
+    public List<List<String>> readAlignmentFromFile(String filepath) throws IOException {
         List<List<String>> alignment = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(filepath)))) {
             String line;

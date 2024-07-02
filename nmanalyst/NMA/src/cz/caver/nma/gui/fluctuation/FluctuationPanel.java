@@ -443,6 +443,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         int residueIndex = 0;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
 
+        if (nmaController.getIsFromWorkspaceVolatile()) {
+            nmaController.waitForFluctuationsComputation(structure);
+        }
+
         // Extract all Keys to access mainSeriesId
         List<Long> sortedKeys = seriesByStruct.values().stream()
                 .flatMap(List::stream)
@@ -515,6 +519,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void computeSeriesData(Structure structure) {
+        if (nmaController.getIsFromWorkspaceVolatile()) {
+            nmaController.waitForFluctuationsComputation(structure);
+        }
+
         int offset = 0;
         // Extract all Keys to access mainSeriesId
         // Get all keys from the map, sorted
@@ -539,7 +547,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (residue.isAminoAcid()
                         && !residue.isSolvent()
                         && residue.getStructure().equals(structure)) {
-                    double value = controller.getFluctuationByStruct(structure, residue);
+                    double value = 0d;
+                    try {
+                        value = controller.getFluctuationByStruct(structure, residue);
+                    } catch (Exception ex) {
+                        System.out.println("Exception while calling getFluctuationByStruct for Struct: " + structure.getName());
+                    }
                     series.add(residue.getSequenceNumber() + offset, value);
                     lastSequenceNumber = residue.getSequenceNumber();
                 }
@@ -560,6 +573,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void recomputeSelections() {
         Structure structure = getActiveStructure();
+
+        if (nmaController.getIsFromWorkspaceVolatile()) {
+            nmaController.waitForFluctuationsComputation(structure);
+        }
 
         if (selectedCollection.getSeriesCount() > 0) {
             selectedCollection.removeAllSeries();
