@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -113,6 +114,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     HashMap<Structure, ArrayList<Map.Entry<Long, XYSeries>>> seriesByStruct = new HashMap<>();
 
     HashMap<Structure, List<Map.Entry<Integer, Residue>>> mappingResidueSequResidueIndexComparativeByStruct = new HashMap<>();
+
+    private static final Log LOG_FLUCTS = new Log(Functions.class);
 
     private static final java.awt.Color[] COLORS = new java.awt.Color[]{
         java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY
@@ -217,6 +220,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     public void recomputeDataset(Boolean isActiveModeChanged) {
         Structure structure = getActiveStructure();
+
+        if (structure == null) {
+            LOG_FLUCTS.warn("No active structure found when recomputing dataset");
+            return;
+        }
+
+        LOG_FLUCTS.info("Recomputing dataset for structure: " + structure.getName());
 
         // Removes the old data.
         if (mainCollection.getSeriesCount() > 0) {
@@ -345,7 +355,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 }
             }
             // NOT Comparative + NOT Structural alignment
-        } else if (structure != null) {
+        } else {
             // Set chains and title strings
             StringBuilder sb = new StringBuilder(structure.getName());
             List<String> listChains = controller.getTempComputedForChainListByStruct(structure);
@@ -376,14 +386,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         recomputeSelections();
 
-        if (structure != null) {
-            if (!nmaController.getFluctMapByStruct(structure).isEmpty()) {
-                plot.setDataset(mainCollection);
-                plot.isNoMessageDrawn = false;
-            } else if (nmaController.getFluctMapByStruct(structure).isEmpty()) {
-                plot.setDataset(null);
-                plot.isNoMessageDrawn = true;
-            }
+        Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+        if (fluctMap != null && !fluctMap.isEmpty()) {
+            LOG_FLUCTS.info("Setting dataset for structure: " + structure.getName() + ". Fluctuation map size: " + fluctMap.size());
+            plot.setDataset(mainCollection);
+            plot.isNoMessageDrawn = false;
+        } else {
+            LOG_FLUCTS.warn("No fluctuation data found for structure: " + structure.getName());
+            plot.setDataset(null);
+            plot.isNoMessageDrawn = true;
         }
     }
 
@@ -442,10 +453,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private void computeSeriesDataComparative(Structure structure, String alignedResidues) {
         int residueIndex = 0;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
-
-        if (nmaController.getIsFromWorkspaceVolatile()) {
-            nmaController.waitForFluctuationsComputation(structure);
-        }
 
         // Extract all Keys to access mainSeriesId
         List<Long> sortedKeys = seriesByStruct.values().stream()
@@ -519,9 +526,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void computeSeriesData(Structure structure) {
-        if (nmaController.getIsFromWorkspaceVolatile()) {
-            nmaController.waitForFluctuationsComputation(structure);
-        }
 
         int offset = 0;
         // Extract all Keys to access mainSeriesId
@@ -573,10 +577,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void recomputeSelections() {
         Structure structure = getActiveStructure();
-
-        if (nmaController.getIsFromWorkspaceVolatile()) {
-            nmaController.waitForFluctuationsComputation(structure);
-        }
 
         if (selectedCollection.getSeriesCount() > 0) {
             selectedCollection.removeAllSeries();
@@ -1114,6 +1114,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     }
 
+    @Override
+    public void onFluctuationsComputed(Structure structure) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
     private class ResidueSequence {
 
         public int start;
@@ -1612,14 +1617,27 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void onFluctuationsComputed() {
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                Structure struct = getActiveStructure();
+        java.awt.EventQueue.invokeLater(() -> {
+            Structure struct = getActiveStructure();
+            if (struct != null) {
                 if (seriesByStruct.get(struct) != null) {
                     seriesByStruct.remove(struct);
                 }
-                recomputeDataset(false);
+                CompletableFuture<Void> computationFuture = nmaController.getFluctuationComputationFuture(struct);
+                if (computationFuture != null) {
+                    computationFuture.thenRun(() -> {
+                        recomputeDataset(false);
+                        LOG_FLUCTS.info("Fluctuation data recomputed for structure: " + struct.getName());
+                    }).exceptionally(ex -> {
+                        LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
+                        return null;
+                    });
+                } else {
+                    recomputeDataset(false);
+                    LOG_FLUCTS.info("Fluctuation data recomputed for structure: " + struct.getName());
+                }
+            } else {
+                LOG_FLUCTS.warn("No active structure found when recomputing fluctuations");
             }
         });
     }

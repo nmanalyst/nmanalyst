@@ -5,11 +5,17 @@ import com.caversoft.color.ColorController;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.color.Colorable;
 import com.caversoft.color.ColoringType;
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.color.strategy.AbstractAtomColoringStrategy;
 import com.caversoft.structure.primary.Atom;
+import cz.caver.gui.functions.Functions;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.openide.util.Lookup;
 
 /**
@@ -18,21 +24,31 @@ import org.openide.util.Lookup;
  */
 public class NormalModeColoringStrategy extends AbstractAtomColoringStrategy {
 
+    private static final Log LOG_NMA = new Log(Functions.class);
+
     public NormalModeColoringStrategy(ColorController controller, ColoringType type, boolean isDefault) {
         super(controller, type, "NormalModeColoringStrategy", isDefault);
     }
 
     @Override
     public Color getColor(Atom atom, ColorProfile profile) {
-        NMAController controller = Lookup.getDefault().lookup(NMAController.class);
-
+        NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
         Structure structure = atom.getStructure();
-        if (controller.getIsFromWorkspaceVolatile()) {
-            controller.waitForFluctuationsComputation(structure);
-        }
 
-        double value = controller.getFluctuationByStruct(atom.getStructure(), atom.getResidue());
-        return getColor((int) (value * 100), profile);
+        CompletableFuture<Double> valueFuture = CompletableFuture.supplyAsync(() -> {
+            if (nmaController.getIsFromWorkspaceVolatile()) {
+                nmaController.waitForFluctuationsComputation(structure);
+            }
+            return nmaController.getFluctuationByStruct(structure, atom.getResidue());
+        });
+
+        try {
+            double value = valueFuture.get(5, TimeUnit.SECONDS);  // Reduced timeout to 5 seconds
+            return getColor((int) (value * 100), profile);
+        } catch (InterruptedException | ExecutionException | TimeoutException e) {
+            LOG_NMA.warn("Error getting fluctuation value for atom in structure: " + structure.getName(), e);
+            return Color.DEFAULT_COLOR;
+        }
     }
 
     /**

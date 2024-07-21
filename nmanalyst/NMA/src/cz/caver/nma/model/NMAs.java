@@ -43,10 +43,10 @@ public class NMAs implements Comparable<NMAs> {
     private final ModeType type;
     private List<String> computedForChainList = new ArrayList<>();
     private Universe universe;
-    private ArrayList<AbstractMap.SimpleEntry<ResidueType, Double>> residueMassMap = new ArrayList();
+    private final ArrayList<AbstractMap.SimpleEntry<ResidueType, Double>> residueMassMap = new ArrayList();
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
-    private List<Double> residueMassList = new ArrayList<>();
-    private Map<Residue, Double> residueMassHashMap = new HashMap<>();
+    private final List<Double> residueMassList = new ArrayList<>();
+    private final Map<Residue, Double> residueMassHashMap = new HashMap<>();
     private final NMAResult nmaResult;
 
     // Class to def Modes
@@ -187,8 +187,8 @@ public class NMAs implements Comparable<NMAs> {
         this.modesFile = modesFile;
     }
 
-    public void getMassesData() throws FileNotFoundException, IOException {
-//        String myDir = System.getProperty("user.dir");
+    public void loadMassesDataFromFile() throws FileNotFoundException, IOException {
+        
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
         List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));

@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import javafx.util.Pair;
+import org.apache.commons.lang3.tuple.Pair;
 
 public class MustangParser {
 
@@ -60,7 +60,7 @@ public class MustangParser {
                     // Store the off-diagonal elements of the RMSD matrix with structure pairs as keys
                     for (int i = 0; i < rmsdMatrixSize - 1; i++) {
                         for (int j = i + 1; j < rmsdMatrixSize; j++) {
-                            rmsds.put(new Pair<>(i + 1, j + 1), rmsdMatrix[i][j + 1]);
+                            rmsds.put(Pair.of(i + 1, j + 1), rmsdMatrix[i][j + 1]);
                         }
                     }
                 } else if (translationPattern.matcher(line).matches()) {

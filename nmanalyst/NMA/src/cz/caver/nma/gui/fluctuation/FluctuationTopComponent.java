@@ -428,4 +428,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
     }
+
+    @Override
+    public void onFluctuationsComputed(Structure structure) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
 }

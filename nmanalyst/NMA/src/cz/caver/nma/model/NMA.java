@@ -382,6 +382,16 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void rawModeToVibrational() throws IOException {
+        log.debug("Converting mode " + this.getNumber() + " to vibrational for structure: " + this.getNmas().getNMAResult().getStructure().getName());
+
+        if (this.getNmas().getResidueMassMap() == null || this.getNmas().getResidueMassHashMap().isEmpty()) {
+            log.warn("Mass data not available for mode " + this.getNumber() + ". Attempting to load...");
+            this.getNmas().loadMassesDataFromFile();
+            if (this.getNmas().getResidueMassHashMap() == null || this.getNmas().getResidueMassHashMap().isEmpty()) {
+                throw new IOException("Failed to load mass data for mode " + this.getNumber());
+            }
+        }
+
         double unitskB = (1.3806513e-23) * (6.0221367e23) / (1.0e3) / 1.;
         ArrayList<Double> eigen = this.getNmas().getEigenvalues();
         ArrayList<Double> lamb = omegaSqToLambda(eigen);
@@ -389,14 +399,23 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         List<Vector3f> newMode = new ArrayList<>();
         Map<Atom, Vector3f> newModeAtomMap = new HashMap<>();
         Map<Integer, Vector3f> newModeAtomIntegerMap = new HashMap<>();
+
         for (Map.Entry<Atom, Vector3f> entry : this.getModeAtomMap().entrySet()) {
-            float x = (float) (entry.getValue().x * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
-            float y = (float) (entry.getValue().y * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
-            float z = (float) (entry.getValue().z * ampl / Math.sqrt(this.getNmas().getResidueMassHashMap().get(entry.getKey().getResidue())));
+            Residue residue = entry.getKey().getResidue();
+            Double mass = this.getNmas().getResidueMassHashMap().get(residue);
+            if (mass == null || mass == 0) {
+                log.warn("Missing or zero mass for residue " + residue + " in mode " + this.getNumber());
+                continue;
+            }
+
+            float x = (float) (entry.getValue().x * ampl / Math.sqrt(mass));
+            float y = (float) (entry.getValue().y * ampl / Math.sqrt(mass));
+            float z = (float) (entry.getValue().z * ampl / Math.sqrt(mass));
             Vector3f wModeVec = new Vector3f(x, y, z);
             newModeAtomMap.put(entry.getKey(), wModeVec);
             newModeAtomIntegerMap.put(entry.getKey().getSerialNumber(), wModeVec);
         }
+
         newMode = newModeAtomMap.entrySet().stream()
                 .sorted(Comparator.comparing(Map.Entry::getKey))
                 .map(Map.Entry::getValue)
