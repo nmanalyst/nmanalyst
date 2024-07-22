@@ -23,7 +23,7 @@ import java.util.Map;
  */
 @WorkspaceType(uuid = "18f4c12f-f962-41f2-bc38-6ee904067072",
         fieldOrder = {"storableNmas", "modesFile", "eigenvalues", "aaLetters", "modeType",
-            "computedForChainList", "residueMassMap", "residueMassList", "residueMassHashMap",
+            "computedForChainList", "residueMassMap", "residueMassList",
             "storableNmaResult"})
 public class StorableNMAs {
 
@@ -51,16 +51,13 @@ public class StorableNMAs {
     @XStreamAlias("residueMassList")
     public List<Double> residueMassList;
 
-    @XStreamAlias("residueMassHashMap")
-    public Map<Residue, Double> residueMassHashMap;
-
     @XStreamAlias("storableNmaResult")
     public StorableNMAResult storableNmaResult;
 
     public StorableNMAs() {
-        
+
     }
-    
+
     public StorableNMAs(NMAs nmas, StorableNMAResult storableNMAResult) {
         storableNmas = new ArrayList<>();
         modesFile = nmas.getModesFile();
@@ -70,7 +67,6 @@ public class StorableNMAs {
         computedForChainList = nmas.getComputedForChainList();
         residueMassMap = nmas.getResidueMassMap();
         residueMassList = nmas.getResidueMassList();
-        residueMassHashMap = nmas.getResidueMassHashMap();
         storableNmaResult = storableNMAResult;
     }
 }

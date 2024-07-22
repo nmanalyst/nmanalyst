@@ -384,12 +384,9 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void rawModeToVibrational() throws IOException {
         log.debug("Converting mode " + this.getNumber() + " to vibrational for structure: " + this.getNmas().getNMAResult().getStructure().getName());
 
-        if (this.getNmas().getResidueMassMap() == null || this.getNmas().getResidueMassHashMap().isEmpty()) {
-            log.warn("Mass data not available for mode " + this.getNumber() + ". Attempting to load...");
-            this.getNmas().loadMassesDataFromFile();
-            if (this.getNmas().getResidueMassHashMap() == null || this.getNmas().getResidueMassHashMap().isEmpty()) {
-                throw new IOException("Failed to load mass data for mode " + this.getNumber());
-            }
+        if (!this.getNmas().isMassDataLoaded()) {
+            log.warn("Mass data not loaded for mode " + this.getNumber() + ". Attempting to force load...");
+            this.getNmas().ensureMassDataLoaded();
         }
 
         double unitskB = (1.3806513e-23) * (6.0221367e23) / (1.0e3) / 1.;
@@ -402,7 +399,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
         for (Map.Entry<Atom, Vector3f> entry : this.getModeAtomMap().entrySet()) {
             Residue residue = entry.getKey().getResidue();
-            Double mass = this.getNmas().getResidueMassHashMap().get(residue);
+            Double mass = this.getNmas().getMassForResidue(residue);
             if (mass == null || mass == 0) {
                 log.warn("Missing or zero mass for residue " + residue + " in mode " + this.getNumber());
                 continue;
@@ -424,6 +421,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         this.setVibrationalAtomMap(newModeAtomMap);
         this.setVibrationalAtomIntegerMap(newModeAtomIntegerMap);
         this.setIsVibrational(Boolean.TRUE);
+        log.info("Mode " + this.getNumber() + " converted to vibrational successfully.");
     }
 
     public boolean isModeVibrationalMapCompForChain() {

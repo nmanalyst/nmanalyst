@@ -244,7 +244,14 @@ import java.util.concurrent.TimeUnit;
 import net.tascalate.concurrent.CompletableFutureWrapper;
 
 enum ComputationState {
-    NOT_STARTED, LOADING_NMA, NMA_LOADED, LOADING_MASS_DATA, COMPUTING_FLUCTUATIONS, COMPLETED, FAILED
+    NOT_STARTED,
+    LOADING_NMA,
+    NMA_LOADED,
+    LOADING_MASS_DATA,
+    MASS_DATA_LOADED,
+    COMPUTING_FLUCTUATIONS,
+    COMPLETED,
+    FAILED
 }
 
 /**
@@ -1429,7 +1436,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent() && nmaResult.get().getNMAs().getResidueMassMap().isEmpty()) {
-            nmaResult.get().getNMAs().loadMassesDataFromFile();
+            nmaResult.get().getNMAs().ensureMassDataLoaded();
         }
         structureController.lockStructureWrite(structure);
         try {
@@ -1473,7 +1480,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         boolean isTrajectoryAborted = false;
 
         if (getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().getResidueMassMap().isEmpty()) {
-            getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().loadMassesDataFromFile();
+            getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().ensureMassDataLoaded();
         }
         if (!getActiveCombinationByStruct(getSelectedStructure()).getPhases().isEmpty()) {
             getActiveCombinationByStruct(getSelectedStructure()).setPhases(new ArrayList<Float>());
@@ -1516,7 +1523,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         boolean isTrajectoryAborted = false;
 
         if (nma.getNmas().getResidueMassMap().isEmpty()) {
-            nma.getNmas().loadMassesDataFromFile();
+            nma.getNmas().ensureMassDataLoaded();
         }
         // Perform Traj computation
         structureController.lockStructureWrite(structure);
@@ -2010,7 +2017,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 NMAs nma_s = nmaRes.getNMAs();
 
                 if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
+                    nma_s.ensureMassDataLoaded();
                 }
                 float amplitude = 5f;
                 List<Float> coeffArrayInit = new ArrayList<>();
@@ -2111,7 +2118,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 NMAs nma_s = nmaRes.getNMAs();
 
                 if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
+                    nma_s.ensureMassDataLoaded();
                 }
                 // Tunnel selection
                 if (tunnel != null) {
@@ -2235,7 +2242,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (nmaResult.isPresent()) {
                     NMAs nma_s = nmaResult.get().getNMAs();
                     if (nma_s.getResidueMassMap().isEmpty()) {
-                        nma_s.loadMassesDataFromFile();
+                        nma_s.ensureMassDataLoaded();
                     }
                 }
                 // Get 2 lists: allAtoms and calphaAtoms
@@ -2426,7 +2433,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 NMAs nma_s = nmaRes.getNMAs();
                 //modeExpl.setChains(chains);
                 if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
+                    nma_s.ensureMassDataLoaded();
                 }
                 // Tunnel selection
                 selectionController.removeEmptySelections();
@@ -2863,7 +2870,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 posInitMapByStruct = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct));
                 NMAs nma_s = nmaRes.getNMAs();
                 if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
+                    nma_s.ensureMassDataLoaded();
                 }
                 // Tunnel selection
                 HashMap<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMaps(struct, tunnel, modeExpl, selectionController, posInitTunnelMapByTunnel);
@@ -3216,7 +3223,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         .collect(Collectors.toList());
                 modeTraj.setChains(structChains);
                 if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
+                    nma_s.ensureMassDataLoaded();
                 }
 
                 // Tunnel selection
@@ -3663,7 +3670,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             if (!mode.getIsVibrational()) {
                 if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
-                    nmaRes.getNMAs().loadMassesDataFromFile();
+                    nmaRes.getNMAs().ensureMassDataLoaded();
                 }
                 mode.rawModeToVibrational();
             }
@@ -4981,55 +4988,54 @@ public class NMAController extends AbstractVisController implements StructureLis
         return A;
     }
 
-    public Map<Residue, Double> getMassesDataByStruct(Structure structure) throws FileNotFoundException, IOException {
-        // Try to get the mass data map from the cache first
-        Map<Residue, Double> myMassValuesMap = myMassValuesMapByStruct.get(structure);
+    public Map<Residue, Double> getMassesDataByStruct(Structure structure) {
+        return myMassValuesMapByStruct.computeIfAbsent(structure, this::loadMassDataForStructure);
+    }
 
-        if (myMassValuesMap == null) {
-            File currentDirectory = new File("");
-            String myPath = currentDirectory.getAbsolutePath();
-            List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
-            if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
-                myPathList.remove(myPathList.size() - 1);
-            }
-            myPathList.add("cz.caver.nma");
-            myPath = String.join(File.separator, myPathList);
-            File dir = new File(myPath + File.separator + "data" + File.separator + "residues");
-            File[] directoryListing = dir.listFiles();
-            int fileCpt = 0;
-            int i = 0;
-            myMassValuesMap = new HashMap<>();
-            if (directoryListing != null) {
-                for (Residue res : structure.getAminoAcidResidues()) {
-                    for (File child : directoryListing) {
-                        // Do something with child
-                        if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
-                            try (BufferedReader br = new BufferedReader(new FileReader(child))) {
-                                String line;
-                                while ((line = br.readLine()) != null) {
-                                    // process the line.
-                                    if (line.startsWith("mass")) {
-                                        Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
-                                        myMassValuesMap.put(res, sub);
-                                        fileCpt += 1;
-                                        i += 1;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (fileCpt == 0) {
-                        System.err.printf(res.toString());
-                    }
-                    fileCpt = 0;
-                }
-            } else {
-                // dir is not a directory.
-                // Checking dir.isDirectory() not be sufficient to avoid race conditions
-            }
-            myMassValuesMapByStruct.put(structure, myMassValuesMap);
+    private Map<Residue, Double> loadMassDataForStructure(Structure structure) {
+        Map<Residue, Double> myMassValuesMap = new HashMap<>();
+        File currentDirectory = new File("");
+        String myPath = currentDirectory.getAbsolutePath();
+        List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
+        if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
+            myPathList.remove(myPathList.size() - 1);
+        }
+        myPathList.add("cz.caver.nma");
+        myPath = String.join(File.separator, myPathList);
+        File dir = new File(myPath + File.separator + "data" + File.separator + "residues");
+        File[] directoryListing = dir.listFiles();
+
+        if (directoryListing == null) {
+            LOG_NMA.error("Directory not found or is not a directory: " + dir.getAbsolutePath());
+            return myMassValuesMap;
         }
 
+        for (Residue res : structure.getAminoAcidResidues()) {
+            boolean massFound = false;
+            for (File child : directoryListing) {
+                if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
+                    try (BufferedReader br = new BufferedReader(new FileReader(child))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            if (line.startsWith("mass")) {
+                                Double mass = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
+                                myMassValuesMap.put(res, mass);
+                                massFound = true;
+                                break;
+                            }
+                        }
+                    } catch (IOException e) {
+                        LOG_NMA.error("Error reading mass data for residue: " + res.getType().getName(), e);
+                    }
+                    break;
+                }
+            }
+            if (!massFound) {
+                LOG_NMA.warn("No mass data found for residue: " + res.getType().getName());
+            }
+        }
+
+        LOG_NMA.info("Mass data loaded for " + myMassValuesMap.size() + " residues in structure: " + structure.getName());
         return myMassValuesMap;
     }
 
@@ -12466,7 +12472,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     } else {
                         LOG_NMA.debug("NMA result found for structure: " + structure.getName() + ", but residue mass map is empty. Attempting to load mass data...");
                         try {
-                            nmaResult.getNMAs().loadMassesDataFromFile();
+                            nmaResult.getNMAs().ensureMassDataLoaded();
                             LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
                             return;
                         } catch (IOException e) {
@@ -12513,6 +12519,16 @@ public class NMAController extends AbstractVisController implements StructureLis
             return loadNormalModeFileFromWs(snmar.computationDirectory, structure)
                     .thenCompose(v -> {
                         state.set(ComputationState.NMA_LOADED);
+
+                        // Enforce structure object consitency for nmaResult?
+                        /*NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
+                        if (nmaResult != null){
+                        nmaResult.setStructure(structure);
+                        }*/
+                        return forceMassDataLoadingAsync(structure);
+                    })
+                    .thenCompose(v -> {
+                        state.set(ComputationState.MASS_DATA_LOADED);
                         if (shouldComputeFluctuations) {
                             LOG_NMA.info("Computing fluctuations for structure: " + structure.getName());
                             return computeFluctuationsAsync(structure);
@@ -12527,15 +12543,29 @@ public class NMAController extends AbstractVisController implements StructureLis
                     })
                     .orTimeout(Duration.ofMillis(timeout))
                     .exceptionally(ex -> {
-                        if (ex instanceof TimeoutException) {
-                            state.set(ComputationState.FAILED);
-                            LOG_NMA.error("Processing timed out for structure: " + structure.getName());
-                        } else {
-                            state.set(ComputationState.FAILED);
-                            LOG_NMA.error("Failed to process structure: " + structure.getName(), ex);
-                        }
+                        state.set(ComputationState.FAILED);
+                        LOG_NMA.error("Failed to process structure: " + structure.getName(), ex);
                         return null;
-                    }).toCompletableFuture().get();  // This line is added to resolve the type mismatch
+                    }).toCompletableFuture().get();
+        });
+    }
+
+    private Promise<Void> forceMassDataLoadingAsync(Structure structure) {
+        return computeAsyncTask("Force loading mass data for " + structure.getName(), () -> {
+            NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
+            if (nmaResult == null) {
+                throw new RuntimeException("No NMA result found for structure: " + structure.getName());
+            }
+
+            NMAs nmas = nmaResult.getNMAs();
+            try {
+                nmas.ensureMassDataLoaded();
+                LOG_NMA.info("Mass data forcefully loaded for structure: " + structure.getName());
+            } catch (IOException e) {
+                LOG_NMA.error("Failed to forcefully load mass data for structure: " + structure.getName(), e);
+                throw e;
+            }
+            return null;
         });
     }
 
@@ -12600,7 +12630,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Promise<Void> computeFluctuationsAsync(Structure structure) {
         return computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
             LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
-            clearFluctuationData(structure);
+
             setComputationState(structure, ComputationState.COMPUTING_FLUCTUATIONS);
 
             structureController.lockStructureWrite(structure);
@@ -12736,8 +12766,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (!mode.getIsVibrational()) {
             LOG_NMA.debug(String.format("Converting mode {} to vibrational for structure: {}", mode.getNumber(), structure.getName()));
             if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
-                nmaRes.getNMAs().loadMassesDataFromFile();
+                nmaRes.getNMAs().ensureMassDataLoaded();
             }
+            if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
+                LOG_NMA.warn("Mass data missing for structure: " + structure.getName() + ". Reloading...");
+                nmaRes.getNMAs().ensureMassDataLoaded();
+            }
+
             mode.rawModeToVibrational();
         }
 
@@ -12800,13 +12835,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private void normalizeFluctuations(Structure structure, NMAResult nmaRes) {
-        Map<Residue, Double> residueMassMap = nmaRes.getNMAs().getResidueMassHashMap();
+        NMAs nmas = nmaRes.getNMAs();
         double temperature = nmaRes.getNMAs().getNMAList().get(0).getTemperature();
 
         // Normalize by mass and temperature
         for (Map.Entry<Residue, Double> entry : getFluctMapAllByStruct(structure).entrySet()) {
             Residue residue = entry.getKey();
-            Double mass = residueMassMap.get(residue);
+            Double mass = nmas.getMassForResidue(residue);
             if (mass != null && mass != 0) {
                 double val = entry.getValue() / mass;
                 val *= (temperature / Math.pow(2 * Math.PI, 2));
@@ -12851,6 +12886,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 && computationStates.get(structure).get() == ComputationState.COMPUTING_FLUCTUATIONS;
     }
 
+    private void clearStateForWorkspaceLoad() {
+        latestCompletedNMAResultMap.clear();
+        computationStates.clear();
+        myMassValuesMapByStruct.clear();
+    }
+
     @Override
     public void load(Object data, LoadContext context) throws Exception {
         LOG_NMA.info("Starting NMA Controller load process");
@@ -12858,6 +12899,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         resetIdGenerators();
         resetVolatileFlags();
+        clearStateForWorkspaceLoad();
 
         List<Promise<Void>> allProcessingPromises = new ArrayList<>();
         Set<Structure> structuresWithFluctuations = new HashSet<>();
@@ -12876,6 +12918,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             if (shouldComputeFluctuations) {
                 structuresWithFluctuations.add(structure);
+
+                clearFluctuationData(structure);
             }
 
             Promise<Void> processingPromise = processStructure(structure, snmar, shouldComputeFluctuations);

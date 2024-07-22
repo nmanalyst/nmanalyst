@@ -2,8 +2,11 @@ package cz.caver.nma.model;
 
 import caver.Clock;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
+import com.caversoft.log.Log;
+import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.primary.Residue;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.compnma.api.CompnmaSettings;
 import java.io.BufferedInputStream;
@@ -46,8 +49,43 @@ public class NMAs implements Comparable<NMAs> {
     private final ArrayList<AbstractMap.SimpleEntry<ResidueType, Double>> residueMassMap = new ArrayList();
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private final List<Double> residueMassList = new ArrayList<>();
-    private final Map<Residue, Double> residueMassHashMap = new HashMap<>();
+    private final Map<ResidueKey, Double> residueMassHashMap = new HashMap<>();
     private final NMAResult nmaResult;
+
+    private volatile boolean massDataLoaded = false;
+
+    public void ensureMassDataLoaded() throws IOException {
+        if (!massDataLoaded) {
+            synchronized (this) {
+                if (!massDataLoaded) {
+                    Structure structure = this.getNMAResult().getStructure();
+                    Map<Residue, Double> massData = nmaController.getMassesDataByStruct(structure);
+                    updateMassData(massData);
+                    massDataLoaded = true;
+                }
+            }
+        }
+    }
+
+    private void updateMassData(Map<Residue, Double> massData) {
+        residueMassHashMap.clear();
+        residueMassMap.clear();
+        residueMassList.clear();
+
+        for (Map.Entry<Residue, Double> entry : massData.entrySet()) {
+            Residue residue = entry.getKey();
+            Double mass = entry.getValue();
+            ResidueKey key = new ResidueKey(residue);
+
+            residueMassHashMap.put(key, mass);
+            residueMassMap.add(new AbstractMap.SimpleEntry<>(residue.getType(), mass));
+            residueMassList.add(mass);
+        }
+    }
+
+    public Double getMassForResidue(Residue residue) {
+        return residueMassHashMap.get(new ResidueKey(residue));
+    }
 
     // Class to def Modes
     public NMAs(int id, NMAResult nmaRes, ModeType modeType) throws IncompleteDataException {
@@ -187,48 +225,8 @@ public class NMAs implements Comparable<NMAs> {
         this.modesFile = modesFile;
     }
 
-    public void loadMassesDataFromFile() throws FileNotFoundException, IOException {
-        
-        File currentDirectory = new File("");
-        String myPath = currentDirectory.getAbsolutePath();
-        List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
-        if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
-            myPathList.remove(myPathList.size() - 1);
-        }
-        myPathList.add("cz.caver.nma");
-        myPath = String.join(File.separator, myPathList);
-        File dir = new File(myPath + File.separator + "Data" + File.separator + "residues");
-        File[] directoryListing = dir.listFiles();
-        int fileCpt = 0;
-        if (directoryListing != null) {
-            for (Residue res : this.getNMAResult().getStructure().getAminoAcidResidues()) {
-                for (File child : directoryListing) {
-                    // Do something with child
-                    if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {
-                        try (BufferedReader br = new BufferedReader(new FileReader(child))) {
-                            String line;
-                            while ((line = br.readLine()) != null) {
-                                // process the line.
-                                if (line.startsWith("mass")) {
-                                    Double sub = Double.parseDouble(line.replaceAll("[^0-9?!\\.]", ""));
-                                    residueMassMap.add(new AbstractMap.SimpleEntry(res.getType(), sub));
-                                    residueMassList.add(sub);
-                                    residueMassHashMap.put(res, sub);
-                                    fileCpt += 1;
-                                }
-                            }
-                        }
-                    }
-                }
-                if (fileCpt == 0) {
-                    System.err.printf(res.toString());
-                }
-                fileCpt = 0;
-            }
-        } else {
-            // dir is not a directory.
-            // Checking dir.isDirectory() not be sufficient to avoid race conditions
-        }
+    public boolean isMassDataLoaded() {
+        return massDataLoaded;
     }
 
     public ArrayList<AbstractMap.SimpleEntry<ResidueType, Double>> getResidueMassMap() {
@@ -239,7 +237,7 @@ public class NMAs implements Comparable<NMAs> {
         return this.residueMassList;
     }
 
-    public Map<Residue, Double> getResidueMassHashMap() {
+    public Map<ResidueKey, Double> getResidueMassHashMap() {
         return residueMassHashMap;
     }
 
