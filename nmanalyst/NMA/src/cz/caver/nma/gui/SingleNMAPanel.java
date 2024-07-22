@@ -198,7 +198,8 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                             if (shape.getDataItem() instanceof NMA) {
                                 dataSpecificMenuItems = new ArrayList<>();
                                 NMA nma = (NMA) shape.getDataItem();
-                                if (!NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).isEmpty()) {
+                                if (NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()) != null &&
+                                        !NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).isEmpty()) {
                                     getPopupMenu().add(new JPopupMenu.Separator(), 0);
                                     for (Entry<NMACombination, Double> comb : NMAController.getDefault().getNmaCombinationMapByStruct(nma.getStructure()).entrySet()) {
                                         if (comb.getKey().getNmaSet().contains(nma)) {
