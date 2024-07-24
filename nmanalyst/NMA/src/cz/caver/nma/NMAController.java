@@ -446,6 +446,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private volatile boolean normalModeLoadingFromWorkspaceComplete = false;
     private volatile boolean isFromWorkspaceVolatile = false;
+    private volatile boolean isGlobalLoadingFromWorkspace = false;
 
     /**
      * PRIVATE TUNNEL MAPS Variables
@@ -9828,6 +9829,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public ModeExploration testModeExploration(Structure structure, boolean isCombined) {
         if (structure == null) {
+            LOG_NMA.warn("testModeExploration called with null structure");
             return null;
         }
 
@@ -9839,26 +9841,44 @@ public class NMAController extends AbstractVisController implements StructureLis
         modeExplorationTest.setTunnel(getActiveTunnelByStruct(structure));
 
         modeExplorationTest.setStructure(structure);
+
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         if (ntc != null) {
-            List<Chain> structChains = structure.getChains().stream()
-                    //.filter(c -> ntc.getChainList().getSelectedValuesList().contains(c.getIdentifier()))
-                    .filter(c -> getTempComputedForChainListByStruct(structure).contains(c.getIdentifier()))
-                    .collect(Collectors.toList());
-            modeExplorationTest.setChains((List<Chain>) structChains);
+            List<String> tempComputedChains = getTempComputedForChainListByStruct(structure);
+            if (tempComputedChains == null || tempComputedChains.isEmpty()) {
+                LOG_NMA.warn("No computed chains found for structure: " + structure.getName());
+            } else {
+                List<Chain> structChains = structure.getChains().stream()
+                        .filter(c -> tempComputedChains.contains(c.getIdentifier()))
+                        .collect(Collectors.toList());
+
+                if (structChains.isEmpty()) {
+                    LOG_NMA.warn("No matching chains found for structure: " + structure.getName() + ". Computed chains: " + tempComputedChains);
+                } else {
+                    modeExplorationTest.setChains((List<Chain>) structChains);
+                    LOG_NMA.info("Set chains for structure " + structure.getName() + ": " + structChains.stream().map(Chain::getIdentifier).collect(Collectors.joining(", ")));
+                }
+            }
+        } else {
+            LOG_NMA.warn("NMATopComponent not found");
         }
 
         if (getActiveModeExplorationStructSetMap().get(structure) != null) {
             if (!getActiveModeExplorationStructSetMap().get(structure).contains(modeExplorationTest)) {
                 addActiveModeExplorationSet(structure, modeExplorationTest);
+                LOG_NMA.info("Added new ModeExploration to active set for structure: " + structure.getName());
                 return modeExplorationTest;
             } else {
+                LOG_NMA.info("Existing ModeExploration found for structure: " + structure.getName());
                 return modeExplorationTest;
             }
         } else if (!modeExplorationTest.getChains().isEmpty()) {
             addActiveModeExplorationSet(structure, modeExplorationTest);
+            LOG_NMA.info("Added new ModeExploration to active set for structure: " + structure.getName());
             return modeExplorationTest;
         }
+
+        LOG_NMA.warn("Unable to create or find ModeExploration for structure: " + structure.getName());
         return null;
     }
 
@@ -10003,6 +10023,44 @@ public class NMAController extends AbstractVisController implements StructureLis
             modeExpl = getLatestActiveModeExplorationByStruct(struct);
         }
         return modeExpl;
+    }
+
+    public Optional<ModeExploration> getOptionalTopCompModeExploration(Structure struct, boolean isCombine) {
+        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        Optional<ModeExploration> modeExpl;
+        if (ntc != null) {
+            ntc.setGUIEnabled(true, false, false);
+            modeExpl = Optional.ofNullable(testModeExploration(struct, isCombine));
+        } else if (isCombine) {
+            modeExpl = getOptionalLatestActiveModeExplorationCombineByStruct(struct);
+        } else {
+            modeExpl = getOptionalLatestActiveModeExplorationByStruct(struct);
+        }
+        return modeExpl;
+    }
+
+    public Optional<ModeExploration> getOptionalLatestActiveModeExplorationCombineByStruct(Structure struct) {
+        if (getActiveModeExplorationStructSetMap().get(struct) != null) {
+            LinkedHashSet<ModeExploration> rightSources = getActiveModeExplorationStructSetMap().get(struct).stream()
+                    .filter(x -> x.getModeRange() > 0 && x.isIsCombined())
+                    .collect(toCollection(LinkedHashSet::new));
+            if (!rightSources.isEmpty()) {
+                return Optional.of(rightSources.stream().reduce((first, second) -> second).orElse(null));
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<ModeExploration> getOptionalLatestActiveModeExplorationByStruct(Structure struct) {
+        if (getActiveModeExplorationStructSetMap().get(struct) != null) {
+            LinkedHashSet<ModeExploration> rightSources = getActiveModeExplorationStructSetMap().get(struct).stream()
+                    .filter(x -> x.getModeRange() > 0 && !x.isIsCombined())
+                    .collect(toCollection(LinkedHashSet::new));
+            if (!rightSources.isEmpty()) {
+                return Optional.of(rightSources.stream().reduce((first, second) -> second).orElse(null));
+            }
+        }
+        return Optional.empty();
     }
 
     public ModeTrajectory getTopCompModeTrajectory(Structure struct) {
@@ -10847,8 +10905,19 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveChainListByStruct(Structure struct, List<Chain> activeChainList) {
         this.activeChainListByStruct.put(struct, activeChainList);
-        normalModeLoadingFromWorkspaceComplete = true;
+        setNormalModeLoadingFromWorkspaceComplete(true, struct);
+        LOG_NMA.debug("Set active chain list for structure: " + struct.getName()
+                + ". Chain count: " + activeChainList.size()
+                + ". Chain IDs: " + activeChainList.stream().map(Chain::getIdentifier).collect(Collectors.joining(", ")));
+
         this.fireNMAActiveChainChanged();
+    }
+
+    public void setNormalModeLoadingFromWorkspaceComplete(boolean complete, Structure structure) {
+        this.normalModeLoadingFromWorkspaceComplete = complete;
+        if (structure != null) {
+            LOG_NMA.info("Normal mode loading from workspace complete: " + complete + " for structure: " + structure.getName());
+        }
     }
 
     public List<String> getActiveChainCompSelListByStruct(Structure structure) {
@@ -10974,14 +11043,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         boolean shouldPut;
         synchronized (this.activeChainCompSelListByStruct) {
             List<String> currentActiveList = this.activeChainCompSelListByStruct.get(struct);
-            shouldPut = currentActiveList == null || !currentActiveList.equals(activeChainCompSelList);
+            shouldPut = currentActiveList == null || !currentActiveList.equals(activeChainCompSelList)
+                    || (!struct.equals(getSelectedStructure()) && isGlobalLoadingFromWorkspace());
 
             if (shouldPut) {
                 this.activeChainCompSelListByStruct.put(struct, activeChainCompSelList);
             }
         }
 
-        if (shouldPut) {
+        if (shouldPut && struct.equals(getSelectedStructure())) {
             getAsyncStateHandler().signalStateChange(); // Signal that a state change is about to happen
 
             // Update the state
@@ -12467,20 +12537,21 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (nmaResult != null && nmaResult.getNMAs() != null) {
                     ArrayList<SimpleEntry<ResidueType, Double>> massMap = nmaResult.getNMAs().getResidueMassMap();
                     if (massMap != null && !massMap.isEmpty()) {
-                        LOG_NMA.info("Mass data loaded successfully for structure: " + structure.getName());
+                        LOG_NMA.info("Mass data loaded successfully for structure: " + structure.getName() + ". Mass map size: " + massMap.size());
                         return;
                     } else {
                         LOG_NMA.debug("NMA result found for structure: " + structure.getName() + ", but residue mass map is empty. Attempting to load mass data...");
                         try {
                             nmaResult.getNMAs().ensureMassDataLoaded();
-                            LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
+                            ArrayList<SimpleEntry<ResidueType, Double>> newMassMap = nmaResult.getNMAs().getResidueMassMap();
+                            LOG_NMA.info("Mass data loaded for structure: " + structure.getName() + ". New mass map size: " + (newMassMap != null ? newMassMap.size() : "null"));
                             return;
                         } catch (IOException e) {
                             LOG_NMA.error("Failed to load mass data for structure: " + structure.getName(), e);
                         }
                     }
                 } else {
-                    LOG_NMA.debug("No NMA result found for structure: " + structure.getName());
+                    LOG_NMA.debug("No NMA result found for structure: " + structure.getName() + ". LatestCompletedNMAResultMap size: " + latestCompletedNMAResultMap.size());
                 }
                 try {
                     Thread.sleep(100);
@@ -12510,27 +12581,50 @@ public class NMAController extends AbstractVisController implements StructureLis
         fluctuationsComputationComplete.put(structure, complete);
     }
 
+    private void ensureNormalModeLoadingComplete(Structure structure) {
+        long timeout = calculateTimeout(structure); // 1 minute
+        long startTime = System.currentTimeMillis();
+        while (!normalModeLoadingFromWorkspaceComplete && System.currentTimeMillis() - startTime < timeout) {
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Interrupted while waiting for normal mode loading to complete", e);
+            }
+        }
+        if (!normalModeLoadingFromWorkspaceComplete) {
+            throw new RuntimeException("Timeout waiting for normal mode loading to complete for structure: " + structure.getName());
+        }
+    }
+
     private Promise<Void> processStructure(Structure structure, StorableNMAResult snmar, boolean shouldComputeFluctuations) {
         AtomicReference<ComputationState> state = computationStates.computeIfAbsent(structure, k -> new AtomicReference<>(ComputationState.NOT_STARTED));
         long timeout = calculateTimeout(structure);
 
         return computeAsyncTask("Processing " + structure.getName(), () -> {
+            LOG_NMA.info("Starting processing for structure: " + structure.getName());
+
             state.set(ComputationState.LOADING_NMA);
+            LOG_NMA.info("Loading normal mode file for structure: " + structure.getName());
             return loadNormalModeFileFromWs(snmar.computationDirectory, structure)
                     .thenCompose(v -> {
                         state.set(ComputationState.NMA_LOADED);
-
-                        // Enforce structure object consitency for nmaResult?
-                        /*NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
-                        if (nmaResult != null){
-                        nmaResult.setStructure(structure);
-                        }*/
+                        LOG_NMA.info("Normal mode file loaded for structure: " + structure.getName());
                         return forceMassDataLoadingAsync(structure);
                     })
                     .thenCompose(v -> {
                         state.set(ComputationState.MASS_DATA_LOADED);
+                        LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
+                        return waitForNormalModeLoadingComplete(structure);
+                    })
+                    .thenCompose(v -> {
+                        LOG_NMA.info("Normal mode loading completed for structure: " + structure.getName());
+                        LOG_NMA.info("Active chain list for structure " + structure.getName() + ": "
+                                + Optional.ofNullable(activeChainListByStruct.get(structure))
+                                        .map(list -> list.stream().map(Chain::getIdentifier).collect(Collectors.joining(", ")))
+                                        .orElse("Not set"));
                         if (shouldComputeFluctuations) {
-                            LOG_NMA.info("Computing fluctuations for structure: " + structure.getName());
+                            LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
                             return computeFluctuationsAsync(structure);
                         } else {
                             LOG_NMA.info("Skipping fluctuation computation for structure: " + structure.getName());
@@ -12539,7 +12633,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     })
                     .thenRun(() -> {
                         state.set(ComputationState.COMPLETED);
-                        LOG_NMA.info(String.format("Processing completed for structure: %s", structure.getName()));
+                        LOG_NMA.info("Processing completed for structure: " + structure.getName());
                     })
                     .orTimeout(Duration.ofMillis(timeout))
                     .exceptionally(ex -> {
@@ -12547,6 +12641,70 @@ public class NMAController extends AbstractVisController implements StructureLis
                         LOG_NMA.error("Failed to process structure: " + structure.getName(), ex);
                         return null;
                     }).toCompletableFuture().get();
+        });
+    }
+
+    private List<String> waitForTempComputedForChains(Structure structure) {
+        int maxRetries = 3;
+        long retryDelay = 2000; // 2 seconds
+        long timeout = calculateTimeout(structure);
+
+        for (int retry = 0; retry < maxRetries; retry++) {
+            long startTime = System.currentTimeMillis();
+
+            while (System.currentTimeMillis() - startTime < timeout) {
+                List<String> computedChains = getTempComputedForChainListByStruct(structure);
+                if (computedChains != null && !computedChains.isEmpty()) {
+                    LOG_NMA.info("Temp computed chains loaded for structure: " + structure.getName() + ". Chain count: " + computedChains.size());
+                    return computedChains;
+                } else {
+                    LOG_NMA.debug("No temp computed chains found for structure: " + structure.getName() + ". Waiting...");
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    LOG_NMA.warn("Interrupted while waiting for temp computed chains for structure: " + structure.getName());
+                    return null;
+                }
+            }
+
+            if (retry < maxRetries - 1) {
+                LOG_NMA.warn("Timeout waiting for temp computed chains for structure: " + structure.getName() + ". Retrying...");
+                try {
+                    Thread.sleep(retryDelay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    LOG_NMA.warn("Interrupted while waiting to retry temp computed chains retrieval for structure: " + structure.getName());
+                    return null;
+                }
+            }
+        }
+
+        LOG_NMA.error("Failed to retrieve temp computed chains for structure: " + structure.getName() + " after " + maxRetries + " attempts");
+        return null;
+    }
+
+    private Promise<Void> waitForNormalModeLoadingComplete(Structure structure) {
+        return computeAsyncTask("Waiting for normal mode loading to complete for " + structure.getName(), () -> {
+            long startTime = System.currentTimeMillis();
+            long timeout = 60000; // 1 minute timeout
+
+            while (!normalModeLoadingFromWorkspaceComplete && System.currentTimeMillis() - startTime < timeout) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException("Interrupted while waiting for normal mode loading to complete", e);
+                }
+            }
+
+            if (!normalModeLoadingFromWorkspaceComplete) {
+                throw new RuntimeException("Timeout waiting for normal mode loading to complete for structure: " + structure.getName());
+            }
+
+            LOG_NMA.info("Normal mode loading completed for structure: " + structure.getName());
+            return null;
         });
     }
 
@@ -12590,8 +12748,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             return Promises.from(future)
                     .thenCompose(this::verifyNormalModeData)
-                    .thenRun(() -> LOG_NMA.info(String.format("Normal Mode loading completed for structure: %s", structure.getName())))
-                    .toCompletableFuture().get();  // This line is added to resolve the type mismatch
+                    .thenRun(() -> {
+                        LOG_NMA.info(String.format("Normal Mode loading completed for structure: %s", structure.getName()));
+                        List<String> computedChains = getTempComputedForChainListByStruct(structure);
+                        if (computedChains == null || computedChains.isEmpty()) {
+                            LOG_NMA.warn("No computed chains found after loading normal modes for structure: " + structure.getName());
+                        } else {
+                            LOG_NMA.info("Computed chains for structure " + structure.getName() + ": " + String.join(", ", computedChains));
+                        }
+                    })
+                    .toCompletableFuture().get();
         });
     }
 
@@ -12640,32 +12806,41 @@ public class NMAController extends AbstractVisController implements StructureLis
                     throw new RuntimeException("No NMA result found for structure: " + structure.getName());
                 }
 
+                LOG_NMA.info("Waiting for mass data to be loaded for structure: " + structure.getName());
                 waitForMassDataLoaded(structure);
 
-                List<Chain> activeChains = waitForActiveChainList(structure);
-                if (activeChains == null || activeChains.isEmpty()) {
-                    throw new RuntimeException("No active chains found for structure: " + structure.getName());
+                try {
+                    LOG_NMA.info("Waiting for active chain list for structure: " + structure.getName());
+                    List<Chain> activeChains = waitForActiveChainList(structure);
+                    LOG_NMA.info("Active chains retrieved for structure: " + structure.getName() + ". Chain count: " + activeChains.size());
+                    if (activeChains == null || activeChains.isEmpty()) {
+                        throw new RuntimeException("No active chains found for structure: " + structure.getName() + ". activeChainListByStruct size: " + activeChainListByStruct.size()
+                                + " activeChainListByStruct contained structure(s) names: " + activeChainListByStruct.keySet().toString());
+                    }
+
+                    List<String> activeChainIds = activeChains.stream()
+                            .map(Chain::getIdentifier)
+                            .collect(Collectors.toList());
+
+                    LOG_NMA.info("Computing fluctuations for structure: " + structure.getName() + " with chains: " + activeChainIds);
+                    setIsFromWorkspaceVolatile(true);
+                    computeFluctuations(nmaResultLatest, activeChainIds);
+
+                    setFluctuationsComputationComplete(structure, true);
+                    setComputationState(structure, ComputationState.COMPLETED);
+                    LOG_NMA.info("Fluctuations computation completed for structure: " + structure.getName());
+                    fireFluctuationsComputed(structure);
+                } catch (Exception e) {
+                    LOG_NMA.error("Error in fluctuation computation for structure: " + structure.getName(), e);
+                    throw e;
                 }
-
-                List<String> activeChainIds = activeChains.stream()
-                        .map(Chain::getIdentifier)
-                        .collect(Collectors.toList());
-
-                LOG_NMA.info("Computing fluctuations for structure: " + structure.getName() + " with chains: " + activeChainIds);
-                setIsFromWorkspaceVolatile(true);
-                computeFluctuations(nmaResultLatest, activeChainIds);
-
-                setFluctuationsComputationComplete(structure, true);
-                setComputationState(structure, ComputationState.COMPLETED);
-                LOG_NMA.info("Fluctuations computation completed for structure: " + structure.getName());
-                fireFluctuationsComputed(structure);
 
                 return null;
             } catch (Exception e) {
                 LOG_NMA.error("Failed to compute fluctuations for structure: " + structure.getName(), e);
                 setFluctuationsComputationComplete(structure, false);
                 setComputationState(structure, ComputationState.FAILED);
-                throw e;
+                throw new RuntimeException("Fluctuation computation failed for " + structure.getName() + ": " + e.getMessage(), e);
             } finally {
                 structureController.unlockStructureWrite(structure);
             }
@@ -12684,12 +12859,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (normalModeLoadingFromWorkspaceComplete) {
                     List<Chain> chains = activeChainListByStruct.get(structure);
                     if (chains != null && !chains.isEmpty()) {
-                        LOG_NMA.info("Active chain list loaded for structure: " + structure.getName());
+                        LOG_NMA.info("Active chain list loaded for structure: " + structure.getName() + ". Chain count: " + chains.size());
                         return chains;
                     } else if (chains != null) {
                         LOG_NMA.debug("Empty active chain list found for structure: " + structure.getName());
                     } else {
-                        LOG_NMA.debug("No active chain list found for structure: " + structure.getName());
+                        LOG_NMA.debug("No active chain list found for structure: " + structure.getName()
+                                + ". activeChainListByStruct size: " + activeChainListByStruct.size()
+                                + ". Contains keys: " + activeChainListByStruct.keySet().stream()
+                                        .map(Structure::getName)
+                                        .collect(Collectors.joining(", ")));
                     }
                 } else {
                     LOG_NMA.debug("Normal mode loading from workspace not complete for structure: " + structure.getName());
@@ -12877,8 +13056,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     // Reset volatiles
     private void resetVolatileFlags() {
-        normalModeLoadingFromWorkspaceComplete = false;
-        isFromWorkspaceVolatile = false;
+        setNormalModeLoadingFromWorkspaceComplete(false, null);
+        setIsFromWorkspaceVolatile(false);
     }
 
     public boolean isFluctuationComputationPending(Structure structure) {
@@ -12895,13 +13074,15 @@ public class NMAController extends AbstractVisController implements StructureLis
     @Override
     public void load(Object data, LoadContext context) throws Exception {
         LOG_NMA.info("Starting NMA Controller load process");
+        setGlobalLoadingFromWorkspace(true);
+
         StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = (StorableNMAResultsAndActiveModes) data;
 
         resetIdGenerators();
         resetVolatileFlags();
         clearStateForWorkspaceLoad();
 
-        List<Promise<Void>> allProcessingPromises = new ArrayList<>();
+        List<Promise<Void>> initialProcessingPromises = new ArrayList<>();
         Set<Structure> structuresWithFluctuations = new HashSet<>();
 
         for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
@@ -12918,17 +13099,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             if (shouldComputeFluctuations) {
                 structuresWithFluctuations.add(structure);
-
                 clearFluctuationData(structure);
             }
 
             Promise<Void> processingPromise = processStructure(structure, snmar, shouldComputeFluctuations);
-            allProcessingPromises.add(processingPromise);
+            initialProcessingPromises.add(processingPromise);
         }
 
-        // Wait for all processing to complete
-        Promise<List<Void>> allProcessingComplete = Promises.all(allProcessingPromises);
-        allProcessingComplete.thenRun(() -> {
+        Promise<List<Void>> initialProcessingComplete = Promises.all(initialProcessingPromises);
+
+        initialProcessingComplete.thenRun(() -> {
             LOG_NMA.info("All Normal Modes and Fluctuations processing completed.");
             SwingUtilities.invokeLater(() -> {
                 for (Structure structure : structuresWithFluctuations) {
@@ -12946,231 +13126,271 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 setIsColorStrategyFluctWanted(true);
                 structureColorController.fireColoringChanged();
+            });
+
+            // Process NMA charts
+            List<Promise<Object>> nmaChartPromises = new ArrayList<>();
+
+            for (Map.Entry<StorableStructure, StorableNMAChart> sNmaCharts : storableNMAResultsAndActiveModes.nmaCharts.entrySet()) {
+                Structure structure = context.getObject(sNmaCharts.getKey(), Structure.class);
+                StorableNMAChart storableNMAChart = sNmaCharts.getValue();
+
+                Promise<Object> nmaChartPromise = processNMAChart(structure, storableNMAChart)
+                        .exceptionally(ex -> {
+                            LOG_NMA.error("Error processing NMA Chart for structure: " + structure.getName(), ex);
+                            return null;
+                        });
+                nmaChartPromises.add(nmaChartPromise);
+            }
+
+            // Process Combine NMA charts
+            List<Promise<Object>> combineNMAChartPromises = new ArrayList<>();
+
+            for (Map.Entry<StorableStructure, StorableCombineNMAChart> sCombineNmaCharts : storableNMAResultsAndActiveModes.combineNmaCharts.entrySet()) {
+                Structure structure = context.getObject(sCombineNmaCharts.getKey(), Structure.class);
+                StorableCombineNMAChart storableCombineNMAChart = sCombineNmaCharts.getValue();
+
+                Promise<Object> combineNMAChartPromise = processCombineNMAChart(structure, storableCombineNMAChart)
+                        .exceptionally(ex -> {
+                            LOG_NMA.error("Error processing Combine NMA Chart for structure: " + structure.getName(), ex);
+                            return null;
+                        });
+                combineNMAChartPromises.add(combineNMAChartPromise);
+            }
+
+            // Wait for all chart processing to complete
+            List<Promise<Object>> allChartPromises = new ArrayList<>(nmaChartPromises);
+            allChartPromises.addAll(combineNMAChartPromises);
+            Promise<List<Object>> allChartsComplete = Promises.all(allChartPromises);
+
+            allChartsComplete.thenRun(() -> {
+                LOG_NMA.info("All NMA and Combine NMA charts processing completed.");
+                setGlobalLoadingFromWorkspace(false);
                 setIsFromWorkspaceVolatile(false);
+                SwingUtilities.invokeLater(() -> {
+                    LOG_NMA.info("Updating UI after all processing completed.");
+                    // Any final UI updates can go here
+                });
             });
         }).exceptionally(ex -> {
             LOG_NMA.error("Error during workspace loading", ex);
+            setGlobalLoadingFromWorkspace(false);
             return null;
         });
 
-        // Wait for async operations to complete
-        try {
-            allProcessingComplete.get();
-        } catch (Exception e) {
-            LOG_NMA.error("Async operations failed", e);
-        }
-
-        // =================================================================
-        // ========= Structural Alignment ==================================
+        // Structural Alignment
         if (storableNMAResultsAndActiveModes.structureAlignmentComputationDirectory != null) {
-            loadAndApplyStructuralAlignment(storableNMAResultsAndActiveModes, context)
-                    .whenComplete((r, t) -> {
-                        if (t != null) {
-                            LOG_NMA.error("Failed to load and apply structural alignment", t);
-                        }
+            Promise<Void> alignmentPromise = loadAndApplyStructuralAlignment(storableNMAResultsAndActiveModes, context)
+                    .thenRun(() -> LOG_NMA.info("Structural alignment loaded and applied successfully"))
+                    .exceptionally(ex -> {
+                        LOG_NMA.error("Failed to load and apply structural alignment", ex);
+                        return null;
                     });
+            initialProcessingPromises.add(alignmentPromise);
         }
 
-        // ========== Correlations =========================================
+        // Correlations
         for (Map.Entry<StorableStructure, StorableCorrelations> scorrs : storableNMAResultsAndActiveModes.correlations.entrySet()) {
-
-            // ==========  NMATopComponent: CorrelationsThresholNeg / Pos ====================
             StorableCorrelations storableCorrelation = scorrs.getValue();
-            Structure structure = context.getObject(scorrs.getKey(), Structure.class
-            );
+            Structure structure = context.getObject(scorrs.getKey(), Structure.class);
 
-            float storableCorrelationsThesholdNeg = storableCorrelation.correlationThresholdNeg;
-            float storableCorrelationsThesholdPos = storableCorrelation.correlationThresholdPos;
+            setCorrelationThresholdNeg(storableCorrelation.correlationThresholdNeg);
+            setCorrelationThresholdPos(storableCorrelation.correlationThresholdPos);
+            setCorrelationStickBooleanStructMap(structure, storableCorrelation.correlationStrategyButton1State);
+            setCorrelationFilterDistanceSelectionSlider(storableCorrelation.correlationFilterDistanceSelectionSlider);
+            setMatrixSelectionFilterJButtonState(storableCorrelation.matrixSelectionFilterJButtonState);
 
-            setCorrelationThresholdNeg(storableCorrelationsThesholdNeg);
-            setCorrelationThresholdPos(storableCorrelationsThesholdPos);
-
-            // ========= NMATopComponent: correlationStrategyButton1State ===================
-            Boolean correlationStrategyButton1State = storableCorrelation.correlationStrategyButton1State;
-            setCorrelationStickBooleanStructMap(structure, correlationStrategyButton1State);
-
-            // ========= CorrelationTopComponent: correlationFilterDistanceSelectionSlider ==========
-            int corrDistSlider = storableCorrelation.correlationFilterDistanceSelectionSlider;
-            setCorrelationFilterDistanceSelectionSlider(corrDistSlider);
-
-            // ========= CorrelationTopComponent: matrixSelectionFilterJButtonState =================
-            boolean matrixSelectionFilterState = storableCorrelation.matrixSelectionFilterJButtonState;
-            setMatrixSelectionFilterJButtonState(matrixSelectionFilterState);
-
-            // ========== NMACorrelationResult =============================               
-            // Correaltions directly from their saved txt.dat files
             if (storableCorrelation.computationDirectory != null) {
-                File file = null;
                 try {
-                    file = getResultFileFromType("corr", storableCorrelation.computationDirectory);
+                    File file = getResultFileFromType("corr", storableCorrelation.computationDirectory);
+                    if (file != null) {
+                        Promise<Void> correlationPromise = Promises.from(CompletableFuture.runAsync(() -> {
+                            loadCorrelationFileFromWs(file, structure);
+                        })).exceptionally(ex -> {
+                            LOG_NMA.error("Error loading correlation file for structure: " + structure.getName(), ex);
+                            return null;
+                        });
+                        initialProcessingPromises.add(correlationPromise);
+                    } else {
+                        LOG_NMA.warn("No correlation files found in the directory for structure: " + structure.getName());
+                    }
                 } catch (IOException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-                if (file != null) {
-                    // Load the normal modes from the data file
-                    loadCorrelationFileFromWs(file, structure);
-                } else {
-                    System.out.println("No files found in the directory.");
+                    LOG_NMA.error("Error loading correlation file for structure: " + structure.getName(), ex);
                 }
             }
         }
 
-        // ============ NMAchart ===========================================
-        Tunnel storedActiveTunnel = null;
-        for (Map.Entry<StorableStructure, StorableNMAChart> sNmaCharts : storableNMAResultsAndActiveModes.nmaCharts.entrySet()) {
-            StorableNMAChart storableNMAChart = sNmaCharts.getValue();
-            Structure structure = context.getObject(sNmaCharts.getKey(), Structure.class
-            );
+        // Wait for all promises to complete before returning
+        try {
+            Promises.all(initialProcessingPromises).get();
+        } catch (Exception e) {
+            LOG_NMA.error("Error waiting for all workspace loading tasks to complete", e);
+        } finally {
+            setGlobalLoadingFromWorkspace(false);
+        }
+    }
 
-            ModeExploration modeExpl = getTopCompModeExploration(structure, false);
+    private Promise<Object> processNMAChart(Structure structure, StorableNMAChart storableNMAChart) {
+        return computeAsyncTask("Processing NMA Chart for " + structure.getName(), () -> {
+            LOG_NMA.info("Starting to process NMA Chart for structure: " + structure.getName());
+
+            List<String> computedChains = waitForTempComputedForChains(structure);
+            if (computedChains == null || computedChains.isEmpty()) {
+                LOG_NMA.warn("No computed chains found for structure: " + structure.getName() + ". Skipping NMA chart processing for this structure.");
+                return null;
+            }
+            LOG_NMA.info("Computed chains found for structure: " + structure.getName());
+
+            Optional<ModeExploration> modeExplOpt = retryGetModeExploration(structure, false);
+            if (!modeExplOpt.isPresent()) {
+                LOG_NMA.error("Failed to get ModeExploration for structure: " + structure.getName());
+                return null;
+            }
+            ModeExploration modeExpl = modeExplOpt.get();
             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
 
             NMADataset sphereDataset = new NMADataset();
             tunnelPrecomputedDatasets.put(tunnelChartResultFromModeExpl, sphereDataset);
 
-            //for (StorableTunnel storableTunnel : storableNMAChart.datasets.keySet()) {
-            for (TunnelResult tunnelResult : tunnelController.getTunnelResults()) {
-                for (Tunnel tunnel : tunnelResult.getTunnels()) {
-                    // Loading for stored tunnels only
-                    if (storableNMAChart.activeTunnel.isPresent()) {
-                        if (tunnel.getId() == storableNMAChart.activeTunnel.get().id) {
-                            storedActiveTunnel = tunnel;
-                        }
-                    }
-                }
+            Tunnel storedActiveTunnel = findStoredActiveTunnel(storableNMAChart, tunnelController.getTunnelResults());
 
-                // restore the saved DAtaset into the tunnelChartResult?
-                //storableNMAChart.datasets.get(storableTunnel).restore(tunnelPrecomputedDatasets.get(tunnelChartResultFromModeExpl), context);
-            }
-            //}
-
-            // ======== SingleNMATopComponent: nmaSlider ===================
-            int nmaSliderValue = storableNMAChart.nmaSlider;
-            setModeSliderValue(nmaSliderValue);
-
-            // ======== SingleNMATopComponent: amplitudeSlider ===================
-            float amplitudeSliderValue = storableNMAChart.amplitudeSlider;
-            setAmplitude2SliderValue(amplitudeSliderValue);
-
-            // ===== SingleNMATopComponent: chartComboBox =================
-            String chartComboBoxStringValue = storableNMAChart.chartComboBoxString;
-            GenericProperty pro = (GenericProperty) PropertyController_OLD.getDefault().findProperty(chartComboBoxStringValue);
-            setSelGenericPropByStruct(structure, pro);
+            setModeSliderValue(storableNMAChart.nmaSlider);
+            setAmplitude2SliderValue(storableNMAChart.amplitudeSlider);
+            setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableNMAChart.chartComboBoxString));
 
             if (storableNMAChart.computationDirectory != null) {
-                File file = null;
                 try {
-                    file = getResultFileFromType("single-nma", storableNMAChart.computationDirectory);
-                } catch (IOException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-                if (file != null) {
-                    testModeExploration(structure, false); // TODO Already called in getTopCompModeExploration?
+                    File file = getResultFileFromType("single-nma", storableNMAChart.computationDirectory);
+                    if (file != null) {
+                        testModeExploration(structure, false);
+                        setBoolSR(true);
+                        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                        if (nmaResult.isPresent()) {
+                            return loadSingleNMAFileFromWsAsync(file, structure, storedActiveTunnel, modeExpl,
+                                    storableNMAChart.amplitudeSlider, tunnelChartResultFromModeExpl)
+                                    .thenCompose(loadedDataset -> {
+                                        LOG_NMA.info("Single NMA file loaded and dataset created for structure: " + structure.getName());
+                                        setDataset(NMADataType.NMA, loadedDataset);
+                                        setColoringByAverageOverlap(storableNMAChart.colorByAverageOverlapCheckBoxState);
+                                        setSortingByAverageOverlap(storableNMAChart.sortByAverageOverlapCheckBoxState);
+                                        setSorting(storableNMAChart.sortingJToggleButtonState);
+                                        LOG_NMA.info("Dataset set and chart properties updated for structure: " + structure.getName());
 
-                    setBoolSR(true);
-                    Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                    if (nmaResult.isPresent()) {
-
-                        loadSingleNMAFileFromWsAsync(file, structure, storedActiveTunnel, modeExpl,
-                                amplitudeSliderValue, tunnelChartResultFromModeExpl)
-                                .whenComplete((r, t) -> {
-                                    // either fnished or failed, re-enable all GUI components
-                                    if (getDataset(NMADataType.NMA) != null) {
-
-                                        // After the NMADataset has been loaded
-                                        // ========= SingleNMATopComponent: colorByAverageOverlapCheckBoxState =================
-                                        boolean colorByAverageOverlapState = storableNMAChart.colorByAverageOverlapCheckBoxState;
-                                        setColoringByAverageOverlap(colorByAverageOverlapState);
-
-                                        boolean sortByAverageOverlapState = storableNMAChart.sortByAverageOverlapCheckBoxState;
-                                        setSortingByAverageOverlap(sortByAverageOverlapState);
-
-                                        // ========= CorrelationTopComponent: matrixSelectionFilterJButtonState ================
-                                        boolean sortingState = storableNMAChart.sortingJToggleButtonState;
-                                        setSorting(sortingState);
-
-                                        getDataset(NMADataType.NMA).repaintJFreeChart();
-                                    }
-                                });
-
+                                        if (getDataset(NMADataType.NMA) != null) {
+                                            getDataset(NMADataType.NMA).repaintJFreeChart();
+                                            LOG_NMA.info("Chart repainted for structure: " + structure.getName());
+                                        }
+                                        return null;
+                                    });
+                        }
+                    } else {
+                        LOG_NMA.warn("No single-nma files found in the directory for structure: " + structure.getName());
                     }
-                } else {
-                    System.out.println("No files found in the directory.");
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error processing NMA Chart for structure: " + structure.getName(), ex);
+                    throw new RuntimeException(ex);
                 }
             }
-        }
+            return null;
+        });
+    }
 
-        // ============ CombineNMAchart ===========================================
-        Tunnel storedCombineActiveTunnel = null;
-        for (Map.Entry<StorableStructure, StorableCombineNMAChart> sCombineNmaCharts : storableNMAResultsAndActiveModes.combineNmaCharts.entrySet()) {
-            StorableCombineNMAChart storableCombineNMAChart = sCombineNmaCharts.getValue();
-            Structure structure = context.getObject(sCombineNmaCharts.getKey(), Structure.class
-            );
+    private Promise<Object> processCombineNMAChart(Structure structure, StorableCombineNMAChart storableCombineNMAChart) {
+        return computeAsyncTask("Processing Combine NMA Chart for " + structure.getName(), () -> {
+            LOG_NMA.info("Starting to process Combine NMA Chart for structure: " + structure.getName());
 
-            // Be careful here: true is for COMBINE
-            ModeExploration modeExpl = getTopCompModeExploration(structure, true);
+            List<String> computedChains = waitForTempComputedForChains(structure);
+            if (computedChains == null || computedChains.isEmpty()) {
+                LOG_NMA.warn("No computed chains found for structure: " + structure.getName() + ". Skipping Combine NMA chart processing for this structure.");
+                return null;
+            }
+            LOG_NMA.info("Computed chains found for structure: " + structure.getName());
+
+            Optional<ModeExploration> modeExplOpt = retryGetModeExploration(structure, true);
+            if (!modeExplOpt.isPresent()) {
+                LOG_NMA.error("Failed to get ModeExploration for structure: " + structure.getName());
+                return null;
+            }
+            ModeExploration modeExpl = modeExplOpt.get();
             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
 
             NMACombinationDataset sphereDataset = new NMACombinationDataset();
             combinationPrecomputedDatasets.put(tunnelChartResultFromModeExpl, sphereDataset);
 
-            //for (StorableTunnel storableTunnel : storableNMAChart.datasets.keySet()) {
-            for (TunnelResult tunnelResult : tunnelController.getTunnelResults()) {
-                for (Tunnel tunnel : tunnelResult.getTunnels()) {
-                    // Loading for stored tunnels only
-                    if (storableCombineNMAChart.activeTunnel.isPresent()) {
-                        if (tunnel.getId() == storableCombineNMAChart.activeTunnel.get().id) {
-                            storedCombineActiveTunnel = tunnel;
-                        }
-                    }
-                }
+            Tunnel storedCombineActiveTunnel = findStoredActiveTunnel(storableCombineNMAChart, tunnelController.getTunnelResults());
 
-                // restore the saved Dataset into the tunnelChartResult?
-                //storableNMAChart.datasets.get(storableTunnel).restore(tunnelPrecomputedDatasets.get(tunnelChartResultFromModeExpl), context);
-            }
-            //}
-
-            // ===== CombineNMATopComponent: chartComboBox =================
-            String chartComboBoxStringValue = storableCombineNMAChart.chartComboBoxString;
-            GenericProperty pro = (GenericProperty) PropertyController_OLD.getDefault().findProperty(chartComboBoxStringValue);
-            setSelGenericPropByStruct(structure, pro);
-
-            // ======== SingleNMATopComponent: amplitudeSlider ===================
-            float amplitudeSliderValue = storableCombineNMAChart.amplitude;
+            setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableCombineNMAChart.chartComboBoxString));
 
             if (storableCombineNMAChart.computationDirectory != null) {
-                File file = null;
                 try {
-                    file = getResultFileFromType("combine-nma", storableCombineNMAChart.computationDirectory);
-                } catch (IOException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
-                if (file != null) {
-                    testModeExploration(structure, true); // TODO Already called in getTopCompModeExploration
-
-                    setBoolSR(true);
-                    Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                    if (nmaResult.isPresent()) {
-
-                        loadCombineNMAFileFromWsAsync(file, structure, storedCombineActiveTunnel, modeExpl,
-                                amplitudeSliderValue, tunnelChartResultFromModeExpl)
-                                .whenComplete((r, t) -> {
-                                    // either fnished or failed, re-enable all GUI components
-                                    if (getDataset(NMADataType.COMBINE) != null) {
-                                        getDataset(NMADataType.COMBINE).repaintJFreeChart();
-                                    }
-                                });
-
+                    File file = getResultFileFromType("combine-nma", storableCombineNMAChart.computationDirectory);
+                    if (file != null) {
+                        testModeExploration(structure, true);
+                        setBoolSR(true);
+                        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                        if (nmaResult.isPresent()) {
+                            return loadCombineNMAFileFromWsAsync(file, structure, storedCombineActiveTunnel, modeExpl,
+                                    storableCombineNMAChart.amplitude, tunnelChartResultFromModeExpl)
+                                    .thenCompose(v -> {
+                                        if (getDataset(NMADataType.COMBINE) != null) {
+                                            getDataset(NMADataType.COMBINE).repaintJFreeChart();
+                                            LOG_NMA.info("Combine NMA Chart repainted for structure: " + structure.getName());
+                                        }
+                                        return null;
+                                    });
+                        }
+                    } else {
+                        LOG_NMA.warn("No combine-nma files found in the directory for structure: " + structure.getName());
                     }
-                } else {
-                    System.out.println("No files found in the directory.");
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error processing Combine NMA Chart for structure: " + structure.getName(), ex);
+                    throw new RuntimeException(ex);
+                }
+            }
+            return null;
+        });
+    }
+
+    private Optional<ModeExploration> retryGetModeExploration(Structure structure, boolean isCombine) {
+        int maxRetries = 5;
+        long retryDelay = 1000; // 1 second
+
+        for (int i = 0; i < maxRetries; i++) {
+            Optional<ModeExploration> modeExpl = getOptionalTopCompModeExploration(structure, isCombine);
+            if (modeExpl.isPresent()) {
+                return modeExpl;
+            }
+            try {
+                Thread.sleep(retryDelay);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                LOG_NMA.warn("Interrupted while waiting for ModeExploration");
+                return Optional.empty();
+            }
+            LOG_NMA.warn("Retry " + (i + 1) + " to get ModeExploration for structure: " + structure.getName());
+        }
+        return Optional.empty();
+    }
+
+    private Tunnel findStoredActiveTunnel(StorableNMAChart storableNMAChart, Set<TunnelResult> tunnelResults) {
+        return findStoredActiveTunnelImpl(storableNMAChart.activeTunnel, tunnelResults);
+    }
+
+    private Tunnel findStoredActiveTunnel(StorableCombineNMAChart storableCombineNMAChart, Set<TunnelResult> tunnelResults) {
+        return findStoredActiveTunnelImpl(storableCombineNMAChart.activeTunnel, tunnelResults);
+    }
+
+    private Tunnel findStoredActiveTunnelImpl(Optional<StorableTunnel> activeTunnel, Set<TunnelResult> tunnelResults) {
+        if (activeTunnel.isPresent()) {
+            for (TunnelResult tunnelResult : tunnelResults) {
+                for (Tunnel tunnel : tunnelResult.getTunnels()) {
+                    if (tunnel.getId() == activeTunnel.get().id) {
+                        return tunnel;
+                    }
                 }
             }
         }
-        // TODO ?
-        //context.addObject(storableCorrelations, storableCorrelationsThesholdNeg);
-
-        //});
+        return null;
     }
 
     public Promise<Void> loadCombineNMAFileFromWsAsync(File file, Structure structure, Tunnel storedActiveTunnel, ModeExploration modeExpl,
@@ -13204,18 +13424,22 @@ public class NMAController extends AbstractVisController implements StructureLis
         return snmvControler.runComputation(runnable).thenApply(r -> null);
     }
 
-    public Promise<Void> loadSingleNMAFileFromWsAsync(File file, Structure structure, Tunnel storedActiveTunnel, ModeExploration modeExpl,
+    public Promise<NMADataset> loadSingleNMAFileFromWsAsync(File file, Structure structure, Tunnel storedActiveTunnel, ModeExploration modeExpl,
             double amplitude, TunnelChartResult tunnelChartResultFromModeExpl) {
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, ClassNotFoundException {
+                LOG_NMA.info("Starting to load Single NMA file for structure: " + structure.getName());
+
                 posInitMapByStruct = getInitialPositionMapByStruct(structure, getActiveInitialStructureSnapshotIdByStruct(structure));
 
                 populateTunnelDataMaps(structure, storedActiveTunnel, modeExpl, selectionController, posInitTunnelMapByTunnel);
 
                 NMADataset nmaDatasetLoaded = SingleNMAChartExport.loadSingleNMAChart(file.getAbsolutePath(),
                         structure, amplitude, Lookup.getDefault().lookup(NMAController.class));
+
+                LOG_NMA.info("Single NMA file loaded for structure: " + structure.getName());
 
                 tunnelPrecomputedDatasets.put(tunnelChartResultFromModeExpl, nmaDatasetLoaded);
 
@@ -13229,11 +13453,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
         };
-        // TODO replace with runAsyncTask or change result type
+
+        // Use the snmvController for running the computation
         if (snmvControler.isAsyncTaskPending()) {
             snmvControler.cancelAsyncTask();
         }
-        return snmvControler.runComputation(runnable).thenApply(r -> null);
+        return snmvControler.runComputation(runnable)
+                .thenApply(r -> tunnelPrecomputedDatasets.get(tunnelChartResultFromModeExpl));
     }
 
     public void loadCorrelationFileFromWs(File file, Structure structure) {
@@ -13537,6 +13763,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {
+        LOG_NMA.info("Setting computed chains for structure " + structure.getName() + ": " + String.join(", ", tempComputedForChainList));
+
         List<Chain> listChain = new ArrayList<>(structure.getChains(new HashSet(tempComputedForChainList)));
         Map<Chain, List<Integer>> sequenceIdComputedForChainMap = null;
         if (getSequenceIdComputedForChainMapByStruct(structure) != null) {
@@ -13644,6 +13872,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setIsFromWorkspaceVolatile(boolean value) {
         isFromWorkspaceVolatile = value;
+    }
+
+    public boolean isGlobalLoadingFromWorkspace() {
+        return isGlobalLoadingFromWorkspace;
+    }
+
+    public void setGlobalLoadingFromWorkspace(boolean loading) {
+        this.isGlobalLoadingFromWorkspace = loading;
     }
 
     public void setTunnelComputedByModeTraj(Tunnel tunnel, boolean isTunnelComputedByModeTraj) {
