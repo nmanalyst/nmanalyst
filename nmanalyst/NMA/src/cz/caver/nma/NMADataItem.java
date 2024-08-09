@@ -13,6 +13,7 @@ import java.awt.Color;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Optional;
 import javax.vecmath.Vector4f;
 import org.openide.util.Lookup;
 
@@ -84,22 +85,29 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         }
 
         Tunnel activeTunnel = nmaController.getActiveTunnelByStruct(structure);
-        if (activeTunnel == null){
+        if (activeTunnel == null) {
             return 0d;
         }
-        
+
         int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
-        TunnelSnapshot activeTunnelSnap =activeTunnel.getTunnelSnapshotById(currentInitialSnap);
-        ModeExploration latestModeExpl = nmaController.getLatestActiveModeExplorationByStruct(structure);
-        Tunnel latestTunnel = latestModeExpl.getTunnel();
-        //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);
-        TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.getCurrentInitialTunnelSnapshot();
-        if (activeTunnelSnap != null) {
-            return (double) activeTunnelSnap.getSpheres().indexOf(sphere);
-        } else if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null && modeTrajectoryMiddleTunnelSnap.getSpheres().contains(sphere)) {
-            return (double) modeTrajectoryMiddleTunnelSnap.getSpheres().indexOf(sphere);
+        TunnelSnapshot activeTunnelSnap = activeTunnel.getTunnelSnapshotById(currentInitialSnap);
+        // Getting the latest ModeExploration by structure
+        boolean isDataItemFromCombine = this.getModeCombination() != null
+                && !this.getModeCombination().getNmaSet().isEmpty();
+        Optional<ModeExploration> latestModeExpl = nmaController.getLatestModeExploration(structure, isDataItemFromCombine);
+        if (latestModeExpl.isPresent()) {
+            Tunnel latestTunnel = latestModeExpl.get().getTunnel();
+            //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);          
+            TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.get().getCurrentInitialTunnelSnapshot();
+            if (activeTunnelSnap != null) {
+                return (double) activeTunnelSnap.getSpheres().indexOf(sphere);
+            } else if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null && modeTrajectoryMiddleTunnelSnap.getSpheres().contains(sphere)) {
+                return (double) modeTrajectoryMiddleTunnelSnap.getSpheres().indexOf(sphere);
+            } else {
+                throw new RuntimeException();
+            }
         } else {
-            throw new RuntimeException();
+            return 0d;
         }
     }
 

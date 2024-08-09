@@ -1,7 +1,6 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.log.Log;
-import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
@@ -445,7 +444,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(selectedStructure, false);
-        
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.suggestCompositionChartTunnel(nmaResult.get(),
@@ -469,10 +468,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_computeSuggestButtonActionPerformed
 
     private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
-        
+
         // Gather modeTrajectory object state
         //nmaController.testModeExploration(selectedStructure, false);
-        
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
             return;
@@ -480,7 +478,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(selectedStructure, false);
-        
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.suggestEnhanceChartTunnel(nmaResult.get(),
@@ -517,13 +515,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_chartComboBoxActionPerformed
 
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
-             Structure selectedStructure = getSelectedStructure();
+        Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
             return;
         }
 
         nmaController.testModeExploration(selectedStructure, false);
-        
+
         nmaController.setBoolSR(true);
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
@@ -656,7 +654,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public void setSingleModeChartGUIEnabled(boolean enabled) {
         Structure structure = getSelectedStructure();
-        log.log(SeverityLevel.WARN, "setSingleModeChartGUIEnabled");
+
         computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveModeByStruct(structure) != null
                 && nmaController.getActiveNmaListSelMapByStruct(structure) != null
                 && !nmaController.getActiveNmaListSelMapByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);

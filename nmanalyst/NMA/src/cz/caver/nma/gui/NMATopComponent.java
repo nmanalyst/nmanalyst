@@ -1351,7 +1351,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // && !nmaController.getActiveCombinationByStruct(structure).getNmaSet().isEmpty())
                     // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
                     ) {
-                log.error("Computing Mode Trajectory failed");
 
                 int reply = JOptionPane.showConfirmDialog(null, "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
                         + "<br />   - It is not going to be in sync with the calculating structure deformation <br />"
@@ -2052,7 +2051,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
                         List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
                         if (!nmaListSelModel.isEmpty()) {
-                            log.log(SeverityLevel.WARN, "importButtonActionPerformed");
                             nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent);
                         }
                     });
@@ -2237,6 +2235,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .collect(Collectors.toList());
             nmaController.setActiveChainListByStruct(struct, structChains);
             refresh(false);
+        } else {
+            log.debug("Structure is not found in enabledFlagsChainByStruct for structure: " + struct.getName());
         }
     }
 
@@ -2750,7 +2750,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void handleAllMatchingStructureNmaListSelContent(Structure structure, List<NMA> nmaListSelContent) {
-        log.log(SeverityLevel.WARN, String.format("refreshComboBoxes: nmaListSelContent allMatch Structure %s", structure));
         // This call has a GUI State update
         nmaController.setActiveNmaListSelMapByStruct(structure, nmaListSelContent);
     }
@@ -2885,17 +2884,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return structChains;
     }
 
-    protected void refreshDefaultSelectionChainList(Structure structure) {
+    protected void refreshDefaultSelectionChainList(Structure structure, boolean isFromWorkspace) {
+        if (structure == null) {
+            return;
+        }
+
         // selectedStructure is the forefront GUIState being displayed
-        boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
-        if ((structure != nmaController.getSelectedStructure() || structure == null) && !isFromWorkspace) {
+        if (!structure.equals(nmaController.getSelectedStructure()) && !isFromWorkspace) {
             return; // Abort if it doesn't match the expected structure
-        } else if (structure != null && structure != nmaController.getSelectedStructure() && isFromWorkspace) {
+        } else if (!structure.equals(nmaController.getSelectedStructure()) && isFromWorkspace) {
             //List<Integer> allChainListEnabledIndex = getAllChainListEnabledIndex(structure);
             //List<Chain> structChains = getEnabledFlagsStructChainList(structure, allChainListEnabledIndex);
-            
+
             // TODO Manage background selection of active chain(s) for unselected structure at workspace loading
-            
             List<Chain> structChains = structure.getChains();
             nmaController.setActiveChainListByStruct(structure, structChains);
 
@@ -3330,14 +3331,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // We are in the case of having an already computed MD dynamics and no previous mode trajectory
         return null;
         }*/
-        this.modeTrajectoryTest = new ModeTrajectory();
-
-        modeTrajectoryTest.setAmplitude(this.getAmplitudeSliderValue());
-        modeTrajectoryTest.setStructure(selectedStructure);
-
-        modeTrajectoryTest.setTunnel(nmaController.getActiveTunnelByStruct(selectedStructure));
-
-        modeTrajectoryTest.setChains(nmaController.getActiveChainListByStruct(selectedStructure));
+        this.modeTrajectoryTest = new ModeTrajectory.Builder(selectedStructure, nmaController.getActiveTunnelByStruct(selectedStructure))
+                .chains(nmaController.getActiveChainListByStruct(selectedStructure))
+                .amplitude(this.getAmplitudeSliderValue())
+                .build();
 
         if (this.nmaController.getActiveModeTrajectoryStructSetMap().get(selectedStructure) != null) {
             // BE CARFEUL here the ModeTrajectory equals does not contain any ModeTrajId
@@ -3409,7 +3406,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
         SwingUtilities.invokeLater(() -> this.refresh(true));
         SwingUtilities.invokeLater(() -> {
-            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
             refreshComboBoxes(e.getStructure(), false);
         });
     }
@@ -3462,7 +3458,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // force first time selection of chainList for default mode actions
                     if (!chainListModel.isEmpty()) {
                         if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(addingStructure)) {
-                            refreshDefaultSelectionChainList(addingStructure);
+                            refreshDefaultSelectionChainList(addingStructure, false);
                         } else {
                             // Update the state
                             GUIState updatedState = nmaController.getGuiStateByStruct(addingStructure).withSelectedChainIndices(new ArrayList<Integer>() {
@@ -3554,48 +3550,44 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                    Structure selectedStructure = getSelectedStructure();
-                    boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
-                    boolean areStructuresEqual = structure.equals(selectedStructure);
+        boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
 
-                    if (isFromWorkspace && !areStructuresEqual) {
-                        // Handle the case where we're loading from workspace and structures don't match
-                        log.info("Processing structure from workspace: " + structure.getName());
-                        actionSetWholeModeListFromSliderAsync(structure, false, false);
-                        refreshDefaultSelectionChainList(structure);
-                    } else if (selectedStructure != null && areStructuresEqual) {
-                        // Original logic for matching structures
+        java.awt.EventQueue.invokeLater(() -> {
+            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+
+                if (isFromWorkspace) {
+                    // Handle all structures when loading from workspace
+                    actionSetWholeModeListFromSliderAsync(structure, false, false);
+                    refreshDefaultSelectionChainList(structure, isFromWorkspace);
+                } else {
+                    Structure selectedStructure = getSelectedStructure();
+                    if (structure.equals(selectedStructure)) {
+                        // Original logic for matching structures when not loading from workspace
                         setMaxModeValueToSliderAndLabel(structure);
                         nmaController.removeModeInActiveModeStructMap(structure, true);
                         actionSetWholeModeListFromSliderAsync(structure, false, false);
                     }
+                }
 
-                    // Existing chain list logic
-                    // force first time selection of chainList for default mode actions
-                    if (!chainListModel.isEmpty()) {
-                        if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(structure)) {
-                            refreshDefaultSelectionChainList(structure);
-                        } else if (!isFromWorkspace) {
-                            // Update the state
-                            GUIState updatedState = nmaController.getGuiStateByStruct(structure).withSelectedChainIndices(new ArrayList<Integer>() {
-                                {
-                                    add(0);
-                                }
-                            });
-                            nmaController.setGuiStateByStruct(updatedState, structure);
-
-                            chainList.setSelectedIndex(0);
-                        }
+                // Chain list logic
+                if (!chainListModel.isEmpty()) {
+                    if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(structure)) {
+                        refreshDefaultSelectionChainList(structure, false);
+                    } else if (!isFromWorkspace) {
+                        // Update the state only when not loading from workspace
+                        GUIState updatedState = nmaController.getGuiStateByStruct(structure).withSelectedChainIndices(new ArrayList<Integer>() {
+                            {
+                                add(0);
+                            }
+                        });
+                        nmaController.setGuiStateByStruct(updatedState, structure);
+                        chainList.setSelectedIndex(0);
                     }
-                    refresh(false);
-                });
-                revalidate();
-                repaint();
-            }
+                }
+                refresh(false);
+            });
+            revalidate();
+            repaint();
         });
 
         // Activate CorrelationSticks
@@ -3604,7 +3596,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 && nmaController.getCorrMapByStruct(getSelectedStructure()) != null) {
             nmaController.activateCorrelationStrategy(renderManager)
                     .whenComplete((r, t) -> {
-                        // either finished or failed, re-enable all GUI components
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                     });
         } else {
@@ -3688,7 +3679,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void activeNMASetsChanged() {
         SwingUtilities.invokeLater(() -> this.refresh(false));
         SwingUtilities.invokeLater(() -> {
-            log.log(SeverityLevel.ERROR, "invokeLater() refreshComboBoxes");
             refreshComboBoxes(nmaController.getSelectedStructure(), true);
         });
     }

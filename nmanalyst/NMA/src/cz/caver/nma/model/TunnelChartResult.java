@@ -1,86 +1,80 @@
 package cz.caver.nma.model;
 
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Chain;
 import com.caversoft.tunnel.model.Tunnel;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  *
  * @author pierreb
  */
-public class TunnelChartResult implements Comparable<TunnelChartResult> {
+public class TunnelChartResult {
 
-    private ModeTrajectory modeTraj;
-    private Tunnel tunnel;
-    /**
-     * Unique ID.
-     */
-    final private int internalId;
-    private List<HashMap<NMA, Float>> out;
-    /**
-     * Counter for generating of unique ID's.
-     */
-    private static int idCounter = 0;
+    private final Structure structure;
+    private final Tunnel tunnel;
+    private final double amplitude;
+    private final boolean isCombined;
+    private final int modeRange;
+    private final List<String> chainIds;
 
-    public TunnelChartResult(ModeTrajectory modeTraj, Tunnel tunnel) {
-        this.internalId = ++idCounter;
-        this.modeTraj = modeTraj;
-        this.tunnel = tunnel;
-        this.out = new ArrayList<>();
+    public TunnelChartResult(ModeExploration modeExpl) {
+        this.structure = modeExpl.getStructure();
+        this.tunnel = modeExpl.getTunnel();
+        this.amplitude = modeExpl.getAmplitude();
+        this.isCombined = modeExpl.isIsCombined();
+        this.modeRange = modeExpl.getModeRange();
+        this.chainIds = modeExpl.getChains().stream()
+                .map(Chain::getIdentifier)
+                .collect(Collectors.toList());
     }
 
     @Override
-    public boolean equals(Object obj) {
-        if (!(obj instanceof TunnelChartResult)) {
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof TunnelChartResult)) {
             return false;
         }
-        TunnelChartResult other = (TunnelChartResult) obj;
-        return modeTraj == other.getModeTraj() && tunnel == other.getTunnel();
+        TunnelChartResult that = (TunnelChartResult) o;
+        return Double.compare(that.amplitude, amplitude) == 0
+                && isCombined == that.isCombined
+                && modeRange == that.modeRange
+                && Objects.equals(structure, that.structure)
+                && Objects.equals(tunnel, that.tunnel)
+                && Objects.equals(chainIds, that.chainIds);
     }
 
     @Override
     public int hashCode() {
-        int hash = 7;
-        hash = 79 * hash + internalId;
-        //hash = 79 * hash + Objects.hashCode(this.name);
-        return hash;
-    }
-
-    @Override
-    public int compareTo(TunnelChartResult o) {
-        return Comparator.comparing(TunnelChartResult::getInternalId)
-                .thenComparing(TunnelChartResult::getModeTraj)
-                .thenComparing(TunnelChartResult::getTunnel)
-                .compare(this, o);
-    }
-
-    public int getInternalId() {
-        return internalId;
-    }
-
-    public ModeTrajectory getModeTraj() {
-        return modeTraj;
-    }
-
-    public void setModeTraj(ModeTrajectory modeTraj) {
-        this.modeTraj = modeTraj;
+        return Objects.hash(structure, tunnel, amplitude, isCombined, modeRange, chainIds);
     }
 
     public Tunnel getTunnel() {
         return tunnel;
     }
 
-    public void setTunnel(Tunnel tunnel) {
-        this.tunnel = tunnel;
+    public boolean isModeExplorationEqual(ModeExploration modeTraj) {
+        return Double.compare(modeTraj.getAmplitude(), amplitude) == 0
+                && Objects.equals(structure, modeTraj.getStructure())
+                && Objects.equals(tunnel, modeTraj.getTunnel())
+                && Objects.equals(chainIds, modeTraj.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList()))
+                && Integer.compare(modeTraj.getModeRange(), modeRange) == 0;
     }
 
-    public List<HashMap<NMA, Float>> getOut() {
-        return out;
+    public Structure getStructure() {
+        return structure;
     }
 
-    public void setOut(List<HashMap<NMA, Float>> out) {
-        this.out = out;
+    public double getAmplitude() {
+        return amplitude;
     }
+
+    public List<String> getChainIds() {
+        return chainIds;
+    }
+
 }

@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.vecmath.Vector3f;
@@ -382,7 +383,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void rawModeToVibrational() throws IOException {
-        log.debug("Converting mode " + this.getNumber() + " to vibrational for structure: " + this.getNmas().getNMAResult().getStructure().getName());
 
         if (!this.getNmas().isMassDataLoaded()) {
             log.warn("Mass data not loaded for mode " + this.getNumber() + ". Attempting to force load...");
@@ -421,7 +421,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         this.setVibrationalAtomMap(newModeAtomMap);
         this.setVibrationalAtomIntegerMap(newModeAtomIntegerMap);
         this.setIsVibrational(Boolean.TRUE);
-        log.info("Mode " + this.getNumber() + " converted to vibrational successfully.");
     }
 
     public boolean isModeVibrationalMapCompForChain() {
@@ -489,9 +488,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     List<NMA> tempList = new ArrayList<>();
                     tempList.add(mode);
                     List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
-                    if (nmaController.getFirstActiveModeExplorationByStruct(struct) != null) {
+                    // Getting the latest ModeExploration by structure
+                    Optional<ModeExploration> modeExplOpt = nmaController.getLatestModeExploration(struct, false);
+                    if (modeExplOpt != null && modeExplOpt.isPresent()) {
                         NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
-                                .get(nmaController.getTunnelChartResult(nmaController.getLatestActiveModeExplorationByStruct(struct)));
+                                .get(nmaController.getTunnelChartResult(modeExplOpt.get()));
                         if (nmaDataset != null) {
                             log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
                             if (isSelected()) {

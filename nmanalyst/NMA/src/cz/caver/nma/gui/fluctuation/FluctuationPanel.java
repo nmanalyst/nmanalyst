@@ -222,11 +222,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         Structure structure = getActiveStructure();
 
         if (structure == null) {
-            LOG_FLUCTS.warn("No active structure found when recomputing dataset");
+            LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
             return;
         }
-
-        LOG_FLUCTS.info("Recomputing dataset for structure: " + structure.getName());
 
         // Removes the old data.
         if (mainCollection.getSeriesCount() > 0) {
@@ -388,11 +386,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
         if (fluctMap != null && !fluctMap.isEmpty()) {
-            LOG_FLUCTS.info("Setting dataset for structure: " + structure.getName() + ". Fluctuation map size: " + fluctMap.size());
             plot.setDataset(mainCollection);
             plot.isNoMessageDrawn = false;
         } else {
-            LOG_FLUCTS.warn("No fluctuation data found for structure: " + structure.getName());
             plot.setDataset(null);
             plot.isNoMessageDrawn = true;
         }
@@ -1627,14 +1623,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (computationFuture != null) {
                     computationFuture.thenRun(() -> {
                         recomputeDataset(false);
-                        LOG_FLUCTS.info("Fluctuation data recomputed for structure: " + struct.getName());
                     }).exceptionally(ex -> {
                         LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
                         return null;
                     });
                 } else {
                     recomputeDataset(false);
-                    LOG_FLUCTS.info("Fluctuation data recomputed for structure: " + struct.getName());
                 }
             } else {
                 LOG_FLUCTS.warn("No active structure found when recomputing fluctuations");

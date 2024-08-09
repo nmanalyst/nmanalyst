@@ -1,87 +1,119 @@
 package cz.caver.nma.model;
 
+import com.caversoft.log.Log;
+import com.caversoft.structure.Structure;
+import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
-import org.apache.commons.lang3.builder.HashCodeBuilder;
+import cz.caver.gui.functions.Functions;
+import java.util.Objects;
 
-/**
- *
- * @author Guest
- */
-public class ModeExploration extends ModeTrajectory implements Comparable<ModeTrajectory> {
+public class ModeExploration extends ModeTrajectory {
 
-    /**
-     * Unique ID.
-     */
-    final private int internalId;
-    /**
-     * Counter for generating of unique ID's.
-     */
-    private static int idCounter = 0;
-    private final boolean isCombined;
+    private static final Log LOG = new Log(Functions.class);
+
+    private boolean isCombined;
     private int modeRange;
-
     private TunnelSnapshot currentInitialTunnelSnapshot;
 
-    public ModeExploration(boolean isCombined) {
-        this.internalId = ++idCounter;
-        this.isCombined = isCombined;
+    private ModeExploration(Builder builder) {
+        super(builder);
+        this.isCombined = builder.isCombined;
+        this.modeRange = builder.modeRange;
+        this.currentInitialTunnelSnapshot = builder.currentInitialTunnelSnapshot;
+        LOG.debug(String.format("Created new ModeExploration: id=%d, isCombined=%b, structure=%s, tunnel=%s",
+                this.getInternalId(), this.isCombined, this.getStructure().getName(), this.getTunnel().getName()));
     }
 
-    @Override
-    public boolean equals(Object obj) {
-        if (!(obj instanceof ModeExploration)) {
-            return false;
-        }
-        ModeExploration other = (ModeExploration) obj;
-//        if (internalId != other.getInternalId()) {
-//            return false;
-//        }
-        if (!chains.equals(other.getChains())
-                || structure != other.getStructure()
-                || amplitude != other.getAmplitude()
-                || modeRange != other.getModeRange()
-                || tunnel != other.getTunnel()
-                || isCombined != other.isIsCombined()) {
-            return false;
+    public static class Builder extends ModeTrajectory.Builder<Builder> {
+
+        private boolean isCombined;
+        private int modeRange;
+        private TunnelSnapshot currentInitialTunnelSnapshot;
+
+        public Builder(Structure structure, Tunnel tunnel) {
+            super(structure, tunnel);
         }
 
-        return true;
-    }
+        public Builder isCombined(boolean isCombined) {
+            this.isCombined = isCombined;
+            return this;
+        }
 
-    @Override
-    public int hashCode() {
-//        int hash = 7;
-//        hash = 79 * hash + internalId;
-//        return hash;
-        return new HashCodeBuilder(). // two randomly chosen prime numbers
-                // if deriving: appendSuper(super.hashCode()).
-                append(structure).
-                append(chains).
-                append(amplitude).
-                append(modeRange).
-                append(tunnel).
-                append(isCombined).
-                toHashCode();
-    }
+        public Builder modeRange(int modeRange) {
+            this.modeRange = modeRange;
+            return this;
+        }
 
-    public void setModeRange(int range) {
-        this.modeRange = range;
-    }
+        public Builder currentInitialTunnelSnapshot(TunnelSnapshot snapshot) {
+            this.currentInitialTunnelSnapshot = snapshot;
+            return this;
+        }
 
-    public int getModeRange() {
-        return this.modeRange;
+        @Override
+        public ModeExploration build() {
+            return new ModeExploration(this);
+        }
+
+        @Override
+        protected Builder self() {
+            return this;
+        }
     }
 
     public boolean isIsCombined() {
         return isCombined;
     }
 
+    public void setIsCombined(boolean isCombined) {
+        this.isCombined = isCombined;
+    }
+
+    public int getModeRange() {
+        return modeRange;
+    }
+
+    public void setModeRange(int modeRange) {
+        this.modeRange = modeRange;
+    }
+
     public TunnelSnapshot getCurrentInitialTunnelSnapshot() {
         return currentInitialTunnelSnapshot;
     }
 
-    public void setCurrentInitialTunnelSnapshot(TunnelSnapshot currentInitialTunnelSnapshot) {
-        this.currentInitialTunnelSnapshot = currentInitialTunnelSnapshot;
+    public void setCurrentInitialTunnelSnapshot(TunnelSnapshot snapshot) {
+        this.currentInitialTunnelSnapshot = snapshot;
     }
 
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof ModeExploration)) {
+            return false;
+        }
+        if (!super.equals(o)) {
+            return false;
+        }
+        ModeExploration that = (ModeExploration) o;
+        return isCombined == that.isCombined
+                && modeRange == that.modeRange
+                && Objects.equals(currentInitialTunnelSnapshot, that.currentInitialTunnelSnapshot);
+    }
+
+    @Override
+    public int hashCode() {        
+        return Objects.hash(super.hashCode(), isCombined, modeRange, currentInitialTunnelSnapshot);
+    }
+
+    @Override
+    public String toString() {
+        return "ModeExploration{"
+                + "id=" + getInternalId()
+                + ", isCombined=" + isCombined
+                + ", modeRange=" + modeRange
+                + ", structure=" + getStructure().getName()
+                + ", tunnel=" + getTunnel().getName()
+                + '}';
+    }
 }

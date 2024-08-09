@@ -60,13 +60,18 @@ import org.openide.windows.WindowManager;
  */
 public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
-    protected Structure structure;
-    protected List<Chain> chains = new ArrayList<>();
+    private static final Log log = new Log(Functions.class);
+
     private String outfileName = "";
-    protected float amplitude = 0;
     private int trajRange = 16;
     private final int trajRangeNegPos = 8;
-    private static final Log log = new Log(Functions.class);
+
+    private final int internalId;
+    private final Structure structure;
+    private List<Chain> chains;
+    private float amplitude = 0f;
+    private final Tunnel tunnel;
+
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private static final StructureFilterManager filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
     private static final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
@@ -76,19 +81,69 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             .getActiveModeByStruct(nmaController.getSelectedStructure());
     private Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
     private HashMap<Integer, Integer> structureAtomsPosMap = new HashMap<>();
-    protected Tunnel tunnel;
     protected static Boolean isTrajAlreadyComputed = false;
-    /**
-     * Unique ID.
-     */
-    final private int internalId;
-    /**
-     * Counter for generating of unique ID's.
-     */
-    private static int idCounter = 0;
 
-    public ModeTrajectory() {
-        this.internalId = ++idCounter;
+    protected ModeTrajectory(Builder<?> builder) {
+        this.internalId = builder.internalId;
+        this.structure = builder.structure;
+        this.chains = new ArrayList<>(builder.chains);
+        this.amplitude = builder.amplitude;
+        this.tunnel = builder.tunnel;
+    }
+
+    public static class Builder<T extends Builder<T>> {
+
+        private static int idCounter = 0;
+        private int internalId;
+        private Structure structure;
+        private List<Chain> chains = new ArrayList<>();
+        private float amplitude;
+        private Tunnel tunnel;
+
+        public Builder(Structure structure, Tunnel tunnel) {
+            this.internalId = ++idCounter;
+            this.structure = Objects.requireNonNull(structure, "Structure cannot be null");
+            this.tunnel = Objects.requireNonNull(tunnel, "Tunnel cannot be null");
+        }
+
+        public T chains(List<Chain> chains) {
+            this.chains = new ArrayList<>(chains);
+            return self();
+        }
+
+        public T amplitude(float amplitude) {
+            this.amplitude = amplitude;
+            return self();
+        }
+
+        public ModeTrajectory build() {
+            return new ModeTrajectory(this);
+        }
+
+        @SuppressWarnings("unchecked")
+        protected T self() {
+            return (T) this;
+        }
+    }
+
+    public int getInternalId() {
+        return internalId;
+    }
+
+    public Structure getStructure() {
+        return structure;
+    }
+
+    public List<Chain> getChains() {
+        return new ArrayList<>(chains);
+    }
+
+    public float getAmplitude() {
+        return amplitude;
+    }
+
+    public Tunnel getTunnel() {
+        return tunnel;
     }
 
     @Override
@@ -2023,14 +2078,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return dup;
     }
 
-    public int getInternalId() {
-        return internalId;
-    }
-
-    public List<Chain> getChains() {
-        return this.chains;
-    }
-
     public void setChains(List<Chain> chains) {
 //        chain = chain.replaceAll("[^A-Za-z]+", "");
 //        List<String> chainList = new ArrayList <> (Arrays.asList(chain.split("[^\\w']+")));      
@@ -2052,20 +2099,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         this.amplitude = ampli;
     }
 
-    public float getAmplitude() {
-        return this.amplitude;
-    }
-
-    public void setStructure(Structure struct) {
-        this.structure = struct;
-    }
-
     public void setTrajRange(int trajR) {
         this.trajRange = trajR;
-    }
-
-    public Structure getStructure() {
-        return this.structure;
     }
 
     public int getTrajRange() {
@@ -2074,14 +2109,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     public int getTrajRangeNegPos() {
         return trajRangeNegPos;
-    }
-
-    public Tunnel getTunnel() {
-        return tunnel;
-    }
-
-    public void setTunnel(Tunnel tunnel) {
-        this.tunnel = tunnel;
     }
 
     public static Boolean getIsTrajAlreadyComputed() {
