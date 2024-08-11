@@ -479,7 +479,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     @Override
-    public void onCorrelationsComputed() {
+    public void onCorrelationsComputed(Structure structure) {
         refreshGUI();
     }
 
@@ -526,7 +526,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     @Override
-    public void onCorrelationSticksChanged() {
+    public void onCorrelationSticksChanged(Structure structure) {
     }
 
     @Override

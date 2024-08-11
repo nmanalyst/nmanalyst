@@ -1597,15 +1597,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void corrButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButton1ActionPerformed
         // disable all GUI components
         setGUIEnabled(false, false, false);
+        
+        Structure structure = nmaController.getSelectedStructure();
+        if ( structure == null){
+            return;
+        }
+        
         if (nmaController.getIsCorrelationStickEnabledStructMap() != null
-                && nmaController.getIsCorrelationStickEnabledStructMap().get(getSelectedStructure()) != null
-                && nmaController.getCorrelationStickBooleanStructMap().get(getSelectedStructure()) != null) {
-            correlationStrategyButton1.setSelected(nmaController.getCorrelationStickBooleanStructMap().get(getSelectedStructure()));
+                && nmaController.getIsCorrelationStickEnabledStructMap().get(structure) != null
+                && nmaController.getCorrelationStickBooleanStructMap().get(structure) != null) {
+            correlationStrategyButton1.setSelected(nmaController.getCorrelationStickBooleanStructMap().get(structure));
         } else {
             correlationStrategyButton1.setSelected(false);
         }
 
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent()) {
             // Cancel the ongoing correlation computation if any
             /*CorrelationController corrController = nmaController.correlationController;
@@ -1664,20 +1670,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_corrButton1ActionPerformed
 
     private void correlationStrategyButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationStrategyButton1ActionPerformed
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(getSelectedStructure(), false);
-
-        if (!currentState) {
-            nmaController.activateCorrelationStrategy(renderManager)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-        }
-
-        nmaController.setCorrelationStickBooleanStructMap(getSelectedStructure(), !currentState);
-        correlationStrategyButton1.setSelected(!currentState);
+        handleCorrelationButtonStateAndSticks(getSelectedStructure());
 
         RenderingRefresher.requestRefresh();
     }//GEN-LAST:event_correlationStrategyButton1ActionPerformed
@@ -1701,6 +1694,55 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void nmaListSelValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_nmaListSelValueChanged
 
     }//GEN-LAST:event_nmaListSelValueChanged
+
+    private void checkCorrelationSticksFromButtonByStruct(Structure structure) {
+        // Handle the correlation sticks
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        Boolean currentButtonStateForStruct = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+
+        if (currentButtonStateForStruct && nmaResult.isPresent()
+                && nmaController.getCorrMapByStruct(structure) != null) {
+
+            nmaController.activateCorrelationStrategy(renderManager)
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                    });
+
+            // Check correlation button status
+            if (!correlationStrategyButton1.isSelected()) {
+                correlationStrategyButton1.setSelected(true);
+                nmaController.setCorrelationStickBooleanStructMap(structure, true);
+            }
+        } else {
+            // Check structure rendering status
+            if (renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_CORRELATION)) {
+                renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+            }
+
+            // Check correlation button status
+            if (correlationStrategyButton1.isSelected()) {
+                correlationStrategyButton1.setSelected(false);
+            }
+        }
+    }
+
+    private void handleCorrelationButtonStateAndSticks(Structure structure) {
+        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+
+        if (!currentState) {
+            nmaController.activateCorrelationStrategy(renderManager)
+                    .whenComplete((r, t) -> {
+                        // either fnished or failed, re-enable all GUI components
+                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                    });
+        } else {
+            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+        }
+
+        nmaController.setCorrelationStickBooleanStructMap(structure, !currentState);
+        correlationStrategyButton1.setSelected(!currentState);
+    }
 
     private void handleNamListSelValueChanged(Structure struct) {
         // Wait for the future to be completed 
@@ -2978,12 +3020,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     @Override
-    public void onCorrelationsComputed() {
+    public void onCorrelationsComputed(Structure structure) {
         setGUIEnabled(true, false, true);
     }
 
     @Override
-    public void onCorrelationSticksChanged() {
+    public void onCorrelationSticksChanged(Structure structure) {
         Structure selectedStructure = nmaController.getSelectedStructure();
         Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(selectedStructure, false);
         correlationStrategyButton1.setSelected(currentState);
@@ -3472,6 +3514,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         }
                     }
 
+                    checkCorrelationSticksFromButtonByStruct(addingStructure);
+
                     refresh(false);
                 });
 
@@ -3480,18 +3524,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
-        // Activate CorrelationSticks
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
-        if (correlationStrategyButton1.isSelected() && nmaResult.isPresent()
-                && nmaController.getCorrMapByStruct(getSelectedStructure()) != null) {
-            nmaController.activateCorrelationStrategy(renderManager)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-        }
     }
 
     private void structureSelected(Structure structure) {
@@ -3584,23 +3616,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         chainList.setSelectedIndex(0);
                     }
                 }
+
+                checkCorrelationSticksFromButtonByStruct(structure);
+
                 refresh(false);
             });
             revalidate();
             repaint();
         });
 
-        // Activate CorrelationSticks
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
-        if (correlationStrategyButton1.isSelected() && nmaResult.isPresent()
-                && nmaController.getCorrMapByStruct(getSelectedStructure()) != null) {
-            nmaController.activateCorrelationStrategy(renderManager)
-                    .whenComplete((r, t) -> {
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-        }
     }
 
     @Override
@@ -4548,6 +4572,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
              * structures by clicking only on one structure
              */
             refreshComboBoxes(null, true);
+            return;
+        }
+        // Only X structure has been un-selected
+        // Handle Correlation stick button satus
+        if (getSelectedStructure() == null
+                && structureController.getActiveStructureCount() == 0) {
+            jToggleFluctuation.setSelected(false);
+            correlationStrategyButton1.setSelected(false);
         }
     }
 

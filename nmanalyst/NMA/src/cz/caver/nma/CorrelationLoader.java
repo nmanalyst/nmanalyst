@@ -208,8 +208,11 @@ public class CorrelationLoader extends AbstractController {
 
                 try {
                     if (!nmaController.getCorrListPosMap().isEmpty()) {
-                        nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
-                        nmaController.setCorrelationStickBooleanStructMap(structure, true);
+                        //nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
+                        Boolean CorrelationStickBoolean = nmaController.getCorrelationStickBooleanStructMap().get(structure);
+                        if (CorrelationStickBoolean != null && CorrelationStickBoolean){
+                            nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
+                        }
 
                         // Prepare the asynchronous task for adding data items
                         Callable<Void> addDataItemsTask = () -> {

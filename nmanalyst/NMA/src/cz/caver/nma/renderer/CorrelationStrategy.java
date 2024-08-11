@@ -253,7 +253,7 @@ private Color getColorBasedOnScore(float score) {
     }
 
     @Override
-    public void onCorrelationsComputed() {
+    public void onCorrelationsComputed(Structure structure) {
     }
 
     @Override
@@ -313,6 +313,6 @@ private Color getColorBasedOnScore(float score) {
     }
 
     @Override
-    public void onCorrelationSticksChanged() {
+    public void onCorrelationSticksChanged(Structure structure) {
     }
 }
