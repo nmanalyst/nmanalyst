@@ -239,6 +239,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
+        modeInfoLabel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                updateModeInfoTooltip();
+            }
+        });
+
         // TODO finish
         mySelectionListener = new ListSelectionListener() {
             @Override
@@ -344,6 +351,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jLabel5 = new javax.swing.JLabel();
         nmaSlider = new javax.swing.JSlider();
         jLabel6 = new javax.swing.JLabel();
+        modeInfoLabel = new javax.swing.JLabel();
         nmaSelectionPanel = new javax.swing.JPanel();
         jScrollPane3 = new javax.swing.JScrollPane();
         nmaListSel = new javax.swing.JList<>();
@@ -701,6 +709,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel6, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel6.text")); // NOI18N
 
+        modeInfoLabel.setBackground(new java.awt.Color(255, 255, 255));
+        org.openide.awt.Mnemonics.setLocalizedText(modeInfoLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.text")); // NOI18N
+        modeInfoLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.toolTipText")); // NOI18N
+
         javax.swing.GroupLayout jPanel8Layout = new javax.swing.GroupLayout(jPanel8);
         jPanel8.setLayout(jPanel8Layout);
         jPanel8Layout.setHorizontalGroup(
@@ -714,17 +726,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel8Layout.createSequentialGroup()
                         .addGap(26, 26, 26)
-                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addGroup(jPanel8Layout.createSequentialGroup()
                                 .addComponent(jLabel5, javax.swing.GroupLayout.PREFERRED_SIZE, 8, javax.swing.GroupLayout.PREFERRED_SIZE)
                                 .addGap(4, 4, 4)
-                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addGap(4, 4, 4)
-                                .addComponent(jLabel6))
+                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE))
                             .addGroup(jPanel8Layout.createSequentialGroup()
                                 .addComponent(amplitudeLabel)
                                 .addGap(6, 6, 6)
-                                .addComponent(amplitude))))
+                                .addComponent(amplitude)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addGap(4, 4, 4)
+                        .addComponent(jLabel6))
                     .addGroup(jPanel8Layout.createSequentialGroup()
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
@@ -736,11 +750,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addContainerGap()
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel8Layout.createSequentialGroup()
-                        .addGap(5, 5, 5)
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(amplitudeLabel)
-                            .addComponent(amplitude))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                            .addGroup(jPanel8Layout.createSequentialGroup()
+                                .addGap(5, 5, 5)
+                                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(amplitudeLabel)
+                                    .addComponent(amplitude)))
+                            .addComponent(modeInfoLabel, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel8Layout.createSequentialGroup()
                                 .addGap(4, 4, 4)
@@ -1597,12 +1614,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void corrButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButton1ActionPerformed
         // disable all GUI components
         setGUIEnabled(false, false, false);
-        
+
         Structure structure = nmaController.getSelectedStructure();
-        if ( structure == null){
+        if (structure == null) {
             return;
         }
-        
+
         if (nmaController.getIsCorrelationStickEnabledStructMap() != null
                 && nmaController.getIsCorrelationStickEnabledStructMap().get(structure) != null
                 && nmaController.getCorrelationStickBooleanStructMap().get(structure) != null) {
@@ -1694,6 +1711,66 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void nmaListSelValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_nmaListSelValueChanged
 
     }//GEN-LAST:event_nmaListSelValueChanged
+
+    private void updateModeInfoTooltip() {
+        Structure activeStructure = nmaController.getSelectedStructure();
+        if (activeStructure != null) {
+            String modeInfo = nmaController.getActiveTrajectoryModes(activeStructure);
+            if (modeInfo != null) {
+                String formattedModeInfo = formatModeInfo(modeInfo);
+                modeInfoLabel.setToolTipText("Active mode(s) for current trajectory: " + formattedModeInfo);
+            } else {
+                modeInfoLabel.setToolTipText("No active trajectory");
+            }
+        } else {
+            modeInfoLabel.setToolTipText("No active structure");
+        }
+    }
+
+    private String formatModeInfo(String modeInfo) {
+        if (modeInfo == null || modeInfo.isEmpty()) {
+            return "No modes selected";
+        }
+
+        List<Integer> modeNumbers = Arrays.stream(modeInfo.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(Integer::parseInt)
+                .sorted()
+                .collect(Collectors.toList());
+
+        if (modeNumbers.isEmpty()) {
+            return "No modes selected";
+        }
+
+        if (modeNumbers.size() == 1) {
+            return "Mode " + modeNumbers.get(0);
+        }
+
+        List<String> ranges = new ArrayList<>();
+        int start = modeNumbers.get(0);
+        int prev = start;
+
+        for (int i = 1; i <= modeNumbers.size(); i++) {
+            if (i == modeNumbers.size() || modeNumbers.get(i) != prev + 1) {
+                if (start == prev) {
+                    ranges.add("Mode " + start);
+                } else if (start == prev - 1) {
+                    ranges.add("Mode " + start + ", Mode " + prev);
+                } else {
+                    ranges.add("Modes " + start + " to " + prev);
+                }
+                if (i < modeNumbers.size()) {
+                    start = modeNumbers.get(i);
+                    prev = start;
+                }
+            } else {
+                prev = modeNumbers.get(i);
+            }
+        }
+
+        return String.join(", ", ranges);
+    }
 
     private void checkCorrelationSticksFromButtonByStruct(Structure structure) {
         // Handle the correlation sticks
@@ -2165,6 +2242,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JToggleButton jToggleFluctuation;
     private javax.swing.JToggleButton jToggleVectors;
     private javax.swing.JLabel maxModeSlider1;
+    private javax.swing.JLabel modeInfoLabel;
     private javax.swing.JLabel modeRangeLowerJLabel;
     private cz.caver.gui.rangeslider.RangeSlider modeRangeSlider;
     private javax.swing.JLabel modeRangeUpperJLabel;

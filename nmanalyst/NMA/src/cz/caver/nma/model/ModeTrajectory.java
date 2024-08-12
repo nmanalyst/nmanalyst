@@ -103,7 +103,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         public Builder(Structure structure, Tunnel tunnel) {
             this.internalId = ++idCounter;
             this.structure = Objects.requireNonNull(structure, "Structure cannot be null");
-            this.tunnel = Objects.requireNonNull(tunnel, "Tunnel cannot be null");
+            //this.tunnel = Objects.requireNonNull(tunnel, "Tunnel cannot be null");
+            this.tunnel = tunnel;
         }
 
         public T chains(List<Chain> chains) {

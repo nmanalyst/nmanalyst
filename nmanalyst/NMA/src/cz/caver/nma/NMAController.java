@@ -392,6 +392,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, NMA> activeModeStructMap = new HashMap<>();
     private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
     private Map<Structure, Set<NMA>> previousActiveNmaListSelContentStructMap = new HashMap<>();
+    private Map<Structure, String> activeTrajectoryModes = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
     private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
     private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
@@ -882,12 +883,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                     if (activeNma != null /*getActiveNmaListSel().size() == 1*/) {
                         try {
                             isTrajectoryAborted = computeSingle(modeTraj, activeNma, this::progress);
+                            setActiveTrajectoryModes(struct, Arrays.asList(activeNma.getNumber()));
                         } catch (IOException | InterruptedException | IncompleteDataException ex) {
                             Exceptions.printStackTrace(ex);
                         }
                     } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
                         try {
                             isTrajectoryAborted = computeCombine(modeTraj, this::progress);
+                            List<Integer> listActiveModeNumbers = activeCombination.getNmaSet().stream()
+                                    .map(m -> m.getNumber() + 1).collect(Collectors.toList());
+                            setActiveTrajectoryModes(struct, listActiveModeNumbers);
                         } catch (InterruptedException | IOException | IncompleteDataException ex) {
                             Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
                                     "NMA Trajectory Computation",
@@ -946,6 +951,21 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
+    public void setActiveTrajectoryModes(Structure structure, List<Integer> modeNumbers) {
+        String modeInfo = modeNumbers.stream()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
+        activeTrajectoryModes.put(structure, modeInfo);
+    }
+
+    public String getActiveTrajectoryModes(Structure structure) {
+        return activeTrajectoryModes.get(structure);
+    }
+
+    public void removeActiveTrajectoryModes(Structure structure) {
+        activeTrajectoryModes.remove(structure);
+    }
+
     @Override
     public void onCorrelationThresholdChanged() {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
@@ -966,8 +986,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
                 RenderingRefresher.requestRefresh();
                 });*/
-                
-                /*renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+
+ /*renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
                 RenderingRefresher.requestRefresh();
             }
         } else {
@@ -11825,6 +11845,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         fluctuationComputationsByStruct.keySet().removeIf(k -> k.equals(struct));
         computationStates.keySet().removeIf(k -> k.equals(struct));
         structureProcessingFutures.keySet().removeIf(k -> k.equals(struct));
+
+        activeTrajectoryModes.keySet().removeIf(k -> k.equals(struct));
     }
 
     @Override
