@@ -4254,7 +4254,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 set.add(compNormalModes(structure));
             } catch (IOException | IncompleteDataException | InterruptedException | NotStrictlyPositiveException ex) {
                 LOG_NMA.error("Computing Normal Modes failed", ex);
-                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:<br />   - file content is corrupted<br />Please, try again.</body></html>",
+                Dialogs.showMessageDialog("<html><body>No normal modes were found due to one of the following reasons:"
+                        + "<br />   - file content is corrupted<br />"
+                        + "<br />   - you chose to abort the normmal mode computation<br />Please, try again.</body></html>",
                         "NMA Computation",
                         NotifyDescriptor.ERROR_MESSAGE);
             }
@@ -4749,6 +4751,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<String> activeChains = getActiveChainCompSelectionByStruct(selectedStrucure);
 
         List<Atom> caAtomListFilter = getStructureCAlphaAtomsByChainString(selectedStrucure, activeChains, getStructureAllAtoms(selectedStrucure));
+
+        if (caAtomListFilter != null && caAtomListFilter.size() >= 1000) {
+            int reply = JOptionPane.showConfirmDialog(null, "<html><body>The computation of the normal modes for structure " + selectedStrucure
+                    + " exceeds 1000 residues, it might take some time. Would you like to continue?</body></html>",
+                    "NMA Computation",
+                    JOptionPane.YES_NO_OPTION);
+            if (reply == JOptionPane.NO_OPTION) {
+                throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+            }
+        }
 
         int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(selectedStrucure);
         List<Vector3f> caAtomVecList = caAtomListFilter.stream()
