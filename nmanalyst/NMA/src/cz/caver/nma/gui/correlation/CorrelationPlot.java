@@ -48,6 +48,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
@@ -253,12 +254,20 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             if (structure != null) {
                 List<Residue> testResidueList = new ArrayList<>();
-                for (String cLetter : nmaController.getTempComputedForChainListByStruct(structure)) {
+                List<String> chainLetters = nmaController.getTempComputedForChainListByStruct(structure);
+                if (chainLetters == null) {
+                    chainLetters = Collections.emptyList();
+                }
+                for (String cLetter : chainLetters) {
                     testResidueList.addAll(structure.getChain(cLetter).getResidues().stream()
                             .filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
                 }
-                double spaceX = dataArea.getWidth() / testResidueList.size();
-                double spaceY = dataArea.getHeight() / testResidueList.size();
+                double spaceX = 0;
+                double spaceY = 0;
+                if (!testResidueList.isEmpty()) {
+                    spaceX = dataArea.getWidth() / testResidueList.size();
+                    spaceY = dataArea.getHeight() / testResidueList.size();
+                }
 
                 g2d.setStroke(new BasicStroke(4f));
 
@@ -393,16 +402,30 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             }
 
-            //g2d.setColor(java.awt.Color.black);
-            //g2d.setStroke(new BasicStroke(2f,
-            //        BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            //g2d.draw(new Rectangle2D.Double(dataArea.getX(), dataArea.getY(), dataArea.getWidth(), dataArea.getHeight()));
             // Renders the axes.
             if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                CorrelationDataset correlationDataset = (CorrelationDataset) dataset;
-                // correct nb of residues per chains
-                //List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getActiveChainListByStruct(structure).contains(c)).collect(Collectors.toList());
-                List<Chain> listAllChains = structure.getChains().stream().filter(c -> nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier())).collect(Collectors.toList());
+
+                // Use AtomicReference to wrap the list
+                AtomicReference<List<String>> tempComputedChainsRef = new AtomicReference<>(
+                        nmaController.getTempComputedForChainListByStruct(structure)
+                );
+
+                // Handle potential null value
+                if (tempComputedChainsRef.get() == null) {
+                    tempComputedChainsRef.set(Collections.emptyList());
+                }
+
+                List<Chain> listAllChains = structure.getChains().stream()
+                        .filter(c -> tempComputedChainsRef.get().contains(c.getIdentifier()))
+                        .collect(Collectors.toList());
+
+                // Check if listAllChains is empty to avoid division by zero
+                if (listAllChains.isEmpty()) {
+                    // Handle the case when there are no chains to render
+                    // You might want to log a warning or draw some default content
+                    return;
+                }
+
                 List<Double> axisCoeffList = new ArrayList<>();
                 List<Double> axisCoeffListVert = new ArrayList<>();
                 axisCoeffList.add(dataArea.getX());
@@ -415,11 +438,18 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 int chCptVert = 0;
 
                 for (Chain ch : listAllChains) {
-                    List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList());
-                    axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5); // 0.5 to move the axis tick into the middle
+                    List<Residue> listRes = ch.getResidues().stream()
+                            .filter(r -> r.isBase20AminoAcid() && !r.isSolvent())
+                            .collect(Collectors.toList());
+
+                    if (listRes.isEmpty()) {
+                        // Skip this chain if it has no valid residues
+                        continue;
+                    }
+
+                    axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5);
                     axis.setLabel("Chain " + ch.getIdentifier());
 
-                    //// correctly split the axis based on the range of residues per chain
                     Rectangle2D newRectangleChainHoriz;
 
                     if (chCpt == 0) {
