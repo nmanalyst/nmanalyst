@@ -10,7 +10,6 @@ import com.caversoft.structure.primary.Residue;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataset;
-import cz.caver.nma.compnma.api.CompnmaSettings;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
@@ -54,7 +53,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
      *
      * @param id
      */
-    private transient CompnmaSettings cs_;
     private List<Vector3f> modeArray;
     private Map<Atom, Vector3f> modeAtomMap;
     private final Map<Integer, Vector3f> modeAtomIntegerMap = new HashMap<>();
@@ -119,10 +117,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
      */
     public void setName(String name) {
         this.name = name;
-    }
-
-    public void setCalculationSettings(CompnmaSettings cs) {
-        cs_ = cs;
     }
 
     public Map<Atom, Vector3f> getModeAtomMap() {

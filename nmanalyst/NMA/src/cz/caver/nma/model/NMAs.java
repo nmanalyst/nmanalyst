@@ -2,33 +2,24 @@ package cz.caver.nma.model;
 
 import caver.Clock;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
-import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.primary.Residue;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
-import cz.caver.nma.compnma.api.CompnmaSettings;
 import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.util.AbstractMap;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
 import org.openide.util.Lookup;
 
 /**
@@ -39,7 +30,6 @@ public class NMAs implements Comparable<NMAs> {
 
     private int id;
     private SortedSet<NMA> nmas_ = new TreeSet<NMA>();
-    private transient CompnmaSettings cs_;
     private File modesFile;
     private ArrayList<Double> eigenvalues;
     private List<String> aaLetters;
@@ -98,7 +88,7 @@ public class NMAs implements Comparable<NMAs> {
         this.nmaResult = nmaRes;
     }
 
-    public static NMAs create(File file, CompnmaSettings cs)
+    public static NMAs create(File file)
             throws IOException {
 
         Clock.start("loading NMAs");
@@ -111,14 +101,8 @@ public class NMAs implements Comparable<NMAs> {
             ois.close();
             NMAs ts = (NMAs) o;
 
-            for (NMA t : ts.nmas_) {
-                t.setCalculationSettings(cs);
-                if (cs.swap()) {
-//                    t.deleteEdges();
-                }
-            }
             Clock.stop("loading NMAs");
-            ts.cs_ = cs;
+
             return ts;
         } catch (ClassNotFoundException e) {
             throw new RuntimeException(e);
@@ -131,11 +115,9 @@ public class NMAs implements Comparable<NMAs> {
             out = 0;
         }
         NMA[] ts = nmas_.toArray(new NMA[nmas_.size()]);
-//        Arrays.sort(ts, new NMACostComparator());
+
         nmas_.clear();
-        for (int i = 0; i < Math.min(n, ts.length); i++) {
-//            add(ts[i]);
-        }
+
         return out;
     }
 

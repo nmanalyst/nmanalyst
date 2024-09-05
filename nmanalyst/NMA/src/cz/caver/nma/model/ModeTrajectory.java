@@ -651,8 +651,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }*/
         if (keys.size() != values.size()) {
             return IntStream.range(0, keys.size())
-                    //.filter(predicate -> !nmaController.getListMissingMap()
-                    //.get(this.structure).contains(predicate))
+                    .filter(predicate -> {
+                        return !nmaController.getListMissingMap().get(this.structure).contains(predicate);
+                    })
                     .boxed()
                     .collect(Collectors.toMap(_i -> keyIter.next(), _i -> valIter.next(), (x, y) -> y, LinkedHashMap::new));
         } else {
@@ -922,8 +923,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     cptAtom += 4;
                 }
                 int cpt = 0;
-                // Map<Atom, Vector3f> selCalphaTunnelMap = zipToMap(selCalphaTunnelList, selCalphaTunnelList.stream()
-                //        .map(x -> x.getPosition(nmaController.getActiveInitialSnapshotId())).collect(Collectors.toList()));
+
                 Map<Atom, Vector3f> caSnapPosMap = this.computeSnapshot(Arrays.asList(refs), nma1, floatList);
                 for (Atom atomRefs : refs) {
                     ref2[cpt] = caSnapPosMap.get(atomRefs);
@@ -1011,7 +1011,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultVecMap;
     }
 
-    @Deprecated
     public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList, int atomSpanFromMiddle, int atomRepeat) {
         // Local variables
         Atom[] refs;
@@ -1439,6 +1438,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 previousResidue = currentResidue;
             } else if (shouldAddResidueAtoms(currentResidue, atom)) {
                 addResidueAtoms(currentResidue, initialSnapId, returnVecMap);
+            } else if (!atom.isAlphaCarbon()) {
+                log.error(String.format("The following Atom %s with serialNumber %d and Residue sequence Idef %s is NEVER added to the currSnapTransMap at all", 
+                        atom.getName(), atom.getSerialNumber(), currentResidue.getSequenceIdef()));
+            } else {
+                log.error(String.format("The following Atom %s with serialNumber %d and Residue sequence Idef %s is NEVER added to the currSnapTransMap at all", 
+                        atom.getName(), atom.getSerialNumber(), currentResidue.getSequenceIdef()));
             }
         }
         return returnVecMap;
