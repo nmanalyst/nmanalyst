@@ -4882,7 +4882,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         getComputedForChainFileListMap().put(new File(nmaResult.getStructure().getName()), chainList);
 
         // Update the state
-        GUIState updatedStateNmaList = getGuiStateByStruct(nmaResult.getStructure()).withNmaList(modeList);
+        GUIState updatedStateNmaList = getGuiStateByStruct(nmaResult.getStructure()).withNmaList(modeList
+                .stream()
+                .filter(NMA.class::isInstance)
+                .filter(p -> p.getNumber() > 5)
+                .map(NMA.class::cast)
+                .collect(Collectors.toList())
+        );
         setGuiStateByStruct(updatedStateNmaList, nmaResult.getStructure());
 
         getAsyncStateHandler().signalStateStable();
@@ -5807,9 +5813,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             if (!activeCombNmas.isEmpty()) {
                                 if (activeCombNmas.containsAll(listSelNma)) {
                                     for (NMA nm : activeCombNmas) {
-                                        if (nm.isSelected()) {
-                                            nm.setSelected(false, true);
-                                        }
+                                        toggleModeIfNotSelDeselectedWithoutSelEvent(nm, false);
                                     }
                                 }
                             }
@@ -9418,18 +9422,24 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public void selectActiveModeIfNotSelected(NMA activeMode) {
-        if (!activeMode.isSelected()) {
-            activeMode.setSelected(true, true);
+    public void toggleModeIfNotSelDeselectedWithoutSelEvent(NMA activeMode, Boolean willBeSelected) {
+        if (activeMode != null) {
+            if (willBeSelected) {
+                if (!activeMode.isSelected()) {
+                    activeMode.setSelected(true, true);
+                }
+            } else {
+                if (activeMode.isSelected()) {
+                    activeMode.setSelected(false, true);
+                }
+            }
         }
     }
 
     public void removeModeInActiveModeStructMap(Structure struct, Boolean checkModeSelectedForCombination) {
         if (activeModeStructMap.containsKey(struct)) {
             NMA currentNMA = activeModeStructMap.get(struct);
-            if (currentNMA.isSelected()) {
-                currentNMA.setSelected(false, true);
-            }
+            toggleModeIfNotSelDeselectedWithoutSelEvent(currentNMA, false);
         }
         activeModeStructMap.remove(struct);
 
@@ -9454,16 +9464,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 structureColorController.applyColoringStrategy(nmaColoringStrategy);
             } catch (NullPointerException ex) {
                 LOG_NMA.error(ex.getMessage());
-                //structureColorController.setColoringStrategy(nmaColoringStrategy, struct);
             }
         }
-        try {
-            if (getSelectedStructure() != null) {
-                structureColorController.fireColoringChanged();
-            }
-        } catch (NullPointerException ex) {
-            RenderingRefresher.requestRefresh();
-            LOG_NMA.error(ex.getMessage());
+
+        if (getSelectedStructure() != null) {
+            colorChangeForFluctuations();
         }
     }
 
@@ -9488,28 +9493,24 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param NMA
      */
     public void setActiveModeByStruct(Structure struct, NMA nma) {
-        // TODO add mode as a Selected NMA BUT also remove from selection other modes from combination?
         if (struct == null) {
             return;
         }
 
-        // Update the active mode map
+        // 1. Update the active mode map
         activeModeStructMap.put(struct, nma);
-        // Handle potential unselected status
-        if (nma != null) {
-            if (!nma.isSelected()) {
-                nma.setSelected(true, true);
-            }
-        }
+        // 2. Handle potential unselected status
+        toggleModeIfNotSelDeselectedWithoutSelEvent(nma, true);
 
-        // Handle the still active mode combination before removing it
+        // 3. Handle the still active mode combination before removing it
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
         if (activeCombination != null) {
             if (!activeCombination.getNmaSet().isEmpty()) {
                 activeCombination.getNmaSet().stream()
                         .filter(nm -> nm != nma)
-                        .forEach(nm -> nm.setSelected(false, true));
+                        .forEach(nm -> toggleModeIfNotSelDeselectedWithoutSelEvent(nm, false));
             } else {
+                // Handle any remaining selected mode from the SNMV chart
                 if (getDataset(NMADataType.NMA) != null) {
                     Iterator nmIt = getDataset(NMADataType.NMA).getSelectedItems().iterator();
 
@@ -9520,7 +9521,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             NMADataItem selNMADataItem = (NMADataItem) nmIt.next();
                             NMA selMode = selNMADataItem.getMode();
                             if (selMode != nma) {
-                                selMode.setSelected(false, true);
+                                toggleModeIfNotSelDeselectedWithoutSelEvent(selMode, false);
                             }
                         }
                     }
@@ -9528,17 +9529,24 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        // Clear the mode combination nma list
+        // 4. Clear the mode combination nma list without any change event
         removeActiveCombination(struct, false);
 
+        // 5. Fire events
         fireActiveNMAsChangedEvent(nma);
 
+        // 6. Update colors
+        colorChangeForFluctuations();
+    }
+
+    public void colorChangeForFluctuations() {
         // Color change for FLuctuations
         try {
             structureColorController.fireColoringChanged();
         } catch (NullPointerException ex) {
-            RenderingRefresher.requestRefresh();
             LOG_NMA.error(ex.getMessage());
+        } finally {
+            RenderingRefresher.requestRefresh();
         }
     }
 
@@ -9767,7 +9775,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         if (updateNeeded) {
             // Update selection status for NMAs.
-            activeNmaListSel.forEach(nma -> nma.setSelected(nmaSetFromComb.contains(nma), true));
+            activeNmaListSel.forEach(nma -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, nmaSetFromComb.contains(nma)));
         }
 
         return nmaSetFromComb;
@@ -9877,10 +9885,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param isNMACombinationChangedFired Indicates if an event should be fired
      * when the active mode combination changes.
      */
-    public void replaceOrCreateModeListInActiveCombination(Structure struct, List<NMA> nmaList,
-            boolean isNMACombinationChangedFired,
-            boolean isActiveCombinedOrSingleModesRefreshed) {
-        // Filter NMA list for the given structure
+    public void replaceOrCreateModeListInActiveCombination(Structure struct, List<NMA> nmaList, boolean setNmaSet, boolean fireEvent) {
         List<NMA> nmaListForStruct = nmaList.stream()
                 .filter(p -> p.getStructure().equals(struct))
                 .collect(Collectors.toList());
@@ -9888,28 +9893,32 @@ public class NMAController extends AbstractVisController implements StructureLis
             return;
         }
 
-        if (isActiveCombinedOrSingleModesRefreshed) {
-            NMACombination activeNmaComb = getActiveCombinationByStruct(struct);
-            if (activeNmaComb != null) {
-                // ============= Update the combination with the new NMA list ======
+        NMACombination activeNmaComb = getActiveCombinationByStruct(struct);
+        if (activeNmaComb != null) {
+            if (setNmaSet) {
                 activeNmaComb.setNmaSet(new LinkedHashSet<>(nmaListForStruct));
-                if (isNMACombinationChangedFired) {
-                    fireActiveNMACombinationsChangedEvent(struct, activeNmaComb);
-                }
-            } else {
-                // Create a new combination if none exists
-                NMACombination newComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(nmaListForStruct), Color.MAGENTA);
-                setActiveCombinationByStruct(struct, newComb);
-                fireActiveNMACombinationsChangedEvent(struct, newComb);
             }
+        } else {
+            activeNmaComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(nmaListForStruct), Color.MAGENTA);
+            setActiveCombinationByStruct(struct, activeNmaComb);
         }
 
-        checkModeObjectSelectedForCombinationByStruct(struct, null);
+        if (fireEvent) {
+            fireActiveNMACombinationsChangedEvent(struct, activeNmaComb);
+        }
 
-        // Repaint the chart if applicable
         if (getDataset(NMADataType.NMA) != null) {
             getDataset(NMADataType.NMA).repaintJFreeChart();
         }
+    }
+
+    public void updateGUIState(Structure struct, List<NMA> nmaListSelModes, List<NMA> selectedModes, int[] selectedIndices) {
+        GUIState currentState = guiStateMapByStruct.getOrDefault(struct, new GUIState());
+        GUIState newState = currentState
+                .withNmaListSel(nmaListSelModes)
+                .withSelectedNmaListSelIndices(Arrays.stream(selectedIndices).boxed().collect(Collectors.toSet()));
+
+        guiStateMapByStruct.put(struct, newState);
     }
 
     public void removeModeInActiveCombination(Structure struct, List<NMA> nmaList) {
@@ -10680,13 +10689,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         ).stream().forEach((listener) -> {
             listener.activeNMAsChanged(event);
         });
+
         tunnelColorController.fireColoringChanged();
-        try {
-            structureColorController.fireColoringChanged();
-        } catch (NullPointerException ex) {
-            RenderingRefresher.requestRefresh();
-            LOG_NMA.error(ex.getMessage());
-        }
+
+        colorChangeForFluctuations();
     }
 
     private void fireActiveNMACombinationsChangedEvent(Structure struct, NMACombination nmaComb) {
@@ -10695,12 +10701,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         ).stream().forEach((listener) -> {
             listener.activeNMACombinationsChanged(event);
         });
-        try {
-            structureColorController.fireColoringChanged();
+        /*try {
+        structureColorController.fireColoringChanged();
         } catch (NullPointerException ex) {
-            RenderingRefresher.requestRefresh();
-            LOG_NMA.error(ex.getMessage());
-        }
+        RenderingRefresher.requestRefresh();
+        LOG_NMA.error(ex.getMessage());
+        }*/
         changedRenderManager(struct);
     }
 
@@ -10869,9 +10875,6 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     public void setActiveModeFileStructMap(Map<Map.Entry<Integer, File>, Structure> modeFileStructMap) {
         activeModeFileStructMap = modeFileStructMap;
-        //fireActiveModeFileStructMapChangedEvent(nma);
-        // Color change for FLuctuations
-        //StructureColorController.getDefault().fireColoringChanged();
     }
 
     public boolean isActive(Map<File, Structure> modeFileStructMap) {
@@ -11154,7 +11157,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (anySelected) {
             // Deselect only if at least one NMA is selected
             activeNmaList.forEach(nma -> {
-                nma.setSelected(false, true);
+                toggleModeIfNotSelDeselectedWithoutSelEvent(nma, false);
             });
         }
     }
@@ -11162,7 +11165,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void deselectSingleNmaInActiveNmaListSelMap(Structure structure, NMA nma) {
         getActiveNmaListSelMapByStruct(structure).stream()
                 .filter(selNM -> selNM != nma)
-                .forEach(d -> d.setSelected(false, true));
+                .forEach(d -> toggleModeIfNotSelDeselectedWithoutSelEvent(d, false));
     }
 
     public List<NMA> getActiveNmaListSelMapByStruct(Structure struct) {
@@ -11195,6 +11198,31 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 
             getAsyncStateHandler().signalStateStable();
+        }
+    }
+
+    public void updateNMAState(Structure struct, List<NMA> nmaListSelModes, List<NMA> selectedModes, int[] selectedIndices) {
+        asyncStateHandler.signalStateChange();
+        try {
+            GUIState currentState = guiStateMapByStruct.getOrDefault(struct, new GUIState());
+            GUIState newState = currentState
+                    .withNmaListSel(nmaListSelModes)
+                    .withSelectedNmaListSelIndices(Arrays.stream(selectedIndices).boxed().collect(Collectors.toSet()));
+
+            guiStateMapByStruct.put(struct, newState);
+
+            SwingUtilities.invokeLater(() -> {
+                NMACombination activeCombination = getActiveCombinationByStruct(struct);
+                LinkedHashSet<NMA> activeCombinationModesSet = new LinkedHashSet<>(activeCombination.getNmaSet());
+                LinkedHashSet<NMA> selectedModesSet = new LinkedHashSet<>(selectedModes);
+                if (!selectedModesSet.equals(activeCombinationModesSet)) {
+                    activeCombination.setNmaSet(selectedModesSet);
+                    fireActiveNMACombinationsChangedEvent(struct, activeCombination);
+                }
+                colorChangedFluctuations(struct);
+            });
+        } finally {
+            asyncStateHandler.signalStateStable();
         }
     }
 

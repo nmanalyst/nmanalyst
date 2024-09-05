@@ -26,7 +26,7 @@ public class NMACombinationEvent extends EventObject {
         return this.structure;
     }
 
-    public NMACombination getNMA() {
+    public NMACombination getNMACombination() {
         return nmaCombination;
     }
 }
