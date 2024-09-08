@@ -378,9 +378,12 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     public void rawModeToVibrational() throws IOException {
 
-        if (!this.getNmas().isMassDataLoaded()) {
-            log.warn("Mass data not loaded for mode " + this.getNumber() + ". Attempting to force load...");
-            this.getNmas().ensureMassDataLoaded();
+        if (this.getNmas().getResidueMassHashMap() == null || this.getNmas().getResidueMassHashMap().isEmpty()) {
+            log.warn("Mass data not available for mode " + this.getNumber() + ". Attempting to load...");
+            this.getNmas().loadMassesDataFromFile();
+            if (this.getNmas().getResidueMassHashMap() == null || this.getNmas().getResidueMassHashMap().isEmpty()) {
+                throw new IOException("Failed to load mass data for mode " + this.getNumber());
+            }
         }
 
         double unitskB = (1.3806513e-23) * (6.0221367e23) / (1.0e3) / 1.;

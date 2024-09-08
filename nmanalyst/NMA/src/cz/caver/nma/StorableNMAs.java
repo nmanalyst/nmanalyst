@@ -10,6 +10,7 @@ import com.caversoft.structure.primary.Residue;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMAs;
+import cz.caver.nma.model.ResidueKey;
 import cz.caver.workspace.annotation.WorkspaceType;
 import java.io.File;
 import java.util.AbstractMap;
@@ -46,7 +47,7 @@ public class StorableNMAs {
     public List<String> computedForChainList;
 
     @XStreamAlias("residueMassMap")
-    public ArrayList<AbstractMap.SimpleEntry<ResidueType, Double>> residueMassMap;
+    public Map<ResidueKey, Double> residueMassMap;
 
     @XStreamAlias("residueMassList")
     public List<Double> residueMassList;
@@ -65,7 +66,7 @@ public class StorableNMAs {
         aaLetters = nmas.getAaLetters();
         modeType = nmas.getType();
         computedForChainList = nmas.getComputedForChainList();
-        residueMassMap = nmas.getResidueMassMap();
+        residueMassMap = nmas.getResidueMassHashMap();
         residueMassList = nmas.getResidueMassList();
         storableNmaResult = storableNMAResult;
     }

@@ -79,6 +79,7 @@ import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.nma.model.NMAsCorrelationChartResult;
+import cz.caver.nma.model.ResidueKey;
 import cz.caver.nma.model.TunnelChartResult;
 import cz.caver.nma.properties.AmplitudeProperty;
 import cz.caver.nma.properties.CorrelationProperty;
@@ -1475,8 +1476,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-        if (nmaResult.isPresent() && nmaResult.get().getNMAs().getResidueMassMap().isEmpty()) {
-            nmaResult.get().getNMAs().ensureMassDataLoaded();
+        if (nmaResult.isPresent() && nmaResult.get().getNMAs().getResidueMassHashMap().isEmpty()) {
+            nmaResult.get().getNMAs().loadMassesDataFromFile();
         }
         structureController.lockStructureWrite(structure);
         try {
@@ -1519,8 +1520,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         boolean isTrajectoryAborted = false;
 
-        if (getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().getResidueMassMap().isEmpty()) {
-            getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().ensureMassDataLoaded();
+        if (getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().getResidueMassHashMap().isEmpty()) {
+            getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().loadMassesDataFromFile();
         }
         if (!getActiveCombinationByStruct(getSelectedStructure()).getPhases().isEmpty()) {
             getActiveCombinationByStruct(getSelectedStructure()).setPhases(new ArrayList<Float>());
@@ -1562,8 +1563,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         boolean isTrajectoryAborted = false;
 
-        if (nma.getNmas().getResidueMassMap().isEmpty()) {
-            nma.getNmas().ensureMassDataLoaded();
+        if (nma.getNmas().getResidueMassHashMap().isEmpty()) {
+            nma.getNmas().loadMassesDataFromFile();
         }
         // Perform Traj computation
         structureController.lockStructureWrite(structure);
@@ -2057,8 +2058,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Check mass weighting
                 NMAs nma_s = nmaRes.getNMAs();
 
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.ensureMassDataLoaded();
+                if (nma_s.getResidueMassHashMap().isEmpty()) {
+                    nma_s.loadMassesDataFromFile();
                 }
                 float amplitude = 5f;
                 List<Float> coeffArrayInit = new ArrayList<>();
@@ -2163,8 +2164,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Check mass weighting
                 NMAs nma_s = nmaRes.getNMAs();
 
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.ensureMassDataLoaded();
+                if (nma_s.getResidueMassHashMap().isEmpty()) {
+                    nma_s.loadMassesDataFromFile();
                 }
 
                 // Tunnel selection
@@ -2297,8 +2298,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
                         if (nmaResult.isPresent()) {
                             NMAs nma_s = nmaResult.get().getNMAs();
-                            if (nma_s.getResidueMassMap().isEmpty()) {
-                                nma_s.ensureMassDataLoaded();
+                            if (nma_s.getResidueMassHashMap().isEmpty()) {
+                                nma_s.loadMassesDataFromFile();
                             }
                         }
                         // Get 2 lists: allAtoms and calphaAtoms
@@ -2505,8 +2506,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 // Check mass weighting
                 NMAs nma_s = nmaRes.getNMAs();
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.ensureMassDataLoaded();
+                if (nma_s.getResidueMassHashMap().isEmpty()) {
+                    nma_s.loadMassesDataFromFile();
                 }
 
                 // Tunnel selection
@@ -2972,8 +2973,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 TunnelChartResult tunnelChartresult = null;
                 posInitMapByStruct = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct));
                 NMAs nma_s = nmaRes.getNMAs();
-                if (nma_s.getResidueMassMap().isEmpty()) {
-                    nma_s.ensureMassDataLoaded();
+                if (nma_s.getResidueMassHashMap().isEmpty()) {
+                    nma_s.loadMassesDataFromFile();
                 }
                 // Tunnel selection
                 HashMap<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMaps(struct, tunnel, modeExpl/*.get()*/, selectionController, posInitTunnelMapByTunnel);
@@ -3328,8 +3329,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 .filter(c -> chains.contains(c.getIdentifier()))
                                 .collect(Collectors.toList());
                         modeTraj.setChains(structChains);
-                        if (nma_s.getResidueMassMap().isEmpty()) {
-                            nma_s.ensureMassDataLoaded();
+                        if (nma_s.getResidueMassHashMap().isEmpty()) {
+                            nma_s.loadMassesDataFromFile();
                         }
 
                         // Tunnel selection
@@ -3779,8 +3780,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 
             if (!mode.getIsVibrational()) {
-                if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
-                    nmaRes.getNMAs().ensureMassDataLoaded();
+                if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
+                    nmaRes.getNMAs().loadMassesDataFromFile();
                 }
                 mode.rawModeToVibrational();
             }
@@ -12784,15 +12785,15 @@ public class NMAController extends AbstractVisController implements StructureLis
             while (System.currentTimeMillis() - startTime < timeout) {
                 NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
                 if (nmaResult != null && nmaResult.getNMAs() != null) {
-                    ArrayList<SimpleEntry<ResidueType, Double>> massMap = nmaResult.getNMAs().getResidueMassMap();
+                    Map<ResidueKey, Double> massMap = nmaResult.getNMAs().getResidueMassHashMap();
                     if (massMap != null && !massMap.isEmpty()) {
                         LOG_NMA.info("Mass data loaded successfully for structure: " + structure.getName() + ". Mass map size: " + massMap.size());
                         return;
                     } else {
                         LOG_NMA.debug("NMA result found for structure: " + structure.getName() + ", but residue mass map is empty. Attempting to load mass data...");
                         try {
-                            nmaResult.getNMAs().ensureMassDataLoaded();
-                            ArrayList<SimpleEntry<ResidueType, Double>> newMassMap = nmaResult.getNMAs().getResidueMassMap();
+                            nmaResult.getNMAs().loadMassesDataFromFile();
+                            Map<ResidueKey,Double> newMassMap = nmaResult.getNMAs().getResidueMassHashMap();
                             LOG_NMA.info("Mass data loaded for structure: " + structure.getName() + ". New mass map size: " + (newMassMap != null ? newMassMap.size() : "null"));
                             return;
                         } catch (IOException e) {
@@ -13066,7 +13067,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             NMAs nmas = nmaResult.getNMAs();
             try {
-                nmas.ensureMassDataLoaded();
+                nmas.loadMassesDataFromFile();
                 LOG_NMA.info("Mass data forcefully loaded for structure: " + structure.getName());
             } catch (IOException e) {
                 LOG_NMA.error("Failed to forcefully load mass data for structure: " + structure.getName(), e);
@@ -13268,12 +13269,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private void processMode(NMA mode, Structure structure, NMAResult nmaRes) throws IOException {
         if (!mode.getIsVibrational()) {
-            if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
-                nmaRes.getNMAs().ensureMassDataLoaded();
+            if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
+                nmaRes.getNMAs().loadMassesDataFromFile();
             }
-            if (nmaRes.getNMAs().getResidueMassMap().isEmpty()) {
+            if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
                 LOG_NMA.warn("Mass data missing for structure: " + structure.getName() + ". Reloading...");
-                nmaRes.getNMAs().ensureMassDataLoaded();
+                nmaRes.getNMAs().loadMassesDataFromFile();
             }
 
             mode.rawModeToVibrational();
@@ -13338,13 +13339,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private void normalizeFluctuations(Structure structure, NMAResult nmaRes) {
-        NMAs nmas = nmaRes.getNMAs();
         double temperature = nmaRes.getNMAs().getNMAList().get(0).getTemperature();
 
         // Normalize by mass and temperature
         for (Map.Entry<Residue, Double> entry : getFluctMapAllByStruct(structure).entrySet()) {
             Residue residue = entry.getKey();
-            Double mass = nmas.getMassForResidue(residue);
+            Double mass = nmaRes.getNMAs().getMassForResidue(residue);
             if (mass != null && mass != 0) {
                 double val = entry.getValue() / mass;
                 val *= (temperature / Math.pow(2 * Math.PI, 2));
