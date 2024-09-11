@@ -26,7 +26,6 @@ import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.AtomType;
 import com.caversoft.structure.chemistry.Chemistry;
-import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.color.StructureColorController;
 import com.caversoft.structure.controller.StorableStructure;
 import com.caversoft.structure.controller.StructureController;
@@ -11024,11 +11023,21 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Boolean getAtomIsAlternateLocationMatching(Atom atom) {
-        Boolean isAlternateLocationMatching = true;
-        if (atom.getAlternateLocation() != '\0' && atom.getResidue().getPreferredAlternateLocation() != '\0') {
-            isAlternateLocationMatching = atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation();
+        char atomAltLoc = atom.getAlternateLocation();
+        char residuePreferredAltLoc = atom.getResidue().getPreferredAlternateLocation();
+
+        /*LOG_NMA.debug("Atom " + atom.getName() + " of residue " + atom.getResidue().getIdentifier() + " "
+        + atom.getResidue().getId() + " " + atom.getResidue().getChain().getIdentifier()
+        + ": Atom alt location = '" + (atomAltLoc == '\0' ? "none" : atomAltLoc)
+        + "', Residue preferred alt location = '" + (residuePreferredAltLoc == '\0' ? "none" : residuePreferredAltLoc) + "'");*/
+
+        // If the atom has no alternate location, or if the residue has no preferred location, consider it a match
+        if (atomAltLoc == '\0' || residuePreferredAltLoc == '\0') {
+            return true;
         }
-        return isAlternateLocationMatching;
+
+        // Otherwise, check if the atom's alternate location matches the residue's preferred location
+        return atomAltLoc == residuePreferredAltLoc;
     }
 
     public List<Atom> getStructureCAlphaAtomsByChain(Structure structure, List<Chain> chains, List<Atom> allAtoms) {
@@ -12793,7 +12802,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         LOG_NMA.debug("NMA result found for structure: " + structure.getName() + ", but residue mass map is empty. Attempting to load mass data...");
                         try {
                             nmaResult.getNMAs().loadMassesDataFromFile();
-                            Map<ResidueKey,Double> newMassMap = nmaResult.getNMAs().getResidueMassHashMap();
+                            Map<ResidueKey, Double> newMassMap = nmaResult.getNMAs().getResidueMassHashMap();
                             LOG_NMA.info("Mass data loaded for structure: " + structure.getName() + ". New mass map size: " + (newMassMap != null ? newMassMap.size() : "null"));
                             return;
                         } catch (IOException e) {
