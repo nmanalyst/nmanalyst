@@ -149,10 +149,8 @@ public class CorrelationLoader extends AbstractController {
             NMAsCorrelationChartResult nmasCorrelationChartResult = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
 
             // Handle Correlation Map by Structure
-            if (nmaController.getCorrMap().get(nmasCorrelationChartResult) == null) {
-                Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
-                nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
-            }
+            Map<Residue, Map<Residue, Double>> tempCorrMap = nmaController.getCorrMap().computeIfAbsent(nmasCorrelationChartResult, key -> new ConcurrentHashMap<>());
+            nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
 
             try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
 
@@ -180,7 +178,7 @@ public class CorrelationLoader extends AbstractController {
                                 Residue res2 = structure.getResiduesById(residueId2);
                                 if (res1 != null && res2 != null) {
 
-                                    CodeUtils.putToMapOfHashMaps(nmaController.getCorrMap().get(nmasCorrelationChartResult), res1, res2, correlationValue);
+                                    CodeUtils.putToMapOfConcurrentHashMaps(nmaController.getCorrMap().get(nmasCorrelationChartResult), res1, res2, correlationValue);
 
                                     if (correlationValue > 0) {
                                         subListCorrValuesPos.add((float) correlationValue);
@@ -210,7 +208,7 @@ public class CorrelationLoader extends AbstractController {
                     if (!nmaController.getCorrListPosMap().isEmpty()) {
                         //nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
                         Boolean CorrelationStickBoolean = nmaController.getCorrelationStickBooleanStructMap().get(structure);
-                        if (CorrelationStickBoolean != null && CorrelationStickBoolean){
+                        if (CorrelationStickBoolean != null && CorrelationStickBoolean) {
                             nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
                         }
 

@@ -7,10 +7,12 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * This class is now deprecated, please use {@link Assert} or {@link CollectionUtils} classes instead. The methods are
- * left here for the backwards compatibility only and may be removed in the future.
+ * This class is now deprecated, please use {@link Assert} or
+ * {@link CollectionUtils} classes instead. The methods are left here for the
+ * backwards compatibility only and may be removed in the future.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
@@ -94,7 +96,8 @@ public abstract class CodeUtils {
     }
 
     /**
-     * @deprecated use {@link CollectionUtils.addToMapOfArrayLists(Map, K, Collection<V>))
+     * @deprecated use
+     * {@link CollectionUtils.addToMapOfArrayLists(Map, K, Collection<V>))
      */
     public static <K, V> void addToMapOfHashSets(Map<K, HashSet<V>> map, K key, Collection<V> collection) {
         CollectionUtils.addToMapOfHashSets(map, key, collection);
@@ -108,7 +111,8 @@ public abstract class CodeUtils {
     }
 
     /**
-     * @deprecated use {@link CollectionUtils.addToMapOfArrayLists(Map, K, Collection<V>))
+     * @deprecated use
+     * {@link CollectionUtils.addToMapOfArrayLists(Map, K, Collection<V>))
      */
     public static <K, V> void addToMapOfArrayLists(Map<K, ArrayList<V>> map, K key, Collection<V> collection) {
         CollectionUtils.addToMapOfArrayLists(map, key, collection);
@@ -122,6 +126,24 @@ public abstract class CodeUtils {
             map.put(key, new HashMap<>());
         }
         map.get(key).put(subkey, value);
+    }
+
+    public static <K, K2, V> void putToMapOfConcurrentHashMaps(
+            Map<K, Map<K2, V>> map,
+            K key,
+            K2 subkey,
+            V value
+    ) {
+        // Ensure the outer map is a ConcurrentHashMap
+        if (!(map instanceof ConcurrentHashMap)) {
+            throw new IllegalArgumentException("Outer map must be a ConcurrentHashMap for thread safety.");
+        }
+
+        // Use computeIfAbsent to atomically get or create the inner map
+        Map<K2, V> innerMap = map.computeIfAbsent(key, k -> new ConcurrentHashMap<>());
+
+        // Put the value into the inner map
+        innerMap.put(subkey, value);
     }
 
 }
