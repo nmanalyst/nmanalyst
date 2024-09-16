@@ -2069,7 +2069,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    private void handleCorrelationButtonStateAndSticks(Structure structure) {
+     private void handleCorrelationButtonStateAndSticks(Structure structure) {
         Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
 
         if (!currentState) {

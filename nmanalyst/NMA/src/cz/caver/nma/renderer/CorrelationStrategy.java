@@ -207,7 +207,6 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                         && !r1.isSolvent() && !r2.isSolvent()
                         && r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
                     float correlation = (float) controller.getCorrelation(r1, r2);
-                    //Color lineColor = Color.interpolate(new Color("#dc143c"), new Color("#18f05c"), (correlation + 1.0f) / 2.0f);
                     Color lineColor = getColorBasedOnScore(correlation);
 
                     if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(structure)),
@@ -255,8 +254,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 
     @Override
     public void onCorrelationsComputed(Structure structure) {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+        tubeBatchesPos.remove(structure);
+        tubeBatchesNeg.remove(structure);
         RenderingRefresher.requestRefresh();
     }
 
@@ -274,40 +273,69 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 
     @Override
     public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+        Set<Structure> affectedStructures = selections.stream()
+                .flatMap(s -> getStructuresFromSelection(s).stream())
+                .collect(Collectors.toSet());
+        for (Structure structure : affectedStructures) {
+            tubeBatchesPos.remove(structure);
+            tubeBatchesNeg.remove(structure);
+        }
         RenderingRefresher.requestRefresh();
-
     }
 
     @Override
     public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+        Set<Structure> affectedStructures = selections.stream()
+                .flatMap(s -> getStructuresFromSelection(s).stream())
+                .collect(Collectors.toSet());
+        for (Structure structure : affectedStructures) {
+            tubeBatchesPos.remove(structure);
+            tubeBatchesNeg.remove(structure);
+        }
         RenderingRefresher.requestRefresh();
-
     }
 
     @Override
     public void selectionElementsAdded(GlobalSelection selection, Collection<StructureElement> elements) {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+        Set<Structure> affectedStructures = elements.stream()
+                .map(StructureElement::getStructure)
+                .collect(Collectors.toSet());
+        for (Structure structure : affectedStructures) {
+            tubeBatchesPos.remove(structure);
+            tubeBatchesNeg.remove(structure);
+        }
         RenderingRefresher.requestRefresh();
-
     }
 
     @Override
     public void selectionElementsRemoved(GlobalSelection selection, Collection<StructureElement> elements) {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+        Set<Structure> affectedStructures = elements.stream()
+                .map(StructureElement::getStructure)
+                .collect(Collectors.toSet());
+        for (Structure structure : affectedStructures) {
+            tubeBatchesPos.remove(structure);
+            tubeBatchesNeg.remove(structure);
+        }
         RenderingRefresher.requestRefresh();
+    }
 
+    private Set<Structure> getStructuresFromSelection(GlobalSelection selection) {
+        Set<Structure> structures = new HashSet<>();
+        for (StructureElement element : selection.getSelectedElements()) {
+            structures.add(element.getStructure());
+        }
+        return structures;
     }
 
     @Override
     public void selectionChanged(GlobalSelection selection) {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+
+        Set<Structure> affectedStructures = getStructuresFromSelection(selection);
+        for (Structure structure : affectedStructures) {
+            tubeBatchesPos.remove(structure);
+            tubeBatchesNeg.remove(structure);
+        }
+
         RenderingRefresher.requestRefresh();
     }
 

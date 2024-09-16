@@ -9960,6 +9960,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+
         ModeExploration.Builder modeExplorationBuilder = new ModeExploration.Builder(structure, activeTunnel)
                 .isCombined(isCombined)
                 .chains(getActiveChainListByStruct(structure))
@@ -9967,9 +9968,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .modeRange(getModeSliderValue());
 
         int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
-        TunnelSnapshot currentInitialTunnelSnapshot = activeTunnel.getTunnelSnapshotById(currentInitialTunnelSnapshotId);
-        if (currentInitialTunnelSnapshot != null) {
-            modeExplorationBuilder.currentInitialTunnelSnapshot(currentInitialTunnelSnapshot);
+        if (activeTunnel != null) {
+            TunnelSnapshot currentInitialTunnelSnapshot = activeTunnel.getTunnelSnapshotById(currentInitialTunnelSnapshotId);
+            if (currentInitialTunnelSnapshot != null) {
+                modeExplorationBuilder.currentInitialTunnelSnapshot(currentInitialTunnelSnapshot);
+            }
         }
 
         this.modeExplorationTest = modeExplorationBuilder.build();
@@ -11030,7 +11033,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         + atom.getResidue().getId() + " " + atom.getResidue().getChain().getIdentifier()
         + ": Atom alt location = '" + (atomAltLoc == '\0' ? "none" : atomAltLoc)
         + "', Residue preferred alt location = '" + (residuePreferredAltLoc == '\0' ? "none" : residuePreferredAltLoc) + "'");*/
-
         // If the atom has no alternate location, or if the residue has no preferred location, consider it a match
         if (atomAltLoc == '\0' || residuePreferredAltLoc == '\0') {
             return true;
@@ -12444,6 +12446,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         return resultOutDirs;
     }
 
+    public Set<Structure> getStructuresWithComputedCorrelations() {
+        return structureController.getStructures().stream()
+                .filter(s -> hasCorrelations(s))
+                .collect(Collectors.toSet());
+    }
+
     /**
      * {@inheritDoc}
      * <p>
@@ -12462,8 +12470,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toSet());
 
         // Get all the Correlations results
-        Set<NMACorrelationResult> nmaCorrelationResults = structureController.getStructures().stream()
-                .filter(s -> hasCorrelations(s))
+        Set<NMACorrelationResult> nmaCorrelationResults = getStructuresWithComputedCorrelations().stream()
                 .map(s -> {
                     NMACorrelationResult newCorrRes = new NMACorrelationResult(generateNMACorrelationResultId(), s);
                     newCorrRes.setCorrMapByStructFromCorrRes(getCorrMapByStruct(s));

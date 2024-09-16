@@ -29,7 +29,7 @@ import org.openide.util.Lookup;
  * <p>
  * The shared instance of this class is added to {@link InteractionManager}
  * using {@link cz.caver.renderer.Installer#restored}.
- * 
+ *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 @KeyboardController({
@@ -41,7 +41,7 @@ import org.openide.util.Lookup;
     @Shortcut({KeyEvent.VK_CONTROL, KeyEvent.VK_ALT}) // emulates middle mouse button (Macs)
 })
 public class ActiveStructureController extends AbstractInteractionController {
-    
+
     /**
      * Keyboard shortcuts which activate the controller.
      */
@@ -77,16 +77,16 @@ public class ActiveStructureController extends AbstractInteractionController {
      */
     private KeyboardRotationSupport keyboardRotation
             = new KeyboardRotationSupport(
-                this::startActiveStructuresRotation,
-                AutoRotationManager::stopStructuresRotation);
-    
+                    this::startActiveStructuresRotation,
+                    AutoRotationManager::stopStructuresRotation);
+
     @Override
     public boolean keyPressed(KeyEvent e) {
         int key = e.getKeyCode();
         if (!KEYS.contains(key)) {
             return noop();
         }
-        
+
         boolean rotation = keyboardRotation.keyPressed(key);
         if (rotation) {
             return doContinue();
@@ -94,14 +94,14 @@ public class ActiveStructureController extends AbstractInteractionController {
             return noop();
         }
     }
-    
+
     @Override
     public boolean keyReleased(KeyEvent e) {
         int key = e.getKeyCode();
         if (!KEYS.contains(key)) {
             return noop();
         }
-        
+
         boolean rotation = keyboardRotation.keyReleased(key);
         if (rotation) {
             return doContinue();
@@ -109,14 +109,14 @@ public class ActiveStructureController extends AbstractInteractionController {
             return finish();
         }
     }
-    
+
     @Override
     public boolean mousePressed(MouseEvent e) {
         // stop auto-rotation on LMB pressed
         if (SwingUtilities.isLeftMouseButton(e)) {
             autoRotation.stopAllRotations();
         }
-        
+
         if (rm.getRenderableStructures().stream()
                 .filter(RenderableStructure::isActive)
                 .filter(RenderableStructure::isVisible)
@@ -124,7 +124,7 @@ public class ActiveStructureController extends AbstractInteractionController {
             // manimulate only active, visible and unlocked structures
             return finish();
         }
-        
+
         // set gizmos to default state (probably not needed) and set initial
         // rotations (necessary)
         for (RenderableStructure rs : rm.getRenderableStructures()) {
@@ -133,31 +133,31 @@ public class ActiveStructureController extends AbstractInteractionController {
             rs.getActiveSiteGizmo().setState(Gizmo.State.DEFAULT);
             rs.getActiveSiteGizmo().setStartingRotation(new Matrix4f(rs.getRotation()));
         }
-        
+
         lastMousePosition = e.getPoint();
         arcBall.start(e.getComponent().getSize(), e.getPoint());
-        
+
         return doContinue();
     }
 
     @Override
     public boolean mouseDragged(MouseEvent e) {
         Camera camera = dm.getCamera(DisplayType.DEFAULT);
-        
+
         // alt key is used to emulate middle button dragging, xy-plane movement
         boolean alt = (e.getModifiersEx() & MouseEvent.ALT_DOWN_MASK) != 0;
-        
+
         if (!alt && SwingUtilities.isLeftMouseButton(e)) {
             arcBall.move(e.getComponent().getSize(), e.getPoint());
 
             Matrix4f arcBallRotation = new Matrix4f();
             arcBallRotation.set(arcBall.getCurrent());
-            
+
             Matrix4f newRotation = new Matrix4f(camera.getRotationMatrix());
             newRotation.mul(arcBallRotation);
             newRotation.mul(camera.getInvertedRotationMatrix());
             newRotation.transpose();
-            
+
             autoRotation.pushRotation(newRotation);
 
             for (RenderableStructure rs : rm.getRenderableStructures()) {
@@ -173,28 +173,34 @@ public class ActiveStructureController extends AbstractInteractionController {
             // xy-plane movement of active (selected) structure(s)
             Vector3f right = new Vector3f(camera.getRightV());
             right.z = -right.z;
-            right.scale((e.getPoint().x - lastMousePosition.x) * .1f);
-            
+            int lastMousPositionX = 0;
+            int lastMousePositionY = 0;
+            if (lastMousePosition != null) {
+                lastMousPositionX = lastMousePosition.x;
+                lastMousePositionY = lastMousePosition.y;
+            }
+            right.scale((e.getPoint().x - lastMousPositionX) * .1f);
+
             Vector3f up = new Vector3f(camera.getUpV());
             up.z = -up.z;
-            up.scale((e.getPoint().y - lastMousePosition.y) * -.1f);
-            
+            up.scale((e.getPoint().y - lastMousePositionY) * -.1f);
+
             Vector3f translation = new Vector3f();
             translation.add(up);
             translation.add(right);
-            
+
             SceneUtils.translateStructures(translation, true, true, true);
         } else if (!alt && SwingUtilities.isRightMouseButton(e)) {
             // forward-backward movement of active (selected) structure(s)
             Vector3f forward = new Vector3f(camera.getLookV());
             forward.z = -forward.z;
             forward.scale((e.getPoint().y - lastMousePosition.y) * -.7f);
-            
+
             SceneUtils.translateStructures(forward, true, true, true);
         }
-        
+
         lastMousePosition = e.getPoint();
-        
+
         return doContinue();
     }
 
@@ -203,21 +209,21 @@ public class ActiveStructureController extends AbstractInteractionController {
         // conditionally starts auto-rotation
         autoRotation.tryStartRotation();
         autoRotation.reset();
-        
+
         return finish();
     }
-    
+
     private void startActiveStructuresRotation(AutoRotationManager arm, AxisAngle4f r) {
         Camera camera = dm.getCamera(DisplayType.DEFAULT);
-        
+
         // transform (rotate) R from view space to structure space
         // FIXME use inverse of camera rotation when matrices fixed
         Vector3f axis = new Vector3f(r.x, r.y, r.z);
         camera.getRotationMatrix().transform(axis);
-        
+
         AxisAngle4f sr = new AxisAngle4f(axis, r.angle);
-        
+
         arm.startActiveStructuresRotation(sr);
     }
-    
+
 }

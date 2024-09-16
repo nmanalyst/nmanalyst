@@ -20,8 +20,6 @@ public class ModeExploration extends ModeTrajectory {
         this.isCombined = builder.isCombined;
         this.modeRange = builder.modeRange;
         this.currentInitialTunnelSnapshot = builder.currentInitialTunnelSnapshot;
-        LOG.debug(String.format("Created new ModeExploration: id=%d, isCombined=%b, structure=%s, tunnel=%s",
-                this.getInternalId(), this.isCombined, this.getStructure().getName(), this.getTunnel().getName()));
     }
 
     public static class Builder extends ModeTrajectory.Builder<Builder> {
