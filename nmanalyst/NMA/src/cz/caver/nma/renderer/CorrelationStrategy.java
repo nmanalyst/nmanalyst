@@ -4,6 +4,7 @@ import com.caversoft.color.Color;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Residue;
 import com.jogamp.opengl.GL;
 import cz.caver.renderer.glsl.GLSLProgram;
@@ -15,55 +16,80 @@ import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
+import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.batch.BatchOverflowException;
 import cz.caver.renderer.batch.StickBatch;
 import cz.caver.renderer.buffer.TubeBuffer;
+import cz.caver.renderer.renderable.RenderableStructure;
 import cz.caver.renderer.strategy.structure.StructureRenderingStrategy;
-import cz.visitlab.core.collections.CollectionUtils;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import org.openide.util.Lookup;
 
 /**
  * Strategy for rendering correlation lines.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-public class CorrelationStrategy extends StructureRenderingStrategy implements NMACorrelationListener, SelectionListener, SelectionActivityListener, SelectionChangeListener {
+public class CorrelationStrategy extends StructureRenderingStrategy implements NMACorrelationListener, SelectionListener, SelectionActivityListener,
+        SelectionChangeListener, IStructureActivityListener {
 
-//    private Map<Structure, ColoredVertexBuffer> buffers = new HashMap<>();
     /**
      * Number of division steps.
      */
-    private int divSteps;
+    private final int divSteps;
     /**
      * Size of one batch.
      */
-    private int batchSize;
+    private final int batchSize;
     /**
      * The NMA controller.
      */
     NMAController controller = NMAController.getDefault();
+    private final StructureController structureController;
     /**
      * The tube batches for rendering by structure.
      */
-    private HashMap<Structure, ArrayList<StickBatch>> tubeBatchesPos = new HashMap<>();
-    private HashMap<Structure, ArrayList<StickBatch>> tubeBatchesNeg = new HashMap<>();
-    private int tubesPerBatch;
-    private float frame = -1;
+    private final int tubesPerBatch;
+    private final float frame = -1;
 
     SelectionController sc = SelectionController.getDefault();
+
+    private final Map<Structure, StructureCorrelationData> structureDataMap = new ConcurrentHashMap<>();
+
+    private static class StructureCorrelationData {
+
+        final Structure structureCorrelation;
+        final ArrayList<StickBatch> tubeBatchesPos = new ArrayList<>();
+        final ArrayList<StickBatch> tubeBatchesNeg = new ArrayList<>();
+        float frame = -1;
+
+        StructureCorrelationData(Structure struct) {
+            this.structureCorrelation = struct;
+        }
+
+        void clearBatches() {
+            tubeBatchesPos.forEach(StickBatch::clearBatch);
+            tubeBatchesNeg.forEach(StickBatch::clearBatch);
+            tubeBatchesPos.clear();
+            tubeBatchesNeg.clear();
+        }
+    }
 
     public CorrelationStrategy(int divSteps, int tubesPerBatch) {
         this.divSteps = divSteps;
         this.tubesPerBatch = tubesPerBatch;
         this.batchSize = 2 * tubesPerBatch;
         NMAController.getDefault().registerListener(this);
+        structureController = Lookup.getDefault().lookup(StructureController.class);
         init();
     }
 
@@ -71,6 +97,8 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         SelectionController.getDefault().addSelectionListener(this);
         SelectionController.getDefault().addSelectionActivityListener(this);
         SelectionController.getDefault().addSelectionChangeListener(this);
+
+        structureController.registerListener(this);
     }
 
     @Override
@@ -103,28 +131,38 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
      */
     @Override
     public void render(GL2GL3 gl) {
-
-//        Mesh mesh = new Mesh(true);
-//        List<Color> colors = new ArrayList<>();
-//        int si = 0;
         gl.glDisable(GL.GL_CULL_FACE);
-        prepareRendering(gl);
 
-        if (!tubeBatchesPos.containsKey(structure)) {
-            updateBatches();
-        }
-        if (!tubeBatchesNeg.containsKey(structure)) { // just in case
-            updateBatches();
-        }
-        if (structure.getCurrentFrame() != frame) {
-            updateBatches();
-        }
+        // Get the set of structures that need to be rendered
+        Set<Structure> structuresToRender = getStructuresToRender();
 
-        for (StickBatch stickBatch : tubeBatchesPos.get(structure)) {
-            stickBatch.renderBatch(gl);
-        }
-        for (StickBatch stickBatch : tubeBatchesNeg.get(structure)) {
-            stickBatch.renderBatch(gl);
+        // Get the RenderManager instance
+        RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
+
+        for (Structure struct : structuresToRender) {
+            // Get the corresponding RenderableStructure
+            RenderableStructure rs = renderManager.getRenderableStructure(struct);
+
+            // Prepare rendering for this specific struct
+            prepareRenderingForStructure(gl, struct, rs);
+
+            // Get or create the StructureCorrelationData
+            StructureCorrelationData data = structureDataMap.computeIfAbsent(struct, StructureCorrelationData::new);
+
+            // Check if batches need updating
+            if (data.tubeBatchesPos.isEmpty() || data.tubeBatchesNeg.isEmpty() || struct.getCurrentFrame() != data.frame) {
+                updateBatches(struct);
+            }
+
+            // Render positive correlation sticks
+            for (StickBatch stickBatch : data.tubeBatchesPos) {
+                stickBatch.renderBatch(gl);
+            }
+
+            // Render negative correlation sticks
+            for (StickBatch stickBatch : data.tubeBatchesNeg) {
+                stickBatch.renderBatch(gl);
+            }
         }
         geomBuffer.unbind();
     }
@@ -152,69 +190,50 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         }
     }
 
+    private void prepareRenderingForStructure(GL2GL3 gl, Structure struct, RenderableStructure rs) {
+        this.structure = struct;
+        this.renderableStructure = rs;
+        prepareRendering(gl);
+    }
+
     /**
      * Computes the tube batches for rendering.
      */
-    private void updateBatches() {
-        frame = structure.getCurrentKeyframe();
-        // Clears existing batches.
-        if (tubeBatchesPos.containsKey(structure)) {
-            for (StickBatch stickBatch : tubeBatchesPos.get(structure)) {
-                stickBatch.clearBatch();
-            }
-            tubeBatchesPos.remove(structure);
-        }
-        if (tubeBatchesNeg.containsKey(structure)) {
-            for (StickBatch stickBatch : tubeBatchesNeg.get(structure)) {
-                stickBatch.clearBatch();
-            }
-            tubeBatchesNeg.remove(structure);
-        }
+    private void updateBatches(Structure struct) {
+        StructureCorrelationData data = structureDataMap.computeIfAbsent(struct, StructureCorrelationData::new);
+        data.frame = struct.getCurrentKeyframe();
 
-        Set<Residue> residues = new HashSet<>();
-        for (GlobalSelection selection : sc.getActiveSelections()) {
-            residues.addAll(selection.getResidues());
-        }
+        // Clear existing batches for the structure
+        data.clearBatches();
 
-        // Extract the relevant residues.
-        if (controller.isIsAChainFilter()) {
-            residues = structure.getAminoAcidResidues().stream()
-                    .filter(b -> b.getChain().getIdentifier().equals("A"))
-                    .collect(Collectors.toSet());
-        } else if (residues.isEmpty()) {
-            residues = new HashSet<Residue>(structure.getAminoAcidResidues());
-        }
+        // Fetch residues based on selections and filters
+        List<Residue> residues = getRelevantResidues(struct);
 
-        Set<Residue> residueSetForChain = residues.stream()
-                .filter(r -> NMAController.getDefault().getTempComputedForChainListByStruct(structure)
-                //.contains(c))
-                .contains(r.getChain().getIdentifier())
-                && !r.isSolvent())
-                .collect(Collectors.toSet());
-
+        // Initialize new batches using geomBuffer
         StickBatch tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
         StickBatch tubeBatchNeg = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
-        CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
-        CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
+        data.tubeBatchesPos.add(tubeBatchPos);
+        data.tubeBatchesNeg.add(tubeBatchNeg);
 
-        List<Residue> residueListForChain = new ArrayList<>(residueSetForChain);
+        float correlationThresholdPos = controller.getCorrelationThresholdPos(struct);
+        float correlationThresholdNeg = controller.getCorrelationThresholdNeg(struct);
 
-        for (int i = 0; i < residueSetForChain.size(); i++) {
-            Residue r1 = residueListForChain.get(i);
-            for (int j = i + 1; j < residueSetForChain.size(); j++) {  // starts from the next residue
-                Residue r2 = residueListForChain.get(j);
+        for (int i = 0; i < residues.size(); i++) {
+            Residue r1 = residues.get(i);
+            for (int j = i + 1; j < residues.size(); j++) {
+                Residue r2 = residues.get(j);
                 if (r1.isAminoAcid() && r2.isAminoAcid()
                         && !r1.isSolvent() && !r2.isSolvent()
                         && r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
-                    float correlation = (float) controller.getCorrelation(r1, r2);
+                    float correlation = (float) controller.getCorrelation(struct, r1, r2);
                     Color lineColor = getColorBasedOnScore(correlation);
 
-                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(structure)),
-                            r2.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
-                        if ((correlation > controller.getCorrelationThresholdPos()) && (correlation <= 1.0)) {
+                    if (VecmathUtils.distance(r1.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(struct)),
+                            r2.getAlphaCarbon().getPosition(controller.getActiveInitialStructureSnapshotIdByStruct(struct))) > 8) {
+                        if ((correlation > correlationThresholdPos) && (correlation <= 1.0)) {
                             if (tubeBatchPos.isAlmostFull() || tubeBatchPos.isFull()) {
                                 tubeBatchPos = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
-                                CollectionUtils.addToMapOfArrayLists(tubeBatchesPos, structure, tubeBatchPos);
+                                data.tubeBatchesPos.add(tubeBatchPos);
                             }
                             try {
                                 tubeBatchPos.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
@@ -222,10 +241,10 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                                 System.err.println("Batch overflowed:" + ex.getMessage());
                             }
                         }
-                        if ((correlation < controller.getCorrelationThresholdNeg()) && (correlation >= -1.0) /*&& correlation < 0.*/) {
+                        if ((correlation < correlationThresholdNeg) && (correlation >= -1.0)) {
                             if (tubeBatchNeg.isAlmostFull() || tubeBatchNeg.isFull()) {
                                 tubeBatchNeg = new StickBatch(batchSize, geomBuffer.getFacetsCount() / tubesPerBatch);
-                                CollectionUtils.addToMapOfArrayLists(tubeBatchesNeg, structure, tubeBatchNeg);
+                                data.tubeBatchesNeg.add(tubeBatchNeg);
                             }
                             try {
                                 tubeBatchNeg.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
@@ -239,6 +258,42 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         }
     }
 
+    private Set<Structure> getStructuresToRender() {
+        Set<Structure> structuresWithCorrelations = controller.getStructuresWithComputedCorrelations();
+        return structuresWithCorrelations;
+    }
+
+    private List<Residue> getRelevantResidues(Structure struct) {
+        List<Residue> residues = new ArrayList<>();
+        for (GlobalSelection selection : sc.getActiveSelections()) {
+            for (Residue residue : selection.getResidues()) {
+                if (residue.getStructure().equals(struct)) {
+                    residues.add(residue);
+                }
+            }
+        }
+
+        // Apply chain filter if needed
+        if (controller.isIsAChainFilter()) {
+            residues = residues.stream()
+                    .filter(r -> r.getChain().getIdentifier().equals("A"))
+                    .collect(Collectors.toList());
+        }
+
+        // If no residues are selected for this structure, use all amino acid residues
+        if (residues.isEmpty()) {
+            residues = new ArrayList<>(struct.getAminoAcidResidues());
+        }
+
+        // Further filtering
+        List<String> computedChains = controller.getTempComputedForChainListByStruct(struct);
+        residues = residues.stream()
+                .filter(r -> computedChains.contains(r.getChain().getIdentifier()) && !r.isSolvent())
+                .collect(Collectors.toList());
+
+        return residues;
+    }
+
     @Override
     public void invalidate() {
         super.invalidate();
@@ -247,15 +302,18 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
 
     @Override
     public void onCorrelationThresholdChanged() {
-        tubeBatchesPos.clear();
-        tubeBatchesNeg.clear();
+        for (StructureCorrelationData data : structureDataMap.values()) {
+            data.clearBatches();
+        }
         RenderingRefresher.requestRefresh();
     }
 
     @Override
-    public void onCorrelationsComputed(Structure structure) {
-        tubeBatchesPos.remove(structure);
-        tubeBatchesNeg.remove(structure);
+    public void onCorrelationsComputed(Structure struct) {
+        StructureCorrelationData data = structureDataMap.get(struct);
+        if (data != null) {
+            data.clearBatches();
+        }
         RenderingRefresher.requestRefresh();
     }
 
@@ -276,10 +334,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         Set<Structure> affectedStructures = selections.stream()
                 .flatMap(s -> getStructuresFromSelection(s).stream())
                 .collect(Collectors.toSet());
-        for (Structure structure : affectedStructures) {
-            tubeBatchesPos.remove(structure);
-            tubeBatchesNeg.remove(structure);
-        }
+        clearBatchesDataForStructures(affectedStructures);
         RenderingRefresher.requestRefresh();
     }
 
@@ -288,55 +343,39 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         Set<Structure> affectedStructures = selections.stream()
                 .flatMap(s -> getStructuresFromSelection(s).stream())
                 .collect(Collectors.toSet());
-        for (Structure structure : affectedStructures) {
-            tubeBatchesPos.remove(structure);
-            tubeBatchesNeg.remove(structure);
-        }
+        clearBatchesDataForStructures(affectedStructures);
         RenderingRefresher.requestRefresh();
     }
 
     @Override
     public void selectionElementsAdded(GlobalSelection selection, Collection<StructureElement> elements) {
-        Set<Structure> affectedStructures = elements.stream()
-                .map(StructureElement::getStructure)
-                .collect(Collectors.toSet());
-        for (Structure structure : affectedStructures) {
-            tubeBatchesPos.remove(structure);
-            tubeBatchesNeg.remove(structure);
-        }
-        RenderingRefresher.requestRefresh();
     }
 
     @Override
     public void selectionElementsRemoved(GlobalSelection selection, Collection<StructureElement> elements) {
-        Set<Structure> affectedStructures = elements.stream()
-                .map(StructureElement::getStructure)
-                .collect(Collectors.toSet());
-        for (Structure structure : affectedStructures) {
-            tubeBatchesPos.remove(structure);
-            tubeBatchesNeg.remove(structure);
-        }
-        RenderingRefresher.requestRefresh();
-    }
-
-    private Set<Structure> getStructuresFromSelection(GlobalSelection selection) {
-        Set<Structure> structures = new HashSet<>();
-        for (StructureElement element : selection.getSelectedElements()) {
-            structures.add(element.getStructure());
-        }
-        return structures;
     }
 
     @Override
     public void selectionChanged(GlobalSelection selection) {
-
-        Set<Structure> affectedStructures = getStructuresFromSelection(selection);
-        for (Structure structure : affectedStructures) {
-            tubeBatchesPos.remove(structure);
-            tubeBatchesNeg.remove(structure);
-        }
-
+        Set<Structure> affectedStructures = getStructuresFromActiveSelections();
+        clearBatchesDataForStructures(affectedStructures);
         RenderingRefresher.requestRefresh();
+    }
+
+    private Set<Structure> getStructuresFromActiveSelections() {
+        Set<Structure> structures = new HashSet<>();
+        for (GlobalSelection sel : sc.getActiveSelections()) {
+            for (StructureElement element : sel.getSelectedElements()) {
+                structures.add(element.getStructure());
+            }
+        }
+        return structures;
+    }
+
+    private Set<Structure> getStructuresFromSelection(GlobalSelection selection) {
+        return selection.getSelectedElements().stream()
+                .map(StructureElement::getStructure)
+                .collect(Collectors.toSet());
     }
 
     @Override
@@ -345,6 +384,28 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
     }
 
     @Override
-    public void onCorrelationSticksChanged(Structure structure) {
+    public void onCorrelationSticksChanged(Structure struct) {
     }
+
+    @Override
+    public void activeStructuresAdded(List<Structure> structures) {
+        clearBatchesDataForStructures(new HashSet<>(structures));
+        RenderingRefresher.requestRefresh();
+    }
+
+    @Override
+    public void activeStructuresRemoved(List<Structure> structures) {
+        clearBatchesDataForStructures(new HashSet<>(structures));
+        RenderingRefresher.requestRefresh();
+    }
+
+    public void clearBatchesDataForStructures(Set<Structure> affectedStructures) {
+        for (Structure struct : affectedStructures) {
+            StructureCorrelationData data = structureDataMap.get(struct);
+            if (data != null) {
+                data.clearBatches();
+            }
+        }
+    }
+
 }

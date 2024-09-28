@@ -12098,6 +12098,26 @@ public class NMAController extends AbstractVisController implements StructureLis
         return 0.0f;
     }
 
+    public float getCorrelationThresholdPos(Structure struct) {
+        if (struct != null) {
+            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+            if (nmaResult.isPresent()) {
+                return getCorrelationPercentile(corrListPosMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct)), correlationThresholdPos);
+            }
+        }
+        return 0f;
+    }
+
+    public float getCorrelationThresholdNeg(Structure struct) {
+        if (struct != null) {
+            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+            if (nmaResult.isPresent()) {
+                return getCorrelationPercentile(corrListNegMapByStruct.get(getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct)), correlationThresholdNeg);
+            }
+        }
+        return 0f;
+    }
+
     public float getCorrelationThresholdPos() {
         // Add percentile handling based on the slider value
         Structure struct = getSelectedStructure();
@@ -12162,8 +12182,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    public double getCorrelation(Residue residue1, Residue residue2) {
-        Structure struct = getSelectedStructure();
+    public double getCorrelation(Structure struct, Residue residue1, Residue residue2) {
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
         if (struct != null && nmaResult.isPresent()) {
             NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct);
