@@ -1714,7 +1714,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         Optional<NMAResult> latestResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (latestResult.isPresent()) {
-            nmaController.computeChart(latestResult.get(), (List<String>) chainList.getSelectedValuesList(),
+            nmaController.computeChart(latestResult.get(), nmaController.getTempComputedForChainListByStruct(structure),
                     tunnelFromComp)
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
@@ -1828,7 +1828,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
 
             // Start a new correlation computation
-            /*currentCorrelationTask =*/ nmaController.computeCorrelations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
+            /*currentCorrelationTask =*/ nmaController.computeCorrelations(nmaResult.get(), nmaController.getTempComputedForChainListByStruct(structure))
                     .whenComplete((r, t) -> {
                         // Handle successful completion or non-interrupted failure
                         if (t == null) { // No error occurred, or it wasn't an interruption
@@ -2390,7 +2390,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (nmaResult.isPresent()) {
                 // Usual fluctuations computation isFromworkspace is false
                 nmaController.setIsFromWorkspaceVolatile(false);
-                nmaController.computeFluctuations(nmaResult.get(), (List<String>) chainList.getSelectedValuesList())
+                nmaController.computeFluctuations(nmaResult.get(), nmaController.getTempComputedForChainListByStruct(nmaResult.get().getStructure()))
                         .whenComplete((r, t) -> {
                             // either fnished or failed, re-enable all GUI components
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -3688,10 +3688,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public int getModeRangeSliderValueUpper() {
         return ((int) this.modeRangeSlider.getUpperValue());
-    }
-
-    public List<String> getSelectedListChains() {
-        return (List<String>) chainList.getSelectedValuesList();
     }
 
     public JCheckBox getTrajToAllTunnelsCheckBox() {

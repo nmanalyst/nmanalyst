@@ -7,7 +7,6 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
-import com.caversoft.structure.primary.Chain;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
@@ -44,7 +43,9 @@ import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Optional;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
@@ -482,7 +483,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.suggestEnhanceChartTunnel(nmaResult.get(),
-                    (List<Chain>) nmaController.getActiveChainListByStruct(selectedStructure),
+                    new ArrayList<>(selectedStructure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(selectedStructure)))),
                     //(Tunnel) tunnelComboBoxModel.getSelectedItem()
                     // =================== tunnelController.getLastActiveTunnel()
                     nmaController.getActiveTunnelByStruct(selectedStructure)
@@ -641,8 +642,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         spheresButton.setEnabled(/*nmaController.getActiveTunnelByStruct(structure) != null &&*/tunnelController.getLastActiveTunnel() != null
                 && nmaResult.isPresent()
-                && nmaController.getActiveChainListByStruct(structure) != null
-                && !nmaController.getActiveChainListByStruct(structure).isEmpty());
+                && nmaController.getTempComputedForChainListByStruct(structure) != null
+                && !new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure)))).isEmpty());
 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
@@ -730,8 +731,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         }
         // enable/disable rest of GUI
         if (selectedStructure != null
-                && nmaController.getActiveChainListByStruct(selectedStructure) != null
-                && nmaController.getActiveChainListByStruct(selectedStructure).size() > 0) {
+                && nmaController.getTempComputedForChainListByStruct(selectedStructure) != null
+                && !new ArrayList<>(selectedStructure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(selectedStructure)))).isEmpty()) {
             setGUIEnabled(true, true);
         } else {
             setGUIEnabled(false, true);

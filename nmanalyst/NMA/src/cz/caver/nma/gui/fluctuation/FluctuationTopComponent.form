@@ -21,10 +21,12 @@
   <Layout>
     <DimensionLayout dim="0">
       <Group type="103" groupAlignment="0" attributes="0">
-          <Component id="fluctuationPanel1" alignment="0" pref="0" max="32767" attributes="0"/>
+          <Component id="fluctuationPanel1" alignment="0" pref="941" max="32767" attributes="0"/>
           <Group type="102" alignment="0" attributes="0">
               <EmptySpace max="-2" attributes="0"/>
               <Component id="newSelectionButton" min="-2" max="-2" attributes="0"/>
+              <EmptySpace type="separate" max="-2" attributes="0"/>
+              <Component id="multiSelectComboBox1" min="-2" pref="146" max="-2" attributes="0"/>
               <EmptySpace max="32767" attributes="0"/>
               <Component id="alignStructuresJButton" min="-2" max="-2" attributes="0"/>
               <EmptySpace max="-2" attributes="0"/>
@@ -44,9 +46,10 @@
                   <Component id="comparativeToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
                   <Component id="structuralAlignmentToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
                   <Component id="alignStructuresJButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                  <Component id="multiSelectComboBox1" alignment="3" min="-2" max="-2" attributes="0"/>
               </Group>
               <EmptySpace max="-2" attributes="0"/>
-              <Component id="fluctuationPanel1" pref="366" max="32767" attributes="0"/>
+              <Component id="fluctuationPanel1" pref="360" max="32767" attributes="0"/>
           </Group>
       </Group>
     </DimensionLayout>
@@ -95,6 +98,8 @@
       <Events>
         <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="alignStructuresJButtonActionPerformed"/>
       </Events>
+    </Component>
+    <Component class="cz.caver.nma.gui.MultiSelectComboBox" name="multiSelectComboBox1">
     </Component>
   </SubComponents>
 </Form>

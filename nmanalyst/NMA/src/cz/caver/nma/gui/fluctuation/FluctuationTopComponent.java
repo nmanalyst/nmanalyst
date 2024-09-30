@@ -6,17 +6,23 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
+import com.caversoft.structure.primary.Chain;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.stream.Collectors;
+import javax.swing.SwingUtilities;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -95,6 +101,58 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         nmaController.registerListener(this);
 
         fluctuationPanel1.recomputeDataset(false);
+
+        SwingUtilities.invokeLater(() -> {
+        // Set items for the combo box
+        List<String> chainIdentifiers = getChainIdentifiers();
+        multiSelectComboBox1.setItems(chainIdentifiers);
+
+        // Optionally, set initial selections
+        List<String> initialSelectedChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : Arrays.asList(chainIdentifiers.get(0));
+        multiSelectComboBox1.setSelectedItems(initialSelectedChains);
+
+        // Add a property change listener for selection changes
+        multiSelectComboBox1.addPropertyChangeListener("selectedItems", evt -> {
+            @SuppressWarnings("unchecked")
+            List<String> selectedChains = (List<String>) evt.getNewValue();
+            onChainSelectionChanged(selectedChains);
+        });
+        });
+        
+    }
+
+    private List<String> getChainIdentifiers() {
+        Structure structure = getSelectedStructure();
+        if (structure != null) {
+            List<String> chainIds = structure.getChains().stream()
+                    .map(Chain::getIdentifier)
+                    .collect(Collectors.toList());
+            return chainIds;
+        }
+        return Collections.emptyList();
+    }
+
+    private void onChainSelectionChanged(List<String> selectedChains) {
+        // Update your GUI state and refresh the fluctuation graph
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+
+        // Update the state
+        GUIState guiState = nmaController.getGuiStateByStruct(structure);
+        if (guiState != null) {
+            GUIState updatedState = guiState.withChainList(selectedChains);
+            nmaController.setGuiStateByStruct(updatedState, structure);
+        }
+
+        // Update active chains
+        List<Chain> structChains = structure.getChains().stream()
+                .filter(c -> selectedChains.contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+        nmaController.setActiveChainListByStruct(structure, structChains);
+
+        // Refresh the fluctuation graph
     }
 
     public void refresh() {
@@ -145,6 +203,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         comparativeToggleButton = new javax.swing.JToggleButton();
         structuralAlignmentToggleButton = new javax.swing.JToggleButton();
         alignStructuresJButton = new javax.swing.JButton();
+        multiSelectComboBox1 = new cz.caver.nma.gui.MultiSelectComboBox();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -180,10 +239,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 0, Short.MAX_VALUE)
+            .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 941, Short.MAX_VALUE)
             .addGroup(layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(newSelectionButton)
+                .addGap(18, 18, 18)
+                .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 146, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(alignStructuresJButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
@@ -200,9 +261,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     .addComponent(newSelectionButton)
                     .addComponent(comparativeToggleButton)
                     .addComponent(structuralAlignmentToggleButton)
-                    .addComponent(alignStructuresJButton))
+                    .addComponent(alignStructuresJButton)
+                    .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 366, Short.MAX_VALUE))
+                .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 360, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -269,6 +331,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private javax.swing.JButton alignStructuresJButton;
     private javax.swing.JToggleButton comparativeToggleButton;
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
+    private cz.caver.nma.gui.MultiSelectComboBox multiSelectComboBox1;
     private javax.swing.JButton newSelectionButton;
     private javax.swing.JToggleButton structuralAlignmentToggleButton;
     // End of variables declaration//GEN-END:variables
@@ -329,6 +392,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         if (!isOpened()) {
             return;
         }
+
+        multiSelectComboBox1.setItems(getChainIdentifiers());
 
         // JB: moved from controller
         //setGUIEnabled(true, false);

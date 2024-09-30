@@ -396,7 +396,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void createData(Structure structure, Boolean isActiveModeChange) {
         // Creates a new data.
-        if (controller.getActiveChainListByStruct(structure) != null) {
+        if (controller.getTempComputedForChainListByStruct(structure) != null) {
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesData(structure);
             } else if (seriesByStruct.get(structure) != null) {
@@ -421,7 +421,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void createDataComparative(Structure structure, Boolean isActiveModeChange, String residuesWithGaps) {
         // Creates a new data.
-        if (controller.getActiveChainListByStruct(structure) != null) {
+        if (controller.getTempComputedForChainListByStruct(structure) != null) {
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesDataComparative(structure, residuesWithGaps);
             } else if (seriesByStruct.get(structure) != null) {
@@ -464,7 +464,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Pause notifications to improve performance
         mainCollection.setNotify(false);
 
-        for (Chain chain : controller.getActiveChainListByStruct(structure)) {
+        for (Chain chain : new ArrayList<Chain>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))))) {
             if (chain == null) {
                 continue;
             }
@@ -537,7 +537,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         XYSeries series = null;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
-        for (Chain chain : controller.getActiveChainListByStruct(structure)) {
+        for (Chain chain : new ArrayList<Chain>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))))) {
             if (chain == null) {
                 continue;
             }

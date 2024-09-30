@@ -27,6 +27,8 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import javax.swing.DefaultComboBoxModel;
@@ -252,7 +254,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             }
         }
         // enable/disable rest of GUI
-        if (nmaController.getActiveChainListByStruct(structure) != null && nmaController.getActiveChainListByStruct(structure).size() > 0) {
+        if (nmaController.getTempComputedForChainListByStruct(structure) != null
+                && new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure)))).size() > 0) {
             setGUIEnabled(true, true);
         } else {
             setGUIEnabled(false, true);

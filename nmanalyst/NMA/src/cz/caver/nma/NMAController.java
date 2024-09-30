@@ -4347,7 +4347,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<Atom, Vector3f> miniNormalModeAtomMap(Structure struct, Map<Atom, Vector3f> currSnapshotAtomMap) throws IOException, IncompleteDataException {
         int snapId = getActiveInitialStructureSnapshotIdByStruct(struct);
         Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, snapId).get(struct);
-        List<Chain> activeChains = getActiveChainListByStruct(struct);
+        List<Chain> activeChains = new ArrayList<>(struct.getChains(new HashSet(getTempComputedForChainListByStruct(struct))));
         List<Atom> CAs_refSortedAtomList = allAtomSnapshot_ref.entrySet().stream()
                 .filter(f -> f.getKey().isAlphaCarbon()
                 && f.getKey().getResidue().isAminoAcid()
@@ -4391,7 +4391,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public List<Vector3f> miniNormalModeCurrSnap(Structure struct, List<Vector3f> currSnapshotList, boolean isOnlyCA) throws IOException, IncompleteDataException {
         Map<Atom, Vector3f> allAtomSnapshot_ref = getInitialPositionMapByStruct(struct, getActiveInitialStructureSnapshotIdByStruct(struct)).get(struct);
-        List<Chain> activeChains = getActiveChainListByStruct(struct);
+        List<Chain> activeChains = new ArrayList<>(struct.getChains(new HashSet(getTempComputedForChainListByStruct(struct))));
         List<Vector3f> CAs_refSortedList = allAtomSnapshot_ref.entrySet().stream()
                 .filter(f -> f.getKey().isAlphaCarbon()
                 && f.getKey().getResidue().isAminoAcid()
@@ -9963,7 +9963,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         ModeExploration.Builder modeExplorationBuilder = new ModeExploration.Builder(structure, activeTunnel)
                 .isCombined(isCombined)
-                .chains(getActiveChainListByStruct(structure))
+                .chains(new ArrayList<>(structure.getChains(new HashSet(getTempComputedForChainListByStruct(structure)))))
                 .amplitude((float) getAmplitude2SliderValue())
                 .modeRange(getModeSliderValue());
 
@@ -10166,7 +10166,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             ModeExploration.Builder modeExplorationBuilder = new ModeExploration.Builder(structure, tunnel)
                     .isCombined(isCombined)
-                    .chains(getActiveChainListByStruct(structure))
+                    .chains(new ArrayList<>(structure.getChains(new HashSet(getTempComputedForChainListByStruct(structure)))))
                     .amplitude((float) getAmplitude2SliderValue())
                     .modeRange(getModeSliderValue());
 
@@ -10207,8 +10207,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private ModeExploration updateModeExplorationFromGUI(ModeExploration modeExpl, boolean isCombine) {
         // Update ModeExploration properties based on current GUI settings
+        Structure structure = modeExpl.getStructure();
         modeExpl.setAmplitude((float) getAmplitude2SliderValue());
-        modeExpl.setChains(getActiveChainListByStruct(modeExpl.getStructure()));
+        modeExpl.setChains(new ArrayList<>(structure.getChains(new HashSet(getTempComputedForChainListByStruct(structure)))));
         // Update other properties as needed
         return modeExpl;
     }
@@ -10653,7 +10654,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return precomputedTunnelLiningResidues;
     }
 
-    private void fireNMAActiveChainChanged() {
+    public void fireNMAActiveChainChanged() {
         getSpecificListeners(NMAActiveChainListener.class
         ).stream().forEach((listener) -> {
             listener.onNMAActiveChainChanged();
@@ -12049,7 +12050,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             return 0;
         }
 
-        List<Chain> activeChains = getActiveChainListByStruct(struct);
+        List<Chain> activeChains = new ArrayList<>(struct.getChains(new HashSet(getTempComputedForChainListByStruct(struct))));
         if (activeChains == null || !activeChains.contains(residue.getChain())) {
             return 0;
         }
