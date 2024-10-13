@@ -25,7 +25,9 @@
           <Group type="102" alignment="0" attributes="0">
               <EmptySpace max="-2" attributes="0"/>
               <Component id="newSelectionButton" min="-2" max="-2" attributes="0"/>
-              <EmptySpace type="separate" max="-2" attributes="0"/>
+              <EmptySpace min="-2" pref="27" max="-2" attributes="0"/>
+              <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
+              <EmptySpace type="unrelated" max="-2" attributes="0"/>
               <Component id="multiSelectComboBox1" min="-2" pref="146" max="-2" attributes="0"/>
               <EmptySpace max="32767" attributes="0"/>
               <Component id="alignStructuresJButton" min="-2" max="-2" attributes="0"/>
@@ -47,6 +49,7 @@
                   <Component id="structuralAlignmentToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
                   <Component id="alignStructuresJButton" alignment="3" min="-2" max="-2" attributes="0"/>
                   <Component id="multiSelectComboBox1" alignment="3" min="-2" max="-2" attributes="0"/>
+                  <Component id="jLabel1" alignment="3" min="-2" max="-2" attributes="0"/>
               </Group>
               <EmptySpace max="-2" attributes="0"/>
               <Component id="fluctuationPanel1" pref="360" max="32767" attributes="0"/>
@@ -100,6 +103,13 @@
       </Events>
     </Component>
     <Component class="cz.caver.nma.gui.MultiSelectComboBox" name="multiSelectComboBox1">
+    </Component>
+    <Component class="javax.swing.JLabel" name="jLabel1">
+      <Properties>
+        <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+          <ResourceString bundle="cz/caver/nma/gui/fluctuation/Bundle.properties" key="FluctuationTopComponent.jLabel1.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+        </Property>
+      </Properties>
     </Component>
   </SubComponents>
 </Form>

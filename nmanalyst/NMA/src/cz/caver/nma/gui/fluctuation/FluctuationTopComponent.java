@@ -12,11 +12,15 @@ import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.NMAEvent;
+import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.renderer.NMAFluctuationListener;
+import cz.caver.visualization.IDataType;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.dataset.IDataset;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
@@ -48,7 +52,7 @@ import org.openide.windows.WindowManager;
     "HINT_FluctuationTopComponent=Fluctuation Chart",
     "PACKAGE_FluctuationTopComponent=cz.caver.nma.gui.fluctuation"
 })
-public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener,
+public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener, NMAListener,
         SelectionActivityListener, SelectionListener, StructureModificationListener, WorkspaceStateListener {
 
 //==============================================================================
@@ -103,31 +107,43 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         fluctuationPanel1.recomputeDataset(false);
 
         SwingUtilities.invokeLater(() -> {
-        // Set items for the combo box
-        List<String> chainIdentifiers = getChainIdentifiers();
-        multiSelectComboBox1.setItems(chainIdentifiers);
+            Structure structure = getSelectedStructure();
+            // Set items for the combo box
+            List<String> chainIdentifiers = getChainIdentifiers(structure);
+            multiSelectComboBox1.setItems(chainIdentifiers);
 
-        // Optionally, set initial selections
-        List<String> initialSelectedChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : Arrays.asList(chainIdentifiers.get(0));
-        multiSelectComboBox1.setSelectedItems(initialSelectedChains);
+            // Optionally, set initial selections: ALL chains
+            List<String> initialSelectedChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
+            multiSelectComboBox1.setSelectedItems(initialSelectedChains);
 
-        // Add a property change listener for selection changes
-        multiSelectComboBox1.addPropertyChangeListener("selectedItems", evt -> {
-            @SuppressWarnings("unchecked")
-            List<String> selectedChains = (List<String>) evt.getNewValue();
-            onChainSelectionChanged(selectedChains);
+            // Select the chains a init
+            onChainSelectionChanged(initialSelectedChains);
+            
+            // Add a property change listener for selection changes
+            multiSelectComboBox1.addPropertyChangeListener("selectedItems", evt -> {
+                @SuppressWarnings("unchecked")
+                List<String> selectedChains = (List<String>) evt.getNewValue();
+                onChainSelectionChanged(selectedChains);
+            });
         });
-        });
-        
+
     }
 
-    private List<String> getChainIdentifiers() {
-        Structure structure = getSelectedStructure();
+    private List<String> getChainIdentifiers(Structure structure) {
+
         if (structure != null) {
             List<String> chainIds = structure.getChains().stream()
                     .map(Chain::getIdentifier)
                     .collect(Collectors.toList());
-            return chainIds;
+            List<String> filteredChainIds = chainIds.stream()
+                    .filter(c -> {
+                        if (nmaController.getTempComputedForChainListByStruct(structure) != null) {
+                            return nmaController.getTempComputedForChainListByStruct(structure).contains(c);
+                        } else {
+                            return false;
+                        }
+                    }).collect(Collectors.toList());
+            return filteredChainIds;
         }
         return Collections.emptyList();
     }
@@ -142,17 +158,24 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // Update the state
         GUIState guiState = nmaController.getGuiStateByStruct(structure);
         if (guiState != null) {
-            GUIState updatedState = guiState.withChainList(selectedChains);
+            GUIState updatedState = guiState.withChainFluctuationsList(selectedChains);
             nmaController.setGuiStateByStruct(updatedState, structure);
         }
 
         // Update active chains
         List<Chain> structChains = structure.getChains().stream()
+                .filter(c -> {
+                    if (nmaController.getTempComputedForChainListByStruct(structure) != null) {
+                        return nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier());
+                    } else {
+                        return true;
+                    }
+                })
                 .filter(c -> selectedChains.contains(c.getIdentifier()))
                 .collect(Collectors.toList());
-        nmaController.setActiveChainListByStruct(structure, structChains);
+        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains);
 
-        // Refresh the fluctuation graph
+        // Refresh the fluctuation graph from event
     }
 
     public void refresh() {
@@ -204,6 +227,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         structuralAlignmentToggleButton = new javax.swing.JToggleButton();
         alignStructuresJButton = new javax.swing.JButton();
         multiSelectComboBox1 = new cz.caver.nma.gui.MultiSelectComboBox();
+        jLabel1 = new javax.swing.JLabel();
 
         setPreferredSize(new java.awt.Dimension(470, 400));
 
@@ -235,6 +259,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.jLabel1.text")); // NOI18N
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
@@ -243,7 +269,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             .addGroup(layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(newSelectionButton)
-                .addGap(18, 18, 18)
+                .addGap(27, 27, 27)
+                .addComponent(jLabel1)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 146, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(alignStructuresJButton)
@@ -262,7 +290,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     .addComponent(comparativeToggleButton)
                     .addComponent(structuralAlignmentToggleButton)
                     .addComponent(alignStructuresJButton)
-                    .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel1))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 360, Short.MAX_VALUE))
         );
@@ -331,6 +360,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private javax.swing.JButton alignStructuresJButton;
     private javax.swing.JToggleButton comparativeToggleButton;
     private cz.caver.nma.gui.fluctuation.FluctuationPanel fluctuationPanel1;
+    private javax.swing.JLabel jLabel1;
     private cz.caver.nma.gui.MultiSelectComboBox multiSelectComboBox1;
     private javax.swing.JButton newSelectionButton;
     private javax.swing.JToggleButton structuralAlignmentToggleButton;
@@ -348,6 +378,34 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     private void setGUIEnabled(boolean enabled) {
+
+        // Handle the chainFluctuationsList
+        Structure structure = getSelectedStructure();
+        if (structure != null) {
+            List<String> chainIdentifiers = getChainIdentifiers(structure);
+            List<String> initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
+
+            // Only update items if they have changed
+            if (!chainIdentifiers.equals(multiSelectComboBox1.getItems())) {
+                multiSelectComboBox1.setItems(initialChains);
+            }
+
+            // Preserve selected items that are still valid
+            List<String> selectedItems = multiSelectComboBox1.getSelectedItems().stream()
+                    .filter(initialChains::contains)
+                    .collect(Collectors.toList());
+
+            if (!selectedItems.isEmpty()) {
+                multiSelectComboBox1.setSelectedItems(selectedItems);
+            } else {
+                // Optionally, select all items or leave it empty
+                multiSelectComboBox1.setSelectedItems(initialChains);
+            }
+        }
+
+        // Set the enabled state
+        multiSelectComboBox1.setEnabled(nmaController.getFluctMapByStruct(structure) != null
+        && !nmaController.getFluctMapByStruct(structure).isEmpty());
 
         if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
                 && alignStructuresJButton != null) {
@@ -393,8 +451,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
 
-        multiSelectComboBox1.setItems(getChainIdentifiers());
-
         // JB: moved from controller
         //setGUIEnabled(true, false);
         refresh();
@@ -406,11 +462,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // JB: moved from controller
         //setGUIEnabled(false, true);
         refresh();
-    }
-
-    @Override
-    public void onFluctuationsComputed() {
-        setGUIEnabled(true);
     }
 
     @Override
@@ -496,6 +547,56 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onFluctuationsComputed(Structure structure) {
+        if (structure != null) {
+            List<String> chainIdentifiers = getChainIdentifiers(structure);
+            List<String> initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
+            if (multiSelectComboBox1.getSelectedItems() != null) {
+                multiSelectComboBox1.setSelectedItems(initialChains);
+                onChainSelectionChanged(initialChains);
+            }
+
+            refresh();
+        }
+    }
+
+    @Override
+    public void nmaResultAdded(NMAEvent e) {
+        // refresh handles selection for the moment
+        refresh();
+    }
+
+    @Override
+    public void nmaResultRemoved(NMAEvent e) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void nmaRemoved(NMAEvent e) {
+        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void activeNMAsChanged(NMAEvent e) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void activeNMASetsChanged() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void refreshNMAResultEvent(NMAEvent e) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public IDataType getDataType() {
+        return null;
+    }
+
+    @Override
+    public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

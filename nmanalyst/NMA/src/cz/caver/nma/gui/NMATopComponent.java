@@ -1415,7 +1415,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         this.modeRangeLowerJLabel.setText(String.format("%d", this.getModeRangeSliderValueLower()));
         this.modeRangeUpperJLabel.setText(String.format("%d", this.getModeRangeSliderValueUpper()));
     }                                            
-*/
+     */
  /*
     private void addModeButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_addModeButtonActionPerformed
         java.awt.EventQueue.invokeLater(new Runnable() {
@@ -1551,7 +1551,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             safelyModifyListSelection(() -> {
                 nmaListSelModel.clear();
                 for (NMA nma : updatedNmaListSelContent) {
-                    nmaListSelModel.addElement(nma);
+                    if (!nmaListModel.contains(nma)) {
+                        nmaListSelModel.addElement(nma);
+                    }
                 }
             });
 
@@ -1795,7 +1797,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void modeRangeSliderMouseReleased(java.awt.event.MouseEvent evt) {                                              
 
     }                                             
-*/
+     */
 
     private void trajToAllTunnelsCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_trajToAllTunnelsCheckBoxActionPerformed
         nmaController.setTrajToAllTunnels(trajToAllTunnelsCheckBox.isSelected());
@@ -2069,7 +2071,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-     private void handleCorrelationButtonStateAndSticks(Structure structure) {
+    private void handleCorrelationButtonStateAndSticks(Structure structure) {
         Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
 
         if (!currentState) {
@@ -4353,7 +4355,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     safelyModifyListSelection(() -> {
                         nmaListSelModel.clear();
                         for (int i = 0; i < newModel.size(); i++) {
-                            nmaListSelModel.addElement(newModel.getElementAt(i));
+                            NMA elementNMA = newModel.getElementAt(i);
+                            if (!nmaListSelModel.contains(elementNMA)) {
+                                nmaListSelModel.addElement(elementNMA);
+                            }
                         }
                     });
                 }

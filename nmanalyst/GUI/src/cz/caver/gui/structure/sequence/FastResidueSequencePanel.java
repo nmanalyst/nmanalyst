@@ -7,6 +7,7 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 /**
  *
@@ -14,7 +15,7 @@ import javax.swing.JPanel;
  */
 public class FastResidueSequencePanel extends JPanel {
 
-    private List<FastSymbol> symbols = new ArrayList<>(); 
+    private List<FastSymbol> symbols = new ArrayList<>();
 
     public FastResidueSequencePanel() {
         setMinimumSize(new Dimension(0, 18));
@@ -41,17 +42,35 @@ public class FastResidueSequencePanel extends JPanel {
                 repaint();
             }
         };
-        
+
         addMouseListener(listener);
         addMouseMotionListener(listener);
     }
 
     public void clear() {
-        symbols.clear();
+        if (SwingUtilities.isEventDispatchThread()) {
+            symbols.clear();
+        } else {
+            SwingUtilities.invokeLater(() -> {
+                symbols.clear();
+                repaint();
+            });
+            return;
+        }
+        repaint();
     }
 
     public void addSymbol(FastSymbol fs) {
-        symbols.add(fs);
+        if (SwingUtilities.isEventDispatchThread()) {
+            symbols.add(fs);
+        } else {
+            SwingUtilities.invokeLater(() -> {
+                symbols.add(fs);
+                repaint();
+            });
+            return;
+        }
+        repaint();
     }
 
     public FastSymbol findSymbolAt(int x) {
@@ -66,7 +85,7 @@ public class FastResidueSequencePanel extends JPanel {
 
         return null;
     }
-    
+
     public FastSymbol findClosestFollowingSymbolAt(int x) {
         FastSymbol first = symbols.get(0);
         FastSymbol last = symbols.get(symbols.size() - 1);
@@ -75,7 +94,7 @@ public class FastResidueSequencePanel extends JPanel {
         } else if (x > last.getX() + last.getWidth()) {
             return null;
         }
-        
+
         // binary search
         int start = 0;
         int end = symbols.size();
@@ -106,7 +125,7 @@ public class FastResidueSequencePanel extends JPanel {
     @Override
     public void paintComponent(Graphics g) {
         super.paintComponent(g);
-        
+
         g.setFont(FastResidueSymbol.LABEL_FONT);
 
         for (FastSymbol fs : symbols) {
@@ -118,8 +137,8 @@ public class FastResidueSequencePanel extends JPanel {
             if (fs.getX() > (g.getClipBounds().getX() + g.getClipBounds().getWidth())) {
                 break;
             }
-            fs.draw(g);            
+            fs.draw(g);
         }
     }
-    
+
 }

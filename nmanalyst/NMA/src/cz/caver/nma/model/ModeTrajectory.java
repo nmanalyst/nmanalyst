@@ -435,29 +435,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
         DoubleStream stream1 = DoubleStream.of(0);
         DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
-        /*tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
-                .getActiveCombinationByStruct(this.structure);
-        tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
-                .getActiveModeByStruct(this.structure);*/
+
         AtomPositions ap = this.structure.getAtomPositions();
         int mainindex = this.trajRangeNegPos / 2;
         int shift = 0;
         if ((nmaController.getActiveTunnelByStruct(this.structure) != null && nmaController.getActiveTunnelByStruct(this.structure).getStructure().equals(this.structure))
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(this.structure))
-                    && nmaController.getActiveTunnelByStruct(this.structure).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(this.structure)) 
-                    // && !nmaController.getActiveCombinationByStruct(this.structure).getNmaSet().isEmpty())
-                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(this.structure)))
-                    ) {
-                /*log.error("Computing Mode Trajectory failed");
-
-                int reply = JOptionPane.showConfirmDialog(null, "<html><body>Your tunnel trajectory imported from Caver3 computation:<br />   - was imported on a different this.structure deformation<br />"
-                        + "<br />   - is not going to be in sync with the calculating this.structure deformation <br />"
-                        + "<br />Your tunnel trajectory is going to be removed and recomputed. Would you like to continue?<br />"
-                        + "</body></html>", "NMA Trajectory Computation", JOptionPane.YES_NO_OPTION);
-                if (reply == JOptionPane.NO_OPTION) {
-                    return true;
-                }*/
+                    && nmaController.getActiveTunnelByStruct(this.structure).getTunnelSnapshotCount() > 1) {
 
                 resolveCaver3ComputedTunnelsBeforeTrajectory(mainindex);
             }
@@ -610,17 +595,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 coeffListCpt++;
             }
         }
-        /*else if (reverseCurrSnapTransMap.iterator().hasNext()) {
-        for (Map<Atom, Vector3f> currentSnap : reverseCurrSnapTransMap) {
-        this.currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, currentSnap);
-        ap.addSnapshot(currentSnap.entrySet().stream()
-        .sorted(Comparator.comparing(Map.Entry::getKey))
-        .map(Map.Entry::getValue)
-        .collect(Collectors.toList()));
-        files.add(new File(files.get(0).getAbsolutePath() + "_2_" + result.get(coeffListCpt)));
-        coeffListCpt++;
-        }
-        }*/
 
         if (nmaController.isTrajToAllTunnels()) {
             for (Tunnel tunnel : nmaController.getLatestActiveTunnelResultByStruct(this.structure).getTunnels()) {

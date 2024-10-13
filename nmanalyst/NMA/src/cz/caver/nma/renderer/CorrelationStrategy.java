@@ -15,6 +15,7 @@ import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionChangeListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.controller.selection.StructureSelection;
 import cz.caver.nma.NMAController;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
@@ -266,12 +267,16 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
     private List<Residue> getRelevantResidues(Structure struct) {
         List<Residue> residues = new ArrayList<>();
         for (GlobalSelection selection : sc.getActiveSelections()) {
-            for (Residue residue : selection.getResidues()) {
-                if (residue.getStructure().equals(struct)) {
-                    residues.add(residue);
-                }
+            StructureSelection structSel = selection.getStructureSelections().get(struct);
+            for (Residue residue : structSel.getResidues()) {
+                //if (residue.getStructure().equals(struct)) {
+                residues.add(residue);
+                //}
             }
         }
+        //}
+        // get individual structure selection from global selection, hopefully contaains same resdieus selected twice
+        // List of residues should have the residues two times
 
         // Apply chain filter if needed
         if (controller.isIsAChainFilter()) {

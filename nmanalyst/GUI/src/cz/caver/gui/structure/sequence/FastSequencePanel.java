@@ -43,11 +43,11 @@ import org.openide.util.Lookup;
 public final class FastSequencePanel extends javax.swing.JPanel {
 
     private Log log = new Log(FastSequencePanel.class);
-    
+
     private StructureColorController colorController = Lookup.getDefault().lookup(StructureColorController.class);
     private SelectionController selectionController;
     private PickManager pickManager;
-    
+
     /**
      * Related structure.
      */
@@ -89,7 +89,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
 
     public FastSequencePanel(Structure structure) {
         initComponents();
-        
+
         this.structure = structure;
 
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
@@ -119,7 +119,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 FastSymbol fs = residueSequencePanel.findSymbolAt(e.getX());
-                
+
                 if (fs instanceof FastChainSymbol) {
                     Chain chain = ((FastChainSymbol) fs).getChain();
                     // TODO extract to controller/mananger which will listen to residuePicked event
@@ -135,7 +135,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
                     }
 
                     Residue residue = frs.getResidue();
-                    
+
                     if (e.getButton() == MouseEvent.BUTTON1) {
                         // TODO extract to controller/mananger which will listen to residuePicked event
                         if (selectionEnabled) {
@@ -259,7 +259,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
             }
             popupMenu.add(rpmi);
         }
-        
+
         return popupMenu;
     }
 
@@ -278,7 +278,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
     public Structure getStructure() {
         return structure;
     }
-    
+
     public Chain findClosestFollowingChainAt(int x) {
         FastSymbol symbol = residueSequencePanel.findClosestFollowingSymbolAt(x);
         if (symbol instanceof FastResidueSymbol) {
@@ -300,7 +300,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
     public void setSelectionEnabled(boolean selectionEnabled) {
         this.selectionEnabled = selectionEnabled;
     }
-    
+
     /**
      * Recreates the sequence of molecule and residue items.
      */
@@ -308,7 +308,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
         residueSymbols.clear();
         chainSymbols.clear();
         residueSymbolsByIdentifiers.clear();
-        
+
         // remove residue symbols and ruler markers
         rulerPanel.removeAllLabels();
         residueSequencePanel.clear();
@@ -323,7 +323,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
 
         Set<Chain> chains = new TreeSet<>(new IdentifierChainComparator());
         chains.addAll(structure.getChains());
-        
+
         Set<Residue> sorted = new TreeSet<>(new SequenceResidueComparator(structure.getChains()));
         sorted.addAll(structure.getResidues());
         // add removed residues from present chains only
@@ -335,13 +335,13 @@ public final class FastSequencePanel extends javax.swing.JPanel {
 
         int left = 0;
         int top = rulerPanel.getY() + rulerPanel.getHeight() + 2;
-        
+
         // hash removed residues to hash map, optimization N^2 -> N log N
         Set<String> removedResidues = new HashSet<>();
         for (Residue residue : structure.getRemovedResidues()) {
             removedResidues.add(residue.getChainSequenceIdef());
         }
-        
+
         String currentChainIdentifier = null;
         int rulerTotalSize = 0;
         for (int i = 0; i < residues.size(); i++) {
@@ -408,10 +408,10 @@ public final class FastSequencePanel extends javax.swing.JPanel {
         rl.setSize(new Dimension(rulerSize, 12));
         rulerPanel.addLabel(rl);
         rulerPanel.updateSize(new Dimension(rulerTotalSize, 14));
-        
+
         // this is needed as size of rulerPanel is being changed
         sequencePanel.revalidate();
-        
+
         repaint();
     }
 
@@ -443,7 +443,7 @@ public final class FastSequencePanel extends javax.swing.JPanel {
 
         repaint();
     }
-    
+
     /**
      * Updates colors.
      */
@@ -639,25 +639,25 @@ public final class FastSequencePanel extends javax.swing.JPanel {
     private FastResidueSymbol getSymbol(Residue residue) {
         return residueSymbolsByIdentifiers.get(residue.getChainSequenceIdef());
     }
-    
+
     public boolean isChainPickingEnabled() {
         return (pickManager.getPickMode() == PickMode.CHAIN);
     }
-    
+
     public void addSequencePickListener(SequencePickListener l) {
         listeners.add(l);
     }
-    
+
     public void removeSequencePickListener(SequencePickListener l) {
         listeners.remove(l);
     }
-    
+
     private void fireChainPicked(Chain chain) {
         for (SequencePickListener l : listeners) {
             l.chainPicked(chain);
         }
     }
-    
+
     private void fireResiduePicked(Residue residue) {
         for (SequencePickListener l : listeners) {
             l.residuePicked(residue);
@@ -691,5 +691,5 @@ public final class FastSequencePanel extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
     // Variables declaration - do not modify//GEN-BEGIN:variables
     // End of variables declaration//GEN-END:variables
-    
+
 }

@@ -128,6 +128,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private static Map<Structure, Boolean> comparativeHasBeenChangedByStruct = new HashMap<>();
     private static Map<Structure, Boolean> alignmentToggleHasBeenChangedByStruct = new HashMap<>();
+    private static Map<Structure, Boolean> chainFluctuationsHasBeenChangedByStruct = new HashMap<>();
     private static Map<Residue, Integer> alignedResdiuesByAlignmentIndex = new HashMap<>();
 
     private String lastKnownToolTip = "";
@@ -172,6 +173,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         this.setDisplayToolTips(true);
+
+        nmaController.registerListener(this);
     }
 
     /**
@@ -221,8 +224,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void recomputeDataset(Boolean isActiveModeChanged) {
         Structure structure = getActiveStructure();
 
+        MyXYPlot plot = (MyXYPlot) getChart().getPlot();
+
         if (structure == null) {
             LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
+
+            plot.setDataset(null);
+            plot.isNoMessageDrawn = true;
+
             return;
         }
 
@@ -230,8 +239,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (mainCollection.getSeriesCount() > 0) {
             mainCollection.removeAllSeries();
         }
-
-        MyXYPlot plot = (MyXYPlot) getChart().getPlot();
 
         // Comparative mode flucts + Structural alignment
         if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
@@ -356,14 +363,17 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         } else {
             // Set chains and title strings
             StringBuilder sb = new StringBuilder(structure.getName());
-            List<String> listChains = controller.getTempComputedForChainListByStruct(structure);
-            if (listChains != null) {
-                sb.append(" Chain(s): ");
-                for (String chain : listChains) {
-                    sb.append(chain).append(", ");
+            List<Chain> listChainFromFluctTopComp = controller.getActiveChainFluctuationsListByStruct(structure);
+            if (listChainFromFluctTopComp != null) {
+                List<String> listChains = listChainFromFluctTopComp.stream().map(Chain::getIdentifier).collect(Collectors.toList());
+                if (listChains != null) {
+                    sb.append(" Chain(s): ");
+                    for (String chain : listChains) {
+                        sb.append(chain).append(", ");
+                    }
+                    sb.setLength(sb.length() - 2);
+                    sb.append(" ");
                 }
-                sb.setLength(sb.length() - 2);
-                sb.append(" ");
             }
             sb.append(" Mode(s): ");
 
@@ -396,13 +406,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void createData(Structure structure, Boolean isActiveModeChange) {
         // Creates a new data.
-        if (controller.getTempComputedForChainListByStruct(structure) != null) {
+        if (controller.getActiveChainFluctuationsListByStruct(structure) != null) {
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesData(structure);
             } else if (seriesByStruct.get(structure) != null) {
 
                 if (!isActiveModeChange && comparativeHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
-                        && alignmentToggleHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)) {
+                        && alignmentToggleHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
+                        && chainFluctuationsHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)) {
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
                         if (seriesMapEntry != null) {
                             mainCollection.addSeries(seriesMapEntry.getValue());
@@ -414,6 +425,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     computeSeriesData(structure);
                     comparativeHasBeenChangedByStruct.put(structure, false);
                     alignmentToggleHasBeenChangedByStruct.put(structure, false);
+                    chainFluctuationsHasBeenChangedByStruct.put(structure, false);
                 }
             }
         }
@@ -421,7 +433,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private void createDataComparative(Structure structure, Boolean isActiveModeChange, String residuesWithGaps) {
         // Creates a new data.
-        if (controller.getTempComputedForChainListByStruct(structure) != null) {
+        if (controller.getActiveChainFluctuationsListByStruct(structure) != null) {
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesDataComparative(structure, residuesWithGaps);
             } else if (seriesByStruct.get(structure) != null) {
@@ -464,7 +476,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Pause notifications to improve performance
         mainCollection.setNotify(false);
 
-        for (Chain chain : new ArrayList<Chain>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))))) {
+        for (Chain chain : controller.getActiveChainFluctuationsListByStruct(structure)) {
             if (chain == null) {
                 continue;
             }
@@ -537,7 +549,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         XYSeries series = null;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
-        for (Chain chain : new ArrayList<Chain>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))))) {
+        for (Chain chain : controller.getActiveChainFluctuationsListByStruct(structure)) {
             if (chain == null) {
                 continue;
             }
@@ -605,8 +617,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
              */
             if (!controller.isComparativeModeFlucts) {
                 if (!selection.getResidues().isEmpty()
-                        && controller.getActiveChainListByStruct(structure) != null
-                        && controller.getActiveChainListByStruct(structure).containsAll(uniqueChainList)) {
+                        && controller.getActiveChainFluctuationsListByStruct(structure) != null
+                        && controller.getActiveChainFluctuationsListByStruct(structure).containsAll(uniqueChainList)) {
                     XYSeries series = new XYSeries(selectionSeriesID);
                     for (Residue residue : residuesFromStuctureSelections) {
                         if (residue.getStructure() == structure) {
@@ -631,8 +643,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                 for (Structure struct : structureController.getStructures()) {
                     if (!selection.getResidues().isEmpty()
-                            && controller.getActiveChainListByStruct(struct) != null
-                            && uniqueChainList.stream().anyMatch(controller.getActiveChainListByStruct(struct)::contains)) {
+                            && controller.getActiveChainFluctuationsListByStruct(struct) != null
+                            && uniqueChainList.stream().anyMatch(controller.getActiveChainFluctuationsListByStruct(struct)::contains)) {
 
                         List<Residue> residuesStuctureSelectionsAllStructs = selection.getStructureSelections().get(struct).getResidues().stream()
                                 .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
@@ -658,8 +670,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             } else if (controller.isStructuralAlignmentToggle) {
                 for (Structure struct : structureController.getStructures()) {
                     if (!selection.getResidues().isEmpty()
-                            && controller.getActiveChainListByStruct(struct) != null
-                            && uniqueChainList.stream().anyMatch(controller.getActiveChainListByStruct(struct)::contains)) {
+                            && controller.getActiveChainFluctuationsListByStruct(struct) != null
+                            && uniqueChainList.stream().anyMatch(controller.getActiveChainFluctuationsListByStruct(struct)::contains)) {
 
                         List<Residue> residuesStuctureSelectionsAllStructs = selection.getStructureSelections().get(struct).getResidues().stream()
                                 .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
@@ -1111,8 +1123,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     @Override
-    public void onFluctuationsComputed(Structure structure) {
-        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    public void onNMAActiveFluctuationsChainChanged() {
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                structureController.getStructures().stream().forEach(s -> chainFluctuationsHasBeenChangedByStruct.put(s, true));
+                recomputeDataset(false);
+            }
+        });
     }
 
     private class ResidueSequence {
@@ -1612,9 +1630,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 // NMAFluctuationListener
 //==============================================================================
     @Override
-    public void onFluctuationsComputed() {
+    public void onFluctuationsComputed(Structure struct) {
         java.awt.EventQueue.invokeLater(() -> {
-            Structure struct = getActiveStructure();
             if (struct != null) {
                 if (seriesByStruct.get(struct) != null) {
                     seriesByStruct.remove(struct);
@@ -1668,12 +1685,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void onNMAActiveChainChanged() {
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                recomputeDataset(false);
-            }
-        });
     }
 
     @Override
@@ -1743,8 +1754,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         comparativeHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
         alignmentToggleHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
+        chainFluctuationsHasBeenChangedByStruct.keySet().removeIf(k -> k.equals(struct));
 
         alignedResdiuesByAlignmentIndex.entrySet().removeIf(entry -> entry.getKey().getStructure().equals(struct));
+
+        recomputeDataset(false);
     }
 
     @Override

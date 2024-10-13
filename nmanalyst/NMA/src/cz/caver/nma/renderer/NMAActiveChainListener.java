@@ -17,4 +17,6 @@ public interface NMAActiveChainListener extends IGenericEventListener {
      * Invoked when correlation threshold is changed via controller.
      */
     public void onNMAActiveChainChanged();
+    
+    public void onNMAActiveFluctuationsChainChanged();
 }

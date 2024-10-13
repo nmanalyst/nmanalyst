@@ -231,6 +231,8 @@ import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.WindowManager;
+import com.caversoft.color.ColorProfile;
+import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -341,8 +343,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     private List<Double> activeSphereId = new ArrayList<>();
     private HighlightManager highlightManager;
     private RenderManager renderManager;
-    //private GUIState state = new GUIState();
-    //private GUIState previousState;
 
     private AsyncStateHandler asyncStateHandler = new AsyncStateHandler();
 
@@ -411,6 +411,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
     private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
     final private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
+    final private Map<Structure, List<Chain>> activeChainFluctuationsListByStruct = new HashMap<>();
     final private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
     final private Map<Structure, Set<Integer>> activeSelectedChainCompSelListIndicesByStruct = new HashMap<>();
     private final Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
@@ -4247,6 +4248,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             return null;
         }
 
+        // Reset Id generators regarding NMA related classes
+        //resetNMAResultIdGenerator();
+        //resetNMAsIdGenerator();
+        //resetNMAIdGenerator();
+
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
             LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
@@ -4291,6 +4297,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             // If a computation is already in progress, do nothing
             return;
         }
+
+        // Reset Id generators regarding NMA related classes
+        //resetNMAResultIdGenerator();
+        //resetNMAsIdGenerator();
+        //resetNMAIdGenerator();
 
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
@@ -4819,15 +4830,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         // slicing
         myEigenValuesNOSlice = Arrays.copyOfRange(myEigenValues, 0, myEigenValues.length);
         myEigenVectorsNOSlice = Arrays.copyOfRange(myEigenVectors, 0, myEigenVectors.length);
-        //myEigenVectorsNOSlice = new double[myEigenVectors.length][206];
-        //for (int i = 0; i < myEigenVectors.length; i++) {
-        //    for (int j = 0; j < 206; j++) {
-        //        myEigenVectorsNOSlice[i][j] = myEigenVectors[i][j];
-        //    }
-        //}
 
         //Modefiles mf = new Modefiles("test.modes");
-        //mf.writeModeFile(myEigenValues, myEigenVectors, selectedStrucure.getResidues());
         NMAResult nmaResult = new NMAResult(generateNMAResultId(), selectedStrucure);
 
         if (Thread.currentThread().isInterrupted()) {
@@ -4859,7 +4863,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaResult.getNMAs().setAaLetters(r);
         // Build the Vec3f list for each residue of the mode object
         nmaResult.getNMAs().getNMAList().forEach((mode) -> {
-            //mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
             mode.initModeAtomMapFromVectors(myEigenVectorsNOSlice);
         });
         // Set the chains for which the modes have initially been computed
@@ -5012,42 +5015,45 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    public RealMatrix buildH(Structure structure, List<Atom> caAtomListFilter, List<Vector3f> caAtomVecList, double[][] ks, double[][] diss) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
+    public RealMatrix buildH(
+            Structure structure,
+            List<Atom> caAtomListFilter,
+            List<Vector3f> caAtomVecList,
+            double[][] ks,
+            double[][] diss
+    ) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
         int n = caAtomListFilter.size();
         double[][][][] h = new double[n][n][3][3];
-        double[][] H = new double[3 * n][3 * n];
+        // double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
 
-        Map<Residue, Double> mass = null;
+        // Fetch the original mass data without modifying it
         Map<Residue, Double> massMap = getMassesDataByStruct(structure);
-        if (massMap != null) {
-            mass = massMap;
-        } else {
-            mass = massMap;
-        }
-        // Convert masses to weights
-        mass.entrySet().stream().forEach(m -> m.setValue(Math.pow(m.getValue(), 0.5)));
 
+        // Create a new map for mass weights (square roots of masses)
+        Map<Residue, Double> massWeights = new HashMap<>();
+        for (Map.Entry<Residue, Double> entry : massMap.entrySet()) {
+            massWeights.put(entry.getKey(), Math.sqrt(entry.getValue()));
+        }
+
+        // Proceed with the computation using massWeights
         for (int i = 0; i < caAtomListFilter.size(); i++) {
             for (int j = 0; j < i; j++) {
-                h[i][j] = Hij(caAtomVecList.get(i), caAtomVecList.get(j),
-                        diss[i][j], ks[i][j]);
+                h[i][j] = Hij(caAtomVecList.get(i), caAtomVecList.get(j), diss[i][j], ks[i][j]);
                 h[j][i] = h[i][j];
 
                 HMatrix.setSubMatrix(h[i][j], i * 3, j * 3);
-                //HMatrix.getSubMatrix( i * 3, i * 3 + 2, j * 3, j * 3 + 2);
                 HMatrix.setSubMatrix(h[i][j], j * 3, i * 3);
             }
         }
 
         RealMatrix row_sumMatrix;
         for (int k = 0; k < n; k++) {
-            double[][] row_sum = new double[3][3];
             row_sumMatrix = MatrixUtils.createRealMatrix(3, 3);
             for (int l = 0; l < n; l++) {
                 if (l != k) {
                     RealMatrix hMatrix = MatrixUtils.createRealMatrix(h[k][l]);
-                    row_sumMatrix.setSubMatrix(row_sumMatrix.add(hMatrix).getData(), 0, 0);
+                    row_sumMatrix = row_sumMatrix.add(hMatrix);
                 }
             }
             h[k][k] = row_sumMatrix.scalarMultiply(-1).getData();
@@ -5055,14 +5061,22 @@ public class NMAController extends AbstractVisController implements StructureLis
             HMatrix.setSubMatrix(h[k][k], k * 3, k * 3);
         }
 
+        // Use massWeights instead of massMap
         for (int k = 0; k < n; k++) {
             for (int l = 0; l < n; l++) {
-                HMatrix.setSubMatrix(HMatrix.getSubMatrix(k * 3, k * 3 + 2, l * 3, l * 3 + 2).scalarMultiply(1 / mass.get(caAtomListFilter.get(k).getResidue()))
-                        .scalarMultiply(1 / mass.get(caAtomListFilter.get(l).getResidue()))
-                        .getData(), k * 3, l * 3);
+                double massWeightK = massWeights.get(caAtomListFilter.get(k).getResidue());
+                double massWeightL = massWeights.get(caAtomListFilter.get(l).getResidue());
+
+                HMatrix.setSubMatrix(
+                        HMatrix.getSubMatrix(k * 3, k * 3 + 2, l * 3, l * 3 + 2)
+                                .scalarMultiply(1 / massWeightK)
+                                .scalarMultiply(1 / massWeightL)
+                                .getData(),
+                        k * 3, l * 3
+                );
             }
         }
-        //HMatrix.getData();
+
         return HMatrix;
     }
 
@@ -5765,6 +5779,107 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void nmaResultAdded(NMAEvent e) {
+        Structure structure = e.getStructure();
+        if (structure == null) {
+            return;
+        }
+
+        // Check if the fluctuation chart is toggled on for this structure
+        boolean isFluctuationToggleOn = getFluctuationBooleanStructMap().getOrDefault(structure, false);
+
+        // Check if fluctuations have been computed for this structure
+        boolean isFluctuationsComputed = fluctuationsComputationComplete.getOrDefault(structure, false);
+
+        // Check if the new NMA result is for the same chains
+        boolean isSameChains = false;
+        NMAResult nmaResult = e.getNMAResult();
+        if (nmaResult != null) {
+            HashMap<NMA, HashMap<Residue, Double>> fluctuationMap = getFluctMapByStruct(structure);
+            if (fluctuationMap != null && !fluctuationMap.isEmpty()) {
+                HashMap<Residue, Double> fluctuationResiduesMap = fluctuationMap.values().iterator().next();
+
+                Set<String> fluctuationChainIdentifiers = fluctuationResiduesMap.keySet().stream()
+                        .map(r -> r.getChain().getIdentifier())
+                        .collect(Collectors.toSet());
+
+                Set<String> computedChainIdentifiers = new HashSet<>(nmaResult.getNMAs().getComputedForChainList());
+
+                isSameChains = fluctuationChainIdentifiers.equals(computedChainIdentifiers);
+            }
+        } else {
+            // No NMAResult found for the structure
+            // Handle this case if necessary
+            return;
+        }
+
+        // If fluctuations are already computed and chains are the same, no action is needed
+        if (isFluctuationsComputed && isSameChains) {
+            return;
+        }
+
+        if (isFluctuationToggleOn) {
+            // Recompute fluctuations because the NMA result has changed or chains are different
+            structureController.lockStructureWrite(structure);
+            try {
+                // Usual fluctuations computation; isFromWorkspace is false
+                setIsFromWorkspaceVolatile(false);
+                List<String> activeChainStringList = getTempComputedForChainListByStruct(structure);
+                computeFluctuations(nmaResult, activeChainStringList)
+                        .whenComplete((r, t) -> {
+                            // Either finished or failed; re-enable all GUI components
+                            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                // Apply the Normal Mode Coloring Strategy
+                                ColoringStrategy nmaColoringStrategy = structureColorController
+                                        .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+                                try {
+                                    structureColorController.applyColoringStrategy(nmaColoringStrategy);
+                                    setIsColorStrategyFluctWanted(true);
+                                    colorChangeForFluctuations();
+                                } catch (Exception ex) {
+                                    // Log the exception
+                                    LOG_NMA.error("Error applying Normal Mode Coloring Strategy", ex);
+                                }
+
+                                List<Chain> structChains = structure.getChains().stream()
+                                        .filter(c -> {
+                                            if (getTempComputedForChainListByStruct(structure) != null) {
+                                                return getTempComputedForChainListByStruct(structure).contains(c.getIdentifier());
+                                            } else {
+                                                return true;
+                                            }
+                                        })
+                                        .collect(Collectors.toList());
+                                setActiveChainFluctuationsListByStruct(structure, structChains);
+                            });
+                        });
+            } finally {
+                structureController.unlockStructureWrite(structure);
+            }
+        } else {
+            // Fluctuation toggle is off; ensure coloring strategy is updated if necessary
+            if (getFluctMapByStruct(structure) != null) {
+                Set<ColorProfile> profiles = structureColorController.getActiveColorProfiles();
+                boolean isFluctuationStrategyActive = profiles.stream().anyMatch(c
+                        -> c.getColoringStrategy() instanceof ResidueColoringStrategy
+                        && c.getColoringStrategy().getName().equals("NormalModeColoringStrategy")
+                );
+                if (isFluctuationStrategyActive) {
+                    ColoringStrategy defaultColoringStrategy = structureColorController
+                            .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE, "Atom element (structure)");
+                    try {
+                        structureColorController.applyColoringStrategy(defaultColoringStrategy);
+                        setIsColorStrategyFluctWanted(false);
+                        colorChangeForFluctuations();
+                    } catch (Exception ex) {
+                        LOG_NMA.error("Error applying default coloring strategy", ex);
+                        RenderingRefresher.requestRefresh();
+                    } finally {
+                        setIsColorStrategyFluctWanted(false);
+                    }
+                }
+            }
+            setIsColorStrategyFluctWanted(false);
+        }
     }
 
     @Override
@@ -10661,6 +10776,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
+    public void fireNMAActiveChainFluctuationsChanged() {
+        getSpecificListeners(NMAActiveChainListener.class
+        ).stream().forEach((listener) -> {
+            listener.onNMAActiveFluctuationsChainChanged();
+        });
+    }
+
     /**
      * Lets all the registered listeners know, that tunnels have been computed
      * or recomputed.
@@ -11082,6 +11204,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return activeChainListByStruct.get(struct);
     }
 
+    public List<Chain> getActiveChainFluctuationsListByStruct(Structure struct) {
+        return activeChainFluctuationsListByStruct.get(struct);
+    }
+
     public void setActiveChainListByStruct(Structure struct, List<Chain> activeChainList) {
         this.activeChainListByStruct.put(struct, activeChainList);
         setNormalModeLoadingFromWorkspaceComplete(true, struct);
@@ -11090,6 +11216,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                 + ". Chain IDs: " + activeChainList.stream().map(Chain::getIdentifier).collect(Collectors.joining(", ")));
 
         this.fireNMAActiveChainChanged();
+    }
+
+    public void setActiveChainFluctuationsListByStruct(Structure struct, List<Chain> activeChainList) {
+        this.activeChainFluctuationsListByStruct.put(struct, activeChainList);
+
+        //setNormalModeLoadingFromWorkspaceComplete(true, struct);
+        this.fireNMAActiveChainFluctuationsChanged();
     }
 
     public void setNormalModeLoadingFromWorkspaceComplete(boolean complete, Structure structure) {
@@ -11831,6 +11964,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             selPropChartCombinedMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
         activeChainListByStruct.keySet().removeIf(k -> k.equals(struct));
+        activeChainFluctuationsListByStruct.keySet().removeIf(k -> k.equals(struct));
         activeChainCompSelListByStruct.keySet().removeIf(k -> k.equals(struct));
         activeSelectedChainCompSelListIndicesByStruct.keySet().removeIf(k -> k.equals(struct));
         activeNmaListSelMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -12046,6 +12180,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public double getFluctuationByStruct(Structure struct, Residue residue) {
+        if (getTempComputedForChainListByStruct(struct) == null
+                || !getLatestCompletedNMAResultByStructure(struct).isPresent()) {
+            return 0;
+        }
+
         if (residue == null || !residue.isAminoAcid() || residue.isSolvent()) {
             return 0;
         }
@@ -13292,7 +13431,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Normalize and finalize fluctuations
         normalizeFluctuations(structure, nmaRes);
 
-        notifyFluctuationsComputed();
+        fireFluctuationsComputed(structure);
     }
 
     private void initializeFluctuationMaps(Structure structure, NMAResult nmaRes) {
@@ -13326,10 +13465,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Normalize the squared displacements
         normalizeAndStoreModeFluctuations(fluctResMap, sum, structure, mode);
-    }
-
-    private void notifyFluctuationsComputed() {
-        getSpecificListeners(NMAFluctuationListener.class).forEach(NMAFluctuationListener::onFluctuationsComputed);
     }
 
     private double computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, HashMap<Residue, Double> fluctResMap) {

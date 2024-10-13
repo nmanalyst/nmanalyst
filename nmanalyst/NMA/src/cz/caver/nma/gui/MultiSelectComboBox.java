@@ -5,8 +5,6 @@ import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.ComboPopup;
 import java.awt.*;
 import java.awt.event.*;
-import java.beans.*;
-import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
 import java.util.List;
@@ -18,21 +16,23 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
     private List<String> items = new ArrayList<>();
     private Set<String> selectedItems = new LinkedHashSet<>();
 
-    private transient PropertyChangeSupport pcs = new PropertyChangeSupport(this);
-
-    // Reference to the popup
-    private ComboPopup popup;
+    // Move listModel to MultiSelectComboBox
+    private DefaultListModel<String> listModel = new DefaultListModel<>();
 
     public MultiSelectComboBox() {
         super();
         setEditable(false);
         setRenderer(new MultiSelectRenderer());
+        // Set the custom UI once during initialization
+        setUI(new MultiSelectComboBoxUI());
 
         // Add mouse listener to the combo box to capture clicks on the entire area
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                togglePopup();
+                if (isEnabled()) {
+                    togglePopup();
+                }
                 e.consume(); // Prevent default behavior
             }
         });
@@ -43,20 +43,18 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
         this.items = items;
         selectedItems.clear();
 
-        // Clear the combo box model
-        setModel(new DefaultComboBoxModel<>());
-
-        // Set the custom UI now that items are initialized
-        setUI(new MultiSelectComboBoxUI());
-
-        // Retrieve the popup instance from the UI
-        popup = ((MultiSelectComboBoxUI) getUI()).getPopup();
+        // Update the list model
+        listModel.clear();
+        for (String item : items) {
+            listModel.addElement(item);
+        }
 
         // Update the display
         updateDisplay();
     }
 
     private void togglePopup() {
+        ComboPopup popup = ((MultiSelectComboBoxUI) getUI()).getPopup();
         if (popup != null) {
             if (popup.isVisible()) {
                 popup.hide();
@@ -77,38 +75,13 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
     public void setSelectedItems(List<String> selectedItems) {
         this.selectedItems = new LinkedHashSet<>(selectedItems);
         updateDisplay();
+        // Do not fire property change event here to avoid unwanted triggers
     }
 
     private void updateDisplay() {
         // The selected item is always null; we rely on the renderer to display the selected items
         setSelectedItem(null);
         repaint();
-    }
-
-    // Implement serialization support
-    private void writeObject(java.io.ObjectOutputStream out) throws IOException {
-        out.defaultWriteObject();
-    }
-
-    private void readObject(java.io.ObjectInputStream in) throws IOException, ClassNotFoundException {
-        in.defaultReadObject();
-        // Reinitialize transient fields after deserialization
-        pcs = new PropertyChangeSupport(this);
-    }
-
-    @Override
-    public void addPropertyChangeListener(PropertyChangeListener listener) {
-        if (pcs == null) {
-            pcs = new PropertyChangeSupport(this);
-        }
-        pcs.addPropertyChangeListener(listener);
-    }
-
-    @Override
-    public void removePropertyChangeListener(PropertyChangeListener listener) {
-        if (pcs != null) {
-            pcs.removePropertyChangeListener(listener);
-        }
     }
 
     // Custom ComboBoxUI to create the popup
@@ -131,7 +104,9 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
             arrowButton.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mousePressed(MouseEvent e) {
-                    MultiSelectComboBox.this.togglePopup();
+                    if (MultiSelectComboBox.this.isEnabled()) {
+                        MultiSelectComboBox.this.togglePopup();
+                    }
                     e.consume(); // Prevent default behavior
                 }
             });
@@ -162,26 +137,29 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
 
         public MultiSelectPopup(JComboBox<String> comboBox) {
             this.comboBox = comboBox;
-            if (items == null) {
-                items = new ArrayList<>();
-            }
-            list = new JList<>(new Vector<>(items));
+
+            // Use the listModel from MultiSelectComboBox
+            list = new JList<>(listModel);
             list.setCellRenderer(new CheckBoxListCellRenderer());
             list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 
             list.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
+                    if (!MultiSelectComboBox.this.isEnabled()) {
+                        return;
+                    }
                     int index = list.locationToIndex(e.getPoint());
                     if (index >= 0) {
-                        String item = items.get(index);
+                        String item = listModel.getElementAt(index);
                         if (selectedItems.contains(item)) {
                             selectedItems.remove(item);
                         } else {
                             selectedItems.add(item);
                         }
                         updateDisplay();
-                        pcs.firePropertyChange("selectedItems", null, getSelectedItems());
+                        // Fire property change event when user changes selection
+                        MultiSelectComboBox.this.firePropertyChange("selectedItems", null, getSelectedItems());
                         list.repaint();
                     }
                 }
@@ -227,12 +205,17 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
 
         @Override
         public void show() {
+            if (!MultiSelectComboBox.this.isEnabled()) {
+                return;
+            }
             if (popup != null) {
                 hide();
             }
             Component invoker = comboBox;
             Point location = invoker.getLocationOnScreen();
             Dimension size = comboBox.getSize();
+            // Adjust the preferred size of the scroll pane
+            scrollPane.setPreferredSize(new Dimension(comboBox.getWidth(), Math.min(200, list.getPreferredSize().height + 5)));
             popup = PopupFactory.getSharedInstance().getPopup(invoker, scrollPane, location.x, location.y + size.height);
             popup.show();
         }
@@ -289,6 +272,7 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
                 boolean isSelected, boolean cellHasFocus) {
             setText(value);
             setSelected(selectedItems.contains(value));
+            setEnabled(MultiSelectComboBox.this.isEnabled());
             setBackground(list.getBackground());
             setForeground(list.getForeground());
             return this;
@@ -300,6 +284,9 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
         @Override
         public Component getListCellRendererComponent(JList<?> list, Object value,
                 int index, boolean isSelected, boolean cellHasFocus) {
+            // Call super method to ensure proper initialization
+            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+
             if (index == -1) {
                 // Combo box displayed value
                 String displayText = String.join(", ", selectedItems);
@@ -308,6 +295,7 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
                 // Items in the drop-down list (we have none)
                 setText("");
             }
+            setEnabled(MultiSelectComboBox.this.isEnabled());
             return this;
         }
     }
