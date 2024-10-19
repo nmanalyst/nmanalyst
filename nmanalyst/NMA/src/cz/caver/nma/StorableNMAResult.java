@@ -18,7 +18,8 @@ import java.util.Map;
  */
 @WorkspaceType(uuid = "7b7d6c85-d338-4a92-b41d-990c26014299",
         fieldOrder = {"id", "name", "type", "storableNmas",
-            "computationDirectory", "filenames", "isComputed"})
+            "computationDirectory", "filenames", "isComputed", "sliderNmaRangeMin",
+        "sliderNmaRangeMax" })
 public class StorableNMAResult {
 
     // Possible to have a Storable wrapped in a Storable
@@ -46,6 +47,12 @@ public class StorableNMAResult {
     @XStreamAlias("isComputed")
     public Boolean isComputed;
 
+    @XStreamAlias("sliderNmaRangeMin")
+    public Integer sliderNmaRangeMin;
+
+    @XStreamAlias("sliderNmaRangeMax")
+    public Integer sliderNmaRangeMax;
+    
     public StorableNMAResult() {
         // For deserialization
     }

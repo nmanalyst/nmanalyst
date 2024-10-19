@@ -2484,7 +2484,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         boolean upperValueChanged = this.modeRangeSlider.getUpperValue() != initialUpperSliderValueMapByStruct.get(structure);
 
         if (lowerValueChanged || upperValueChanged) {
-            nmaController.setModeRangeSliderValue(lowerValue, upperValue);
+            nmaController.setModeRangeSliderValue(structure, lowerValue, upperValue);
 
             final boolean isUniqueSliderSelection = lowerValue == upperValue;
 
@@ -5080,23 +5080,54 @@ nmaController.getAsyncStateHandler().signalStateStable();
     public void onWorkspaceLoadFinished() {
         loading = false;
 
-        // ============= Display the loaded correlation threshold Neg
-        float spinnerValueNeg = nmaController.getCorrelationThresholdNegSetVariable() == 0f ? (float) initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0)
-                : nmaController.getCorrelationThresholdNegSetVariable();
-        float spinnerValuePos = nmaController.getCorrelationThresholdPosSetVariable() == 0f ? (float) initNumberSpinner(correlationsSpinnerPos1, 95.0, 100.0, 95.0)
-                : nmaController.getCorrelationThresholdPosSetVariable();
+        // Init upper mode range slider value
+        setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+        
+        // ============= Slider Nma Range Min/Max
+        for (Structure structure : structureController.getStructures()) {
 
-        setPreciseDoubleValue(correlationsSpinnerNeg1, spinnerValueNeg * 100);
-        setPreciseDoubleValue(correlationsSpinnerPos1, spinnerValuePos * 100);
+            /*if (nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+            int lowerValue = nmaController.getModeRangeSliderValue(structure).getKey();
+            int upperValue = nmaController.getModeRangeSliderValue(structure).getValue();
+            final boolean isUniqueSliderSelection = lowerValue == upperValue;
+            
+            // Update the state
+            GUIState updatedState = nmaController.getGuiStateByStruct(structure)
+            .withModeRangeSliderValues(lowerValue, upperValue);
+            nmaController.setGuiStateByStruct(updatedState, structure);
+            
+            SwingUtilities.invokeLater(() -> {
+            if (isUniqueSliderSelection) {
+            if (nmaController.getActiveModeByStruct(structure) != null) {
+            // checkModeSelectedCombination to false
+            nmaController.removeModeInActiveModeStructMap(structure, false);
+            }
+            updateNmaListSelFromSlider(structure, true, true);
+            } else {
+            updateNmaListSelFromSlider(structure, true, false);
+            }
+            });
+            }*/
 
-        // ============ CorelationStrategyButton state
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(nmaController.getSelectedStructure(), false);
-        correlationStrategyButton1.setSelected(currentState);
+                // ============= Display the loaded correlation threshold Neg
+                float spinnerValueNeg = nmaController.getCorrelationThresholdNegSetVariable() == 0f ? (float) initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0)
+                        : nmaController.getCorrelationThresholdNegSetVariable();
+                float spinnerValuePos = nmaController.getCorrelationThresholdPosSetVariable() == 0f ? (float) initNumberSpinner(correlationsSpinnerPos1, 95.0, 100.0, 95.0)
+                        : nmaController.getCorrelationThresholdPosSetVariable();
 
-        // ============ Fluctuation JToggleButton state
-        Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(nmaController.getSelectedStructure(), false);
-        jToggleFluctuation.setSelected(currentStateFluctuations);
+                setPreciseDoubleValue(correlationsSpinnerNeg1, spinnerValueNeg * 100);
+                setPreciseDoubleValue(correlationsSpinnerPos1, spinnerValuePos * 100);
 
+                // ============ CorelationStrategyButton state
+                Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+                correlationStrategyButton1.setSelected(currentState);
+
+                // ============ Fluctuation JToggleButton state
+                Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false);
+                jToggleFluctuation.setSelected(currentStateFluctuations);
+
+            
+        }
         SwingUtilities.invokeLater(() -> this.refresh(false));
     }
 

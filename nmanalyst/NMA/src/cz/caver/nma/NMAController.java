@@ -185,7 +185,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -309,8 +308,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private int NMAIdCounter;
     private int NMACombinationIdCounter;
     // -------------------------
-    private int modeSliderValueUpper = 0;
-    private int modeSliderValueLower = 0;
+    private Map<Structure, Map.Entry<Integer, Integer>> modeSliderValuesByStruct = new HashMap();
     private int correlationFilterDistanceSelectionSlider = 0;
     private NMA highlightMode = null;
     private Map<Map.Entry<Integer, File>, Structure> activeModeFileStructMap = new HashMap<>();
@@ -10068,7 +10066,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public ModeExploration testModeExploration(Structure structure, boolean isCombined) {
-        if (structure == null) {
+        if (structure == null || getTempComputedForChainListByStruct(structure) == null) {
             LOG_NMA.warn("testModeExploration called with null structure");
             return null;
         }
@@ -11182,9 +11180,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.modeSliderValue = modeSliderValue;
     }
 
-    public void setModeRangeSliderValue(int modeSliderValueLower, int modeSliderValueUpper) {
-        this.modeSliderValueUpper = modeSliderValueUpper;
-        this.modeSliderValueLower = modeSliderValueLower;
+    public void setModeRangeSliderValue(Structure structure, int modeSliderValueLower, int modeSliderValueUpper) {
+        this.modeSliderValuesByStruct.put(structure, new AbstractMap.SimpleEntry<>(modeSliderValueLower, modeSliderValueUpper));
+    }
+
+    public Map.Entry<Integer, Integer> getModeRangeSliderValue(Structure structure) {
+        return this.modeSliderValuesByStruct.get(structure);
     }
 
     private List<Chain> getActiveChainListByStructVolatile(Structure structure) {
@@ -11882,29 +11883,52 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     @Override
-    public void structureAdded(StructureEvent e) {
+    public void structureAdded(StructureEvent event) {
+        Structure structure = event.getStructure();
+        int currentKeyframe = structure.getCurrentKeyframe();
+
+        // Update selected structure
         if (getSelectedStructure() == null) {
-            setPreviousStructure(e.getStructure());
+            setPreviousStructure(structure);
         }
-        List<Integer> serials = e.getStructure().getAtoms().stream().map((atom) -> atom.getSerialNumber()).collect(Collectors.toList());
-        listMissingMap.put(e.getStructure(), Arrays.stream(StreamEx.of(serials)
-                .pairMap((a, b) -> IntStream.range(a + 1, b))
-                .flatMapToInt(Function.identity()).toArray()).boxed().collect(Collectors.toList()));
-        isCorrelationFilteredMapByStruct.put(e.getStructure(), false);
-        isCorrelationResetMapByStruct.put(e.getStructure(), false);
-        if (e.getStructure().getAllAtoms().size() != e.getStructure().getAtoms().size()) {
-            isStructAlternateMap.put(e.getStructure(), true);
-        } else {
-            isStructAlternateMap.put(e.getStructure(), false);
+
+        // Update listMissingMap
+        List<Integer> serials = structure.getAtoms().stream()
+                .mapToInt(Atom::getSerialNumber)
+                .boxed()
+                .collect(Collectors.toList());
+
+        List<Integer> missingSerials = IntStream.range(0, serials.size() - 1)
+                .flatMap(i -> IntStream.range(serials.get(i) + 1, serials.get(i + 1)))
+                .boxed()
+                .collect(Collectors.toList());
+
+        listMissingMap.put(structure, missingSerials);
+
+        // Init the lower and upper values of the Mode Range Slider (in case NMATopComponent is not opened)
+        if (getModeRangeSliderValue(structure) == null) {
+            setModeRangeSliderValue(structure, 7, 33);
         }
-        HashMap<Structure, List<Vector4f>> myMap = new HashMap<>();
-        myMap.put(e.getStructure(), new ArrayList<Vector4f>());
-        voronoiSpheresSnapMap.put(e.getStructure().getCurrentKeyframe(), myMap);
-        voronoiColorMap.put(e.getStructure(), new ArrayList<com.caversoft.color.Color>());
-        List<com.caversoft.color.Color> myColorList = new ArrayList<>();
-        HashMap<Structure, List<com.caversoft.color.Color>> myColorMap = new HashMap<>();
-        myColorMap.put(e.getStructure(), myColorList);
-        voronoiSphereColorMap.put(e.getStructure().getCurrentKeyframe(), myColorMap);
+
+        // Update correlation maps
+        isCorrelationFilteredMapByStruct.put(structure, false);
+        isCorrelationResetMapByStruct.put(structure, false);
+
+        // Update structAlternateMap
+        boolean hasAlternateAtoms = structure.getAllAtoms().size() != structure.getAtoms().size();
+        isStructAlternateMap.put(structure, hasAlternateAtoms);
+
+        // Initialize Voronoi maps
+        HashMap<Structure, List<Vector4f>> spheresMap = new HashMap<>();
+        spheresMap.put(structure, new ArrayList<>());
+        voronoiSpheresSnapMap.put(currentKeyframe, spheresMap);
+
+        voronoiColorMap.put(structure, new ArrayList<>());
+
+        HashMap<Structure, List<com.caversoft.color.Color>> colorMap = new HashMap<>();
+        colorMap.put(structure, new ArrayList<>());
+        voronoiSphereColorMap.put(currentKeyframe, colorMap);
+
         structureWithShortestResidueSeq = null;
     }
 
@@ -12744,6 +12768,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                 snr.computationDirectory = nmaResultOutDirs.get(nr);
             }
 
+            // Slider NMA range
+            if (getModeRangeSliderValue(structure) != null) {
+                Map.Entry<Integer, Integer> modeRangeEntry = getModeRangeSliderValue(structure);
+                snr.sliderNmaRangeMin = modeRangeEntry.getKey();
+                snr.sliderNmaRangeMax = modeRangeEntry.getValue();
+            }
+
             /*// Handle StorableNMAs - representing NMA computation
             StorableNMAs storableNMAs = new StorableNMAs(nr.getNMAs(), snr);
             for (NMA nma : nr.getNMAs().getNMAList()) {
@@ -12921,6 +12952,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         int residueCount = structure.getResidueCount();
         // Base timeout of 1 minute, plus 1 second per 100 residues
         return 60000 + (residueCount / 100) * 1000;
+    }
+
+    // Method to check if fluctuations are computed
+    public boolean areFluctuationsComputed(Structure structure) {
+        AtomicReference<ComputationState> stateRef = computationStates.get(structure);
+        ComputationState state = stateRef.get();
+        boolean returnBool = stateRef != null && state == ComputationState.COMPLETED || state == ComputationState.FAILED;
+        LOG_NMA.info("Fluctuations computation " + (state == ComputationState.COMPLETED ? "completed" : "failed") + " for structure: " + structure.getName());
+        return returnBool;
     }
 
     public void waitForFluctuationsComputation(Structure structure) {
@@ -13583,6 +13623,13 @@ public class NMAController extends AbstractVisController implements StructureLis
             Structure structure = context.getObject(entry.getKey(), Structure.class);
             StorableNMAResult snmar = entry.getValue();
 
+            // ========== Slider NMA Range Min/Max
+            if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMin != 0
+                    && snmar.sliderNmaRangeMax != null && snmar.sliderNmaRangeMax != 0) {
+                setModeRangeSliderValue(structure, snmar.sliderNmaRangeMin, snmar.sliderNmaRangeMax);
+            }
+
+            // ========== Structure with Fluctuations
             if (storableNMAResultsAndActiveModes.fluctuations.containsKey(entry.getKey())) {
                 structuresWithFluctuations.add(structure);
             }

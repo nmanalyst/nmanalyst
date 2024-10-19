@@ -1,0 +1,44 @@
+RMSD matrix (based on multiple superpostion):
+       1    2    3    4    5  
+     -------------------------
+  1|  ---  3.8  3.7  2.7  3.1
+  2|  3.8  ---  3.7  3.6  3.5
+  3|  3.7  3.7  ---  3.7  4.0
+  4|  2.7  3.6  3.7  ---  3.1
+  5|  3.1  3.5  4.0  3.1  ---
+
+Traslation vector for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mzs_A.pdb):
+   0.000   0.000   0.000
+Rotation matrix for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mzs_A.pdb):
+   1.000   0.000   0.000
+   0.000   1.000   0.000
+   0.000   0.000   1.000
+
+Traslation vector for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1z8o_A.pdb):
+  -6.435  13.753  -7.779
+Rotation matrix for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1z8o_A.pdb):
+   0.292  -0.443  -0.848
+   0.422  -0.736   0.530
+  -0.858  -0.512  -0.028
+
+Traslation vector for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+   9.057 -10.745 -31.088
+Rotation matrix for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+   0.022   0.998   0.065
+   0.816   0.020  -0.578
+  -0.578   0.065  -0.813
+
+Traslation vector for struct 4 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1bvy_A.pdb):
+  -1.865 -26.578 -78.965
+Rotation matrix for struct 4 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1bvy_A.pdb):
+   0.918   0.382   0.110
+   0.064  -0.417   0.907
+   0.392  -0.825  -0.407
+
+Traslation vector for struct 5 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mvr_A.pdb):
+  -8.164  66.972  31.518
+Rotation matrix for struct 5 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mvr_A.pdb):
+  -0.150   0.599   0.787
+  -0.715  -0.615   0.333
+   0.683  -0.512   0.520
+

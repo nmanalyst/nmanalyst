@@ -58,9 +58,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
+import javax.swing.SwingUtilities;
 import lombok.NonNull;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.JFreeChart;
@@ -130,6 +132,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private static Map<Structure, Boolean> alignmentToggleHasBeenChangedByStruct = new HashMap<>();
     private static Map<Structure, Boolean> chainFluctuationsHasBeenChangedByStruct = new HashMap<>();
     private static Map<Residue, Integer> alignedResdiuesByAlignmentIndex = new HashMap<>();
+
+    private AtomicLong seriesKeyGenerator = new AtomicLong(-1l);
 
     private String lastKnownToolTip = "";
 //==============================================================================
@@ -223,7 +227,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     public void recomputeDataset(Boolean isActiveModeChanged) {
         Structure structure = getActiveStructure();
-
         MyXYPlot plot = (MyXYPlot) getChart().getPlot();
 
         if (structure == null) {
@@ -235,9 +238,28 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             return;
         }
 
-        // Removes the old data.
+        // Reset the key generator
+        seriesKeyGenerator.getAndSet(-1l);
+
+        // Check if fluctuations are ready
+        if (!controller.areFluctuationsComputed(structure)) {
+            // Fluctuations are not ready yet, skip computation
+            return;
+        }
+
+        // Clear existing data to prevent key conflicts
         if (mainCollection.getSeriesCount() > 0) {
             mainCollection.removeAllSeries();
+        }
+
+        // Clear the seriesByStruct map to avoid reusing old XYSeries instances
+        if (seriesByStruct != null) {
+            seriesByStruct.clear();
+        }
+
+        // Similarly, clear other maps if necessary
+        if (mappingResidueSequResidueIndexComparativeByStruct != null) {
+            mappingResidueSequResidueIndexComparativeByStruct.clear();
         }
 
         // Comparative mode flucts + Structural alignment
@@ -534,26 +556,22 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void computeSeriesData(Structure structure) {
+        if (!controller.areFluctuationsComputed(structure)) {
+            LOG_FLUCTS.info("Fluctuations not ready for structure: " + structure.getName());
+            return;
+        }
 
         int offset = 0;
-        // Extract all Keys to access mainSeriesId
-        // Get all keys from the map, sorted
-        List<Long> sortedKeys = seriesByStruct.values().stream()
-                .flatMap(List::stream)
-                .map(Map.Entry::getKey)
-                .distinct()
-                .sorted()
-                .collect(Collectors.toList());
-        // Store the last key in a variable
-        Long lastKey = sortedKeys.isEmpty() ? -1L : sortedKeys.get(sortedKeys.size() - 1);
-
         XYSeries series = null;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
+
         for (Chain chain : controller.getActiveChainFluctuationsListByStruct(structure)) {
             if (chain == null) {
                 continue;
             }
-            series = new XYSeries(lastKey + 1);
+            // Increment the key generator
+            seriesKeyGenerator.getAndIncrement();
+            series = new XYSeries(seriesKeyGenerator.get());
             int lastSequenceNumber = 0;
             for (Residue residue : chain.getResidues()) {
                 if (residue.isAminoAcid()
@@ -569,17 +587,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     lastSequenceNumber = residue.getSequenceNumber();
                 }
             }
-            // Increased per current structurec chain
-            seriesList.add(new SimpleEntry(lastKey + 1, series));
-            lastKey++;
+            // Store the series with its key
+            seriesList.add(new SimpleEntry<>(seriesKeyGenerator.get(), series));
             mainCollection.addSeries(series);
-            offset = lastSequenceNumber;
+            offset += lastSequenceNumber; // Update the offset for the next chain
         }
-        /**
-         * We get here first when we compute the mode for each structure
-         * (listener) The double values are 0 and then put again at Toggle
-         * Fluctuations
-         */
+
+        // Update seriesByStruct with the new series list
         seriesByStruct.put(structure, seriesList);
     }
 
@@ -1631,7 +1645,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void onFluctuationsComputed(Structure struct) {
-        java.awt.EventQueue.invokeLater(() -> {
+        SwingUtilities.invokeLater(() -> {
             if (struct != null) {
                 if (seriesByStruct.get(struct) != null) {
                     seriesByStruct.remove(struct);
