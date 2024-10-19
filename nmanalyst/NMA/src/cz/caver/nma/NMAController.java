@@ -4094,7 +4094,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return temp_matrix.getData();
     }
 
-    public Promise<Void> computeFluctuations(@NonNull NMAResult nmaRes, List<String> chains) {
+    public Promise<Void> computeFluctuations(@NonNull NMAResult nmaRes) {
         Structure structure = nmaRes.getStructure();
 
         return computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
@@ -4252,7 +4252,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         //resetNMAResultIdGenerator();
         //resetNMAsIdGenerator();
         //resetNMAIdGenerator();
-
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
             LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
@@ -4302,7 +4301,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         //resetNMAResultIdGenerator();
         //resetNMAsIdGenerator();
         //resetNMAIdGenerator();
-
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
             NMAResult nmaRes = loadFile(structure, file);
@@ -5823,8 +5821,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             try {
                 // Usual fluctuations computation; isFromWorkspace is false
                 setIsFromWorkspaceVolatile(false);
-                List<String> activeChainStringList = getTempComputedForChainListByStruct(structure);
-                computeFluctuations(nmaResult, activeChainStringList)
+                //List<String> activeChainStringList = getTempComputedForChainListByStruct(structure);
+                computeFluctuations(nmaResult)
                         .whenComplete((r, t) -> {
                             // Either finished or failed; re-enable all GUI components
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -5849,7 +5847,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                                             }
                                         })
                                         .collect(Collectors.toList());
-                                setActiveChainFluctuationsListByStruct(structure, structChains);
+                                // Active chains flucts IS fired
+                                setActiveChainFluctuationsListByStruct(structure, structChains, true);
                             });
                         });
             } finally {
@@ -11218,11 +11217,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.fireNMAActiveChainChanged();
     }
 
-    public void setActiveChainFluctuationsListByStruct(Structure struct, List<Chain> activeChainList) {
+    public void setActiveChainFluctuationsListByStruct(Structure struct, List<Chain> activeChainList, Boolean isActiveChainFluctsFired) {
         this.activeChainFluctuationsListByStruct.put(struct, activeChainList);
 
         //setNormalModeLoadingFromWorkspaceComplete(true, struct);
-        this.fireNMAActiveChainFluctuationsChanged();
+        if (isActiveChainFluctsFired) {
+            this.fireNMAActiveChainFluctuationsChanged();
+        }
     }
 
     public void setNormalModeLoadingFromWorkspaceComplete(boolean complete, Structure structure) {
@@ -13323,12 +13324,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                     throw new RuntimeException("No active chains found for structure: " + structure.getName());
                 }
 
-                List<String> activeChainIds = activeChains.stream()
-                        .map(Chain::getIdentifier)
-                        .collect(Collectors.toList());
-
                 setIsFromWorkspaceVolatile(true);
-                computeFluctuations(nmaResultLatest, activeChainIds);
+                computeFluctuations(nmaResultLatest);
 
                 setFluctuationsComputationComplete(structure, true);
                 setComputationState(structure, ComputationState.COMPLETED);
@@ -13436,6 +13433,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private void initializeFluctuationMaps(Structure structure, NMAResult nmaRes) {
         for (Residue res : structure.getResidues()) {
+            // Filtering residues on getComputedForChainList
             if (res.isAminoAcid() && nmaRes.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier())) {
                 getFluctMapAllByStruct(structure).put(res, 0d);
             }
@@ -13472,6 +13470,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(nmaRes.getNMAs().getEigenvalues());
 
         for (Residue res : structure.getResidues()) {
+            // Filtering residues on getComputedForChainList
             if (isResidueEligibleForFluctuation(res, nmaRes)) {
                 Vector3f modeVec = new Vector3f(mode.getVibrationalAtomMap().get(res.getAlphaCarbon()));
                 if (modeVec != null) {
@@ -13684,12 +13683,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private Promise<Object> processCorrelations(Structure structure, StorableCorrelations storableCorrelation) {
         return Promises.from(CompletableFuture.runAsync(() -> {
-            setCorrelationThresholdNeg(storableCorrelation.correlationThresholdNeg);
-            setCorrelationThresholdPos(storableCorrelation.correlationThresholdPos);
-            setCorrelationStickBooleanStructMap(structure, storableCorrelation.correlationStrategyButton1State);
-            setCorrelationFilterDistanceSelectionSlider(storableCorrelation.correlationFilterDistanceSelectionSlider);
-            setMatrixSelectionFilterJButtonState(storableCorrelation.matrixSelectionFilterJButtonState);
+            // Schedule UI updates on the EDT
+            SwingUtilities.invokeLater(() -> {
+                setCorrelationThresholdNeg(storableCorrelation.correlationThresholdNeg);
+                setCorrelationThresholdPos(storableCorrelation.correlationThresholdPos);
+                setCorrelationStickBooleanStructMap(structure, storableCorrelation.correlationStrategyButton1State);
+                setCorrelationFilterDistanceSelectionSlider(storableCorrelation.correlationFilterDistanceSelectionSlider);
+                setMatrixSelectionFilterJButtonState(storableCorrelation.matrixSelectionFilterJButtonState);
+            });
 
+            // Proceed with non-UI related code
             if (storableCorrelation.computationDirectory != null) {
                 try {
                     File file = getResultFileFromType("corr", storableCorrelation.computationDirectory);

@@ -173,7 +173,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 })
                 .filter(c -> selectedChains.contains(c.getIdentifier()))
                 .collect(Collectors.toList());
-        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains);
+        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains, true);
 
         // Refresh the fluctuation graph from event
     }

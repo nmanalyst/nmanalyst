@@ -2392,7 +2392,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (nmaResult.isPresent()) {
                 // Usual fluctuations computation isFromworkspace is false
                 nmaController.setIsFromWorkspaceVolatile(false);
-                nmaController.computeFluctuations(nmaResult.get(), nmaController.getTempComputedForChainListByStruct(nmaResult.get().getStructure()))
+                nmaController.computeFluctuations(nmaResult.get()/*, nmaController.getTempComputedForChainListByStruct(nmaResult.get().getStructure())*/)
                         .whenComplete((r, t) -> {
                             // either fnished or failed, re-enable all GUI components
                             WindowManager.getDefault().invokeWhenUIReady(() -> {

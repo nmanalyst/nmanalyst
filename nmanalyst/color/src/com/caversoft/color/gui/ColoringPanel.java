@@ -20,12 +20,13 @@ import java.util.Map;
 import java.util.TreeMap;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
 /**
  * Coloring panel base class.
- * 
+ *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
@@ -50,7 +51,7 @@ public abstract class ColoringPanel extends JPanel {
 
     public ColoringPanel(ColorController controller, int position) {
         this.colorController = controller;
-        this.position = position; 
+        this.position = position;
 
         ColorSchemeListener listener = new ColorSchemeListener() {
             @Override
@@ -83,51 +84,59 @@ public abstract class ColoringPanel extends JPanel {
     protected Map<Integer, String> getPresentElements() {
         return presentElements;
     }
-    
+
     protected void refreshPresentElements() {
-        Colorable colorable = colorController.getActiveColorable();
-        if (colorable == null) {
-            return;
-        }
-        
-        ColoringStrategy cs = getCurrentColoringStrategy();
-        Comparator<Integer> c = cs.getElementComparator();
+        if (SwingUtilities.isEventDispatchThread()) {
+            // Existing code
+            Colorable colorable = colorController.getActiveColorable();
+            if (colorable == null) {
+                return;
+            }
+            ColoringStrategy cs = getCurrentColoringStrategy();
+            Comparator<Integer> c = cs.getElementComparator();
 
-        // sort color elements using custom comparator
-        Map<Integer, String> sortedElements = new TreeMap<>(c);
-        for (ColorProfile profile : colorController.getActiveColorProfiles()) {
-            // combine all possible present elements, see AtomElementColoringStrategy
-            sortedElements.putAll(cs.getPresentElements(colorable, profile));
+            // sort color elements using custom comparator
+            Map<Integer, String> sortedElements = new TreeMap<>(c);
+            for (ColorProfile profile : colorController.getActiveColorProfiles()) {
+                // combine all possible present elements, see AtomElementColoringStrategy
+                sortedElements.putAll(cs.getPresentElements(colorable, profile));
+            }
+            presentElements.clear();
+            presentElements.putAll(sortedElements);
+        } else {
+            SwingUtilities.invokeLater(() -> refreshPresentElements());
         }
 
-        presentElements.clear();
-        presentElements.putAll(sortedElements);
     }
-    
+
     /**
      * Forces color labels redisplay after some change happened.
      */
     protected void refreshColorLabels() {
-        coloredElementsPanel.removeAll();
-        
-        Colorable colorable = colorController.getActiveColorable();
-        if (colorable == null) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            coloredElementsPanel.removeAll();
+
+            Colorable colorable = colorController.getActiveColorable();
+            if (colorable == null) {
+                coloredElementsPanel.revalidate();
+                coloredElementsPanel.repaint();
+                return;
+            }
+
+            refreshPresentElements();
+
+            ColoringStrategy cs = getCurrentColoringStrategy();
+
+            presentElements.forEach((id, name) -> {
+                coloredElementsPanel.add(new ColorPanel(
+                        id, name, cs.getElementDescription(id, colorable), getColor(id), colorController));
+            });
+
             coloredElementsPanel.revalidate();
             coloredElementsPanel.repaint();
-            return;
+        } else {
+            SwingUtilities.invokeLater(() -> refreshColorLabels());
         }
-        
-        refreshPresentElements();
-        
-        ColoringStrategy cs = getCurrentColoringStrategy();
-        
-        presentElements.forEach((id, name) -> {
-            coloredElementsPanel.add(new ColorPanel(
-                    id, name, cs.getElementDescription(id, colorable), getColor(id), colorController));
-        });
-        
-        coloredElementsPanel.revalidate();
-        coloredElementsPanel.repaint();
     }
 
     protected void setKeepColorChanges(boolean keepColorChanges) {
@@ -170,7 +179,7 @@ public abstract class ColoringPanel extends JPanel {
 
     /**
      * Returns name of currently displayed colorable entity.
-     * 
+     *
      * @return colorable name
      */
     protected abstract String getColorableName();
@@ -185,23 +194,23 @@ public abstract class ColoringPanel extends JPanel {
      * when multiple entities are present.
      *
      * @param elementId id of colored element
-     * 
+     *
      * @return color of element with given if all colors are the same or
-     *   {@code null}.
+     * {@code null}.
      */
     protected Color getColor(int elementId) {
         return getColor(elementId, getCurrentColoringStrategy());
     }
-    
+
     /**
      * Gets color for element with given ID. Has to resolve different colors
      * when multiple entities are present.
      *
      * @param elementId id of colored element
      * @param strategy
-     * 
+     *
      * @return color of element with given if all colors are the same or
-     *   {@code null}.
+     * {@code null}.
      */
     protected Color getColor(int elementId, ColoringStrategy strategy) {
         // colors of present elements are gathered
@@ -249,15 +258,19 @@ public abstract class ColoringPanel extends JPanel {
             return parameters.get(0);
         }
     }
-    
+
     protected void activateColorable(Colorable colorable) {
-        presentElements.clear();
-        // color profile is activated
-        colorController.setActiveColorable(colorable);
-        if (colorable != null) {
-            // present element types for current coloring strategy are refreshed
-            refreshPresentElements();
-            refreshColorableName();
+        if (SwingUtilities.isEventDispatchThread()) {
+            presentElements.clear();
+            // color profile is activated
+            colorController.setActiveColorable(colorable);
+            if (colorable != null) {
+                // present element types for current coloring strategy are refreshed
+                refreshPresentElements();
+                refreshColorableName();
+            }
+        } else {
+            SwingUtilities.invokeLater(() -> activateColorable(colorable));
         }
     }
 
@@ -267,7 +280,7 @@ public abstract class ColoringPanel extends JPanel {
      * not possible to overwrite built-in scheme.
      *
      * @param strategy coloring strategy
-     * 
+     *
      * @return name of newly created color scheme
      */
     protected String saveCurrentScheme(ColoringStrategy strategy) {
@@ -278,7 +291,7 @@ public abstract class ColoringPanel extends JPanel {
                     "Coloring", JOptionPane.INFORMATION_MESSAGE);
             return null;
         }
-        
+
         ColorSaveDialog csd = new ColorSaveDialog(schemeManager.getColorSchemes(strategy));
         csd.setVisible(true);
 
@@ -291,9 +304,9 @@ public abstract class ColoringPanel extends JPanel {
             Colorable colorable = colorController.getActiveColorable();
             ColorProfile profile = colorController.getActiveColorProfiles().stream()
                     .findAny().get();
-            
+
             Map<Integer, Color> colors = strategy.exportColors(colorable, profile);
-            
+
             try {
                 schemeManager.saveUserColorScheme(strategy, csd.getSchemeName(), colors);
                 return csd.getSchemeName();
