@@ -236,6 +236,7 @@ import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 enum ComputationState {
@@ -440,9 +441,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final ConcurrentHashMap<Structure, AtomicReference<ComputationState>> computationStates = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, CompletableFuture<Void>> structureProcessingFutures = new ConcurrentHashMap<>();
 
-    private volatile boolean normalModeLoadingFromWorkspaceComplete = false;
     private volatile boolean isFromWorkspaceVolatile = false;
     private volatile boolean isGlobalLoadingFromWorkspace = false;
+
+    private Map<Structure, AtomicBoolean> normalModeLoadingCompleteByStructure = new ConcurrentHashMap<>();
 
     /**
      * PRIVATE TUNNEL MAPS Variables
@@ -11188,18 +11190,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return this.modeSliderValuesByStruct.get(structure);
     }
 
-    private List<Chain> getActiveChainListByStructVolatile(Structure structure) {
-        while (!normalModeLoadingFromWorkspaceComplete) {
-            try {
-                Thread.sleep(1); // Sleep for 1 millisecond
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        return activeChainListByStruct.get(structure);
-    }
-
     public List<Chain> getActiveChainListByStruct(Structure struct) {
         return activeChainListByStruct.get(struct);
     }
@@ -11210,7 +11200,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setActiveChainListByStruct(Structure struct, List<Chain> activeChainList) {
         this.activeChainListByStruct.put(struct, activeChainList);
-        setNormalModeLoadingFromWorkspaceComplete(true, struct);
+
         LOG_NMA.debug("Set active chain list for structure: " + struct.getName()
                 + ". Chain count: " + activeChainList.size()
                 + ". Chain IDs: " + activeChainList.stream().map(Chain::getIdentifier).collect(Collectors.joining(", ")));
@@ -11221,16 +11211,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setActiveChainFluctuationsListByStruct(Structure struct, List<Chain> activeChainList, Boolean isActiveChainFluctsFired) {
         this.activeChainFluctuationsListByStruct.put(struct, activeChainList);
 
-        //setNormalModeLoadingFromWorkspaceComplete(true, struct);
         if (isActiveChainFluctsFired) {
             this.fireNMAActiveChainFluctuationsChanged();
-        }
-    }
-
-    public void setNormalModeLoadingFromWorkspaceComplete(boolean complete, Structure structure) {
-        this.normalModeLoadingFromWorkspaceComplete = complete;
-        if (structure != null) {
-            LOG_NMA.info("Normal mode loading from workspace complete: " + complete + " for structure: " + structure.getName());
         }
     }
 
@@ -13006,14 +12988,20 @@ public class NMAController extends AbstractVisController implements StructureLis
                         LOG_NMA.info("Mass data loaded successfully for structure: " + structure.getName() + ". Mass map size: " + massMap.size());
                         return;
                     } else {
-                        LOG_NMA.debug("NMA result found for structure: " + structure.getName() + ", but residue mass map is empty. Attempting to load mass data...");
+                        // Attempt to load mass data
                         try {
                             nmaResult.getNMAs().loadMassesDataFromFile();
+                            // Verify mass data is loaded
                             Map<ResidueKey, Double> newMassMap = nmaResult.getNMAs().getResidueMassHashMap();
                             LOG_NMA.info("Mass data loaded for structure: " + structure.getName() + ". New mass map size: " + (newMassMap != null ? newMassMap.size() : "null"));
+                            // Update the computation state to MASS_DATA_LOADED
+                            setComputationState(structure, ComputationState.MASS_DATA_LOADED);
                             return;
                         } catch (IOException e) {
                             LOG_NMA.error("Failed to load mass data for structure: " + structure.getName(), e);
+                            // Update the computation state to FAILED
+                            setComputationState(structure, ComputationState.FAILED);
+                            throw new RuntimeException("Failed to load mass data for structure: " + structure.getName(), e);
                         }
                     }
                 } else {
@@ -13039,7 +13027,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
         }
-
+        // Update the computation state to FAILED if mass data could not be loaded
+        setComputationState(structure, ComputationState.FAILED);
         throw new RuntimeException("Failed to load mass data for structure: " + structure.getName() + " after " + maxRetries + " attempts");
     }
 
@@ -13047,20 +13036,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         fluctuationsComputationComplete.put(structure, complete);
     }
 
-    private void ensureNormalModeLoadingComplete(Structure structure) {
-        long timeout = calculateTimeout(structure); // 1 minute
-        long startTime = System.currentTimeMillis();
-        while (!normalModeLoadingFromWorkspaceComplete && System.currentTimeMillis() - startTime < timeout) {
-            try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException("Interrupted while waiting for normal mode loading to complete", e);
-            }
-        }
-        if (!normalModeLoadingFromWorkspaceComplete) {
-            throw new RuntimeException("Timeout waiting for normal mode loading to complete for structure: " + structure.getName());
-        }
+    public Boolean getFluctuationsComputationCompleteByStruct(Structure struct) {
+        return fluctuationsComputationComplete.get(struct);
     }
 
     private Promise<Object> processStructure(Structure structure, StorableNMAResult snmar, Set<Structure> structuresWithFluctuations) {
@@ -13072,19 +13049,21 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .thenCompose(nmaResult -> {
                         if (nmaResult == null) {
                             LOG_NMA.error("NMA result is null for structure: " + structure.getName());
+                            setComputationState(structure, ComputationState.FAILED);
                             return Promises.failure(new RuntimeException("NMA result is null for structure: " + structure.getName()));
                         }
-                        LOG_NMA.info("Normal mode file loaded for structure: " + structure.getName());
-                        latestCompletedNMAResultMap.put(structure, nmaResult);
+                        // The computation state is updated to NMA_LOADED inside loadNormalModeFileFromWs
 
                         return Promises.success(null)
                                 .thenCompose(v -> {
                                     try {
                                         waitForMassDataLoaded(structure);
                                         LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
+                                        // The computation state is updated to MASS_DATA_LOADED inside waitForMassDataLoaded
                                         return Promises.success(null);
                                     } catch (Exception e) {
                                         LOG_NMA.error("Failed to load mass data for structure: " + structure.getName(), e);
+                                        setComputationState(structure, ComputationState.FAILED);
                                         return Promises.failure(e);
                                     }
                                 })
@@ -13129,6 +13108,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .handle((result, ex) -> {
                         if (ex != null) {
                             LOG_NMA.error("Failed to process structure: " + structure.getName(), ex);
+                            setComputationState(structure, ComputationState.FAILED);
                             return Promises.failure(ex);
                         }
                         return Promises.success(result);
@@ -13252,50 +13232,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
-    private Promise<Object> waitForNormalModeLoadingComplete(Structure structure) {
-        return computeAsyncTask("Waiting for normal mode loading to complete for " + structure.getName(), () -> {
-            long startTime = System.currentTimeMillis();
-            long timeout = 60000; // 1 minute timeout
-
-            while (!normalModeLoadingFromWorkspaceComplete && System.currentTimeMillis() - startTime < timeout) {
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new RuntimeException("Interrupted while waiting for normal mode loading to complete", e);
-                }
-            }
-
-            if (!normalModeLoadingFromWorkspaceComplete) {
-                throw new RuntimeException("Timeout waiting for normal mode loading to complete for structure: " + structure.getName());
-            }
-
-            return null;
-        });
-    }
-
-    private Promise<Void> forceMassDataLoadingAsync(Structure structure) {
-        return computeAsyncTask("Force loading mass data for " + structure.getName(), () -> {
-            NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
-            if (nmaResult == null) {
-                throw new RuntimeException("No NMA result found for structure: " + structure.getName());
-            }
-
-            NMAs nmas = nmaResult.getNMAs();
-            try {
-                nmas.loadMassesDataFromFile();
-                LOG_NMA.info("Mass data forcefully loaded for structure: " + structure.getName());
-            } catch (IOException e) {
-                LOG_NMA.error("Failed to forcefully load mass data for structure: " + structure.getName(), e);
-                throw e;
-            }
-            return null;
-        });
-    }
-
     private Promise<NMAResult> loadNormalModeFileFromWs(File computationDirectory, Structure structure) {
         return computeAsyncTask("Load Normal Mode from workspace for " + structure.getName(), () -> {
-            //LOG_NMA.info("Starting to load Normal Mode file for structure: " + structure.getName());
             File file;
             try {
                 file = getResultFileFromType("nma", computationDirectory);
@@ -13313,8 +13251,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (result != null) {
                     future.complete(result);
                     latestCompletedNMAResultMap.put(structure, result);
+                    // Update the computation state to NMA_LOADED
+                    setComputationState(structure, ComputationState.NMA_LOADED);
                 } else {
                     future.completeExceptionally(new Exception("Failed to load NMA Result"));
+                    // Update the computation state to FAILED
+                    setComputationState(structure, ComputationState.FAILED);
                 }
             });
 
@@ -13339,6 +13281,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.warn(String.format("%d modes are not vibrational or have empty atom maps for structure: %s",
                         nonVibrationalModes, structure.getName()));
             }
+
+            // The normal mode file is successfully loaded for a structure
+            normalModeLoadingCompleteByStructure.get(structure).set(true);
 
             return result;
         }));
@@ -13391,8 +13336,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             long startTime = System.currentTimeMillis();
 
             while (System.currentTimeMillis() - startTime < timeout) {
-                if (normalModeLoadingFromWorkspaceComplete) {
-                    List<Chain> chains = activeChainListByStruct.get(structure);
+                if (normalModeLoadingCompleteByStructure.get(structure).get()) {
+                    List<Chain> chains = getActiveChainListByStruct(structure);
                     if (chains != null && !chains.isEmpty()) {
                         return chains;
                     } else {
@@ -13403,10 +13348,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                                         .collect(Collectors.joining(", "))
                                 + ". isFromGlobalWorkspace: " + isGlobalLoadingFromWorkspace()
                         );
-
                     }
                 } else {
-                    LOG_NMA.debug("Normal mode loading from workspace not complete for structure: " + structure.getName());
+                    LOG_NMA.debug("Normal mode loading not complete for structure: " + structure.getName());
                 }
                 try {
                     Thread.sleep(100);
@@ -13430,7 +13374,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         throw new RuntimeException("Failed to retrieve active chain list for structure: " + structure.getName()
-                + " after " + maxRetries + " attempts. Normal mode loading complete: " + normalModeLoadingFromWorkspaceComplete
+                + " after " + maxRetries + " attempts. Normal mode loading complete: " + normalModeLoadingCompleteByStructure.get(structure).get()
                 + ". activeChainListByStruct size: " + activeChainListByStruct.size()
                 + ". Contains keys: " + activeChainListByStruct.keySet().stream()
                         .map(Structure::getName)
@@ -13590,7 +13534,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     // Reset volatiles
     private void resetVolatileFlags() {
-        setNormalModeLoadingFromWorkspaceComplete(false, null);
         setIsFromWorkspaceVolatile(false);
     }
 
@@ -13622,6 +13565,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
             Structure structure = context.getObject(entry.getKey(), Structure.class);
             StorableNMAResult snmar = entry.getValue();
+
+            // initialize for structures to load
+            normalModeLoadingCompleteByStructure.put(structure, new AtomicBoolean(false));
 
             // ========== Slider NMA Range Min/Max
             if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMin != 0

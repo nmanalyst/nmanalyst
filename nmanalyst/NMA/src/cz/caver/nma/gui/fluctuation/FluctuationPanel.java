@@ -110,9 +110,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     XYSeriesCollection mainCollection;
     XYSeriesCollection selectedCollection;
 
-    // Collections by active structures
-    //HashMap<Structure,XYSeriesCollection> mainCollectionByStruct = new HashMap<>();
-    //HashMap<Structure, XYSeriesCollection> selectedCollectionByStruct;
     HashMap<Structure, ArrayList<Map.Entry<Long, XYSeries>>> seriesByStruct = new HashMap<>();
 
     HashMap<Structure, List<Map.Entry<Integer, Residue>>> mappingResidueSequResidueIndexComparativeByStruct = new HashMap<>();
@@ -242,7 +239,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         seriesKeyGenerator.getAndSet(-1l);
 
         // Check if fluctuations are ready
-        if (!controller.areFluctuationsComputed(structure)) {
+        if (controller.getFluctuationsComputationCompleteByStruct(structure) == null
+                || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
             // Fluctuations are not ready yet, skip computation
             return;
         }
@@ -459,11 +457,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesDataComparative(structure, residuesWithGaps);
             } else if (seriesByStruct.get(structure) != null) {
-                //try {
-                //
-                //} catch (UnknownKeyException e) {
-                //    log.error("Unknown XYSeries Key error");
-                //}
 
                 if (!isActiveModeChange && !controller.isComparativeModeFlucts) {
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
@@ -556,7 +549,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void computeSeriesData(Structure structure) {
-        if (!controller.areFluctuationsComputed(structure)) {
+        if (controller.getFluctuationsComputationCompleteByStruct(structure) == null
+                || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
             LOG_FLUCTS.info("Fluctuations not ready for structure: " + structure.getName());
             return;
         }
@@ -876,17 +870,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     // Make sure we have all the residues selected from all the structures
                     Set<Residue> allStructResidues = structureController.getStructures().stream()
                             .flatMap(m -> selection1.getStructureSelections().get(m).getResidues().stream()
-                            //.filter(r -> r.isAminoAcid() && !r.isSolvent())
                             )
                             .collect(Collectors.toSet());
                     List<Residue> orderedResidues = new ArrayList<>(allStructResidues);
-                    /*Collections.sort(orderedResidues, new Comparator<Residue>() {
-                    @Override
-                    public int compare(Residue o1, Residue o2) {
-                    // Change to int for the method
-                    return Integer.compare(resolveResidueSequence(o1), resolveResidueSequence(o2));
-                    }
-                    });*/
+
                     orderedResidues.sort(Comparator.comparing((Residue res) -> res.getChain().getIdentifier())
                             .thenComparingInt(res -> res.getSequenceNumber()));
                     if (!controller.isStructuralAlignmentToggle) {
@@ -1007,7 +994,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void drawSelection(Rectangle2D dataArea, Graphics2D g2d, ResidueSequence sequence1, Color color1, double spaceX) {
-        Set<Structure> structureActiveList = /*structureController.getActiveDataItems()*/ new HashSet<>(structureController.getStructures());
+        Set<Structure> structureActiveList = new HashSet<>(structureController.getStructures());
         List<Chain> testChainList = null;
         Residue residueSequence1Start = null;
         Residue residueSequence1End = null;
@@ -1028,7 +1015,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 dataArea.getWidth() - rangeAxisSpace.getLeft() - rangeAxisSpace.getRight(),
                 dataArea.getHeight() - domainAxisSpace.getTop() - domainAxisSpace.getBottom()
         );
-        if (/*structureActiveList.size() == 1*/!controller.isComparativeModeFlucts) {
+        if (!controller.isComparativeModeFlucts) {
             // NOT Comparative Mode
             Structure structure = getActiveStructure();
             if (controller.getTempComputedForChainListByStruct(structure) != null
@@ -1100,9 +1087,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
         }
 
-        // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis and considering the range axis space
-        //int x1 = (int) domainAxis.valueToJava2D(residueSequence1Start.getSequenceNumber() - 1, dataArea, RectangleEdge.BOTTOM) + (int) rangeAxisSpace.getLeft();
-        //int x2 = (int) domainAxis.valueToJava2D(residueSequence1End.getSequenceNumber() - 1, dataArea, RectangleEdge.BOTTOM) + (int) rangeAxisSpace.getLeft();
         int minX = Math.min(x1, x2);
         int maxX = Math.max(x1, x2);
 
@@ -1725,30 +1709,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void structureAdded(StructureEvent e) {
-        /*if (selectedCollectionByStruct == null ) {
-            selectedCollectionByStruct = new HashMap<>();
-            if (structureController != null && structureController.getStructures() != null) {
-                for (Structure struct : structureController.getStructures()) {
-                    selectedCollectionByStruct.put(struct, new XYSeriesCollection());
-                }
-            }
-        } else if(selectedCollectionByStruct.isEmpty()){
-            if (structureController != null && structureController.getStructures() != null) {
-                for (Structure struct : structureController.getStructures()) {
-                    selectedCollectionByStruct.put(struct, new XYSeriesCollection());
-                }
-            }
-        }*/
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
                 Structure structure = getActiveStructure();
                 XYPlot plot = (XYPlot) getChart().getPlot();
 
-                /*if (nmaController.getFluctMapByStruct(structure) == null || nmaController.getFluctMapByStruct(structure).isEmpty()) {
-                plot.setDataset(null);
-                return;
-                }*/
                 if (structure == null) {
                     XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
                     for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
