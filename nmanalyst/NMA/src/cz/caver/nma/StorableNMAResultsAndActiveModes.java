@@ -16,8 +16,8 @@ import java.util.Map;
  * @author Pierre
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"nmaResults", "correlations", "activeStorableMode",
-            "activeStorableCombination", "fluctuations", "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts"})
+        fieldOrder = {"nmaResults", "correlations", "activeStorableModes",
+            "activeStorableCombinations", "fluctuations", "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts"})
 public class StorableNMAResultsAndActiveModes {
 
     public static final String UUID = "e4537d81-b699-4bb8-8216-8ef5ddf25937";
@@ -36,7 +36,7 @@ public class StorableNMAResultsAndActiveModes {
 
     @XStreamAlias("structureAlignmentComputationDirectory")
     public File structureAlignmentComputationDirectory;
-    
+
     @XStreamAlias("nmaCharts")
     public Map<StorableStructure, /*List<*/ StorableNMAChart> nmaCharts;
 
@@ -46,13 +46,13 @@ public class StorableNMAResultsAndActiveModes {
     /**
      * Active single mode.
      */
-    @XStreamAlias("activeStorableMode")
-    public StorableNMA activeStorableMode;
+    @XStreamAlias("activeStorableModes")
+    public Map<StorableStructure, StorableNMA> activeStorableModes;
 
     /**
      * Active single mode.
      */
-    @XStreamAlias("activeStorableCombination")
-    public StorableNMACombination activeStorableCombination;
+    @XStreamAlias("activeStorableCombinations")
+    public Map<StorableStructure, StorableNMACombination> activeStorableCombinations;
 
 }

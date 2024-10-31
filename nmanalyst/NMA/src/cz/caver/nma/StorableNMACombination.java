@@ -24,11 +24,11 @@ import org.openide.util.Lookup;
  * Storable counterpart of a {@link NMACombination}.
  */
 @WorkspaceType(uuid = "a94080b1-b6ce-4aa9-a876-92951df4ee1b", // ensure a unique UUID
-        fieldOrder = {"nmaIds", "phases", "color"})
+        fieldOrder = {"nmaNumbers", "phases", "color"})
 public class StorableNMACombination {
 
-    @XStreamAlias("nmaIds")
-    public List<Integer> nmaIds;
+    @XStreamAlias("nmaNumbers")
+    public List<Integer> nmaNumbers;
 
     @XStreamAlias("phases")
     public List<Float> phases;
@@ -42,8 +42,8 @@ public class StorableNMACombination {
 
     // Constructor to convert NMACombination to storable form
     public StorableNMACombination(NMACombination nmaCombination) {
-        this.nmaIds = nmaCombination.getNmaSet().stream()
-                .map(NMA::getInternalId)
+        this.nmaNumbers = nmaCombination.getNmaSet().stream()
+                .map(NMA::getNumber)
                 .collect(Collectors.toList());
         this.phases = new ArrayList<>(nmaCombination.getPhases());
         this.color = convertColorToString(nmaCombination.getColor());
@@ -55,10 +55,7 @@ public class StorableNMACombination {
     }
 
     // Method to convert back to NMACombination (pseudo-code, requires actual NMA retrieval logic)
-    public NMACombination toNMACombination() {
-        LinkedHashSet<NMA> nmas = new LinkedHashSet<>();
-        // Logic to convert IDs back to NMA instances, possibly via a lookup
-        // Example: nmas.add(findNMAById(id));
+    public NMACombination toNMACombination(LinkedHashSet<NMA> nmas) {
 
         Color colorObj = convertStringToColor(this.color);
         NMACombination nmaCombination = new NMACombination(Lookup.getDefault().lookup(NMAController.class).generateNMACombinationId(), nmas, colorObj);

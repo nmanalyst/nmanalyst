@@ -26,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.vecmath.Vector4f;
 import org.openide.util.Exceptions;
@@ -148,7 +149,10 @@ public class CombineNMAChartExport {
                     // Create ModeCombination
                     NMACombination modeComb = new NMACombination(nmaController.generateNMACombinationId(), new LinkedHashSet<>(), Color.CYAN);
                     nmaCombinationList.add(modeComb);
-                    modeComb.setNmaSet(new LinkedHashSet<>(modeListForComb));
+                    
+                    Set<NMA> currentNmas = new LinkedHashSet<>(modeComb.getNmaSet());
+                    modeComb.removeFromNmaSet(currentNmas);
+                    modeComb.addToNmaSet(modeListForComb);
 
                     for (int sphereIndex = 0; sphereCount > 0 && sphereIndex < sphereCount; sphereIndex++) {
 

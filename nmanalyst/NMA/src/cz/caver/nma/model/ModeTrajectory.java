@@ -26,13 +26,13 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
@@ -430,7 +430,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    public boolean compTrajectoryUnified(HashSet<NMA> nmaList) {
+    public boolean compTrajectoryUnified(Set<NMA> nmaList) {
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
         DoubleStream stream1 = DoubleStream.of(0);
@@ -491,20 +491,25 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             // Get the coeffs from the amplitude
             List<Float> coeffFloatList = new ArrayList<>();
             double divCpt = 0;
-            if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
-                for (NMA nm : nmaList) {
-                    divCpt = divCpt + (coeff / nmaList.size());
-                    coeffFloatList.add((float) divCpt);
-                }
-            } else {
-                for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
-                    divCpt = divCpt + (coeff / nmaList.size());
-                    if (Math.signum(phase) == -1) {
-                        coeffFloatList.add(-1f * (float) divCpt);
-                    } else {
+            if (nmaController.getActiveCombinationByStruct(this.structure) != null) {
+                if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
+                    for (NMA nm : nmaList) {
+                        divCpt = divCpt + (coeff / nmaList.size());
                         coeffFloatList.add((float) divCpt);
                     }
+                } else {
+                    for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
+                        divCpt = divCpt + (coeff / nmaList.size());
+                        if (Math.signum(phase) == -1) {
+                            coeffFloatList.add(-1f * (float) divCpt);
+                        } else {
+                            coeffFloatList.add((float) divCpt);
+                        }
+                    }
                 }
+            } else {
+                // Single Active Mode 
+                coeffFloatList.add((float)coeff);
             }
             try {
                 currSnapMap = this.computeSnapshot(calphaAtomsByChain, new ArrayList(nmaList), coeffFloatList);
