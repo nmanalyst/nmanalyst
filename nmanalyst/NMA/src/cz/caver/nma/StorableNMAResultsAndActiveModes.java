@@ -9,6 +9,7 @@ import com.caversoft.structure.controller.StorableStructure;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.workspace.annotation.WorkspaceType;
 import java.io.File;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -16,7 +17,7 @@ import java.util.Map;
  * @author Pierre
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"nmaResults", "correlations", "activeStorableModes",
+        fieldOrder = {"nmaResults", "correlations", "activeStorableModes", "activeStorableNmaListSelContents",
             "activeStorableCombinations", "fluctuations", "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts"})
 public class StorableNMAResultsAndActiveModes {
 
@@ -49,6 +50,9 @@ public class StorableNMAResultsAndActiveModes {
     @XStreamAlias("activeStorableModes")
     public Map<StorableStructure, StorableNMA> activeStorableModes;
 
+    @XStreamAlias("activeStorableNmaListSelContents")
+    public Map<StorableStructure, List<StorableNMA>> activeStorableNmaListSelContents;
+    
     /**
      * Active single mode.
      */

@@ -54,7 +54,7 @@ public class GUIState implements Comparable<GUIState> {
     }
 
     // Private constructor used by with-methods
-    private GUIState(
+    public GUIState(
             int id,
             List<Integer> selectedChainIndices,
             Set<Integer> selectedNmaListSelIndices,
