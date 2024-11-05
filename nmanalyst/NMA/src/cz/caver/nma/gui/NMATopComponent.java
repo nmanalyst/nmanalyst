@@ -176,6 +176,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
 
+    // Flags to prevent cyclical updates
+    private boolean isUpdatingFromSpinner = false;
+    private boolean isUpdatingFromSlider = false;
+    private boolean wasAdjusting = false;
+
     /**
      * O(n) complexity, consider refactoring for large set of Modes
      */
@@ -327,6 +332,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     modeRangeSlider.setUpperValue(upperValue);
                     modeRangeSlider.setLowerValue(lowerValue);
 
+                    // After setting the initial slider values
+                    initializeSpinners();
+
                     // Update the NMA list models
                     updateNMALists(selectedStructure);
                     // Update chain lists and other GUI components
@@ -432,9 +440,29 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initNumberSpinner(correlationsSpinnerPos1, 95.0, 100.0, 95.0);
         initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0);
 
+        initializeSpinners();
+
         initTextLabel(maxModeSlider1, "max");
 
         jPanel1.setVisible(false);
+    }
+
+    private void initializeSpinners() {
+        int minValue = modeRangeSlider.getMinimum();
+        int maxValue = modeRangeSlider.getMaximum();
+        int initialLowerValue = modeRangeSlider.getLowerValue();
+        int initialUpperValue = modeRangeSlider.getUpperValue();
+
+        // Create SpinnerNumberModels with correct initial, min, max, and step values
+        SpinnerNumberModel lowerSpinnerModel = new SpinnerNumberModel(initialLowerValue, minValue, maxValue, 1);
+        SpinnerNumberModel upperSpinnerModel = new SpinnerNumberModel(initialUpperValue, minValue, maxValue, 1);
+
+        modeRangeLowerSpinner.setModel(lowerSpinnerModel);
+        modeRangeUpperSpinner.setModel(upperSpinnerModel);
+
+        // Ensure the spinners display the initial values
+        modeRangeLowerSpinner.setValue(initialLowerValue);
+        modeRangeUpperSpinner.setValue(initialUpperValue);
     }
 
     private void initTextLabel(JLabel label, String jLabelStringValue) {
@@ -470,12 +498,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel3 = new javax.swing.JPanel();
         jLabel7 = new javax.swing.JLabel();
         modeRangeSlider = new cz.caver.gui.rangeslider.RangeSlider();
-        modeRangeUpperJLabel = new javax.swing.JLabel();
-        modeRangeLowerJLabel = new javax.swing.JLabel();
         jLabel8 = new javax.swing.JLabel();
         maxModeSlider1 = new javax.swing.JLabel();
         computedForChainsjLabel = new javax.swing.JLabel();
         jLabel1 = new javax.swing.JLabel();
+        modeRangeLowerSpinner = new javax.swing.JSpinner();
+        modeRangeUpperSpinner = new javax.swing.JSpinner();
         jLabel3 = new javax.swing.JLabel();
         jScrollPane5 = new javax.swing.JScrollPane();
         chainCompSelList = new javax.swing.JList<>();
@@ -599,14 +627,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             public void mousePressed(java.awt.event.MouseEvent evt) {
                 modeRangeSliderMousePressed(evt);
             }
-            public void mouseReleased(java.awt.event.MouseEvent evt) {
-                modeRangeSliderMouseReleased(evt);
-            }
         });
-
-        org.openide.awt.Mnemonics.setLocalizedText(modeRangeUpperJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeRangeUpperJLabel.text")); // NOI18N
-
-        org.openide.awt.Mnemonics.setLocalizedText(modeRangeLowerJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeRangeLowerJLabel.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel8, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel8.text")); // NOI18N
 
@@ -618,32 +639,44 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel1.text")); // NOI18N
 
+        modeRangeLowerSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent evt) {
+                modeRangeLowerSpinnerStateChanged(evt);
+            }
+        });
+
+        modeRangeUpperSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent evt) {
+                modeRangeUpperSpinnerStateChanged(evt);
+            }
+        });
+
         javax.swing.GroupLayout jPanel3Layout = new javax.swing.GroupLayout(jPanel3);
         jPanel3.setLayout(jPanel3Layout);
         jPanel3Layout.setHorizontalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel3Layout.createSequentialGroup()
+                .addContainerGap()
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addContainerGap()
                         .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addGroup(jPanel3Layout.createSequentialGroup()
-                                .addComponent(jLabel8, javax.swing.GroupLayout.PREFERRED_SIZE, 19, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 238, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addComponent(maxModeSlider1))
                             .addComponent(jLabel7)
                             .addGroup(jPanel3Layout.createSequentialGroup()
-                                .addComponent(jLabel1)
-                                .addGap(18, 18, 18)
-                                .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                                .addGap(23, 23, 23)
+                                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 238, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addGroup(jPanel3Layout.createSequentialGroup()
+                                .addGap(63, 63, 63)
+                                .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(70, 70, 70)
+                                .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(jLabel8, javax.swing.GroupLayout.PREFERRED_SIZE, 19, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(maxModeSlider1))
                     .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addGap(100, 100, 100)
-                        .addComponent(modeRangeLowerJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 30, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(99, 99, 99)
-                        .addComponent(modeRangeUpperJLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 30, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addComponent(jLabel1)
+                        .addGap(18, 18, 18)
+                        .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(127, Short.MAX_VALUE))
         );
         jPanel3Layout.setVerticalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -653,17 +686,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addGap(4, 4, 4)
                         .addComponent(jLabel1))
                     .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jLabel7)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(jLabel8)
-                    .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(maxModeSlider1))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 7, Short.MAX_VALUE)
-                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(modeRangeUpperJLabel)
-                    .addComponent(modeRangeLowerJLabel))
+                .addGap(3, 3, 3)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addContainerGap())
         );
 
@@ -682,25 +716,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel5Layout.setHorizontalGroup(
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel5Layout.createSequentialGroup()
-                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel5Layout.createSequentialGroup()
-                        .addGap(6, 6, 6)
-                        .addComponent(jPanel3, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                    .addGroup(jPanel5Layout.createSequentialGroup()
-                        .addContainerGap()
-                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                            .addGroup(jPanel5Layout.createSequentialGroup()
-                                .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 107, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addGap(8, 8, 8)
-                                .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                                .addComponent(computeModes, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addGroup(jPanel5Layout.createSequentialGroup()
-                                .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                                .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                        .addGap(0, 0, Short.MAX_VALUE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap()
+                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel5Layout.createSequentialGroup()
+                        .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 107, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(8, 8, 8)
+                        .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(computeModes, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel5Layout.createSequentialGroup()
+                        .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(472, Short.MAX_VALUE))
         );
         jPanel5Layout.setVerticalGroup(
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -711,12 +740,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(jLabel3)
-                    .addComponent(computeModes, javax.swing.GroupLayout.DEFAULT_SIZE, 47, Short.MAX_VALUE)
+                    .addComponent(jLabel3, javax.swing.GroupLayout.DEFAULT_SIZE, 47, Short.MAX_VALUE)
+                    .addComponent(computeModes, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(23, 23, 23))
+                .addGap(32, 32, 32))
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(advancedSettingsCheckBox, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.advancedSettingsCheckBox.text")); // NOI18N
@@ -741,8 +770,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaGetPanelLayout.createSequentialGroup()
                 .addComponent(advancedSettingsCheckBox)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jPanel5, javax.swing.GroupLayout.PREFERRED_SIZE, 201, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addComponent(jPanel5, javax.swing.GroupLayout.PREFERRED_SIZE, 217, Short.MAX_VALUE))
         );
 
         nmaTrajectoryPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaTrajectoryPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
@@ -816,7 +844,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addGroup(jPanel7Layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap())
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel7Layout.setVerticalGroup(
             jPanel7Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -864,11 +892,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addGroup(jPanel8Layout.createSequentialGroup()
                 .addGap(6, 6, 6)
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(computeTrajButton, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(isTrajMinimized))
-                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel8Layout.createSequentialGroup()
+                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(computeTrajButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(isTrajMinimized))
                         .addGap(26, 26, 26)
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addGroup(jPanel8Layout.createSequentialGroup()
@@ -883,10 +910,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
                         .addGap(4, 4, 4)
                         .addComponent(jLabel6))
-                    .addGroup(jPanel8Layout.createSequentialGroup()
+                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel8Layout.createSequentialGroup()
+                        .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap(496, Short.MAX_VALUE))
         );
         jPanel8Layout.setVerticalGroup(
             jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1454,9 +1482,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaComputationPanelLayout.setVerticalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 253, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap()
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 265, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 244, Short.MAX_VALUE)
+                .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 232, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                     .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
@@ -2463,45 +2492,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setGUIEnabled(true, true, true);
     }//GEN-LAST:event_jToggleVectorsActionPerformed
 
-    private void modeRangeSliderMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMouseReleased
-        Structure structure = getSelectedStructure();
-        if (structure == null) {
-            return;
-        }
-
-        int lowerValue = this.getModeRangeSliderValueLower() - 1;
-        int upperValue = this.getModeRangeSliderValueUpper();
-
-        // Compare with the values at the end of interaction
-        boolean lowerValueChanged = this.modeRangeSlider.getLowerValue() != initialLowerSliderValueMapByStruct.get(structure);
-        boolean upperValueChanged = this.modeRangeSlider.getUpperValue() != initialUpperSliderValueMapByStruct.get(structure);
-
-        if (lowerValueChanged || upperValueChanged) {
-            nmaController.setModeRangeSliderValue(structure, lowerValue, upperValue);
-
-            final boolean isUniqueSliderSelection = lowerValue == upperValue;
-
-            // Update the state
-            nmaController.getAsyncStateHandler().signalStateChange();
-            GUIState updatedState = nmaController.getGuiStateByStruct(structure)
-                    .withModeRangeSliderValues(lowerValue, upperValue);
-            nmaController.setGuiStateByStruct(updatedState, structure);
-            nmaController.getAsyncStateHandler().signalStateStable();
-
-            SwingUtilities.invokeLater(() -> {
-                if (isUniqueSliderSelection) {
-                    if (nmaController.getActiveModeByStruct(structure) != null) {
-                        // checkModeSelectedCombination to false
-                        nmaController.removeModeInActiveModeStructMap(structure, false);
-                    }
-                    updateNmaListSelFromSlider(structure, true);
-                } else {
-                    updateNmaListSelFromSlider(structure, false);
-                }
-            });
-        }
-    }//GEN-LAST:event_modeRangeSliderMouseReleased
-
     private void modeRangeSliderMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMousePressed
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
@@ -2513,8 +2503,47 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_modeRangeSliderMousePressed
 
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
-        this.modeRangeLowerJLabel.setText(String.format("%d", this.getModeRangeSliderValueLower()));
-        this.modeRangeUpperJLabel.setText(String.format("%d", this.getModeRangeSliderValueUpper()));
+        if (isUpdatingFromSlider) {
+            return;
+        }
+        try {
+            isUpdatingFromSlider = true;
+
+            int lowerValue = modeRangeSlider.getLowerValue();
+            int upperValue = modeRangeSlider.getUpperValue();
+
+            // Update spinners if necessary
+            if ((Integer) modeRangeLowerSpinner.getValue() != lowerValue) {
+                isUpdatingFromSpinner = true;
+                modeRangeLowerSpinner.setValue(lowerValue);
+            }
+            if ((Integer) modeRangeUpperSpinner.getValue() != upperValue) {
+                isUpdatingFromSpinner = true;
+                modeRangeUpperSpinner.setValue(upperValue);
+            }
+
+            boolean isAdjusting = modeRangeSlider.getValueIsAdjusting();
+
+            Structure structure = getSelectedStructure();
+            if (structure == null) {
+                wasAdjusting = isAdjusting;
+                return;
+            }
+
+            if (!wasAdjusting && isAdjusting) {
+                // Interaction started
+                initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+                initialUpperSliderValueMapByStruct.put(structure, upperValue);
+            } else if (wasAdjusting && !isAdjusting) {
+                // Interaction ended
+                handleSliderInteractionFinished(structure, lowerValue, upperValue);
+            }
+
+            wasAdjusting = isAdjusting;
+        } finally {
+            isUpdatingFromSpinner = false;
+            isUpdatingFromSlider = false;
+        }
     }//GEN-LAST:event_modeRangeSliderStateChanged
 
     private void chainCompSelListValueChanged(javax.swing.event.ListSelectionEvent evt) {//GEN-FIRST:event_chainCompSelListValueChanged
@@ -2629,6 +2658,70 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }//GEN-LAST:event_importButtonActionPerformed
 
+    private void modeRangeLowerSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeLowerSpinnerStateChanged
+        if (isUpdatingFromSpinner) {
+            return;
+        }
+        try {
+            isUpdatingFromSpinner = true;
+
+            int spinnerValue = (Integer) modeRangeLowerSpinner.getValue();
+            int upperValue = (Integer) modeRangeUpperSpinner.getValue();
+
+            // Enforce bounds
+            if (spinnerValue > upperValue) {
+                spinnerValue = upperValue;
+                modeRangeLowerSpinner.setValue(spinnerValue);
+            }
+
+            if (modeRangeSlider.getLowerValue() != spinnerValue) {
+                isUpdatingFromSlider = true;
+                modeRangeSlider.setLowerValue(spinnerValue);
+            }
+
+            // Handle value change
+            Structure structure = getSelectedStructure();
+            if (structure != null) {
+                handleSliderInteractionFinished(structure, spinnerValue, upperValue);
+            }
+        } finally {
+            isUpdatingFromSlider = false;
+            isUpdatingFromSpinner = false;
+        }
+    }//GEN-LAST:event_modeRangeLowerSpinnerStateChanged
+
+    private void modeRangeUpperSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeUpperSpinnerStateChanged
+        if (isUpdatingFromSpinner) {
+            return;
+        }
+        try {
+            isUpdatingFromSpinner = true;
+
+            int spinnerValue = (Integer) modeRangeUpperSpinner.getValue();
+            int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
+
+            // Enforce bounds
+            if (spinnerValue < lowerValue) {
+                spinnerValue = lowerValue;
+                modeRangeUpperSpinner.setValue(spinnerValue);
+            }
+
+            if (modeRangeSlider.getUpperValue() != spinnerValue) {
+                isUpdatingFromSlider = true;
+                modeRangeSlider.setUpperValue(spinnerValue);
+            }
+
+            // Handle value change
+            Structure structure = getSelectedStructure();
+            if (structure != null) {
+                handleSliderInteractionFinished(structure, lowerValue, spinnerValue);
+            }
+        } finally {
+            isUpdatingFromSlider = false;
+            isUpdatingFromSpinner = false;
+        }
+    }//GEN-LAST:event_modeRangeUpperSpinnerStateChanged
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
     private javax.swing.JButton VoronoiButton;
@@ -2689,9 +2782,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JToggleButton jToggleVectors;
     private javax.swing.JLabel maxModeSlider1;
     private javax.swing.JLabel modeInfoLabel;
-    private javax.swing.JLabel modeRangeLowerJLabel;
+    private javax.swing.JSpinner modeRangeLowerSpinner;
     private cz.caver.gui.rangeslider.RangeSlider modeRangeSlider;
-    private javax.swing.JLabel modeRangeUpperJLabel;
+    private javax.swing.JSpinner modeRangeUpperSpinner;
     private javax.swing.JButton modeWizardButton;
     private javax.swing.JButton motionButton;
     private javax.swing.JLabel nmaAvailableLabel;
@@ -2714,6 +2807,52 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
+
+    private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue) {
+        // Adjust lowerValue if necessary
+        int adjustedLowerValue = lowerValue - 1; // Adjust if your logic requires
+
+        // Compare with initial values
+        Integer initialLowerValue = initialLowerSliderValueMapByStruct.get(structure);
+        Integer initialUpperValue = initialUpperSliderValueMapByStruct.get(structure);
+
+        if (initialLowerValue == null || initialUpperValue == null) {
+            // Initialize if not present
+            initialLowerValue = lowerValue;
+            initialUpperValue = upperValue;
+        }
+
+        boolean lowerValueChanged = !initialLowerValue.equals(lowerValue);
+        boolean upperValueChanged = !initialUpperValue.equals(upperValue);
+
+        if (lowerValueChanged || upperValueChanged) {
+            nmaController.setModeRangeSliderValue(structure, adjustedLowerValue, upperValue);
+
+            final boolean isUniqueSliderSelection = adjustedLowerValue == upperValue;
+
+            // Update the state
+            nmaController.getAsyncStateHandler().signalStateChange();
+            GUIState updatedState = nmaController.getGuiStateByStruct(structure)
+                    .withModeRangeSliderValues(adjustedLowerValue, upperValue);
+            nmaController.setGuiStateByStruct(updatedState, structure);
+            nmaController.getAsyncStateHandler().signalStateStable();
+
+            SwingUtilities.invokeLater(() -> {
+                if (isUniqueSliderSelection) {
+                    if (nmaController.getActiveModeByStruct(structure) != null) {
+                        nmaController.removeModeInActiveModeStructMap(structure, false);
+                    }
+                    updateNmaListSelFromSlider(structure, true);
+                } else {
+                    updateNmaListSelFromSlider(structure, false);
+                }
+            });
+
+            // Update initial values
+            initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+            initialUpperSliderValueMapByStruct.put(structure, upperValue);
+        }
+    }
 
     private void computeTrajetory() {
         try {
@@ -3809,8 +3948,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             addModeButton.setEnabled(nmaResult.isPresent());
             removeModeButton.setEnabled(nmaResult.isPresent());
 
-            modeRangeLowerJLabel.setEnabled(nmaResult.isPresent());
-            modeRangeUpperJLabel.setEnabled(nmaResult.isPresent());
             modeRangeSlider.setEnabled(nmaResult.isPresent());
         }
     }
@@ -4231,21 +4368,73 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void setMaxModeValueToSliderAndLabel(Structure structure) {
-        // init the maxMode JLabel maxModeSlider1
-        if (!maxModeValueByStruct.containsKey(structure)) {
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-            if (nmaResult.isPresent()) {
-                int size = nmaResult.get().getNMAs().getNMAList().size();
-                initTextLabel(maxModeSlider1, String.format("%d", size));
-                modeRangeSlider.setMaximum(size);
-                maxModeValueByStruct.put(structure, size);
-            } else {
-                initTextLabel(maxModeSlider1, "max");
-            }
+        // Initialize the maxMode JLabel maxModeSlider1
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent()) {
+            int size = nmaResult.get().getNMAs().getNMAList().size();
+            initTextLabel(maxModeSlider1, String.format("%d", size));
+            modeRangeSlider.setMaximum(size);
+            maxModeValueByStruct.put(structure, size);
         } else {
-            initTextLabel(maxModeSlider1, String.format("%d", maxModeValueByStruct.get(structure)));
-            modeRangeSlider.setMaximum(maxModeValueByStruct.get(structure));
+            initTextLabel(maxModeSlider1, "max");
+            return; // If there's no NMAResult, we cannot proceed further
         }
+
+        int maxValue = maxModeValueByStruct.get(structure);
+        int minValue = modeRangeSlider.getMinimum(); // Assuming the minimum is always the same
+
+        // Update the spinners' models
+        SpinnerNumberModel lowerSpinnerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
+        SpinnerNumberModel upperSpinnerModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
+
+        // Update the spinners' models with new min and max
+        lowerSpinnerModel.setMinimum(minValue);
+        lowerSpinnerModel.setMaximum(maxValue);
+        upperSpinnerModel.setMinimum(minValue);
+        upperSpinnerModel.setMaximum(maxValue);
+
+        // Ensure spinners' values are within the new range
+        int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
+        int upperValue = (Integer) modeRangeUpperSpinner.getValue();
+
+        boolean valuesAdjusted = false;
+
+        if (lowerValue < minValue) {
+            lowerValue = minValue;
+            modeRangeLowerSpinner.setValue(lowerValue);
+            valuesAdjusted = true;
+        } else if (lowerValue > maxValue) {
+            lowerValue = maxValue;
+            modeRangeLowerSpinner.setValue(lowerValue);
+            valuesAdjusted = true;
+        }
+
+        if (upperValue < minValue) {
+            upperValue = minValue;
+            modeRangeUpperSpinner.setValue(upperValue);
+            valuesAdjusted = true;
+        } else if (upperValue > maxValue) {
+            upperValue = maxValue;
+            modeRangeUpperSpinner.setValue(upperValue);
+            valuesAdjusted = true;
+        }
+
+        // Update the slider's values if necessary
+        if (valuesAdjusted) {
+            // Prevent triggering events during programmatic updates
+            isUpdatingFromSlider = true;
+            isUpdatingFromSpinner = true;
+
+            modeRangeSlider.setLowerValue(lowerValue);
+            modeRangeSlider.setUpperValue(upperValue);
+
+            isUpdatingFromSlider = false;
+            isUpdatingFromSpinner = false;
+        }
+
+        // Update initial values in case they are used elsewhere
+        initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+        initialUpperSliderValueMapByStruct.put(structure, upperValue);
     }
 
     /**
