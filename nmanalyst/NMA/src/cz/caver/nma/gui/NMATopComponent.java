@@ -2551,20 +2551,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return; // Skip processing if the event is part of an ongoing change
         }
 
-        Structure structure = getSelectedStructure();
-        if (structure == null) {
+        HashSet<Structure> multipleStructures = getSelectedStructuresFromFirst();
+        if (multipleStructures == null) {
             return;
         }
 
         // Wait for the future to be completed
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
             Set<Integer> listSel = Arrays.stream(chainCompSelList.getSelectedIndices()).boxed().collect(Collectors.toSet());
-
             List<String> chainCompSelListContent = Collections.list(chainCompSelListModel.elements());
-            nmaController.setActiveChainComplSelListByStruct(structure, chainCompSelListContent);
 
-            if (!chainCompSelListContent.isEmpty()) {
-                nmaController.setActiveSelectedChainCompSelListIndicesByStruct(structure, listSel, true);
+            for (Structure structure : multipleStructures) {
+                nmaController.setActiveChainComplSelListByStruct(structure, chainCompSelListContent);
+                if (!chainCompSelListContent.isEmpty()) {
+                    nmaController.setActiveSelectedChainCompSelListIndicesByStruct(structure, listSel, true);
+                }
             }
 
             refreshGUI(false);
@@ -2580,40 +2581,42 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // disable all GUI components
         setGUIEnabled(false, false, false);
 
-        Structure selectedStructure = getSelectedStructure();
-        if (selectedStructure == null) {
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null) {
             return;
         }
 
-        // Invoke the computation
-        Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(selectedStructure, result -> {
+        for (Structure selectedStructure : selectedStructures) {
+            // Invoke the computation
+            Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(selectedStructure, result -> {
 
-            withListenerDisabled(() -> {
-                setNmaListSelWholeRangeAsync(selectedStructure, true, true);
-            });
+                withListenerDisabled(() -> {
+                    setNmaListSelWholeRangeAsync(selectedStructure, true, true);
+                });
 
-            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                if (!nmaListSelModel.isEmpty()) {
-                    nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent);
-                }
-            });
-            // re-enable all GUI components
-            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                setGUIEnabled(true, false, false);
-            });
-        });
-
-        if (promisedComputation != null) {
-            promisedComputation.handle((result, error) -> {
-
-                // re-enable GUI components
+                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                    List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                    if (!nmaListSelModel.isEmpty()) {
+                        nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent);
+                    }
+                });
+                // re-enable all GUI components
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                     setGUIEnabled(true, false, false);
                 });
-
-                return result;
             });
+
+            if (promisedComputation != null) {
+                promisedComputation.handle((result, error) -> {
+
+                    // re-enable GUI components
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        setGUIEnabled(true, false, false);
+                    });
+
+                    return result;
+                });
+            }
         }
     }//GEN-LAST:event_computeModesActionPerformed
 
@@ -3031,7 +3034,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      */
     private void refreshComboBoxes(Structure structure, boolean refreshNma) {
 
-        if (structure == null) {
+        HashSet<Structure> selectedStructresFromFirst = getSelectedStructuresFromFirst();
+        
+        if (structure == null && (selectedStructresFromFirst == null || selectedStructresFromFirst.isEmpty())) {
             handleNoSelectedStructure(refreshNma); // For ALL present structures?
             nmaController.setPreviousStructure(null);  // Set to null when no structure is selected
 
@@ -3042,12 +3047,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
+        if (structure != null){
         if (structure != nmaController.getPreviousStructure()
                 || nmaController.hasGuiStateChangedForStruct(structure)
                 || nmaController.wereMultipleActiveStructure()
                 || isTopComponentInit.get()) {
             resetAndRefreshComboBoxes(structure, refreshNma);
             nmaController.setPreviousStructure(structure);
+        }
+        } else if(selectedStructresFromFirst != null && !selectedStructresFromFirst.isEmpty()){
+            
+            // TODO Here only selected the FIRST structure foir the GUI update
+            resetAndRefreshComboBoxes(selectedStructresFromFirst.stream().findFirst().get(), refreshNma);
         }
     }
 
@@ -3606,7 +3617,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         final Set<Integer> newFinalSet = ind;
 
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            // TODO Should the GUIState update here as we are *refreshing*??
             nmaController.setActiveChainComplSelListByStruct(structure, structListString);
             nmaController.setActiveSelectedChainCompSelListIndicesByStruct(structure, newFinalSet, true);
         });
@@ -3717,7 +3727,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // currently active structure is set
         setWindowTitle(structure.getName());
-        setComputationEnabled(true);
+        setComputationEnabled(true, nmaController.getActiveChainCompSelectionByStruct(structure) != null
+                && !nmaController.getActiveChainCompSelectionByStruct(structure).isEmpty());
 
         Lookup.getDefault().lookup(NMAController.class
         ).setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
@@ -3737,6 +3748,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         } else {
             return Lookup.getDefault().lookup(StructureController.class
             ).getFirstActiveStructure();
+        }
+    }
+
+    private HashSet<Structure> getSelectedStructuresFromFirst() {
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() == 0) {
+                return null;
+            }
+            return structureController.getActiveStructures();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class
+            ).getActiveDataItems();
         }
     }
 
@@ -3819,11 +3842,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         setModeVisualizationGUIEnabled(enabled);
 
+        HashSet<Structure> selectedStructuresFromFirst = getSelectedStructuresFromFirst();
         if (!isImportExcluded) {
-            if (selectedStructure != null) {
-                setComputationEnabled(enabled);
+            if (selectedStructure != null
+                    || (selectedStructuresFromFirst != null && !selectedStructuresFromFirst.isEmpty())) {
+                if (selectedStructure != null) {
+                    setComputationEnabled(enabled, nmaController.getActiveChainCompSelectionByStruct(selectedStructure) != null
+                            && !nmaController.getActiveChainCompSelectionByStruct(selectedStructure).isEmpty());
+                } else if (selectedStructuresFromFirst != null) {
+                    boolean isAtLeastOneActiveChainCompSelected = selectedStructuresFromFirst.stream().anyMatch(structure -> {
+                        return nmaController.getActiveChainCompSelectionByStruct(structure) != null
+                                && !nmaController.getActiveChainCompSelectionByStruct(structure).isEmpty();
+                    });
+                    setComputationEnabled(enabled, isAtLeastOneActiveChainCompSelected);
+                }
             } else {
-                setComputationEnabled(false);
+                setComputationEnabled(false, false);
             }
         }
 
@@ -3833,15 +3867,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    public void setComputationEnabled(boolean enabled) {
+    public void setComputationEnabled(boolean enabled, boolean isAtLeastOneActiveChainCompSelected) {
         if (importButton != null && modeWizardButton != null && computeModes != null) {
-            importButton.setEnabled(enabled);
             modeWizardButton.setEnabled(enabled);
-            chainCompSelList.setEnabled(enabled);
             nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                boolean isMultipleStructures = getSelectedStructuresFromFirst() != null && getSelectedStructuresFromFirst().size() > 1;
+                importButton.setEnabled(enabled || isMultipleStructures);
+                chainCompSelList.setEnabled(enabled || isMultipleStructures);
                 computeModes.setEnabled(enabled
-                        && nmaController.getActiveChainCompSelectionByStruct(getSelectedStructure()) != null
-                        && !nmaController.getActiveChainCompSelectionByStruct(getSelectedStructure()).isEmpty());
+                        && isAtLeastOneActiveChainCompSelected);
             });
         }
     }
@@ -3949,6 +3983,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             removeModeButton.setEnabled(nmaResult.isPresent());
 
             modeRangeSlider.setEnabled(nmaResult.isPresent());
+
+            modeRangeLowerSpinner.setEnabled(nmaResult.isPresent());
+            modeRangeUpperSpinner.setEnabled(nmaResult.isPresent());
         }
     }
 

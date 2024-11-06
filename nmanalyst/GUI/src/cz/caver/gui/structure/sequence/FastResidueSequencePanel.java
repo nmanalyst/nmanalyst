@@ -87,6 +87,10 @@ public class FastResidueSequencePanel extends JPanel {
     }
 
     public FastSymbol findClosestFollowingSymbolAt(int x) {
+        if (symbols.isEmpty()) {
+            return null;
+        }
+
         FastSymbol first = symbols.get(0);
         FastSymbol last = symbols.get(symbols.size() - 1);
         if (x <= first.getX() + first.getWidth()) {

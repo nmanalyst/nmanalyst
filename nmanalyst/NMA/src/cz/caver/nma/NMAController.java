@@ -718,7 +718,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 //clearActiveNMAResultSet(structure);
                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                 if (ntc != null) {
-                    ntc.setComputationEnabled(true);
+                    ntc.setComputationEnabled(true, getActiveChainCompSelectionByStruct(structure) != null
+                            && !getActiveChainCompSelectionByStruct(structure).isEmpty());
                 }
                 return null;
             }
