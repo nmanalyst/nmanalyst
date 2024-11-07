@@ -233,6 +233,7 @@ import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import cz.caver.workspace.WorkspaceStateListener;
+import java.util.UUID;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -521,7 +522,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private ModeExploration modeExplorationTest = null;
 
     private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
-    private List<List<String>> returnAlignment = new ArrayList<>();
+    private Map<Structure, List<String>> returnAlignment = new HashMap<>();
 
     private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
 
@@ -9057,7 +9058,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private Promise<Object> loadAndApplyStructuralAlignment(StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes, LoadContext context) {
-        // Prepare the wrapping of mustang
+        // Prepare the wrapping of Mustang
         ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws Exception {
@@ -9069,42 +9070,45 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     // Load alignment files
                     File afastFile = new File(alignmentDir, "testMustang.afasta");
-                    File pdbFile = new File(alignmentDir, "testMustang.pdb");
                     File rmsRotFile = new File(alignmentDir, "testMustang.rms_rot");
 
-                    if (!afastFile.exists() || !pdbFile.exists() || !rmsRotFile.exists()) {
+                    if (!afastFile.exists() || !rmsRotFile.exists()) {
                         throw new IOException("One or more alignment files are missing");
                     }
 
-                    // Create MustangWrapper with loaded files
+                    // Get the list of structures
                     List<Structure> structures = structureController.getStructures();
                     String[] absPathStructArray = structures.stream()
                             .map(struct -> struct.getSources().get(0).getAbsolutePath())
                             .toArray(String[]::new);
 
-                    mustangWrapper = new MustangWrapper(absPathStructArray, alignmentDir);
+                    // Create MustangWrapper with the list of structures and alignment directory
+                    mustangWrapper = new MustangWrapper(absPathStructArray, structures, new File(alignmentDir, "testMustang"));
                     setMustangWrapperMapByStructList(structures, mustangWrapper);
+
+                    // Map UUIDs to Structures
+                    Map<UUID, Structure> structureMap = mustangWrapper.getStructureMap();
 
                     // Read the alignment results from the output file
                     returnAlignment = mustangWrapper.readAlignmentFromFile(afastFile.getAbsolutePath());
 
-                    // Parse mustang output files
-                    MustangParser mustangParser = new MustangParser();
+                    // Parse Mustang output files
+                    MustangParser mustangParser = new MustangParser(structureMap);
                     mustangParser.parse(rmsRotFile.getAbsolutePath());
 
-                    List<double[][]> rotationMatrices = mustangParser.getRotations();
-                    List<double[][]> translationMatrices = mustangParser.getTranslations();
+                    // Retrieve rotations and translations mapped by Structure
+                    Map<Structure, double[][]> rotationMatrices = mustangParser.getRotations();
+                    Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
 
                     // Output of RMSD
-                    Map<Pair<Integer, Integer>, Double> rmsd = mustangParser.getRmsds();
+                    Map<Pair<Structure, Structure>, Double> rmsd = mustangParser.getRmsds();
 
                     // Align visualized molecules
                     alignVisualizedMolecules(structures, rotationMatrices, translationMatrices);
 
                     StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
-                    getSpecificListeners(NMAFluctuationListener.class
-                    ).stream().forEach((listener) -> {
+                    getSpecificListeners(NMAFluctuationListener.class).forEach(listener -> {
                         listener.onStructuresAlignementComputed();
                     });
 
@@ -9113,28 +9117,38 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
         };
-        return computeAsyncTask(
-                "Apply Mustang Multiple Structure Alignment.", runnable)
+        return computeAsyncTask("Apply Mustang Multiple Structure Alignment.", runnable)
                 .thenApply(r -> null);
-
     }
 
-    private void alignVisualizedMolecules(List<Structure> structures, List<double[][]> rotationMatrices, List<double[][]> translationMatrices) throws IOException {
+    private void alignVisualizedMolecules(List<Structure> structures, Map<Structure, double[][]> rotationMatrices, Map<Structure, double[][]> translationMatrices) throws IOException {
         for (int i = 1; i < structures.size(); i++) {
             Structure prevStruct = structures.get(i - 1);
             Structure currentStruct = structures.get(i);
 
-            double[] doubleArrayTrans1 = translationMatrices.get(i - 1)[0];
-            double[] doubleArrayTrans2 = i < translationMatrices.size() ? translationMatrices.get(i)[0] : null;
+            // Get translation matrices for prevStruct and currentStruct
+            double[][] transMatPrev = translationMatrices.get(prevStruct);
+            double[][] transMatCurr = translationMatrices.get(currentStruct);
+
+            // Ensure that the translation matrices are available
+            if (transMatPrev == null || transMatCurr == null) {
+                throw new IOException("Translation matrix not found for one of the structures.");
+            }
+
+            double[] doubleArrayTrans1 = transMatPrev[0];
+            double[] doubleArrayTrans2 = transMatCurr[0];
 
             Vector3f vecTransA = new Vector3f(toFloatArray(doubleArrayTrans1));
-            Vector3f vecTransB = doubleArrayTrans2 != null ? new Vector3f(toFloatArray(doubleArrayTrans2)) : null;
+            Vector3f vecTransB = new Vector3f(toFloatArray(doubleArrayTrans2));
 
-            Matrix4f matrix4fAB = null;
-            if (i < rotationMatrices.size()) {
-                double[][] rotationMatrixAB = rotationMatrices.get(i);
-                matrix4fAB = toMatrix4f(rotationMatrixAB);
+            // Get rotation matrix for currentStruct
+            double[][] rotationMatrixAB = rotationMatrices.get(currentStruct);
+
+            if (rotationMatrixAB == null) {
+                throw new IOException("Rotation matrix not found for structure: " + currentStruct.getName());
             }
+
+            Matrix4f matrix4fAB = toMatrix4f(rotationMatrixAB);
 
             applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, currentStruct);
         }
@@ -9172,7 +9186,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     }
 
-    public List<List<String>> compAlign(List<Structure> inputStructList) throws IOException, InterruptedException {
+    public Map<Structure, List<String>> compAlign(List<Structure> inputStructList) throws IOException, InterruptedException {
 
         String[] absPathStructArray = inputStructList.stream()
                 .map(inputStruct -> {
@@ -9182,6 +9196,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         mustangWrapper = new MustangWrapper(
                 absPathStructArray,
+                inputStructList,
                 new File("testMustang")
         );
 
@@ -9191,67 +9206,89 @@ public class NMAController extends AbstractVisController implements StructureLis
             returnAlignment = mustangWrapper.runAlignmentReloaded();
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
+            return null;
         }
 
-        // parse mustang output files
-        MustangParser mustangParser = new MustangParser();
-        mustangParser.parse(mustangWrapper.getOutputFile().getName() + ".rms_rot");
+        // Parse Mustang output files
+        MustangParser mustangParser = new MustangParser(mustangWrapper.getStructureMap());
+        mustangParser.parse(mustangWrapper.getOutputFile().getAbsolutePath() + ".rms_rot");
 
-        List<double[][]> rotationMatrices = mustangParser.getRotations();
-        List<double[][]> translationMatrices = mustangParser.getTranslations();
+        Map<Pair<Structure, Structure>, Double> rmsdMap = mustangParser.getRmsds();
+        Map<Structure, double[][]> rotationMatrices = mustangParser.getRotations();
+        Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
 
-        // output of RMSD
-        Map<Pair<Integer, Integer>, Double> rmsd = mustangParser.getRmsds();
-
-        // align visualized molecules
-        int structCpt = 0;
+        // Align visualized molecules
         Structure prevStruct = null;
         for (Structure struct : structureController.getStructures()) {
-            if (struct.equals(structureController.getStructures().get(0))) {
-                structCpt++;
+            if (prevStruct == null) {
+                // First structure, no alignment needed
                 prevStruct = struct;
                 continue;
             }
-            double[] doubleArrayTrans1 = translationMatrices.get(structCpt - 1)[0];
-            double[] doubleArrayTrans2 = null;
-            Vector3f vecTransB = null;
-            if (structCpt < translationMatrices.size()) {
-                doubleArrayTrans2 = translationMatrices.get(structCpt)[0];
-                float[] floatArrayTrans2 = new float[doubleArrayTrans2.length];
-                for (int i = 0; i < doubleArrayTrans2.length; i++) {
-                    floatArrayTrans2[i] = (float) doubleArrayTrans2[i];
-                }
-                vecTransB = new Vector3f(floatArrayTrans2);
-            }
-            float[] floatArrayTrans1 = new float[doubleArrayTrans1.length];
-            for (int i = 0; i < doubleArrayTrans1.length; i++) {
-                floatArrayTrans1[i] = (float) doubleArrayTrans1[i];
-            }
 
-            Vector3f vecTransA = new Vector3f(floatArrayTrans1);
-            Matrix4f matrix4fAB = null;
-            if (structCpt < rotationMatrices.size()) {
-                double[][] rotationMatrixAB = rotationMatrices.get(structCpt);
-                matrix4fAB = new Matrix4f(
-                        (float) rotationMatrixAB[0][0], (float) rotationMatrixAB[0][1], (float) rotationMatrixAB[0][2], 0.0f,
-                        (float) rotationMatrixAB[1][0], (float) rotationMatrixAB[1][1], (float) rotationMatrixAB[1][2], 0.0f,
-                        (float) rotationMatrixAB[2][0], (float) rotationMatrixAB[2][1], (float) rotationMatrixAB[2][2], 0.0f,
-                        0.0f, 0.0f, 0.0f, 1.0f
-                );
-            }
+            // Get rotation and translation for previous structure
+            double[][] rotationMatrixPrev = rotationMatrices.get(prevStruct);
+            double[] translationArrayPrev = translationMatrices.get(prevStruct)[0];
 
-            //renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
-            //                sa.getRotationMatrix(), s1, s2*/
-            //        vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
-            applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct);
+            // Get rotation and translation for current structure
+            double[][] rotationMatrixCurr = rotationMatrices.get(struct);
+            double[] translationArrayCurr = translationMatrices.get(struct)[0];
 
-            structCpt++;
-            //prevStruct = struct;
+            // Convert to Matrix4f and Vector3f
+            Matrix4f rotationPrev = new Matrix4f(
+                    (float) rotationMatrixPrev[0][0], (float) rotationMatrixPrev[0][1], (float) rotationMatrixPrev[0][2], 0.0f,
+                    (float) rotationMatrixPrev[1][0], (float) rotationMatrixPrev[1][1], (float) rotationMatrixPrev[1][2], 0.0f,
+                    (float) rotationMatrixPrev[2][0], (float) rotationMatrixPrev[2][1], (float) rotationMatrixPrev[2][2], 0.0f,
+                    0.0f, 0.0f, 0.0f, 1.0f
+            );
+            Vector3f translationPrev = new Vector3f(
+                    (float) translationArrayPrev[0],
+                    (float) translationArrayPrev[1],
+                    (float) translationArrayPrev[2]
+            );
+
+            Matrix4f rotationCurr = new Matrix4f(
+                    (float) rotationMatrixCurr[0][0], (float) rotationMatrixCurr[0][1], (float) rotationMatrixCurr[0][2], 0.0f,
+                    (float) rotationMatrixCurr[1][0], (float) rotationMatrixCurr[1][1], (float) rotationMatrixCurr[1][2], 0.0f,
+                    (float) rotationMatrixCurr[2][0], (float) rotationMatrixCurr[2][1], (float) rotationMatrixCurr[2][2], 0.0f,
+                    0.0f, 0.0f, 0.0f, 1.0f
+            );
+            Vector3f translationCurr = new Vector3f(
+                    (float) translationArrayCurr[0],
+                    (float) translationArrayCurr[1],
+                    (float) translationArrayCurr[2]
+            );
+
+            // Build transformation matrices for previous and current structures
+            Matrix4f T_prev = new Matrix4f(rotationPrev);
+            T_prev.setTranslation(translationPrev);
+
+            Matrix4f T_curr = new Matrix4f(rotationCurr);
+            T_curr.setTranslation(translationCurr);
+
+            // Compute the inverse of T_prev
+            Matrix4f T_prev_inv = new Matrix4f(T_prev);
+            T_prev_inv.invert();
+
+            // Compute the relative transformation T_rel = T_prev_inv * T_curr
+            Matrix4f T_rel = new Matrix4f();
+            T_rel.mul(T_prev_inv, T_curr);
+
+            // Extract rotation and translation from T_rel
+            Matrix4f rotationB = new Matrix4f(T_rel);
+            rotationB.setTranslation(new Vector3f(0, 0, 0)); // Remove translation component
+            Vector3f translationB = new Vector3f();
+            T_rel.get(translationB);
+
+            // Now call applyStructuralMustangStructuralAlignmentTest
+            applyStructuralMustangStructuralAlignmentTest(translationB, rotationB, prevStruct, struct);
+
+            prevStruct = struct;
         }
+
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
-        getSpecificListeners(NMAFluctuationListener.class
-        ).stream().forEach((listener) -> {
+        getSpecificListeners(NMAFluctuationListener.class).stream().forEach((listener) -> {
             listener.onStructuresAlignementComputed();
         });
 
@@ -9330,35 +9367,24 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         // TODO: Take into account the initial getTranslation and getRotation for the renderables. COM mass-weighted???
 
-        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class
-        );
+        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
         RenderableStructure rs1 = rm.getRenderableStructure(s1);
         RenderableStructure rs2 = rm.getRenderableStructure(s2);
 
         Matrix4f translation = new Matrix4f();
         translation.setIdentity();
         translation.setTranslation(translationB);
-        Map<Residue, Double> myMassValuesMapS1 = getMassesDataByStruct(s1);
-        Map<Residue, Double> massValuesMapS1 = null;
-        if (myMassValuesMapS1 != null) {
-            massValuesMapS1 = myMassValuesMapS1;
-        } else {
-            massValuesMapS1 = getMassesDataByStruct(s1);
-        }
-        Map<Residue, Double> myMassValuesMapS2 = getMassesDataByStruct(s2);
-        Map<Residue, Double> massValuesMapS2 = null;
-        if (myMassValuesMapS2 != null) {
-            massValuesMapS2 = myMassValuesMapS2;
-        } else {
-            massValuesMapS2 = getMassesDataByStruct(s2);
-        }
+
+        Map<Residue, Double> massValuesMapS1 = getMassesDataByStruct(s1);
+        Map<Residue, Double> massValuesMapS2 = getMassesDataByStruct(s2);
+
         Vector3f com1 = calculateCenterOfMass(s1, massValuesMapS1);
         Vector3f com2 = calculateCenterOfMass(s2, massValuesMapS2);
 
         Matrix3f rotScale = new Matrix3f();
         rotationB.getRotationScale(rotScale);
         if (rotScale.determinant() < 0) {
-            // fix improper rotation calculated by alignment
+            // Fix improper rotation calculated by alignment
             rotScale.setScale(-1f);
         }
         Matrix4f rotation = new Matrix4f(rotationB);
@@ -9369,14 +9395,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f moveToOrigin1 = new Matrix4f();
         moveToOrigin1.setIdentity();
         Vector3f negatedCom1 = new Vector3f(com1);
-        //Vector3f negatedCom1 = rs1.getCenteringTranslation();
         negatedCom1.negate();
         moveToOrigin1.setTranslation(negatedCom1);
 
         Matrix4f moveToOrigin2 = new Matrix4f();
         moveToOrigin2.setIdentity();
         Vector3f negatedCom2 = new Vector3f(com2);
-        //Vector3f negatedCom2 = rs2.getCenteringTranslation();
         negatedCom2.negate();
         moveToOrigin2.setTranslation(negatedCom2);
 
@@ -9384,12 +9408,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f moveBack1 = new Matrix4f();
         moveBack1.setIdentity();
         moveBack1.setTranslation(com1);
-        //moveBack1.setTranslation(rs1.getCenteringTranslation());
 
         Matrix4f moveBack2 = new Matrix4f();
         moveBack2.setIdentity();
         moveBack2.setTranslation(com2);
-        //moveBack2.setTranslation(rs2.getCenteringTranslation());
 
         // Apply the rotation and translation obtained from MUSTANG to structure 2
         Matrix4f transformationMatrix2 = new Matrix4f(rotation);
@@ -9464,7 +9486,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         RenderingRefresher.requestRefresh();
     }
 
-    public List<List<String>> getReturnAlignment() {
+    public Map<Structure, List<String>> getReturnAlignment() {
         return returnAlignment;
     }
 
@@ -12699,12 +12721,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         Map<Structure, Map.Entry<String, File>> returnedFileMap = makeNMAResultExportGlobalDir(tmpNMADataDir);
 
         // Generate saveable files for the alignments
-        if (!isAlignmentButtonActivable() && hasMustangWrapper(getSelectedStructure())) {
-            // The Alignment button is FALSe if the alignment has been run already  
-            Map.Entry<List<Structure>, MustangWrapper> mustangWrapperStructEntry = getMustangWrapperMapByStructList();
+        //if (!isAlignmentButtonActivable() && hasMustangWrapper(getSelectedStructure())) {
+        // The Alignment button is FALSe if the alignment has been run already  
+        Map.Entry<List<Structure>, MustangWrapper> mustangWrapperStructEntry = getMustangWrapperMapByStructList();
+        if (mustangWrapperStructEntry != null && !mustangWrapperStructEntry.getKey().isEmpty()) {
             File alignmentResultsDir = saveAlignmentResults(mustangWrapperStructEntry);
             storableNMAResultsAndActiveModes.structureAlignmentComputationDirectory = alignmentResultsDir;
         }
+        //}
 
         Map<NMAResult, File> nmaResultOutDirs = processNMAResultsGeneric(nmaResults, tmpNMADataDir, returnedFileMap, workspaceController, context);
         Map<NMACorrelationResult, File> nmaCorrelationResultOutDirs = processNMAResultsGeneric(nmaCorrelationResults, tmpNMADataDir, returnedFileMap, workspaceController, context);
@@ -12948,8 +12972,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private long calculateTimeout(Structure structure) {
         int residueCount = structure.getResidueCount();
-        // Base timeout of 1 minute, plus 1 second per 100 residues
-        return 60000 + (residueCount / 100) * 1000;
+        // Base timeout of 20 seconds, plus 1 second per 100 residues
+        return 20000 + (residueCount / 100) * 1000;
     }
 
     // Method to check if fluctuations are computed

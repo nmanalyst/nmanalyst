@@ -7,6 +7,7 @@ package cz.caver.nma;
 
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.log.Log;
+import com.caversoft.structure.Structure;
 import cz.caver.gui.functions.Functions;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -21,11 +22,15 @@ import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openide.NotifyDescriptor;
@@ -44,11 +49,24 @@ public class MustangWrapper {
 
     private static final Log LOG_NMA = new Log(Functions.class);
 
-    public MustangWrapper(String[] inputAbsolutPathPdbs, File outputFile) {
+    private Map<UUID, Structure> structureMap; // Map of UUID to Structure
+    private Map<Structure, List<String>> alignmentData; // Map of Structure to alignment data
+
+    public MustangWrapper(String[] inputAbsolutPathPdbs, List<Structure> structures, File outputFile) {
         this.absolutPathPdbs = inputAbsolutPathPdbs;
         this.outputFile = outputFile;
+        this.structureMap = new HashMap<>();
+        for (Structure structure : structures) {
+            UUID uuid = structure.getUuid();
+            structureMap.put(uuid, structure);
+        }
     }
 
+        // Getter for the structureMap
+    public Map<UUID, Structure> getStructureMap() {
+        return structureMap;
+    }
+    
     private String constructMustangPath(String osName) {
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
@@ -121,7 +139,7 @@ public class MustangWrapper {
         return output;
     }
 
-    public List<List<String>> runAlignmentReloaded() throws IOException {
+    public Map<Structure, List<String>> runAlignmentReloaded() throws IOException {
         List<String> output = new ArrayList<>();
 
         String osName = System.getProperty("os.name").toLowerCase();
@@ -202,8 +220,12 @@ public class MustangWrapper {
                     NotifyDescriptor.INFORMATION_MESSAGE);
         }
 
-        // Read the alignment results from the output file
-        List<List<String>> alignment = readAlignmentFromFile(outputFile.getAbsolutePath() + ".afasta");
+           // Post-process the alignment file to add UUIDs
+    String alignmentFilePath = outputFile.getAbsolutePath() + ".afasta";
+    addUUIDsToAlignmentFile(alignmentFilePath);
+        
+        // Read the alignment results from the modified output file
+    Map<Structure, List<String>> alignment = readAlignmentFromFile(alignmentFilePath);
 
         return alignment;
     }
@@ -293,27 +315,89 @@ public class MustangWrapper {
         }
     }
 
-    public List<List<String>> readAlignmentFromFile(String filepath) throws IOException {
-        List<List<String>> alignment = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(filepath)))) {
-            String line;
-            boolean readingAlignment = false;
-            List<String> newAlignmnt = new ArrayList<>();
-            while ((line = reader.readLine()) != null) {
-                readingAlignment = !line.contains(".pdb") && !line.contains(System.lineSeparator()) && !line.equals("");
-                if (readingAlignment) {
-                    newAlignmnt.add(line);
-                } else if (!newAlignmnt.isEmpty()) {
-                    alignment.add(newAlignmnt);
-                    newAlignmnt = new ArrayList<>();
-                }
-                if (!reader.ready()) {
-                    alignment.add(newAlignmnt);
+    public void addUUIDsToAlignmentFile(String alignmentFilePath) throws IOException {
+    // Mapping from file paths to UUIDs
+    Map<String, UUID> filePathToUUIDMap = new HashMap<>();
+    for (Structure structure : structureMap.values()) {
+        String absolutePath = structure.getSources().get(0).getAbsolutePath();
+        filePathToUUIDMap.put(absolutePath, structure.getUuid());
+    }
+
+    // Temporary file to write the modified alignment
+    File tempFile = new File(alignmentFilePath + "_temp");
+    try (BufferedReader reader = new BufferedReader(new FileReader(alignmentFilePath));
+         BufferedWriter writer = new BufferedWriter(new FileWriter(tempFile))) {
+
+        String line;
+        while ((line = reader.readLine()) != null) {
+            writer.write(line);
+            writer.newLine();
+
+            if (line.startsWith(">")) {
+                // Extract the file path from the line
+                String filePath = line.substring(1).trim(); // Remove '>' and trim
+
+                // Get the UUID for this file path
+                UUID uuid = filePathToUUIDMap.get(filePath);
+
+                if (uuid != null) {
+                    // Write the UUID in the next line with a clear separator
+                    writer.write("#UUID:" + uuid.toString());
+                    writer.newLine();
+                } else {
+                    // Handle the case where the file path is not found
+                    System.err.println("UUID not found for file path: " + filePath);
                 }
             }
         }
-        return alignment;
     }
+
+    // Replace the original alignment file with the modified one
+    Files.move(tempFile.toPath(), Paths.get(alignmentFilePath), StandardCopyOption.REPLACE_EXISTING);
+}
+    
+public Map<Structure, List<String>> readAlignmentFromFile(String filepath) throws IOException {
+    Map<Structure, List<String>> alignmentMap = new HashMap<>();
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(filepath)))) {
+        String line;
+        Structure currentStructure = null;
+        List<String> currentAlignment = new ArrayList<>();
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith(">")) {
+                // When we reach a new sequence, save the previous one
+                if (currentStructure != null && !currentAlignment.isEmpty()) {
+                    alignmentMap.put(currentStructure, currentAlignment);
+                }
+                currentAlignment = new ArrayList<>();
+                currentStructure = null; // Reset currentStructure
+
+                // The next line should be the UUID
+                String uuidLine = reader.readLine();
+                if (uuidLine != null && uuidLine.startsWith("#UUID:")) {
+                    String uuidStr = uuidLine.substring(6).trim(); // Remove '#UUID:' prefix
+                    UUID uuid = UUID.fromString(uuidStr);
+                    currentStructure = structureMap.get(uuid);
+
+                    if (currentStructure == null) {
+                        System.err.println("Structure not found for UUID: " + uuidStr);
+                        // Handle this case as needed (e.g., skip this alignment)
+                    }
+                } else {
+                    System.err.println("UUID line missing or malformed after sequence identifier.");
+                    // Handle this case as needed
+                }
+            } else if (!line.trim().isEmpty()) {
+                // Alignment data
+                currentAlignment.add(line.trim());
+            }
+        }
+        // Add the last alignment
+        if (currentStructure != null && !currentAlignment.isEmpty()) {
+            alignmentMap.put(currentStructure, currentAlignment);
+        }
+    }
+    return alignmentMap;
+}
 
     /**
      * Split of testMustang.pdb file containing all results as chains

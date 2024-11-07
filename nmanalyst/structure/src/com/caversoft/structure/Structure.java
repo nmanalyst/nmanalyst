@@ -107,6 +107,8 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      * @see #generateChainId()
      */
     private int chainIdCounter;
+    
+    private UUID uuid;
 
 //==============================================================================
 // Constructors
@@ -136,8 +138,21 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
         symmetries = Collections.singletonList(new Symmetry("1", identity));
 
         secondaryStructureFailed = false;
+        
+        this.uuid = UUID.randomUUID();
     }
 
+    
+    // Getter for the UUID
+    public UUID getUuid() {
+        return uuid;
+    }
+
+    // Setter for the UUID (useful when loading from saved state)
+    public void setUuid(UUID uuid) {
+        this.uuid = uuid;
+    }
+    
 //==============================================================================
 // Methods
 //==============================================================================
@@ -534,7 +549,7 @@ public class Structure extends ColorableStructure implements Cloneable, IDisposa
      * Symmetries, if the structure is an asymmetric unit of a bilogical unit.
      */
     private List<Symmetry> symmetries;
-
+    
     public int getId() {
         return id;
     }

@@ -175,7 +175,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         this.setDisplayToolTips(true);
 
-        nmaController.registerListener(this);
+        nmaController.addListener(this);
     }
 
     /**
@@ -278,9 +278,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // create the data for comparative mode
             for (Structure struct : structureController.getStructures()) {
                 if (struct != null) {
-                    int structureIndex = structureController.getStructures().indexOf(struct);
                     // TODO will throw NPE if Align Structures has not been run
-                    List<String> residuesWithGaps = controller.getReturnAlignment().get(structureIndex);
+                    List<String> residuesWithGaps = controller.getReturnAlignment().get(struct);
                     String resWithGapsConcat = String.join("", residuesWithGaps);
                     createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
                 }
