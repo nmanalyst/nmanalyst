@@ -23,16 +23,13 @@ import java.util.List;
  * @author Adam Jurčík <author06@nmanalyst.invalid>
  */
 @WorkspaceType(uuid = StorableStructure.UUID,
-        fieldOrder = { "name", "uuid", "topologyFile", "sources", "curFrame", "active" })
+        fieldOrder = { "name", "topologyFile", "sources", "curFrame", "active" })
 public class StorableStructure {
 
     public static final String UUID = "c320df62-cc23-41a6-af38-a2fbe3d1d5d5";
     
     @XStreamAlias("name")
     public String name;
-    
-    @XStreamAlias("uuid")
-    public String uuid;
     
     /**
      * Topology.

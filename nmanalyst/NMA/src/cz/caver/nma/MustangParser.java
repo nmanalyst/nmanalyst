@@ -13,11 +13,9 @@ import com.caversoft.structure.Structure;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.tuple.Pair;
@@ -27,12 +25,11 @@ public class MustangParser {
     Map<Pair<Structure, Structure>, Double> rmsds = new HashMap<>();
     Map<Structure, double[][]> translations = new HashMap<>();
     Map<Structure, double[][]> rotations = new HashMap<>();
-    private Map<UUID, Structure> structureMap; // Pass this map from MustangWrapper
+
     private List<Structure> structureList; // Maintain the order
 
-    public MustangParser(Map<UUID, Structure> structureMap) {
-        this.structureMap = structureMap;
-        this.structureList = new ArrayList<>(structureMap.values());
+    public MustangParser(List<Structure> structureList) {
+        this.structureList = structureList;
     }
 
     public void parse(String filename) {

@@ -233,7 +233,6 @@ import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import cz.caver.workspace.WorkspaceStateListener;
-import java.util.UUID;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -531,6 +530,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
 
     private final Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new HashMap<>();
+
+    private final Map<Integer, Structure> structureIndicesFromWorkspace = new HashMap<>();
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -9086,14 +9087,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                     mustangWrapper = new MustangWrapper(absPathStructArray, structures, new File(alignmentDir, "testMustang"));
                     setMustangWrapperMapByStructList(structures, mustangWrapper);
 
-                    // Map UUIDs to Structures
-                    Map<UUID, Structure> structureMap = mustangWrapper.getStructureMap();
-
                     // Read the alignment results from the output file
                     returnAlignment = mustangWrapper.readAlignmentFromFile(afastFile.getAbsolutePath());
 
                     // Parse Mustang output files
-                    MustangParser mustangParser = new MustangParser(structureMap);
+                    MustangParser mustangParser = new MustangParser(structures);
                     mustangParser.parse(rmsRotFile.getAbsolutePath());
 
                     // Retrieve rotations and translations mapped by Structure
@@ -9210,7 +9208,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         // Parse Mustang output files
-        MustangParser mustangParser = new MustangParser(mustangWrapper.getStructureMap());
+        MustangParser mustangParser = new MustangParser(inputStructList);
         mustangParser.parse(mustangWrapper.getOutputFile().getAbsolutePath() + ".rms_rot");
 
         Map<Pair<Structure, Structure>, Double> rmsdMap = mustangParser.getRmsds();
@@ -12756,6 +12754,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         }
 
+        // ================= Structure index list ==============================
+        storableNMAResultsAndActiveModes.structureListIndices = new HashMap<>();
+        List<Structure> structureList = structureController.getStructures();
+        for (Structure structure : structureList) {
+            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
+            storableNMAResultsAndActiveModes.structureListIndices.put(structureList.indexOf(structure), storableStructure);
+        }
+
         // ================= NMAResult =========================================
         storableNMAResultsAndActiveModes.nmaResults = new HashMap<>();
         storableNMAResultsAndActiveModes.correlations = new HashMap<>();
@@ -13612,6 +13618,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         Set<Structure> structuresWithFluctuations = new HashSet<>();
         Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult = new HashSet<>();
         List<Promise<Object>> allProcessingPromises = new ArrayList<>();
+
+        // Load structure ordering from workspace
+        if (storableNMAResultsAndActiveModes.structureListIndices != null
+                && !storableNMAResultsAndActiveModes.structureListIndices.isEmpty()) {
+            for (Map.Entry<Integer, StorableStructure> structureEntry : storableNMAResultsAndActiveModes.structureListIndices.entrySet()) {
+                Structure structure = context.getObject(structureEntry.getValue(), Structure.class);
+                getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
+            }
+        }
 
         for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
             Structure structure = context.getObject(entry.getKey(), Structure.class);
@@ -14587,4 +14602,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setDatasetCorrelationNMAResultMap(CorrelationDataset corrDat, NMAResult nmaRes) {
         this.datasetCorrelationNMAResultMap.put(corrDat, nmaRes);
     }
+
+    public Map<Integer, Structure> getStructureIndicesFromWorkspace() {
+        return structureIndicesFromWorkspace;
+    }
+
 }
