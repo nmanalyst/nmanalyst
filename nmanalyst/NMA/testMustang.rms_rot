@@ -1,28 +1,28 @@
 RMSD matrix (based on multiple superpostion):
        1    2    3  
      ---------------
-  1|  ---  3.9  4.0
-  2|  3.9  ---  4.2
-  3|  4.0  4.2  ---
+  1|  ---  5.4  3.9
+  2|  5.4  ---  6.0
+  3|  3.9  6.0  ---
 
-Traslation vector for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+Traslation vector for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_cyp\1z8o.pdb):
    0.000   0.000   0.000
-Rotation matrix for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+Rotation matrix for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_cyp\1z8o.pdb):
    1.000   0.000   0.000
    0.000   1.000   0.000
    0.000   0.000   1.000
 
-Traslation vector for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mvr_A.pdb):
- -17.962  77.736  61.815
-Rotation matrix for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mvr_A.pdb):
-  -0.981  -0.193  -0.016
-  -0.123   0.558   0.821
-  -0.149   0.807  -0.571
+Traslation vector for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_cyp\2rch_pymol_A.pdb):
+  16.613 -25.499 -25.093
+Rotation matrix for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_cyp\2rch_pymol_A.pdb):
+   0.865   0.231   0.445
+  -0.284  -0.506   0.814
+   0.413  -0.831  -0.372
 
-Traslation vector for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1z8o_A.pdb):
- -15.769  24.332  22.659
-Rotation matrix for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1z8o_A.pdb):
-   0.860  -0.274   0.430
-   0.270  -0.469  -0.841
-   0.432   0.839  -0.329
+Traslation vector for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_cyp\3mvr_pymol_A.pdb):
+  -1.592  52.097  37.183
+Rotation matrix for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_cyp\3mvr_pymol_A.pdb):
+  -0.942   0.329  -0.065
+   0.218   0.455  -0.864
+  -0.255  -0.828  -0.500
 

@@ -12,10 +12,6 @@ import com.caversoft.structure.primary.Atom;
 import cz.caver.gui.functions.Functions;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.openide.util.Lookup;
 
 /**
@@ -35,20 +31,16 @@ public class NormalModeColoringStrategy extends AbstractAtomColoringStrategy {
         NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
         Structure structure = atom.getStructure();
 
-        CompletableFuture<Double> valueFuture = CompletableFuture.supplyAsync(() -> {
-            if (nmaController.getIsFromWorkspaceVolatile()) {
-                nmaController.waitForFluctuationsComputation(structure);
-            }
-            return nmaController.getFluctuationByStruct(structure, atom.getResidue());
-        });
-
-        try {
-            double value = valueFuture.get(5, TimeUnit.SECONDS);  // Reduced timeout to 5 seconds
-            return getColor((int) (value * 100), profile);
-        } catch (InterruptedException | ExecutionException | TimeoutException e) {
-            LOG_NMA.warn("Error getting fluctuation value for atom in structure: " + structure.getName(), e);
+        // Non-blocking check for computation completion
+        ComputationState state = nmaController.getComputationStatesByStruct(structure);
+        if (state != ComputationState.COMPLETED) {
+            // Fluctuations not yet computed; return default color
             return Color.DEFAULT_COLOR;
         }
+
+        Double value = nmaController.getFluctuationByStruct(structure, atom.getResidue());
+
+        return getColor((int) (value * 100), profile);
     }
 
     /**

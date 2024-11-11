@@ -248,7 +248,8 @@ enum ComputationState {
     MASS_DATA_LOADED,
     COMPUTING_FLUCTUATIONS,
     COMPLETED,
-    FAILED
+    FAILED,
+    UNKNOWN
 }
 
 /**
@@ -12982,15 +12983,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return 20000 + (residueCount / 100) * 1000;
     }
 
-    // Method to check if fluctuations are computed
-    public boolean areFluctuationsComputed(Structure structure) {
-        AtomicReference<ComputationState> stateRef = computationStates.get(structure);
-        ComputationState state = stateRef.get();
-        boolean returnBool = stateRef != null && state == ComputationState.COMPLETED || state == ComputationState.FAILED;
-        LOG_NMA.info("Fluctuations computation " + (state == ComputationState.COMPLETED ? "completed" : "failed") + " for structure: " + structure.getName());
-        return returnBool;
-    }
-
     public void waitForFluctuationsComputation(Structure structure) {
         AtomicReference<ComputationState> stateRef = computationStates.get(structure);
         if (stateRef == null) {
@@ -13369,7 +13361,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 computeFluctuations(nmaResultLatest);
 
                 setFluctuationsComputationComplete(structure, true);
-                setComputationState(structure, ComputationState.COMPLETED);
                 fireFluctuationsComputed(structure);
             } catch (Exception e) {
                 LOG_NMA.error("Failed to compute fluctuations for structure: " + structure.getName(), e);
@@ -13377,6 +13368,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 setComputationState(structure, ComputationState.FAILED);
                 throw new RuntimeException("Fluctuation computation failed for " + structure.getName() + ": " + e.getMessage(), e);
             } finally {
+                setComputationState(structure, ComputationState.COMPLETED);
                 structureController.unlockStructureWrite(structure);
             }
             return null;
@@ -13439,6 +13431,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private void setComputationState(Structure structure, ComputationState state) {
         computationStates.computeIfAbsent(structure, k -> new AtomicReference<>()).set(state);
+    }
+
+    public ComputationState getComputationStatesByStruct(Structure structure) {
+        AtomicReference<ComputationState> stateRef = computationStates.get(structure);
+        return stateRef != null ? stateRef.get() : ComputationState.UNKNOWN;
     }
 
     // Add this method to trigger the listener
@@ -13512,13 +13509,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (Residue res : structure.getResidues()) {
             // Filtering residues on getComputedForChainList
             if (isResidueEligibleForFluctuation(res, nmaRes)) {
-                Vector3f modeVec = new Vector3f(mode.getVibrationalAtomMap().get(res.getAlphaCarbon()));
-                if (modeVec != null) {
-                    double squaredLength = modeVec.lengthSquared();
-                    fluctResMap.put(res, squaredLength);
-                    sum += squaredLength;
+                if (mode.getVibrationalAtomMap().get(res.getAlphaCarbon()) != null) {
+                    Vector3f modeVec = new Vector3f(mode.getVibrationalAtomMap().get(res.getAlphaCarbon()));
+                    if (modeVec != null) {
+                        double squaredLength = modeVec.lengthSquared();
+                        fluctResMap.put(res, squaredLength);
+                        sum += squaredLength;
 
-                    updateAllModesFluctuation(res, mode, eigenvalues, structure);
+                        updateAllModesFluctuation(res, mode, eigenvalues, structure);
+                    }
                 }
             }
         }
@@ -13638,13 +13637,15 @@ public class NMAController extends AbstractVisController implements StructureLis
             // ========== Slider NMA Range Min/Max
             if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMin != 0
                     && snmar.sliderNmaRangeMax != null && snmar.sliderNmaRangeMax != 0) {
-                setModeRangeSliderValue(structure, snmar.sliderNmaRangeMin + 1, snmar.sliderNmaRangeMax);
+                setModeRangeSliderValue(structure, snmar.sliderNmaRangeMin /*+ 1*/, snmar.sliderNmaRangeMax);
             }
 
             // ========== Structure with Fluctuations
             storableStructuresWithNMAResult.add(new AbstractMap.SimpleEntry<>(entry.getKey(), structure));
             if (storableNMAResultsAndActiveModes.fluctuations.containsKey(entry.getKey())) {
                 structuresWithFluctuations.add(structure);
+                boolean fluctuationJToggleButtonState = storableNMAResultsAndActiveModes.fluctuations.get(entry.getKey()).toggleFluctuationsButtonState;
+                setFluctuationBooleanStructMap(structure, fluctuationJToggleButtonState);
             }
 
             Promise<Object> structurePromise = processStructure(structure, snmar, structuresWithFluctuations)

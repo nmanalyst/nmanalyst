@@ -242,6 +242,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (controller.getFluctuationsComputationCompleteByStruct(structure) == null
                 || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
             // Fluctuations are not ready yet, skip computation
+            plot.setDataset(null);
+            plot.isNoMessageDrawn = true;
             return;
         }
 

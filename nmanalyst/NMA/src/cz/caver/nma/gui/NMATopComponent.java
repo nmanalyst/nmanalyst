@@ -2412,6 +2412,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_chainListValueChanged
 
     private void jToggleFluctuationActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleFluctuationActionPerformed
+        jToggleFluctuationAction();
+    }//GEN-LAST:event_jToggleFluctuationActionPerformed
+
+    private void jToggleFluctuationAction(){
         if (jToggleFluctuation.isSelected()) {
             // disable all GUI components
             setGUIEnabled(false, false, false);
@@ -2455,10 +2459,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         nmaController.setFluctuationBooleanStructMap(getSelectedStructure(), !currentState);
         jToggleFluctuation.setSelected(!currentState);
-    }//GEN-LAST:event_jToggleFluctuationActionPerformed
-
+    }
+    
     private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
-
         if (newState) {
             Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
             if (nmaResult.isPresent()) {
@@ -5056,7 +5059,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // ============ Fluctuation JToggleButton state
             Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false);
-            jToggleFluctuation.setSelected(currentStateFluctuations);
+            if (currentStateFluctuations){
+                jToggleFluctuationAction();
+            }
 
         }
         SwingUtilities.invokeLater(() -> this.refresh(false));
