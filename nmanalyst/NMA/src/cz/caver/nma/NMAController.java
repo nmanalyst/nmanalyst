@@ -1684,7 +1684,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         Structure structure = modeTraj.getStructure();
         AtomPositions ap = structure.getAtomPositions();
 
-        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(structure, getTempComputedForChainListByStruct(structure), getStructureAllAtoms(structure));
+        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(getTempComputedForChainListByStruct(structure), getStructureAllAtoms(structure));
         HashMap<NMA, Double> modeOverlapMap = new HashMap<>();
         if (selectedMode != null) {
             for (NMA mode : allModes) {
@@ -2205,7 +2205,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             coeffArrayInit.add(amplitude);
                             HashMap<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
 
-                            List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(selectedStructure,
+                            List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(
                                     getTempComputedForChainListByStruct(selectedStructure), new ArrayList<>(tunnelAllAtomMap.keySet()));
 
                             List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
@@ -4787,7 +4787,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // filter Calpha
         List<String> activeChains = getActiveChainCompSelectionByStruct(selectedStrucure);
 
-        List<Atom> caAtomListFilter = getStructureCAlphaAtomsByChainString(selectedStrucure, activeChains, getStructureAllAtoms(selectedStrucure));
+        List<Atom> caAtomListFilter = getStructureCAlphaAtomsByChainString(activeChains, getStructureAllAtoms(selectedStrucure));
 
         if (caAtomListFilter != null && caAtomListFilter.size() >= 1000) {
             int reply = JOptionPane.showConfirmDialog(null, "<html><body>The computation of the normal modes for structure " + selectedStrucure
@@ -4889,8 +4889,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaResult.getNMAs().setAaLetters(r);
         // Build the Vec3f list for each residue of the mode object
         nmaResult.getNMAs().getNMAList().forEach((mode) -> {
-            mode.initModeAtomMapFromVectors(myEigenVectorsNOSlice);
+            mode.initModeAtomMapFromVectors(myEigenVectorsNOSlice, caAtomListFilter);
         });
+
         // Set the chains for which the modes have initially been computed
         List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
                 .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
@@ -11158,7 +11159,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return calphaAtoms;
     }
 
-    public List<Atom> getStructureCAlphaAtomsByChainString(Structure structure, List<String> chainStrings, List<Atom> allAtoms) {
+    public List<Atom> getStructureCAlphaAtomsByChainString(List<String> chainStrings, List<Atom> allAtoms) {
         List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
 
             return atom.isAlphaCarbon()

@@ -153,21 +153,21 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
     }
 
-    public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode) {
-        List<String> activeChains = nmaController.getActiveChainCompSelectionByStruct(this.getStructure());
-        List<Residue> residues = this.getStructure().getResidues().stream().filter(r -> r.isAminoAcid()
-                && !r.isSolvent()
-                && r.getAlphaCarbon() != null
-                && activeChains.contains(r.getChain().getIdentifier())
-                && nmaController.getAtomIsAlternateLocationMatching(r.getAlphaCarbon())
-        ).collect(Collectors.toList());
+    public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode, List<Atom> caAtomListFilter) {
+        /*List<String> activeChains = nmaController.getActiveChainCompSelectionByStruct(this.getStructure());
+         List<Residue> residues = this.getStructure().getResidues().stream().filter(r -> r.isAminoAcid()
+        && !r.isSolvent()
+        && r.getAlphaCarbon() != null
+        && activeChains.contains(r.getChain().getIdentifier())
+        && nmaController.getAtomIsAlternateLocationMatching(r.getAlphaCarbon())
+        ).collect(Collectors.toList());*/
         int line_cpt = 0;
-        for (Residue tempRes : residues) {
+        for (Atom tempCaAtom : caAtomListFilter) {
             Vector3f newVec = new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
                     (float) myEigenVectorsMode[line_cpt + 1][this.number],
                     (float) myEigenVectorsMode[line_cpt + 2][this.number]);
-            modeAtomMap.put(tempRes.getAlphaCarbon(), newVec);
-            modeAtomIntegerMap.put(tempRes.getAlphaCarbon().getSerialNumber(), newVec);
+            modeAtomMap.put(tempCaAtom, newVec);
+            modeAtomIntegerMap.put(tempCaAtom.getSerialNumber(), newVec);
             this.modeArray.add(new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
                     (float) myEigenVectorsMode[line_cpt + 1][this.number],
                     (float) myEigenVectorsMode[line_cpt + 2][this.number]));
