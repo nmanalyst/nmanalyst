@@ -4128,18 +4128,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         return computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
             try {
                 compFlucts(nmaRes);
-                if (getFluctMapAllByStruct(structure).isEmpty()) {
-                } else {
-                    LOG_NMA.info("Fluctuation map size for structure " + structure.getName() + ": " + getFluctMapAllByStruct(structure).size());
-                }
+                // Ensure all fluctuation data structures are fully populated here
             } catch (Exception e) {
                 LOG_NMA.error("Error during fluctuation computation for structure: " + structure.getName(), e);
                 throw e;
             }
             return null;
         }).thenRun(() -> {
+            // Now that computation is fully complete, set the flag and fire the event
             setFluctuationsComputationComplete(structure, true);
             LOG_NMA.info("Fluctuations marked as complete for structure: " + structure.getName());
+            fireFluctuationsComputed(structure);
         });
     }
 
@@ -13465,8 +13464,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Normalize and finalize fluctuations
         normalizeFluctuations(structure, nmaRes);
-
-        fireFluctuationsComputed(structure);
     }
 
     private void initializeFluctuationMaps(Structure structure, NMAResult nmaRes) {
