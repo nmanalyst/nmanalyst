@@ -175,7 +175,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         this.setDisplayToolTips(true);
 
-        nmaController.addListener(this);
+        if (nmaController != null) {
+            nmaController.registerListener(this);
+        }
     }
 
     /**
@@ -1117,7 +1119,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     @Override
-    public void onStructuresAlignementComputed() {
+    public void onStructuresAlignmentComputed() {
 
     }
 

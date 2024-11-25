@@ -265,7 +265,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 941, Short.MAX_VALUE)
+            .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
             .addGroup(layout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(newSelectionButton)
@@ -480,7 +480,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     @Override
-    public void onStructuresAlignementComputed() {
+    public void onStructuresAlignmentComputed() {
         setGUIEnabled(true);
         if (nmaController.getReturnAlignment() != null
                 && !nmaController.getReturnAlignment().isEmpty()) {

@@ -213,6 +213,9 @@ public abstract class ColoringPanel extends JPanel {
      * {@code null}.
      */
     protected Color getColor(int elementId, ColoringStrategy strategy) {
+        if (colorController == null || colorController.getActiveColorProfiles() == null) {
+            return null;
+        }
         // colors of present elements are gathered
         List<Color> presentElementColors = new ArrayList<>();
         for (ColorProfile profile : colorController.getActiveColorProfiles()) {

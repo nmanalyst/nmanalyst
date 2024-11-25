@@ -24,7 +24,7 @@ public interface NMAFluctuationListener extends IGenericEventListener {
     
     public void onStructuralAlignmentModeActivated();
     
-    public void onStructuresAlignementComputed();
+    public void onStructuresAlignmentComputed();
     
     public void onFluctuationsComputed(Structure structure);
 }

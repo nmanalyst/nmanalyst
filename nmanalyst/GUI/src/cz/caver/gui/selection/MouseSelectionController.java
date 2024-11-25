@@ -20,7 +20,7 @@ import org.openide.util.Lookup;
 
 /**
  * Enables selection of visible objects using selection tools.
- * 
+ *
  * @author Michal Pavelka
  * @author Ondrej Strnad <author07@nmanalyst.invalid>
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
@@ -58,7 +58,7 @@ public class MouseSelectionController extends AbstractInteractionController {
      * Selector.
      */
     private Selector selector = null;
-    
+
     /**
      * Creates a new selection scene controller with a preset rectangular
      * selection tool.
@@ -70,8 +70,8 @@ public class MouseSelectionController extends AbstractInteractionController {
     /**
      * Creates a new selection scene controller with the specified {@code type}
      * of the selection tool.
-     * 
-     * @param type 
+     *
+     * @param type
      */
     public MouseSelectionController(SelectionType type) {
         this.type = type;
@@ -79,20 +79,26 @@ public class MouseSelectionController extends AbstractInteractionController {
 
     @Override
     public void installed() {
-        SelectionTypeAction.getInstance().activate();
+        SelectionTypeAction selectionTypeAction = SelectionTypeAction.getInstance();
+        if (selectionTypeAction != null) {
+            selectionTypeAction.activate();
+        }
     }
-    
+
     @Override
     public void unistalled() {
-        SelectionTypeAction.getInstance().deactivate();
+        SelectionTypeAction selectionTypeAction = SelectionTypeAction.getInstance();
+        if (selectionTypeAction != null) {
+            selectionTypeAction.deactivate();
+        }
     }
-    
+
     @Override
     public boolean mousePressed(MouseEvent e) {
         // set type and start mouse position
         type = SelectionTypeAction.getInstance().getType();
         startMousePosition = e.getPoint();
-        
+
         return doContinue();
     }
 
@@ -129,7 +135,7 @@ public class MouseSelectionController extends AbstractInteractionController {
             // should be set in mousePressed, defensive programming
             startMousePosition = e.getPoint();
         }
-        
+
         // create graphical selection rect
         int x = startMousePosition.x < e.getX() ? startMousePosition.x : e.getX();
         int y = startMousePosition.y < e.getY() ? startMousePosition.y : e.getY();
@@ -137,7 +143,7 @@ public class MouseSelectionController extends AbstractInteractionController {
         int height = Math.abs(startMousePosition.y - e.getY());
 
         renderableSelection.updateBounds(x, y, width, height);
-        
+
         return doContinue();
     }
 
@@ -148,7 +154,7 @@ public class MouseSelectionController extends AbstractInteractionController {
 
         boolean left = SwingUtilities.isLeftMouseButton(e);
         boolean right = SwingUtilities.isRightMouseButton(e);
-        
+
         if (dragging) {
             if (left && !right) {
                 selector.performAction(true);
@@ -156,11 +162,11 @@ public class MouseSelectionController extends AbstractInteractionController {
                 selector.performAction(false);
             }
         }
-        
+
         dragging = false;
-        
+
         // stop manipulation
         return finish();
     }
-    
+
 }
