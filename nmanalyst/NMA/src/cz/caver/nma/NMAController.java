@@ -9108,7 +9108,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
                     getSpecificListeners(NMAFluctuationListener.class).forEach(listener -> {
-                        listener.onStructuresAlignementComputed();
+                        listener.onStructuresAlignmentComputed();
                     });
 
                 } catch (IOException | IllegalArgumentException e) {
@@ -9288,7 +9288,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         getSpecificListeners(NMAFluctuationListener.class).stream().forEach((listener) -> {
-            listener.onStructuresAlignementComputed();
+            listener.onStructuresAlignmentComputed();
         });
 
         return returnAlignment;
