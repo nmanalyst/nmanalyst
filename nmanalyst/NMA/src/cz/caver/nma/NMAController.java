@@ -9194,8 +9194,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toList()).toArray(new String[0]);
 
         mustangWrapper = new MustangWrapper(
-                absPathStructArray,
-                inputStructList,
+                absPathStructArray, inputStructList,
                 new File("testMustang")
         );
 
@@ -9205,89 +9204,64 @@ public class NMAController extends AbstractVisController implements StructureLis
             returnAlignment = mustangWrapper.runAlignmentReloaded();
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
-            return null;
         }
 
-        // Parse Mustang output files
+        // parse mustang output files
         MustangParser mustangParser = new MustangParser(inputStructList);
         mustangParser.parse(mustangWrapper.getOutputFile().getAbsolutePath() + ".rms_rot");
 
-        Map<Pair<Structure, Structure>, Double> rmsdMap = mustangParser.getRmsds();
         Map<Structure, double[][]> rotationMatrices = mustangParser.getRotations();
         Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
 
-        // Align visualized molecules
+        // align visualized molecules
+        int structCpt = 0;
         Structure prevStruct = null;
         for (Structure struct : structureController.getStructures()) {
-            if (prevStruct == null) {
-                // First structure, no alignment needed
+            if (struct.equals(structureController.getStructures().get(0))) {
+                structCpt++;
                 prevStruct = struct;
                 continue;
             }
+            double[] doubleArrayTrans1 = translationMatrices.get(struct)[0];
+            double[] doubleArrayTrans2 = null;
+            Vector3f vecTransB = null;
+            if (structCpt < translationMatrices.size()) {
+                doubleArrayTrans2 = translationMatrices.get(struct)[0];
+                float[] floatArrayTrans2 = new float[doubleArrayTrans2.length];
+                for (int i = 0; i < doubleArrayTrans2.length; i++) {
+                    floatArrayTrans2[i] = (float) doubleArrayTrans2[i];
+                }
+                vecTransB = new Vector3f(floatArrayTrans2);
+            }
+            float[] floatArrayTrans1 = new float[doubleArrayTrans1.length];
+            for (int i = 0; i < doubleArrayTrans1.length; i++) {
+                floatArrayTrans1[i] = (float) doubleArrayTrans1[i];
+            }
 
-            // Get rotation and translation for previous structure
-            double[][] rotationMatrixPrev = rotationMatrices.get(prevStruct);
-            double[] translationArrayPrev = translationMatrices.get(prevStruct)[0];
+            Vector3f vecTransA = new Vector3f(floatArrayTrans1);
+            Matrix4f matrix4fAB = null;
+            if (structCpt < rotationMatrices.size()) {
+                double[][] rotationMatrixAB = rotationMatrices.get(struct);
+                matrix4fAB = new Matrix4f(
+                        (float) rotationMatrixAB[0][0], (float) rotationMatrixAB[0][1], (float) rotationMatrixAB[0][2], 0.0f,
+                        (float) rotationMatrixAB[1][0], (float) rotationMatrixAB[1][1], (float) rotationMatrixAB[1][2], 0.0f,
+                        (float) rotationMatrixAB[2][0], (float) rotationMatrixAB[2][1], (float) rotationMatrixAB[2][2], 0.0f,
+                        0.0f, 0.0f, 0.0f, 1.0f
+                );
+            }
 
-            // Get rotation and translation for current structure
-            double[][] rotationMatrixCurr = rotationMatrices.get(struct);
-            double[] translationArrayCurr = translationMatrices.get(struct)[0];
+            //renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
+            //                sa.getRotationMatrix(), s1, s2*/
+            //        vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
+            applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct);
 
-            // Convert to Matrix4f and Vector3f
-            Matrix4f rotationPrev = new Matrix4f(
-                    (float) rotationMatrixPrev[0][0], (float) rotationMatrixPrev[0][1], (float) rotationMatrixPrev[0][2], 0.0f,
-                    (float) rotationMatrixPrev[1][0], (float) rotationMatrixPrev[1][1], (float) rotationMatrixPrev[1][2], 0.0f,
-                    (float) rotationMatrixPrev[2][0], (float) rotationMatrixPrev[2][1], (float) rotationMatrixPrev[2][2], 0.0f,
-                    0.0f, 0.0f, 0.0f, 1.0f
-            );
-            Vector3f translationPrev = new Vector3f(
-                    (float) translationArrayPrev[0],
-                    (float) translationArrayPrev[1],
-                    (float) translationArrayPrev[2]
-            );
-
-            Matrix4f rotationCurr = new Matrix4f(
-                    (float) rotationMatrixCurr[0][0], (float) rotationMatrixCurr[0][1], (float) rotationMatrixCurr[0][2], 0.0f,
-                    (float) rotationMatrixCurr[1][0], (float) rotationMatrixCurr[1][1], (float) rotationMatrixCurr[1][2], 0.0f,
-                    (float) rotationMatrixCurr[2][0], (float) rotationMatrixCurr[2][1], (float) rotationMatrixCurr[2][2], 0.0f,
-                    0.0f, 0.0f, 0.0f, 1.0f
-            );
-            Vector3f translationCurr = new Vector3f(
-                    (float) translationArrayCurr[0],
-                    (float) translationArrayCurr[1],
-                    (float) translationArrayCurr[2]
-            );
-
-            // Build transformation matrices for previous and current structures
-            Matrix4f T_prev = new Matrix4f(rotationPrev);
-            T_prev.setTranslation(translationPrev);
-
-            Matrix4f T_curr = new Matrix4f(rotationCurr);
-            T_curr.setTranslation(translationCurr);
-
-            // Compute the inverse of T_prev
-            Matrix4f T_prev_inv = new Matrix4f(T_prev);
-            T_prev_inv.invert();
-
-            // Compute the relative transformation T_rel = T_prev_inv * T_curr
-            Matrix4f T_rel = new Matrix4f();
-            T_rel.mul(T_prev_inv, T_curr);
-
-            // Extract rotation and translation from T_rel
-            Matrix4f rotationB = new Matrix4f(T_rel);
-            rotationB.setTranslation(new Vector3f(0, 0, 0)); // Remove translation component
-            Vector3f translationB = new Vector3f();
-            T_rel.get(translationB);
-
-            // Now call applyStructuralMustangStructuralAlignmentTest
-            applyStructuralMustangStructuralAlignmentTest(translationB, rotationB, prevStruct, struct);
-
-            prevStruct = struct;
+            structCpt++;
+            //prevStruct = struct;
         }
-
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
-        getSpecificListeners(NMAFluctuationListener.class).stream().forEach((listener) -> {
+        getSpecificListeners(NMAFluctuationListener.class
+        ).stream().forEach((listener) -> {
             listener.onStructuresAlignmentComputed();
         });
 
@@ -9366,24 +9340,35 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         // TODO: Take into account the initial getTranslation and getRotation for the renderables. COM mass-weighted???
 
-        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
+        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class
+        );
         RenderableStructure rs1 = rm.getRenderableStructure(s1);
         RenderableStructure rs2 = rm.getRenderableStructure(s2);
 
         Matrix4f translation = new Matrix4f();
         translation.setIdentity();
         translation.setTranslation(translationB);
-
-        Map<Residue, Double> massValuesMapS1 = getMassesDataByStruct(s1);
-        Map<Residue, Double> massValuesMapS2 = getMassesDataByStruct(s2);
-
+        Map<Residue, Double> myMassValuesMapS1 = getMassesDataByStruct(s1);
+        Map<Residue, Double> massValuesMapS1 = null;
+        if (myMassValuesMapS1 != null) {
+            massValuesMapS1 = myMassValuesMapS1;
+        } else {
+            massValuesMapS1 = getMassesDataByStruct(s1);
+        }
+        Map<Residue, Double> myMassValuesMapS2 = getMassesDataByStruct(s2);
+        Map<Residue, Double> massValuesMapS2 = null;
+        if (myMassValuesMapS2 != null) {
+            massValuesMapS2 = myMassValuesMapS2;
+        } else {
+            massValuesMapS2 = getMassesDataByStruct(s2);
+        }
         Vector3f com1 = calculateCenterOfMass(s1, massValuesMapS1);
         Vector3f com2 = calculateCenterOfMass(s2, massValuesMapS2);
 
         Matrix3f rotScale = new Matrix3f();
         rotationB.getRotationScale(rotScale);
         if (rotScale.determinant() < 0) {
-            // Fix improper rotation calculated by alignment
+            // fix improper rotation calculated by alignment
             rotScale.setScale(-1f);
         }
         Matrix4f rotation = new Matrix4f(rotationB);
@@ -9394,12 +9379,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f moveToOrigin1 = new Matrix4f();
         moveToOrigin1.setIdentity();
         Vector3f negatedCom1 = new Vector3f(com1);
+        //Vector3f negatedCom1 = rs1.getCenteringTranslation();
         negatedCom1.negate();
         moveToOrigin1.setTranslation(negatedCom1);
 
         Matrix4f moveToOrigin2 = new Matrix4f();
         moveToOrigin2.setIdentity();
         Vector3f negatedCom2 = new Vector3f(com2);
+        //Vector3f negatedCom2 = rs2.getCenteringTranslation();
         negatedCom2.negate();
         moveToOrigin2.setTranslation(negatedCom2);
 
@@ -9407,10 +9394,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         Matrix4f moveBack1 = new Matrix4f();
         moveBack1.setIdentity();
         moveBack1.setTranslation(com1);
+        //moveBack1.setTranslation(rs1.getCenteringTranslation());
 
         Matrix4f moveBack2 = new Matrix4f();
         moveBack2.setIdentity();
         moveBack2.setTranslation(com2);
+        //moveBack2.setTranslation(rs2.getCenteringTranslation());
 
         // Apply the rotation and translation obtained from MUSTANG to structure 2
         Matrix4f transformationMatrix2 = new Matrix4f(rotation);
@@ -9434,6 +9423,79 @@ public class NMAController extends AbstractVisController implements StructureLis
         RenderingRefresher.requestRefresh();
     }
 
+    /*    public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) throws IOException {
+    if (translationB == null || rotationB == null) {
+    return;
+    }
+    // TODO: Take into account the initial getTranslation and getRotation for the renderables. COM mass-weighted???
+    
+    RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
+    RenderableStructure rs1 = rm.getRenderableStructure(s1);
+    RenderableStructure rs2 = rm.getRenderableStructure(s2);
+    
+    Matrix4f translation = new Matrix4f();
+    translation.setIdentity();
+    translation.setTranslation(translationB);
+    
+    Map<Residue, Double> massValuesMapS1 = getMassesDataByStruct(s1);
+    Map<Residue, Double> massValuesMapS2 = getMassesDataByStruct(s2);
+    
+    Vector3f com1 = calculateCenterOfMass(s1, massValuesMapS1);
+    Vector3f com2 = calculateCenterOfMass(s2, massValuesMapS2);
+    
+    Matrix3f rotScale = new Matrix3f();
+    rotationB.getRotationScale(rotScale);
+    if (rotScale.determinant() < 0) {
+    // Fix improper rotation calculated by alignment
+    rotScale.setScale(-1f);
+    }
+    Matrix4f rotation = new Matrix4f(rotationB);
+    rotation.setRotationScale(rotScale);
+    rotation.mul(rotation, rs1.getRotation());
+    
+    // Create translation matrices to move structures to the origin
+    Matrix4f moveToOrigin1 = new Matrix4f();
+    moveToOrigin1.setIdentity();
+    Vector3f negatedCom1 = new Vector3f(com1);
+    negatedCom1.negate();
+    moveToOrigin1.setTranslation(negatedCom1);
+    
+    Matrix4f moveToOrigin2 = new Matrix4f();
+    moveToOrigin2.setIdentity();
+    Vector3f negatedCom2 = new Vector3f(com2);
+    negatedCom2.negate();
+    moveToOrigin2.setTranslation(negatedCom2);
+    
+    // Create translation matrices to move structures back to their original positions
+    Matrix4f moveBack1 = new Matrix4f();
+    moveBack1.setIdentity();
+    moveBack1.setTranslation(com1);
+    
+    Matrix4f moveBack2 = new Matrix4f();
+    moveBack2.setIdentity();
+    moveBack2.setTranslation(com2);
+    
+    // Apply the rotation and translation obtained from MUSTANG to structure 2
+    Matrix4f transformationMatrix2 = new Matrix4f(rotation);
+    transformationMatrix2.setTranslation(translationB);
+    
+    // Translate structure 1 to the origin, and then back to its original position
+    Matrix4f finalTransformationMatrix1 = new Matrix4f();
+    finalTransformationMatrix1.mul(moveBack1, moveToOrigin1);
+    
+    // Translate structure 2 to the origin, apply the transformation, and then translate it back to its original position
+    Matrix4f finalTransformationMatrix2 = new Matrix4f();
+    finalTransformationMatrix2.mul(moveBack2, transformationMatrix2);
+    finalTransformationMatrix2.mul(finalTransformationMatrix2, moveToOrigin2);
+    
+    finalTransformationMatrix1.transpose();
+    finalTransformationMatrix2.transpose();
+    
+    rs1.setTransformation(finalTransformationMatrix1);
+    rs2.setTransformation(finalTransformationMatrix2);
+    
+    RenderingRefresher.requestRefresh();
+    }*/
     public void applyStructuralMustangStructuralAlignment(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) {
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class
         );
