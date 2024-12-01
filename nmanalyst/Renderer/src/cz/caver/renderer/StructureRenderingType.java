@@ -54,4 +54,5 @@ public enum StructureRenderingType implements RenderingType {
     @XStreamAlias("STRUCTURE_CUSTOM_LABELS") STRUCTURE_CUSTOM_LABELS,
     @XStreamAlias("STRUCTURE_WINDOW_TEXT") STRUCTURE_WINDOW_TEXT,
     //@XStreamAlias("STRUCTURE_VALENCES") STRUCTURE_VALENCES
+    @XStreamAlias("STRUCTURE_VORONOI") STRUCTURE_VORONOI
 }

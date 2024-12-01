@@ -4,6 +4,7 @@ import cz.caver.nma.renderer.NMAVectorfieldStrategy;
 import com.caversoft.structure.color.StructureColorController;
 import com.caversoft.tunnel.color.TunnelColorController;
 import cz.caver.controller.selection.color.SelectionColorController;
+import cz.caver.nma.renderer.AlignmentArrowCartoonStrategy;
 import cz.caver.nma.renderer.CorrelationStrategy;
 import cz.caver.nma.renderer.NMAArrowVectorfieldStrategy;
 import cz.caver.renderer.RenderManager;
@@ -24,10 +25,15 @@ public class Installer extends ModuleInstall {
         rm.registerRenderingStrategy(NMARenderingType.NMA_VECTORFIELD, new NMAVectorfieldStrategy(5, 20, true));
         rm.registerRenderingStrategy(NMARenderingType.NMA_ARROW_VECTORFIELD, new NMAArrowVectorfieldStrategy());
         rm.registerRenderingStrategy(NMARenderingType.NMA_CORRELATION, new CorrelationStrategy(3, 25));
+        //rm.registerRenderingStrategy(StructureRenderingType.STRUCTURE_VORONOI, new AlignmentVectorDebugStrategy(3, 15));
         rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI, new VoronoiStrategy());
         rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI_VERTICES, new VoronoiVerticesStrategy(5, 20));
         rm.registerRenderingStrategy(WaterArrowsRenderingType.WATER_ARROW_3D, new WaterArrowsCartoonStrategy(10));
-        
+        rm.registerRenderingStrategy(
+                NMARenderingType.ALIGNMENT_DEBUG,
+                new AlignmentArrowCartoonStrategy(10)
+        );
+
         StructureColorController structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
         structureColorController.registerColoringStrategy(new NormalModeColoringStrategy(structureColorController, structureColorController.RESIDUE_COLORING_TYPE, false));
 
