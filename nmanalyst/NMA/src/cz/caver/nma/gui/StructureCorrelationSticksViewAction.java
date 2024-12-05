@@ -11,6 +11,7 @@ import cz.caver.renderer.StructureRenderingEvent;
 import cz.visitlab.renderer.events.IStructureRenderingListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionEvent;
+import java.util.HashSet;
 import java.util.List;
 import javax.swing.Action;
 import javax.swing.SwingUtilities;
@@ -52,23 +53,50 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         structureController.addStructureActivityListener(this);
     }
 
+    private HashSet<Structure> getSelectedStructuresFromFirst() {
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() == 0) {
+                return null;
+            }
+            return structureController.getActiveStructures();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class
+            ).getActiveDataItems();
+        }
+    }
+
     @Override
     public void actionPerformed(ActionEvent e) {
-        Structure selectedStructure = nmaController.getSelectedStructure();
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(selectedStructure, false);
-
-        if (!currentState) {
-            nmaController.activateCorrelationStrategy(rm)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-        } else {
-            rm.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            return;
         }
 
-        nmaController.setCorrelationStickBooleanStructMap(selectedStructure, !currentState);
-        setBooleanState(!currentState);
+        // Determine if any of the selected structures have correlation sticks active
+        boolean anyActive = selectedStructures.stream()
+                .anyMatch(structure -> nmaController.getCorrelationStickBooleanStructMap()
+                .getOrDefault(structure, false));
+
+        // New state is the opposite of anyActive
+        boolean newState = !anyActive;
+
+        for (Structure structure : selectedStructures) {
+            nmaController.setCorrelationStickBooleanStructMap(structure, newState);
+
+            if (newState) {
+                nmaController.activateCorrelationStrategy(structure, rm)
+                        .whenComplete((r, t) -> {
+                        });
+            } else {
+                rm.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+            }
+
+            // Notify listeners
+            nmaController.fireCorrelationSticksListeners(structure);
+        }
+
+        // Update the button's state
+        setBooleanState(newState);
 
         RenderingRefresher.requestRefresh();
     }
@@ -111,22 +139,19 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     }
 
     private void updateButtonState() {
-        Structure selectedStructure = nmaController.getSelectedStructure();
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(selectedStructure, false);
-        setBooleanState(currentState);
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            setBooleanState(false);
+            return;
+        }
+
+        boolean allActive = selectedStructures.stream()
+                .allMatch(structure -> nmaController.getCorrelationStickBooleanStructMap()
+                .getOrDefault(structure, false));
+
+        setBooleanState(allActive);
     }
 
-    /*private void toggleBooleanStateAndRendering(List<Structure> structures) {
-    if (verifyEnabled() != null && verifyEnabled() && structures.size() == 1) {
-    Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().get(structures.get(0));
-    setBooleanState(currentState);
-    if (currentState) {
-    rm.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
-    } else {
-    rm.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION, true);
-    }
-    }
-    }*/
     @Override
     public void structureRenderingStarted() {
         setEnabled(false);

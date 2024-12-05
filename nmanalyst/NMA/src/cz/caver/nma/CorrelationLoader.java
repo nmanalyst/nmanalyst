@@ -206,7 +206,6 @@ public class CorrelationLoader extends AbstractController {
 
                 try {
                     if (!nmaController.getCorrListPosMap().isEmpty()) {
-                        //nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
                         Boolean CorrelationStickBoolean = nmaController.getCorrelationStickBooleanStructMap().get(structure);
                         if (CorrelationStickBoolean != null && CorrelationStickBoolean) {
                             nmaController.setIsCorrelationStickEnabledStructMap(structure, true);

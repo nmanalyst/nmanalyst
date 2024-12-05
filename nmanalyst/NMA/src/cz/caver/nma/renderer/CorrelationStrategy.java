@@ -135,7 +135,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         gl.glDisable(GL.GL_CULL_FACE);
 
         // Get the set of structures that need to be rendered
-        Set<Structure> structuresToRender = getStructuresToRender();
+        Set<Structure> structuresToRender = getStructuresToRender(false);
 
         // Get the RenderManager instance
         RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
@@ -259,8 +259,20 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         }
     }
 
-    private Set<Structure> getStructuresToRender() {
-        Set<Structure> structuresWithCorrelations = controller.getStructuresWithComputedCorrelations();
+    private Set<Structure> getStructuresToRender(boolean useAllStructuresWithCorrelations) {
+        Set<Structure> structuresWithCorrelations;
+        if (useAllStructuresWithCorrelations) {
+            structuresWithCorrelations = controller.getStructuresWithComputedCorrelations();
+        } else {
+            structuresWithCorrelations = structureController.getActiveStructures();
+        }
+
+        // Filter structures that have correlation sticks activated
+        structuresWithCorrelations = structuresWithCorrelations.stream()
+                .filter(structure -> controller.getCorrelationStickBooleanStructMap()
+                .getOrDefault(structure, false))
+                .collect(Collectors.toSet());
+
         return structuresWithCorrelations;
     }
 

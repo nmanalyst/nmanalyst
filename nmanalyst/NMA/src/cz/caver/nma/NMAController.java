@@ -3652,7 +3652,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException {
-                enableCorrelationStrategy();
+                List<Structure> structuresToActivate = correlationStickBooleanStructMap.entrySet().stream()
+                        .filter(Map.Entry::getValue)
+                        .map(Map.Entry::getKey)
+                        .collect(Collectors.toList());
+
+                for (Structure structure : structuresToActivate) {
+                    Boolean isActivated = correlationStickBooleanStructMap.get(structure);
+                    if (isActivated) {
+                        enableCorrelationStrategy(structure);
+                    } else {
+                        disableCorrelationStrategy(structure);
+                    }
+                }
             }
         };
         // TODO replace with runAsyncTask or change result type
@@ -3664,15 +3676,36 @@ public class NMAController extends AbstractVisController implements StructureLis
                 });
     }
 
+    public Promise<Void> activateCorrelationStrategy(Structure structure, RenderManager renderManager) {
+        return computeAsyncTask(
+                "Selecting Mode correlations.", new ListenableRunnable(1) {
+            @Override
+            public void run() throws InterruptedException, IncompleteDataException {
+                enableCorrelationStrategy(structure);
+            }
+        }).thenApply(r -> {
+                    // Notify listeners
+                    fireCorrelationSticksListeners(structure);
+                    return null;
+                });
+    }
+
     public void fireCorrelationSticksListeners(Structure structure) {
-        getSpecificListeners(NMACorrelationListener.class
-        ).stream().forEach((listener) -> {
+        getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
             listener.onCorrelationSticksChanged(structure);
         });
     }
 
-    public void enableCorrelationStrategy() {
-        renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+    public void enableCorrelationStrategy(Structure structure) {
+        renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+    }
+
+    public void disableCorrelationStrategy(Structure structure) {
+        renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+    }
+
+    public boolean isAnyStructureCorrelationStickActive() {
+        return correlationStickBooleanStructMap.values().stream().anyMatch(Boolean::booleanValue);
     }
 
     public Promise<CorrelationDataset> computeCorrelationsOld(@NonNull NMAResult nmaRes, List<String> chains) {
@@ -3706,8 +3739,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         return residueItems.get(residue);
     }
 
-    public int getNatomsFromModes() {
-        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(getSelectedStructure());
+    public int getNatomsFromModes(Structure structure) {
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent()) {
             return nmaResult.get().getNMAs().getNMAList().get(0).getModeArrayList().size();
         } else {
@@ -3716,7 +3749,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private boolean isResidueOutOfRange(Residue residue) {
-        int numProcessedResidues = this.getNatomsFromModes();
+        int numProcessedResidues = this.getNatomsFromModes(residue.getStructure());
 
         // Index of the given residue in the chain, considering only non-solvent, base amino acid residues
         List<Residue> nonSolventResidues = residue.getChain().getResidues().stream()
@@ -3792,7 +3825,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         List<Residue> chainListResidues = chainList.stream()
                 .flatMap(c -> c.getResidues().stream())
-                .filter(r -> r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r))
+                .filter(r -> {
+                    return r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r);
+                        })
                 .collect(Collectors.toList());
 
         return chainListResidues;
@@ -3819,7 +3854,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         Structure struct = nmaRes.getStructure();
         CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
-        List<Residue> chainListResidues = getChainListResidues(getSelectedStructure());
+        List<Residue> chainListResidues = getChainListResidues(struct);
 
         int natomsFromChains = chainListResidues.size();
 
@@ -14285,7 +14320,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
                                 && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(structure));
                         if (isStructurePresentInDatasetCorrelationNMAResultMap) {
-                            renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+                            renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
                         }
                     }
                 });

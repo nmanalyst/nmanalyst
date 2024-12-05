@@ -729,7 +729,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(472, Short.MAX_VALUE))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel5Layout.setVerticalGroup(
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -914,7 +914,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(496, Short.MAX_VALUE))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel8Layout.setVerticalGroup(
             jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1854,76 +1854,92 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_trajToAllTunnelsCheckBoxActionPerformed
 
     private void corrButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_corrButton1ActionPerformed
-        // disable all GUI components
         setGUIEnabled(false, false, false);
 
-        Structure structure = nmaController.getSelectedStructure();
-        if (structure == null) {
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null) {
             return;
         }
 
-        if (nmaController.getIsCorrelationStickEnabledStructMap() != null
-                && nmaController.getIsCorrelationStickEnabledStructMap().get(structure) != null
-                && nmaController.getCorrelationStickBooleanStructMap().get(structure) != null) {
-            correlationStrategyButton1.setSelected(nmaController.getCorrelationStickBooleanStructMap().get(structure));
-        } else {
-            correlationStrategyButton1.setSelected(false);
+        for (Structure structure : selectedStructures) {
+            // Create a final copy of structure for the lambda
+            final Structure currentStructure = structure;
+
+            if (nmaController.getIsCorrelationStickEnabledStructMap() != null
+                    && nmaController.getIsCorrelationStickEnabledStructMap().get(currentStructure) != null
+                    && nmaController.getCorrelationStickBooleanStructMap().get(currentStructure) != null) {
+                correlationStrategyButton1.setSelected(nmaController.getCorrelationStickBooleanStructMap().get(currentStructure));
+            } else {
+                correlationStrategyButton1.setSelected(false);
+            }
+
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(currentStructure);
+            if (nmaResult.isPresent()) {
+                // Create final copy of nmaResult for the lambda
+                final NMAResult currentNMAResult = nmaResult.get();
+
+                nmaController.computeCorrelations(currentNMAResult, nmaController.getTempComputedForChainListByStruct(currentStructure))
+                        .whenComplete((r, t) -> {
+                            if (t == null) {
+                                nmaController.setDatasetCorrelationNMAResultMap(r, currentNMAResult);
+                                nmaController.setCorrelationDataset(r);
+                                WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, true, true));
+                            } else {
+                                Throwable rootCause = t;
+                                while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
+                                    rootCause = rootCause.getCause();
+                                }
+                                if (rootCause instanceof InterruptedException) {
+                                    log.log(SeverityLevel.WARN, "Operation was interrupted.");
+                                } else {
+                                    log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                                }
+                            }
+                        })
+                        .exceptionally(t -> null)
+                        .thenRun(() -> {
+                            Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap
+                                    = Lookup.getDefault().lookup(NMAController.class).getDatasetCorrelationNMAResultMap();
+                            synchronized (datasetCorrelationNMAResultMap) {
+                                boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
+                                        .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
+                                        && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(currentNMAResult.getStructure()));
+                                if (isStructurePresentInDatasetCorrelationNMAResultMap) {
+                                    renderManager.activateStructureRenderingType(currentStructure, NMARenderingType.NMA_CORRELATION);
+                                }
+                            }
+                        });
+            }
         }
 
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (nmaResult.isPresent()) {
-
-            // Start a new correlation computation
-            nmaController.computeCorrelations(nmaResult.get(), nmaController.getTempComputedForChainListByStruct(structure))
-                    .whenComplete((r, t) -> {
-                        // Handle successful completion or non-interrupted failure
-                        if (t == null) { // No error occurred, or it wasn't an interruption
-                            nmaController.setDatasetCorrelationNMAResultMap(r, nmaResult.get());
-                            nmaController.setCorrelationDataset(r);
-
-                            // Re-enable all GUI components
-                            WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, true, true));
-                        } else {
-                            // Check if the exception is InterruptedException or wraps one
-                            Throwable rootCause = t;
-                            while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-                                rootCause = rootCause.getCause();
-                            }
-                            if (rootCause instanceof InterruptedException) {
-                                // Specific handling for InterruptedException
-                                log.log(SeverityLevel.WARN, "Operation was interrupted.");
-                            } else {
-                                // General error handling
-                                log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
-                            }
-                        }
-                    })
-                    .exceptionally(t -> {
-                        // Here, you already handled all cases, including InterruptedException, in the whenComplete block.
-                        // This block can be used for additional error logging or fallback operations if not handled in whenComplete.
-                        // It's important to return a default value for exceptionally block to complete the future chain.
-                        return null; // Adjust as necessary for your method return type
-                    })
-                    .thenRun(() -> {
-                        // This will run after either successful completion or handling in exceptionally.
-                        // Activate NMARenderingType if it's not dependent on the success of the previous operations
-                        Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = Lookup.getDefault().lookup(NMAController.class).getDatasetCorrelationNMAResultMap();
-                        synchronized (datasetCorrelationNMAResultMap) {
-                            boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
-                                    .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
-                                    && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(nmaResult.get().getStructure()));
-                            if (isStructurePresentInDatasetCorrelationNMAResultMap) {
-                                renderManager.activateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-                            }
-                        }
-                    });
-        } else {
-            setGUIEnabled(true, true, true); // Re-enable GUI if no computation is started
+        if (!selectedStructures.stream().anyMatch(s -> nmaController.getLatestCompletedNMAResultByStructure(s).isPresent())) {
+            setGUIEnabled(true, true, true);
         }
     }//GEN-LAST:event_corrButton1ActionPerformed
 
     private void correlationStrategyButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationStrategyButton1ActionPerformed
-        handleCorrelationButtonStateAndSticks(getSelectedStructure());
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            return;
+        }
+
+        // Determine if all selected structures (that have correlation maps) have correlation sticks active
+        boolean allActive = selectedStructures.stream()
+                .filter(structure -> nmaController.getCorrMapByStruct(structure) != null)
+                .allMatch(structure -> nmaController.getCorrelationStickBooleanStructMap()
+                .getOrDefault(structure, false));
+
+        // Toggle state: if all are active, deactivate all; otherwise, activate all
+        boolean newState = !allActive;
+
+        for (Structure structure : selectedStructures) {
+            if (nmaController.getCorrMapByStruct(structure) != null) {
+                setCorrelationStickStateForStructure(structure, newState);
+            }
+        }
+
+        // Update the button's state to reflect the new state
+        correlationStrategyButton1.setSelected(newState);
 
         RenderingRefresher.requestRefresh();
     }//GEN-LAST:event_correlationStrategyButton1ActionPerformed
@@ -1943,6 +1959,42 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void isTrajMinimizedActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isTrajMinimizedActionPerformed
         nmaController.setTrajMinimized(isTrajMinimized.isSelected());
     }//GEN-LAST:event_isTrajMinimizedActionPerformed
+
+    private void setCorrelationStickStateForStructure(Structure structure, boolean newState) {
+        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+
+        // Check if the structure has a correlation map
+        boolean hasCorrMap = nmaController.getCorrMapByStruct(structure) != null;
+
+        if (hasCorrMap && currentState != newState) {
+            nmaController.setCorrelationStickBooleanStructMap(structure, newState);
+
+            if (newState) {
+                nmaController.activateCorrelationStrategy(structure, renderManager)
+                        .whenComplete((r, t) -> {
+                        });
+            } else {
+                renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+            }
+
+            // Notify listeners
+            nmaController.fireCorrelationSticksListeners(structure);
+        }
+    }
+
+    private void updateCorrelationStrategyButtonState() {
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            correlationStrategyButton1.setSelected(false);
+            return;
+        }
+
+        boolean allActive = selectedStructures.stream()
+                .allMatch(structure -> nmaController.getCorrelationStickBooleanStructMap()
+                .getOrDefault(structure, false));
+
+        correlationStrategyButton1.setSelected(allActive);
+    }
 
     private void updateModeInfoTooltip() {
         Structure activeStructure = nmaController.getSelectedStructure();
@@ -2130,54 +2182,53 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return false; // Active mode remains the same
     }
 
-    private void checkCorrelationSticksFromButtonByStruct(Structure structure) {
-        // Handle the correlation sticks
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        Boolean currentButtonStateForStruct = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
-
-        if (currentButtonStateForStruct && nmaResult.isPresent()
-                && nmaController.getCorrMapByStruct(structure) != null) {
-
-            nmaController.activateCorrelationStrategy(renderManager)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-
-            // Check correlation button status
-            if (!correlationStrategyButton1.isSelected()) {
-                correlationStrategyButton1.setSelected(true);
-                nmaController.setCorrelationStickBooleanStructMap(structure, true);
-            }
-        } else {
-            // Check structure rendering status
-            if (renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_CORRELATION)) {
-                renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-            }
-
-            // Check correlation button status
-            if (correlationStrategyButton1.isSelected()) {
-                correlationStrategyButton1.setSelected(false);
-            }
-        }
+    /*private void checkCorrelationSticksFromButtonByStruct(Structure structure) {
+    // Handle the correlation sticks
+    Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+    Boolean currentButtonStateForStruct = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+    
+    if (currentButtonStateForStruct && nmaResult.isPresent()
+    && nmaController.getCorrMapByStruct(structure) != null) {
+    
+    nmaController.activateCorrelationStrategy(renderManager)
+    .whenComplete((r, t) -> {
+    // either fnished or failed, re-enable all GUI components
+    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+    });
+    
+    // Check correlation button status
+    if (!correlationStrategyButton1.isSelected()) {
+    correlationStrategyButton1.setSelected(true);
+    nmaController.setCorrelationStickBooleanStructMap(structure, true);
     }
-
+    } else {
+    // Check structure rendering status
+    if (renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_CORRELATION)) {
+    renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
+    }
+    
+    // Check correlation button status
+    if (correlationStrategyButton1.isSelected()) {
+    correlationStrategyButton1.setSelected(false);
+    }
+    }
+    }
+    
     private void handleCorrelationButtonStateAndSticks(Structure structure) {
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
-
-        if (!currentState) {
-            nmaController.activateCorrelationStrategy(renderManager)
-                    .whenComplete((r, t) -> {
-
-                    });
-        } else {
-            renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
-        }
-
-        nmaController.setCorrelationStickBooleanStructMap(structure, !currentState);
-        correlationStrategyButton1.setSelected(!currentState);
+    Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+    
+    if (!currentState) {
+    nmaController.activateCorrelationStrategy(renderManager)
+    .whenComplete((r, t) -> {
+    
+    });
+    } else {
+    renderManager.deactivateStructureRenderingType(NMARenderingType.NMA_CORRELATION);
     }
-
+    
+    nmaController.setCorrelationStickBooleanStructMap(structure, !currentState);
+    correlationStrategyButton1.setSelected(!currentState);
+    }*/
     private void updateNmaListSelContent(Structure structure, List<NMA> newModeList, boolean activeStateChanged, boolean isUniqueSliderSelection) {
         removeAllElementsFromNmaListSELByStruct(structure, false, false, false);
         sortAndRefreshNmaListSelContentFromArgs(structure, newModeList, true);
@@ -2415,7 +2466,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jToggleFluctuationAction();
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
-    private void jToggleFluctuationAction(){
+    private void jToggleFluctuationAction() {
         if (jToggleFluctuation.isSelected()) {
             // disable all GUI components
             setGUIEnabled(false, false, false);
@@ -2460,7 +2511,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setFluctuationBooleanStructMap(getSelectedStructure(), !currentState);
         jToggleFluctuation.setSelected(!currentState);
     }
-    
+
     private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
         if (newState) {
             Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
@@ -3038,7 +3089,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void refreshComboBoxes(Structure structure, boolean refreshNma) {
 
         HashSet<Structure> selectedStructresFromFirst = getSelectedStructuresFromFirst();
-        
+
         if (structure == null && (selectedStructresFromFirst == null || selectedStructresFromFirst.isEmpty())) {
             handleNoSelectedStructure(refreshNma); // For ALL present structures?
             nmaController.setPreviousStructure(null);  // Set to null when no structure is selected
@@ -3050,16 +3101,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        if (structure != null){
-        if (structure != nmaController.getPreviousStructure()
-                || nmaController.hasGuiStateChangedForStruct(structure)
-                || nmaController.wereMultipleActiveStructure()
-                || isTopComponentInit.get()) {
-            resetAndRefreshComboBoxes(structure, refreshNma);
-            nmaController.setPreviousStructure(structure);
-        }
-        } else if(selectedStructresFromFirst != null && !selectedStructresFromFirst.isEmpty()){
-            
+        if (structure != null) {
+            if (structure != nmaController.getPreviousStructure()
+                    || nmaController.hasGuiStateChangedForStruct(structure)
+                    || nmaController.wereMultipleActiveStructure()
+                    || isTopComponentInit.get()) {
+                resetAndRefreshComboBoxes(structure, refreshNma);
+                nmaController.setPreviousStructure(structure);
+            }
+        } else if (selectedStructresFromFirst != null && !selectedStructresFromFirst.isEmpty()) {
+
             // TODO Here only selected the FIRST structure foir the GUI update
             resetAndRefreshComboBoxes(selectedStructresFromFirst.stream().findFirst().get(), refreshNma);
         }
@@ -3644,10 +3695,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        Structure selectedStructure = nmaController.getSelectedStructure();
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(selectedStructure, false);
-        correlationStrategyButton1.setSelected(currentState);
-
+        SwingUtilities.invokeLater(() -> {
+            updateCorrelationStrategyButtonState();
+        });
     }
 
     private class DisabledItemListCellRenderer extends DefaultListCellRenderer {
@@ -3883,37 +3933,65 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
+    private void updateToggleButtonsState() {
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            return;
+        }
+
+        // Update Fluctuation Toggle State
+        boolean allFluctuationsActive = selectedStructures.stream()
+                .allMatch(structure -> nmaController.getFluctuationBooleanStructMap()
+                .getOrDefault(structure, false));
+        jToggleFluctuation.setSelected(allFluctuationsActive);
+
+        // Update Vectors Toggle State
+        boolean allVectorsActive = selectedStructures.stream()
+                .allMatch(structure -> nmaController.getVectorFieldBooleanStructMap()
+                .getOrDefault(structure, false));
+        jToggleVectors.setSelected(allVectorsActive);
+    }
+
     private void setModeVisualizationGUIEnabled(boolean enabled) {
         if (jToggleFluctuation == null || corrButton1 == null || correlationStrategyButton1 == null
                 || correlationsSpinnerPos1 == null || jToggleVectors == null) {
             return;
         }
 
-        Structure selectedStructure = getSelectedStructure();
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            return;
+        }
 
-        boolean resultPresent = nmaResult.isPresent();
+        // Determine if NMAResult is present for any of the selected structures
+        boolean resultPresent = selectedStructures.stream()
+                .anyMatch(structure -> nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent());
 
         jToggleFluctuation.setEnabled(resultPresent);
+
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            boolean vectorfieldCondition = resultPresent && nmaController.getActiveModeByStruct(selectedStructure) != null && !nmaListSelModel.isEmpty();
+            boolean vectorfieldCondition = resultPresent && selectedStructures.stream()
+                    .anyMatch(structure -> nmaController.getActiveModeByStruct(structure) != null && !nmaListSelModel.isEmpty());
             jToggleVectors.setEnabled(vectorfieldCondition);
         });
 
-        if (resultPresent && selectedStructure != null) {
-            updateToggleButtonsState(selectedStructure);
+        if (resultPresent) {
+            updateToggleButtonsState();
         }
 
-        jButton1.setEnabled(resultPresent && nmaController.getActiveTunnelByStruct(selectedStructure) != null);
+        // Enable or disable other GUI components
+        boolean activeTunnelPresent = selectedStructures.stream()
+                .anyMatch(structure -> nmaController.getActiveTunnelByStruct(structure) != null);
+        jButton1.setEnabled(resultPresent && activeTunnelPresent);
+
         corrButton1.setEnabled(resultPresent);
 
-        boolean hasCorrMap = Lookup.getDefault().lookup(NMAController.class
-        ).getCorrMapByStruct(selectedStructure) != null;
+        boolean hasCorrMap = selectedStructures.stream()
+                .anyMatch(structure -> nmaController.getCorrMapByStruct(structure) != null);
         correlationStrategyButton1.setEnabled(resultPresent && hasCorrMap);
 
         correlationsSpinnerPos1.setEnabled(resultPresent);
         correlationsSpinnerNeg1.setEnabled(resultPresent);
-
     }
 
     private void updateToggleButtonsState(Structure selectedStructure) {
@@ -4135,7 +4213,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         }
                     }
 
-                    checkCorrelationSticksFromButtonByStruct(addingStructure);
+                    updateCorrelationStrategyButtonState();
 
                     refresh(false);
                 });
@@ -4226,7 +4304,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 }
 
-                checkCorrelationSticksFromButtonByStruct(structure);
+                updateCorrelationStrategyButtonState();
 
                 refresh(false);
             });
@@ -5059,7 +5137,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // ============ Fluctuation JToggleButton state
             Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false);
-            if (currentStateFluctuations){
+            if (currentStateFluctuations) {
                 jToggleFluctuationAction();
             }
 
