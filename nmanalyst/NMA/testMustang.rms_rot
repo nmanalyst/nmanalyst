@@ -1,28 +1,20 @@
 RMSD matrix (based on multiple superpostion):
-       1    2    3  
-     ---------------
-  1|  ---  4.4  4.3
-  2|  4.4  ---  3.4
-  3|  4.3  3.4  ---
+       1    2  
+     ----------
+  1|  ---  4.3
+  2|  4.3  ---
 
-Traslation vector for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+Traslation vector for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1bvy_A.pdb):
    0.000   0.000   0.000
-Rotation matrix for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+Rotation matrix for struct 1 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1bvy_A.pdb):
    1.000   0.000   0.000
    0.000   1.000   0.000
    0.000   0.000   1.000
 
-Traslation vector for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mvr_A.pdb):
- -14.987  77.671  62.977
-Rotation matrix for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\3mvr_A.pdb):
-  -0.977  -0.214   0.002
-  -0.115   0.532   0.839
-  -0.180   0.819  -0.545
-
-Traslation vector for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1bvy_A.pdb):
-  -9.838 -16.025 -48.471
-Rotation matrix for struct 3 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\1bvy_A.pdb):
-  -0.144   0.125   0.982
-   0.942   0.321   0.097
-  -0.303   0.939  -0.164
+Traslation vector for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+  10.051  16.070  47.903
+Rotation matrix for struct 2 (C:\Users\Pierre\Documents\PhD-Thesis-Docs\caver-analyst_data\p450_PDBs\pymol_pdb_save_2\2rch_A.pdb):
+  -0.147   0.943  -0.299
+   0.131   0.318   0.939
+   0.980   0.099  -0.170
 

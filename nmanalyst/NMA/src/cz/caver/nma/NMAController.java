@@ -402,7 +402,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
     private Map<Structure, Tunnel> activeTunnelByStruct = new HashMap<>();
     private HashMap<Structure, HashMap<NMA, HashMap<Residue, Double>>> fluctMapByStruct = new HashMap<>();
-    private HashMap<Structure, HashMap<Residue, Double>> fluctMapAllByStruct = new HashMap<>();
+    private ConcurrentHashMap<Structure, HashMap<Residue, Double>> fluctMapAllByStruct = new ConcurrentHashMap<>();
     private HashMap<Structure, HashMap<Vector4f, HashSet<Residue>>> sphereResidueMapByStruct = new HashMap<>();
     private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
     private HashMap<Structure, Boolean> isStructAlternateMap = new HashMap<>();
@@ -419,7 +419,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     final private Map<Structure, Set<Integer>> activeSelectedChainCompSelListIndicesByStruct = new HashMap<>();
     private final Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
     private HashMap<Structure, Boolean> isCorrelationStickEnabledStructMap = new HashMap<>();
+    private HashMap<Structure, Boolean> isFluctuationEnabledStructMap = new HashMap<>();
     private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
+    private Map<Structure, Boolean> fluctuationActionBooleanStructMap = new HashMap<>();
     private Map<Structure, Boolean> fluctuationBooleanStructMap = new HashMap<>();
     private Map<Structure, Boolean> vectorFieldBooleanStructMap = new HashMap<>();
     private final HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
@@ -3696,6 +3698,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
+    public void fireFluctuationsChangedListeners(Structure structure) {
+        getSpecificListeners(NMAFluctuationListener.class
+        ).stream().forEach((listener) -> {
+            listener.onFluctuationsChanged(structure);
+        });
+    }
+
     public void enableCorrelationStrategy(Structure structure) {
         renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
     }
@@ -3827,7 +3836,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .flatMap(c -> c.getResidues().stream())
                 .filter(r -> {
                     return r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r);
-                        })
+                })
                 .collect(Collectors.toList());
 
         return chainListResidues;
@@ -4170,12 +4179,26 @@ public class NMAController extends AbstractVisController implements StructureLis
                 throw e;
             }
             return null;
-        }).thenRun(() -> {
-            // Now that computation is fully complete, set the flag and fire the event
-            setFluctuationsComputationComplete(structure, true);
-            LOG_NMA.info("Fluctuations marked as complete for structure: " + structure.getName());
-            fireFluctuationsComputed(structure);
-        });
+        })
+                .handle((result, ex) -> {
+                    if (ex != null) {
+                        LOG_NMA.error("Failed to computeFluctuations for structure: " + structure.getName(), ex);
+                        setComputationState(structure, ComputationState.FAILED);
+
+                        return Promises.failure(ex);
+                    }
+                    return Promises.success(result);
+                })
+                .thenRun(() -> {
+                    // Now that computation is fully complete, set the flag and fire the event                   
+                    setIsFluctuationEnabledStructMap(structure, true);
+
+                    setFluctuationsComputationComplete(structure, true);
+                    setComputationState(structure, ComputationState.COMPLETED);
+
+                    LOG_NMA.info("Fluctuations marked as complete for structure: " + structure.getName());
+                    fireFluctuationsComputed(structure);
+                });
     }
 
     /*public void compFlucts(NMAResult nmaRes) throws IOException {
@@ -5896,7 +5919,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 try {
                                     structureColorController.applyColoringStrategy(nmaColoringStrategy);
                                     setIsColorStrategyFluctWanted(true);
-                                    colorChangeForFluctuations();
+                                    colorChangeForStructuresAndRefresh();
                                 } catch (Exception ex) {
                                     // Log the exception
                                     LOG_NMA.error("Error applying Normal Mode Coloring Strategy", ex);
@@ -5932,7 +5955,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     try {
                         structureColorController.applyColoringStrategy(defaultColoringStrategy);
                         setIsColorStrategyFluctWanted(false);
-                        colorChangeForFluctuations();
+                        colorChangeForStructuresAndRefresh();
                     } catch (Exception ex) {
                         LOG_NMA.error("Error applying default coloring strategy", ex);
                         RenderingRefresher.requestRefresh();
@@ -9724,7 +9747,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.error(ex.getMessage());
             }
 
-            colorChangeForFluctuations();
+            colorChangeForStructuresAndRefresh();
         }
     }
 
@@ -9774,11 +9797,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         fireActiveNMAsChangedEvent(nma);
 
         // 6. Update colors
-        colorChangeForFluctuations();
+        colorChangeForStructuresAndRefresh();
     }
 
-    public void colorChangeForFluctuations() {
-        // Color change for FLuctuations
+    public void colorChangeForStructuresAndRefresh() {
+        // Color change for Fluctuations
         try {
             structureColorController.fireColoringChanged();
         } catch (NullPointerException ex) {
@@ -10951,7 +10974,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         tunnelColorController.fireColoringChanged();
 
-        colorChangeForFluctuations();
+        colorChangeForStructuresAndRefresh();
     }
 
     public void fireActiveNMACombinationsChangedEvent(Structure struct, NMACombination nmaComb, boolean isFromWorkspace) {
@@ -11562,6 +11585,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.isCorrelationStickEnabledStructMap.put(struct, bool);
     }
 
+    public HashMap<Structure, Boolean> getIsFluctuationEnabledStructMap() {
+        return isFluctuationEnabledStructMap;
+    }
+
+    public void setIsFluctuationEnabledStructMap(Structure struct, boolean bool) {
+        this.isFluctuationEnabledStructMap.put(struct, bool);
+    }
+
     public Map<Structure, Boolean> getCorrelationStickBooleanStructMap() {
         return correlationStickBooleanStructMap;
     }
@@ -11570,6 +11601,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         correlationStickBooleanStructMap.put(struct, bool);
 
         fireCorrelationSticksListeners(struct);
+    }
+
+    public Map<Structure, Boolean> getFluctuationActionBooleanStructMap() {
+        return fluctuationActionBooleanStructMap;
+    }
+
+    public void setActionFluctuationBooleanStructMap(Structure struct, boolean bool) {
+        fluctuationActionBooleanStructMap.put(struct, bool);
+
+        fireFluctuationsChangedListeners(struct);
     }
 
     public Map<Structure, Boolean> getFluctuationBooleanStructMap() {
@@ -12169,6 +12210,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         structureProcessingFutures.keySet().removeIf(k -> k.equals(struct));
 
         activeTrajectoryModes.keySet().removeIf(k -> k.equals(struct));
+    }
+
+    private HashSet<Structure> getSelectedStructuresFromFirst() {
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() == 0) {
+                return null;
+            }
+            return structureController.getActiveStructures();
+        } else {
+            return Lookup.getDefault().lookup(StructureController.class
+            ).getActiveDataItems();
+        }
     }
 
     @Override
@@ -13464,6 +13517,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 computeFluctuations(nmaResultLatest);
 
                 setFluctuationsComputationComplete(structure, true);
+                setComputationState(structure, ComputationState.COMPLETED);
+
                 fireFluctuationsComputed(structure);
             } catch (Exception e) {
                 LOG_NMA.error("Failed to compute fluctuations for structure: " + structure.getName(), e);
@@ -13471,7 +13526,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 setComputationState(structure, ComputationState.FAILED);
                 throw new RuntimeException("Fluctuation computation failed for " + structure.getName() + ": " + e.getMessage(), e);
             } finally {
-                setComputationState(structure, ComputationState.COMPLETED);
                 structureController.unlockStructureWrite(structure);
             }
             return null;
@@ -13691,6 +13745,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     // Reset volatiles
     private void resetVolatileFlags() {
         setIsFromWorkspaceVolatile(false);
+        setGlobalLoadingFromWorkspace(false);
     }
 
     public boolean isFluctuationComputationPending(Structure structure) {
@@ -14264,6 +14319,28 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
+    public void setCorrelationStickStateForStructure(Structure structure, boolean newState) {
+        Boolean currentState = getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+
+        // Check if the structure has a correlation map
+        boolean hasCorrMap = getCorrMapByStruct(structure) != null;
+
+        if (hasCorrMap && currentState != newState) {
+            setCorrelationStickBooleanStructMap(structure, newState);
+
+            if (newState) {
+                activateCorrelationStrategy(structure, renderManager)
+                        .whenComplete((r, t) -> {
+                        });
+            } else {
+                renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+            }
+
+            // Notify listeners
+            fireCorrelationSticksListeners(structure);
+        }
+    }
+
     public void loadCorrelationFileFromWs(File file, Structure structure) {
 
         CorrelationLoader loader = new CorrelationLoader();
@@ -14646,10 +14723,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setSelTunnelChartMapByStruct(Map<Structure, Tunnel> selTunnelChartMapByStruct) {
         this.selTunnelChartMapByStruct = selTunnelChartMapByStruct;
-    }
-
-    public boolean isIsColorStrategyFluctWanted() {
-        return isColorStrategyFluctWanted;
     }
 
     public void setIsColorStrategyFluctWanted(boolean isColorStrategyFluctWanted) {

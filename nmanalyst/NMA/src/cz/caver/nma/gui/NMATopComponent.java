@@ -34,6 +34,7 @@ import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
+import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
@@ -96,6 +97,7 @@ import javax.swing.event.ListSelectionListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.NumberFormatter;
 import net.tascalate.concurrent.Promise;
+import net.tascalate.concurrent.Promises;
 import org.apache.commons.lang3.ArrayUtils;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -124,7 +126,8 @@ import org.openide.windows.WindowManager;
     "PACKAGE_NMATopComponent=cz.caver.nma.gui"
 })
 public class NMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, IStructureActivityListener, StructureModificationListener,
-        WorkspaceStateListener, IStructureRenderingListener, TunnelListener, SelectionListener, DatasetEventListener, ItemListener, NMACorrelationListener {
+        WorkspaceStateListener, IStructureRenderingListener, TunnelListener, SelectionListener, DatasetEventListener, ItemListener,
+        NMACorrelationListener, NMAFluctuationListener {
 
     /**
      * The unique name under which this top component is registered in the
@@ -1861,60 +1864,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        for (Structure structure : selectedStructures) {
-            // Create a final copy of structure for the lambda
-            final Structure currentStructure = structure;
-
-            if (nmaController.getIsCorrelationStickEnabledStructMap() != null
-                    && nmaController.getIsCorrelationStickEnabledStructMap().get(currentStructure) != null
-                    && nmaController.getCorrelationStickBooleanStructMap().get(currentStructure) != null) {
-                correlationStrategyButton1.setSelected(nmaController.getCorrelationStickBooleanStructMap().get(currentStructure));
-            } else {
-                correlationStrategyButton1.setSelected(false);
-            }
-
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(currentStructure);
-            if (nmaResult.isPresent()) {
-                // Create final copy of nmaResult for the lambda
-                final NMAResult currentNMAResult = nmaResult.get();
-
-                nmaController.computeCorrelations(currentNMAResult, nmaController.getTempComputedForChainListByStruct(currentStructure))
-                        .whenComplete((r, t) -> {
-                            if (t == null) {
-                                nmaController.setDatasetCorrelationNMAResultMap(r, currentNMAResult);
-                                nmaController.setCorrelationDataset(r);
-                                WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, true, true));
-                            } else {
-                                Throwable rootCause = t;
-                                while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-                                    rootCause = rootCause.getCause();
-                                }
-                                if (rootCause instanceof InterruptedException) {
-                                    log.log(SeverityLevel.WARN, "Operation was interrupted.");
-                                } else {
-                                    log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
-                                }
-                            }
-                        })
-                        .exceptionally(t -> null)
-                        .thenRun(() -> {
-                            Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap
-                                    = Lookup.getDefault().lookup(NMAController.class).getDatasetCorrelationNMAResultMap();
-                            synchronized (datasetCorrelationNMAResultMap) {
-                                boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
-                                        .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
-                                        && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(currentNMAResult.getStructure()));
-                                if (isStructurePresentInDatasetCorrelationNMAResultMap) {
-                                    renderManager.activateStructureRenderingType(currentStructure, NMARenderingType.NMA_CORRELATION);
-                                }
-                            }
-                        });
-            }
-        }
-
-        if (!selectedStructures.stream().anyMatch(s -> nmaController.getLatestCompletedNMAResultByStructure(s).isPresent())) {
-            setGUIEnabled(true, true, true);
-        }
+        // Convert the set to a list to process sequentially
+        List<Structure> structureList = new ArrayList<>(selectedStructures);
+        processCorrelationNextStructure(structureList, 0);
     }//GEN-LAST:event_corrButton1ActionPerformed
 
     private void correlationStrategyButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationStrategyButton1ActionPerformed
@@ -1934,7 +1886,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         for (Structure structure : selectedStructures) {
             if (nmaController.getCorrMapByStruct(structure) != null) {
-                setCorrelationStickStateForStructure(structure, newState);
+                nmaController.setCorrelationStickStateForStructure(structure, newState);
             }
         }
 
@@ -1960,40 +1912,66 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setTrajMinimized(isTrajMinimized.isSelected());
     }//GEN-LAST:event_isTrajMinimizedActionPerformed
 
-    private void setCorrelationStickStateForStructure(Structure structure, boolean newState) {
-        Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
-
-        // Check if the structure has a correlation map
-        boolean hasCorrMap = nmaController.getCorrMapByStruct(structure) != null;
-
-        if (hasCorrMap && currentState != newState) {
-            nmaController.setCorrelationStickBooleanStructMap(structure, newState);
-
-            if (newState) {
-                nmaController.activateCorrelationStrategy(structure, renderManager)
-                        .whenComplete((r, t) -> {
-                        });
-            } else {
-                renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-            }
-
-            // Notify listeners
-            nmaController.fireCorrelationSticksListeners(structure);
-        }
-    }
-
-    private void updateCorrelationStrategyButtonState() {
-        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
-        if (selectedStructures == null || selectedStructures.isEmpty()) {
-            correlationStrategyButton1.setSelected(false);
+    private void processCorrelationNextStructure(List<Structure> structures, int index) {
+        if (index >= structures.size()) {
+            // All structures processed
+            setGUIEnabled(true, true, true);
             return;
         }
 
-        boolean allActive = selectedStructures.stream()
-                .allMatch(structure -> nmaController.getCorrelationStickBooleanStructMap()
-                .getOrDefault(structure, false));
+        final Structure currentStructure = structures.get(index);
 
-        correlationStrategyButton1.setSelected(allActive);
+        if (nmaController.getIsCorrelationStickEnabledStructMap() != null
+                && nmaController.getIsCorrelationStickEnabledStructMap().get(currentStructure) != null
+                && nmaController.getCorrelationStickBooleanStructMap().get(currentStructure) != null) {
+            correlationStrategyButton1.setSelected(nmaController.getCorrelationStickBooleanStructMap().get(currentStructure));
+        } else {
+            correlationStrategyButton1.setSelected(false);
+        }
+
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(currentStructure);
+        if (!nmaResult.isPresent()) {
+            // Skip to next structure if no NMA result
+            processCorrelationNextStructure(structures, index + 1);
+            return;
+        }
+
+        final NMAResult currentNMAResult = nmaResult.get();
+
+        nmaController.computeCorrelations(currentNMAResult,
+                nmaController.getTempComputedForChainListByStruct(currentStructure))
+                .whenComplete((r, t) -> {
+                    if (t == null) {
+                        nmaController.setDatasetCorrelationNMAResultMap(r, currentNMAResult);
+                        nmaController.setCorrelationDataset(r);
+
+                        Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap
+                                = Lookup.getDefault().lookup(NMAController.class).getDatasetCorrelationNMAResultMap();
+                        synchronized (datasetCorrelationNMAResultMap) {
+                            boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
+                                    .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
+                                    && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(currentNMAResult.getStructure()));
+                            if (isStructurePresentInDatasetCorrelationNMAResultMap) {
+                                renderManager.activateStructureRenderingType(currentStructure, NMARenderingType.NMA_CORRELATION);
+                            }
+                        }
+                    } else {
+                        Throwable rootCause = t;
+                        while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
+                            rootCause = rootCause.getCause();
+                        }
+                        if (rootCause instanceof InterruptedException) {
+                            log.log(SeverityLevel.WARN, "Operation was interrupted.");
+                        } else {
+                            log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                        }
+                    }
+
+                    // Process next structure after current one completes (success or failure)
+                    WindowManager.getDefault().invokeWhenUIReady(()
+                            -> processCorrelationNextStructure(structures, index + 1));
+                })
+                .exceptionally(t -> null);
     }
 
     private void updateModeInfoTooltip() {
@@ -2467,49 +2445,172 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
     private void jToggleFluctuationAction() {
+        // Get all selected structures
+        Set<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            return;
+        }
+
         if (jToggleFluctuation.isSelected()) {
-            // disable all GUI components
-            setGUIEnabled(false, false, false);
-            structureController.lockStructureWrite(getSelectedStructure());
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
-            if (nmaResult.isPresent()) {
-                // Usual fluctuations computation isFromworkspace is false
-                nmaController.setIsFromWorkspaceVolatile(false);
-                nmaController.computeFluctuations(nmaResult.get()/*, nmaController.getTempComputedForChainListByStruct(nmaResult.get().getStructure())*/)
-                        .whenComplete((r, t) -> {
-                            // either fnished or failed, re-enable all GUI components
+            // Split structures into those needing computation and those with cached results
+            Map<Boolean, Set<Structure>> structuresByComputationState = selectedStructures.stream()
+                    .filter(structure -> {
+                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                        return nmaResult.isPresent();
+                    })
+                    .collect(Collectors.groupingBy(
+                            structure -> {
+                                return !nmaController.getFluctMapByStruct(structure).isEmpty();
+                            },
+                            Collectors.toSet()
+                    ));
+
+            Set<Structure> structuresNeedingComputation = structuresByComputationState.getOrDefault(false, Collections.emptySet());
+            Set<Structure> structuresWithCachedResults = structuresByComputationState.getOrDefault(true, Collections.emptySet());
+
+            // Set global flag for fluctuation coloring
+            nmaController.setIsColorStrategyFluctWanted(true);
+
+            // Handle structures with cached results immediately
+            if (!structuresWithCachedResults.isEmpty()) {
+                ColoringStrategy nmaColoringStrategy = structureColorController
+                        .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+
+                structuresWithCachedResults.forEach(structure -> {
+                    try {
+                        structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                        nmaController.colorChangeForStructuresAndRefresh();
+
+                        // Update state
+                        nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                        updateStructureState(structure, true);
+                        handleChainComputations(structure);
+                    } catch (Exception ex) {
+                        log.error("Error applying cached coloring strategy to structure: " + structure.getName(), ex);
+                    }
+                });
+            }
+
+            // Only proceed with computation if there are structures needing it
+            if (!structuresNeedingComputation.isEmpty()) {
+                // Disable GUI components during computation
+                setGUIEnabled(false, false, false);
+
+                // Lock structures needing computation
+                structuresNeedingComputation.forEach(structure
+                        -> structureController.lockStructureWrite(structure));
+
+                // Create promises only for structures needing computation
+                List<Promise<Void>> computationPromises = structuresNeedingComputation.stream()
+                        .map(structure -> {
+                            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                            nmaController.setIsFromWorkspaceVolatile(false);
+                            return nmaController.computeFluctuations(nmaResult.get());
+                        })
+                        .collect(Collectors.toList());
+
+                // Handle newly computed results
+                Promises.all(computationPromises)
+                        .whenComplete((voids, throwable) -> {
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                setGUIEnabled(true, false, false);
-                                // Color change for FLuctuations
-                                ColoringStrategy nmaColoringStrategy = structureColorController
-                                        .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+                                // Unlock all structures first
+                                structuresNeedingComputation.forEach(structure
+                                        -> structureController.unlockStructureWrite(structure));
+
                                 try {
-                                    structureColorController.applyColoringStrategy(nmaColoringStrategy);
-                                } catch (NullPointerException ex) {
+                                    if (throwable == null) {
+                                        ColoringStrategy nmaColoringStrategy = structureColorController
+                                                .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+
+                                        // Apply coloring to each structure sequentially
+                                        for (Structure structure : structuresNeedingComputation) {
+                                            try {
+                                                // Apply coloring strategy for this structure
+                                                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+
+                                                // Update state before firing color change
+                                                nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                                                updateStructureState(structure, true);
+                                                handleChainComputations(structure);
+
+                                                // Fire color change for this structure
+                                                nmaController.colorChangeForStructuresAndRefresh();
+                                            } catch (Exception ex) {
+                                                log.error("Error applying coloring strategy to structure: " + structure.getName(), ex);
+                                            }
+                                        }
+                                    }
                                 } finally {
-                                    structureController.unlockStructureWrite(getSelectedStructure());
+                                    setGUIEnabled(true, false, false);
                                 }
-                                nmaController.setIsColorStrategyFluctWanted(true);
-                                nmaController.colorChangeForFluctuations();
                             });
                         });
             }
         } else {
+            // Set global flag for fluctuation coloring
+            nmaController.setIsColorStrategyFluctWanted(false);
+
             ColoringStrategy atomColoringStrategy = structureColorController
                     .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE, "Atom element (structure)");
-            structureColorController.applyColoringStrategy(atomColoringStrategy);
-            try {
-                nmaController.colorChangeForFluctuations();
-            } catch (NullPointerException ex) {
-                RenderingRefresher.requestRefresh();
-                nmaController.setIsColorStrategyFluctWanted(false);
-            }
-            nmaController.setIsColorStrategyFluctWanted(false);
-        }
-        Boolean currentState = nmaController.getFluctuationBooleanStructMap().getOrDefault(getSelectedStructure(), false);
 
-        nmaController.setFluctuationBooleanStructMap(getSelectedStructure(), !currentState);
-        jToggleFluctuation.setSelected(!currentState);
+            // Handle toggle off for all selected structures that have computed fluctuations
+            selectedStructures.forEach(structure -> {
+                // Only toggle off structures that have computed fluctuations
+                if (!nmaController.getFluctMapByStruct(structure).isEmpty()) {
+                    handleStructureToggleOff(structure, atomColoringStrategy);
+                }
+            });
+        }
+
+        // Update toggle button state based on selected structures
+        updateFluctuationToggleButtonState(selectedStructures);
+    }
+
+    private void updateStructureState(Structure structure, boolean isOn) {
+        Boolean currentState = nmaController.getFluctuationBooleanStructMap()
+                .getOrDefault(structure, false);
+        if (currentState != isOn) {
+            nmaController.setFluctuationBooleanStructMap(structure, isOn);
+        }
+    }
+
+    private void handleChainComputations(Structure structure) {
+        List<Chain> structChains = structure.getChains().stream()
+                .filter(c -> {
+                    if (nmaController.getTempComputedForChainListByStruct(structure) != null) {
+                        return nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier());
+                    }
+                    return true;
+                })
+                .collect(Collectors.toList());
+        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains, true);
+    }
+
+    private void handleStructureToggleOff(Structure structure, ColoringStrategy atomColoringStrategy) {
+        try {
+            structureColorController.setColoringStrategy(atomColoringStrategy, structure);
+            nmaController.setActionFluctuationBooleanStructMap(structure, false);
+            nmaController.colorChangeForStructuresAndRefresh();
+            updateStructureState(structure, false);
+        } catch (NullPointerException ex) {
+            RenderingRefresher.requestRefresh();
+        }
+    }
+
+    private void updateFluctuationToggleButtonState(Set<Structure> selectedStructures) {
+        // Only consider structures that have computed fluctuations
+        Set<Structure> computedStructures = selectedStructures.stream()
+                .filter(structure -> !nmaController.getFluctMapByStruct(structure).isEmpty())
+                .collect(Collectors.toSet());
+
+        if (computedStructures.isEmpty()) {
+            jToggleFluctuation.setSelected(false);
+        } else {
+            boolean anyStructuresFluctuating = computedStructures.stream()
+                    .anyMatch(structure
+                            -> nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false));
+            jToggleFluctuation.setSelected(anyStructuresFluctuating);
+        }
     }
 
     private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
@@ -3233,7 +3334,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void refreshChainListAndChainCompSelListContent(Structure structure, Boolean isGUIStateUpdated) {
         boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
-        if (structure != nmaController.getSelectedStructure() && !isFromWorkspace) {
+        if (((nmaController.getSelectedStructure() != null
+                && structure != nmaController.getSelectedStructure())
+                || (getSelectedStructuresFromFirst() != null
+                && !getSelectedStructuresFromFirst().isEmpty()
+                && structure != getSelectedStructuresFromFirst().iterator().next()))
+                && !isFromWorkspace) {
             return; // Abort if it doesn't match the expected structure
         } else if ((structure != nmaController.getSelectedStructure() && isFromWorkspace)
                 || isTopComponentInit.get()) {
@@ -3506,7 +3612,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        if (structure != nmaController.getSelectedStructure()) {
+        if ((nmaController.getSelectedStructure() != null
+                && structure != nmaController.getSelectedStructure())
+                || (getSelectedStructuresFromFirst() != null
+                && !getSelectedStructuresFromFirst().isEmpty()
+                && structure != getSelectedStructuresFromFirst().iterator().next())) {
             return; // Abort if it doesn't match the expected structure
         }
 
@@ -3697,6 +3807,43 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void onCorrelationSticksChanged(Structure structure) {
         SwingUtilities.invokeLater(() -> {
             updateCorrelationStrategyButtonState();
+        });
+    }
+
+    @Override
+    public void onComparativeModeActivated() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onComparativeModeDeactivated() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onStructuralAlignmentModeActivated() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onStructuresAlignmentComputed() {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onFluctuationsComputed(Structure structure) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onFluctuationsChanged(Structure structure) {
+        SwingUtilities.invokeLater(() -> {
+            Set<Structure> selectedStructures = getSelectedStructuresFromFirst();
+            if (selectedStructures == null || selectedStructures.isEmpty()) {
+                return;
+            }
+
+            updateFluctuationToggleButtonState(selectedStructures);
         });
     }
 
@@ -3994,16 +4141,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         correlationsSpinnerNeg1.setEnabled(resultPresent);
     }
 
-    private void updateToggleButtonsState(Structure selectedStructure) {
-        nmaController.getCorrelationStickBooleanStructMap().putIfAbsent(selectedStructure, false);
-
-        Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(selectedStructure, false);
-        Boolean currentStateVectors = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
-
-        jToggleFluctuation.setSelected(currentStateFluctuations);
-        jToggleVectors.setSelected(currentStateVectors);
-    }
-
     private void setTrajectoryGUIEnabled(Structure selectedStructure) {
         /**
          * If the "Advanced" checkbox is not activated, nmaListSel is actually
@@ -4223,6 +4360,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
+    }
+
+    public void updateCorrelationStrategyButtonState() {
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            correlationStrategyButton1.setSelected(false);
+            return;
+        }
+
+        boolean allActive = selectedStructures.stream()
+                .allMatch(structure -> nmaController.getCorrelationStickBooleanStructMap()
+                .getOrDefault(structure, false));
+
+        correlationStrategyButton1.setSelected(allActive);
     }
 
     private void structureSelected(Structure structure) {

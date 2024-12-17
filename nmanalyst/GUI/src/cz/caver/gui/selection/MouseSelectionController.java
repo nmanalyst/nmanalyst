@@ -79,6 +79,7 @@ public class MouseSelectionController extends AbstractInteractionController {
 
     @Override
     public void installed() {
+        SelectionTypeAction.getInstance().activate();
         SelectionTypeAction selectionTypeAction = SelectionTypeAction.getInstance();
         if (selectionTypeAction != null) {
             selectionTypeAction.activate();
@@ -87,6 +88,7 @@ public class MouseSelectionController extends AbstractInteractionController {
 
     @Override
     public void unistalled() {
+        SelectionTypeAction.getInstance().deactivate();
         SelectionTypeAction selectionTypeAction = SelectionTypeAction.getInstance();
         if (selectionTypeAction != null) {
             selectionTypeAction.deactivate();

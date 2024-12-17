@@ -1134,6 +1134,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         });
     }
 
+    @Override
+    public void onFluctuationsChanged(Structure structures) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
     private class ResidueSequence {
 
         public int start;
