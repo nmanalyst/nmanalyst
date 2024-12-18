@@ -17,13 +17,16 @@ import java.util.Map;
  * @author Pierre
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"nmaResults", "correlations", "activeStorableModes", "activeStorableNmaListSelContents",
+        fieldOrder = {"isWorkspaceExperimental", "nmaResults", "correlations", "activeStorableModes", "activeStorableNmaListSelContents",
             "activeStorableCombinations", "fluctuations", "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts",
         "structureListIndices"})
 public class StorableNMAResultsAndActiveModes {
 
     public static final String UUID = "e4537d81-b699-4bb8-8216-8ef5ddf25937";
 
+    @XStreamAlias("isWorkspaceExperimental")
+    public Boolean isWorkspaceExperimental = true;
+    
     /**
      * All computed NMAs.
      */

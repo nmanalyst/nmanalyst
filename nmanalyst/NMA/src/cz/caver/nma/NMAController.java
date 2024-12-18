@@ -13770,6 +13770,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         resetVolatileFlags();
         clearStateForWorkspaceLoad();
 
+        if (storableNMAResultsAndActiveModes.isWorkspaceExperimental) {
+            JOptionPane.showMessageDialog(null, "<html><body>The workspace you are loading is EXPERIMENTAL:"
+                    + "<br />You are loading an experimental workspace<br />"
+                    + "<br />and it might take long time to process.<br />"
+                    + "</body></html>", "Experimental worspace loading", JOptionPane.OK_OPTION);
+        }
+
         Set<Structure> structuresWithFluctuations = new HashSet<>();
         Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult = new HashSet<>();
         List<Promise<Object>> allProcessingPromises = new ArrayList<>();

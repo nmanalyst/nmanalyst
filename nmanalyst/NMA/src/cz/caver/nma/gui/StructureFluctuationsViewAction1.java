@@ -129,7 +129,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                     .anyMatch(structure -> {
                         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
                         HashMap<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct().get(structure);
-                        return fluctMap != null && !fluctMap.isEmpty()
+                        return fluctMap != null /*&& !fluctMap.isEmpty()*/
                                 && nmaResult.isPresent();
                     });
 
@@ -184,9 +184,9 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                         nmaController.setActionFluctuationBooleanStructMap(structure, true);
                         updateStructureState(structure, true);
                         handleChainComputations(structure);
+                        
+                        // TODO fire fluctuations Changed?
 
-                        // Notify listeners
-                        nmaController.fireCorrelationSticksListeners(structure);
                     } catch (Exception ex) {
                         log.error("Error applying cached coloring strategy to structure: " + structure.getName(), ex);
                     }
