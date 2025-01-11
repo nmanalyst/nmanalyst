@@ -161,17 +161,40 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         && activeChains.contains(r.getChain().getIdentifier())
         && nmaController.getAtomIsAlternateLocationMatching(r.getAlphaCarbon())
         ).collect(Collectors.toList());*/
+
+        final double[][] localEigenVectors = myEigenVectorsMode;
+
+        // Check columns
+        if (localEigenVectors[0].length <= this.number) {
+            throw new IllegalStateException("Mode index 'this.number'=" + this.number
+                    + " is invalid. Only " + localEigenVectors[0].length + " modes available.");
+        }
+
+// Each residue (atom) requires 3 rows, so check that 3 * caAtomListFilter.size() <= localEigenVectors.length
+        int neededRows = caAtomListFilter.size() * 3;
+        if (localEigenVectors.length < neededRows) {
+            throw new IllegalStateException(
+                    "Eigenvector matrix not tall enough. Expecting at least " + neededRows
+                    + " rows for " + caAtomListFilter.size() + " alpha carbons, but found only "
+                    + localEigenVectors.length + " rows."
+            );
+        }
+
+        this.modeArray.clear();
+        this.modeAtomMap.clear();
+        this.modeAtomIntegerMap.clear();
+
         int line_cpt = 0;
         for (Atom tempCaAtom : caAtomListFilter) {
-            Vector3f newVec = new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
-                    (float) myEigenVectorsMode[line_cpt + 1][this.number],
-                    (float) myEigenVectorsMode[line_cpt + 2][this.number]);
-            modeAtomMap.put(tempCaAtom, newVec);
-            modeAtomIntegerMap.put(tempCaAtom.getSerialNumber(), newVec);
-            this.modeArray.add(new Vector3f((float) myEigenVectorsMode[line_cpt][this.number],
-                    (float) myEigenVectorsMode[line_cpt + 1][this.number],
-                    (float) myEigenVectorsMode[line_cpt + 2][this.number]));
+            float x = (float) localEigenVectors[line_cpt][this.number];
+            float y = (float) localEigenVectors[line_cpt + 1][this.number];
+            float z = (float) localEigenVectors[line_cpt + 2][this.number];
             line_cpt += 3;
+
+            Vector3f newVec = new Vector3f(x, y, z);
+            this.modeArray.add(newVec);
+            this.modeAtomMap.put(tempCaAtom, newVec);
+            this.modeAtomIntegerMap.put(tempCaAtom.getSerialNumber(), newVec);
         }
     }
 

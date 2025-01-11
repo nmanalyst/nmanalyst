@@ -403,7 +403,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
 
             // Renders the axes.
-            if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            if (structure != null && !nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
 
                 // Use AtomicReference to wrap the list
                 AtomicReference<List<String>> tempComputedChainsRef = new AtomicReference<>(

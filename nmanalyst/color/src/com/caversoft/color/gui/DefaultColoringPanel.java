@@ -101,12 +101,12 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     /**
      * Coloring strategy parameter component factories.
      */
-    private static Map<Class<?>, ColoringStrategyParameterComponentFactory>
-            parameterComponentFactories = new HashMap<>();
+    private static Map<Class<?>, ColoringStrategyParameterComponentFactory> parameterComponentFactories = new HashMap<>();
 
     /**
-     * Enables to add a component factory for a coloring strategy parameter type.
-     * 
+     * Enables to add a component factory for a coloring strategy parameter
+     * type.
+     *
      * @param <P> coloring strategy parameter type
      * @param clazz a {@code class} object of a coloring strategy parameter
      * @param factory component factory
@@ -116,7 +116,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
         // add coloring strategy parameter component factory
         parameterComponentFactories.put(clazz, factory);
     }
-    
+
     /**
      * Creates initial default coloring panel11
      *
@@ -135,11 +135,11 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
         colorablesModel = new DefaultComboBoxModel<>();
 
         coloringGlobalType = globalType;
-        
+
         configuration = Lookup.getDefault().lookup(Configuration.class);
-        
+
         parameters = new ArrayList<>();
-        
+
         initComponents();
         setName(name);
 
@@ -179,9 +179,9 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
 
     protected void refreshColoringGroups(boolean withReaction) {
         reactToEvents = false;
-        
+
         coloringGroupsModel.removeAllElements();
-        
+
         List<ColoringGroup> groups = colorController.getColoringGroups().stream()
                 .sorted(Comparator.comparing(ColoringGroup::getName))
                 .collect(Collectors.toList());
@@ -199,14 +199,14 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
 
         reactToEvents = true;
     }
-    
+
     protected void refreshColoringTypes(boolean withReaction) {
         reactToEvents = false;
-        
+
         coloringTypesModel.removeAllElements();
 
         Set<ColoringGroup> groups = getSelectedColoringGroups();
-        
+
         if (withReaction) {
             // in this case the selection of the first strategy will also refresh schema combobox (and apply the last active schema)
             reactToEvents = true;
@@ -217,46 +217,46 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
 
         reactToEvents = true;
     }
-    
+
     /**
      * Returns coloring groups selected in coloring groups combo box.
-     * 
+     *
      * @return selected coloring groups
      */
     protected Set<ColoringGroup> getSelectedColoringGroups() {
         ColoringGroup group = (ColoringGroup) coloringGroupsModel.getSelectedItem();
-        
+
         Set<ColoringGroup> groups;
         if (group == ALL_COLORING_GROUP) {
             groups = colorController.getColoringGroups();
         } else {
             groups = Collections.singleton(group);
         }
-        
+
         return groups;
     }
-    
+
     /**
      * Refreshes coloring strategies to default state. This method refreshes
      * also coloring types.
      */
     protected void refreshColoringStrategies(boolean withReaction) {
         reactToEvents = false; // we dont need to react to event while removing
-        
+
         coloringStrategiesModel.removeAllElements();
 
         Set<ColoringGroup> groups = getSelectedColoringGroups();
         ColoringType type = (ColoringType) coloringTypesModel.getSelectedItem();
-        
+
         if (type == null) {
             type = colorController.getDefaultColoringType(groups);
         }
-        
+
         if (withReaction) {
             // in this case the selection of the first strategy will also refresh schema combobox (and apply the current active scheme)
             reactToEvents = true;
         }
-        
+
         List<ColoringStrategy> coloringStrategies = colorController.getColoringStrategies(groups, type);
         for (ColoringStrategy cs : coloringStrategies) {
             coloringStrategiesModel.addElement(cs);
@@ -325,12 +325,12 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
             messageLabel.setVisible(false);
         }
     }
-    
+
     private ColorScheme getCurrentStrategyDefaultColorScheme() {
         ColoringStrategy strategy = getCurrentColoringStrategy();
         return schemeManager.getDefaultColorScheme(strategy);
     }
-    
+
     @Override
     protected void setGUIEnabled(boolean enabled) {
         colorByLabel.setEnabled(enabled);
@@ -369,11 +369,11 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
 
     @Override
     protected void loadGUIFromProfile(ColorProfile profile) {
-        if (profile == null){
+        if (profile == null) {
             // FIXME a brute way to prevent NPE 
             return;
         }
-        
+
         ColoringStrategy activeStrategy = profile.getColoringStrategy();
         ColorScheme activeScheme = profile.getActiveScheme();
         ColoringGroup activeGroup = profile.getColoringGroup();
@@ -387,7 +387,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
             coloringGroupsModel.setSelectedItem(activeGroup);
         }
         refreshColoringTypes(false);
-        
+
         // select coloring type
         reactToEvents = false;
         coloringTypesModel.setSelectedItem(activeType);
@@ -401,7 +401,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
         // select coloring scheme
         reactToEvents = false;
         colorSchemesModel.setSelectedItem(activeScheme);
-        
+
         reactToEvents = true;
     }
 
@@ -419,13 +419,13 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     public void colorableRemoved(Colorable colorable) {
         refresh();
     }
-    
+
     @Override
     public void activeColorableChanged(Colorable colorable) {
         colorableComboBox.setSelectedItem(colorable);
         refresh();
     }
-    
+
     @Override
     public void coloringChanged(ColoringGlobalType globalType) {
         if (reactToEvents) {
@@ -477,7 +477,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
         reactToEvents = true;
         return scheme;
     }
-    
+
     protected void refreshParameters() {
         Colorable colorable = colorController.getActiveColorable();
         if (colorable == null) {
@@ -485,63 +485,65 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
             settingsPanel.setVisible(false);
             return;
         }
-        
+
         ColoringStrategy cs = getCurrentColoringStrategy();
-        List<ColoringStrategyParameter<?>> params = cs.getParameters();
+        if (cs != null) {
+            List<ColoringStrategyParameter<?>> params = cs.getParameters();
 
-        // remove all components except apply button
-        Stream.of(settingsPanel.getComponents())
-                .filter(c -> c != applySettingsButton)
-                .forEach(settingsPanel::remove);
+            // remove all components except apply button
+            Stream.of(settingsPanel.getComponents())
+                    .filter(c -> c != applySettingsButton)
+                    .forEach(settingsPanel::remove);
 
-        settingsPanel.setVisible(!params.isEmpty());
+            settingsPanel.setVisible(!params.isEmpty());
 
-        // clear visible parameter components
-        parameters.clear();
+            // clear visible parameter components
+            parameters.clear();
 
-        for (ColoringStrategyParameter<?> p : params) {
-            ColoringStrategyParameterComponentFactory factory = parameterComponentFactories.get(p.getClass());
-            if (factory != null) {
-                // create and add new parameter component
-                ColoringStrategyParameterComponent<?> cspc = factory.newComponent(p);
-                addParameterComponent(p.getName(), cspc.getComponent());
-                // set current parameter value
-                Object value = getParameter(cs, p);
-                if (value == null) {
-                    // ambigious parameters when multiple color profiles are active
-                    value = p.getDefaultValue();
+            for (ColoringStrategyParameter<?> p : params) {
+                ColoringStrategyParameterComponentFactory factory = parameterComponentFactories.get(p.getClass());
+                if (factory != null) {
+                    // create and add new parameter component
+                    ColoringStrategyParameterComponent<?> cspc = factory.newComponent(p);
+                    addParameterComponent(p.getName(), cspc.getComponent());
+                    // set current parameter value
+                    Object value = getParameter(cs, p);
+                    if (value == null) {
+                        // ambigious parameters when multiple color profiles are active
+                        value = p.getDefaultValue();
+                    }
+                    cspc.setValue(value);
+                    // add to current parameters
+                    parameters.add(cspc);
+                } else {
+                    log.log(Level.SEVERE, "Component factory for parameter {0} of type {1} not found",
+                            new Object[]{p.getName(), p.getClass().getName()});
                 }
-                cspc.setValue(value);
-                // add to current parameters
-                parameters.add(cspc);
-            } else {
-                log.log(Level.SEVERE, "Component factory for parameter {0} of type {1} not found",
-                        new Object[] { p.getName(), p.getClass().getName() });
             }
         }
     }
-    
+
     private void addParameterComponent(String name, Component c) {
         int nextRow = settingsPanel.getComponentCount();
-        
+
         int top = nextRow > 0 ? 4 : 0;
-        
+
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
         gbc.gridy = nextRow;
         gbc.anchor = GridBagConstraints.BASELINE_TRAILING;
         gbc.insets = new Insets(top, 0, 0, 0);
-        
+
         settingsPanel.add(new JLabel(name + ":"), gbc);
-        
+
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.anchor = GridBagConstraints.BASELINE;
         gbc.insets = new Insets(top, 5, 0, 0);
-        
+
         settingsPanel.add(c, gbc);
     }
-    
+
     /**
      * This method is called from within the constructor to initialize the form.
      * WARNING: Do NOT modify this code. The content of this method is always
@@ -865,7 +867,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
                     "Coloring", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        
+
         JFileChooser fileChooser = new JFileChooser();
         fileChooser.setFileFilter(new XMLFilter());
 
@@ -874,19 +876,19 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
             if (FileUtilities.rewriteFileConfirm(fileChooser.getSelectedFile())) {
                 String suffix = ".xml";
                 File exportFile = fileChooser.getSelectedFile();
-                String name = exportFile.getName().indexOf(".") > 0 ?
-                        exportFile.getName().substring(0, exportFile.getName().indexOf(".")) : exportFile.getName();
+                String name = exportFile.getName().indexOf(".") > 0
+                        ? exportFile.getName().substring(0, exportFile.getName().indexOf(".")) : exportFile.getName();
 
                 if (!exportFile.getAbsolutePath().endsWith(suffix)) {
                     exportFile = new File(exportFile + suffix);
                 }
-                
+
                 Colorable colorable = colorController.getActiveColorable();
                 ColorProfile profile = colorController.getActiveColorProfiles().stream()
                         .findAny().get();
 
                 Map<Integer, Color> colors = strategy.exportColors(colorable, profile);
-                
+
                 try {
                     schemeManager.exportScheme(name, strategy, colors, exportFile);
                 } catch (UserColorSchemeException ex) {
@@ -913,7 +915,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
 
         if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             File file = fc.getSelectedFile();
-            
+
             List<ColorScheme> imported = schemeManager.importSchemes(file);
 
             refreshColorSchemes(false);
@@ -1018,7 +1020,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     }//GEN-LAST:event_colorableComboBoxActionPerformed
 
     private void applyToActiveButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_applyToActiveButtonActionPerformed
-         applyCurrentSettingsToAll(true);
+        applyCurrentSettingsToAll(true);
     }//GEN-LAST:event_applyToActiveButtonActionPerformed
 
     private void applyToAllButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_applyToAllButtonActionPerformed
@@ -1028,7 +1030,7 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     private void applySettingsButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_applySettingsButtonActionPerformed
         Map<ColoringStrategyParameter<?>, Object> params = StreamEx.of(parameters)
                 .toMap(p -> p.getParameter(), p -> p.getValue());
-        
+
         colorController.setColoringStrategyParameters(
                 getCurrentColoringStrategy(), getSelectedColoringGroups(), params);
     }//GEN-LAST:event_applySettingsButtonActionPerformed
