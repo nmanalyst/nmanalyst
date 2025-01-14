@@ -1636,26 +1636,28 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 // NMAFluctuationListener
 //==============================================================================
     @Override
-    public void onFluctuationsComputed(Structure struct) {
+    public void onFluctuationsComputed(List<Structure> structList) {
         SwingUtilities.invokeLater(() -> {
-            if (struct != null) {
-                if (seriesByStruct.get(struct) != null) {
-                    seriesByStruct.remove(struct);
-                }
-                CompletableFuture<Void> computationFuture = nmaController.getFluctuationComputationFuture(struct);
-                if (computationFuture != null) {
-                    computationFuture.thenRun(() -> {
+            structList.stream().forEach(struct -> {
+                if (struct != null) {
+                    if (seriesByStruct.get(struct) != null) {
+                        seriesByStruct.remove(struct);
+                    }
+                    CompletableFuture<Void> computationFuture = nmaController.getFluctuationComputationFuture(struct);
+                    if (computationFuture != null) {
+                        computationFuture.thenRun(() -> {
+                            recomputeDataset(false);
+                        }).exceptionally(ex -> {
+                            LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
+                            return null;
+                        });
+                    } else {
                         recomputeDataset(false);
-                    }).exceptionally(ex -> {
-                        LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
-                        return null;
-                    });
+                    }
                 } else {
-                    recomputeDataset(false);
+                    LOG_FLUCTS.warn("No active structure found when recomputing fluctuations");
                 }
-            } else {
-                LOG_FLUCTS.warn("No active structure found when recomputing fluctuations");
-            }
+            });
         });
     }
 

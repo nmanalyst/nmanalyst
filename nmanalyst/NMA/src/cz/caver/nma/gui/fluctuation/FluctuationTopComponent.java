@@ -7,6 +7,7 @@ import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
 import com.caversoft.structure.primary.Chain;
+import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
@@ -15,16 +16,22 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.GUIState;
+import cz.caver.nma.model.NMA;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
 import org.openide.awt.ActionID;
@@ -108,9 +115,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         SwingUtilities.invokeLater(() -> {
             Structure structure = getSelectedStructure();
+            Set<Structure> selectedStructureList = nmaController.getSelectedStructuresFromFirst();
+
             // Set items for the combo box
-            List<String> chainIdentifiers = getChainIdentifiers(structure);
-            multiSelectComboBox1.setItems(chainIdentifiers);
+            List<String> chainIdentifiers = new ArrayList();
+            if (structure != null) {
+                chainIdentifiers = getChainIdentifiers(structure);
+                multiSelectComboBox1.setItems(chainIdentifiers);
+            }
 
             // Optionally, set initial selections: ALL chains
             List<String> initialSelectedChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
@@ -118,7 +130,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
             // Select the chains a init
             onChainSelectionChanged(initialSelectedChains);
-            
+
             // Add a property change listener for selection changes
             multiSelectComboBox1.addPropertyChangeListener("selectedItems", evt -> {
                 @SuppressWarnings("unchecked")
@@ -131,30 +143,61 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     private List<String> getChainIdentifiers(Structure structure) {
 
-        if (structure != null) {
-            List<String> chainIds = structure.getChains().stream()
+        // In comparative mode, get chains from all structures
+        if (nmaController.isComparativeModeFlucts) {
+            return structureController.getStructures().stream()
+                    .flatMap(struct -> struct.getChains().stream())
                     .map(Chain::getIdentifier)
-                    .collect(Collectors.toList());
-            List<String> filteredChainIds = chainIds.stream()
+                    .distinct() // Remove duplicates
                     .filter(c -> {
-                        if (nmaController.getTempComputedForChainListByStruct(structure) != null) {
-                            return nmaController.getTempComputedForChainListByStruct(structure).contains(c);
-                        } else {
-                            return false;
-                        }
-                    }).collect(Collectors.toList());
-            return filteredChainIds;
+                        // Filter chains that have computed modes for ANY structure
+                        return structureController.getStructures().stream()
+                                .anyMatch(s -> {
+                                    List<String> computedChains = nmaController.getTempComputedForChainListByStruct(s);
+                                    return computedChains != null && computedChains.contains(c);
+                                });
+                    })
+                    .collect(Collectors.toList());
         }
-        return Collections.emptyList();
+
+        if (structure == null) {
+            return Collections.emptyList();
+        }
+
+        // Normal mode - only get chains for current structure
+        return structure.getChains().stream()
+                .map(Chain::getIdentifier)
+                .filter(c -> {
+                    List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+                    return computedChains != null && computedChains.contains(c);
+                })
+                .collect(Collectors.toList());
     }
 
     private void onChainSelectionChanged(List<String> selectedChains) {
-        // Update your GUI state and refresh the fluctuation graph
-        Structure structure = getSelectedStructure();
-        if (structure == null) {
+        Set<Structure> selectedStructures = nmaController.getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
             return;
         }
 
+        if (nmaController.isComparativeModeFlucts) {
+            // In comparative mode, apply chain selection to all structures
+            for (Structure structure : structureController.getStructures()) {
+                updateStructureChains(structure, selectedChains);
+            }
+        } else {
+            // In normal mode, only update active structure
+            Structure structure = getSelectedStructure();
+            if (structure != null) {
+                updateStructureChains(structure, selectedChains);
+            }
+        }
+
+        // Refresh the fluctuation graph from event
+        fluctuationPanel1.recomputeDataset(false);
+    }
+
+    private void updateStructureChains(Structure structure, List<String> selectedChains) {
         // Update the state
         GUIState guiState = nmaController.getGuiStateByStruct(structure);
         if (guiState != null) {
@@ -162,20 +205,17 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             nmaController.setGuiStateByStruct(updatedState, structure);
         }
 
-        // Update active chains
+        // Get filtered chains that exist in this structure and have computed modes
         List<Chain> structChains = structure.getChains().stream()
                 .filter(c -> {
-                    if (nmaController.getTempComputedForChainListByStruct(structure) != null) {
-                        return nmaController.getTempComputedForChainListByStruct(structure).contains(c.getIdentifier());
-                    } else {
-                        return true;
-                    }
+                    List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+                    return computedChains != null
+                            && computedChains.contains(c.getIdentifier())
+                            && selectedChains.contains(c.getIdentifier());
                 })
-                .filter(c -> selectedChains.contains(c.getIdentifier()))
                 .collect(Collectors.toList());
-        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains, true);
 
-        // Refresh the fluctuation graph from event
+        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains, true);
     }
 
     public void refresh() {
@@ -312,6 +352,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         } else {
             nmaController.setIsComparativeModeFlucts(false);
         }
+
+        setGUIEnabled(true);
     }//GEN-LAST:event_comparativeToggleButtonActionPerformed
 
     private void structuralAlignmentToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_structuralAlignmentToggleButtonActionPerformed
@@ -378,47 +420,104 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     private void setGUIEnabled(boolean enabled) {
+        Structure activeStructure = getSelectedStructure();
+        List<String> chainIdentifiers;
+        List<String> initialChains;
 
-        // Handle the chainFluctuationsList
-        Structure structure = getSelectedStructure();
-        if (structure != null) {
-            List<String> chainIdentifiers = getChainIdentifiers(structure);
-            List<String> initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
-
-            // Only update items if they have changed
-            if (!chainIdentifiers.equals(multiSelectComboBox1.getItems())) {
-                multiSelectComboBox1.setItems(initialChains);
-            }
-
-            // Preserve selected items that are still valid
-            List<String> selectedItems = multiSelectComboBox1.getSelectedItems().stream()
-                    .filter(initialChains::contains)
+        if (nmaController.isComparativeModeFlucts) {
+            // In comparative mode, get chains from all structures regardless of selection
+            chainIdentifiers = structureController.getStructures().stream()
+                    .flatMap(struct -> struct.getChains().stream())
+                    .map(Chain::getIdentifier)
+                    .distinct()
+                    .filter(c -> {
+                        // Filter chains that have computed modes for ANY structure
+                        return structureController.getStructures().stream()
+                                .anyMatch(s -> {
+                                    List<String> computedChains = nmaController.getTempComputedForChainListByStruct(s);
+                                    return computedChains != null && computedChains.contains(c);
+                                });
+                    })
                     .collect(Collectors.toList());
 
-            if (!selectedItems.isEmpty()) {
-                multiSelectComboBox1.setSelectedItems(selectedItems);
-            } else {
-                // Optionally, select all items or leave it empty
-                multiSelectComboBox1.setSelectedItems(initialChains);
+            initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
+
+            // Enable if ANY structure has computed fluctuations
+            boolean hasComputedFluctuations = structureController.getStructures().stream()
+                    .anyMatch(s -> {
+                        Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(s);
+                        return fluctMap != null && !fluctMap.isEmpty();
+                    });
+            multiSelectComboBox1.setEnabled(hasComputedFluctuations);
+
+        } else {
+            // In single mode, we need a valid single structure selection
+            if (activeStructure == null) {
+                // No single structure selected, disable and clear the combo box
+                multiSelectComboBox1.setItems(Collections.emptyList());
+                multiSelectComboBox1.setSelectedItems(Collections.emptyList());
+                multiSelectComboBox1.setEnabled(false);
+                return;
             }
+
+            // Get chains only for the active structure
+            chainIdentifiers = activeStructure.getChains().stream()
+                    .map(Chain::getIdentifier)
+                    .filter(c -> {
+                        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(activeStructure);
+                        return computedChains != null && computedChains.contains(c);
+                    })
+                    .collect(Collectors.toList());
+
+            initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
+
+            // Enable only if active structure has computed fluctuations
+            Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(activeStructure);
+            multiSelectComboBox1.setEnabled(fluctMap != null && !fluctMap.isEmpty());
         }
 
-        // Set the enabled state
-        multiSelectComboBox1.setEnabled(nmaController.getFluctMapByStruct(structure) != null
-        && !nmaController.getFluctMapByStruct(structure).isEmpty());
+        // Update combo box items if they've changed
+        if (!chainIdentifiers.equals(multiSelectComboBox1.getItems())) {
+            multiSelectComboBox1.setItems(initialChains);
+        }
 
+        // Preserve valid selected items
+        List<String> selectedItems = multiSelectComboBox1.getSelectedItems().stream()
+                .filter(initialChains::contains)
+                .collect(Collectors.toList());
+
+        if (!selectedItems.isEmpty()) {
+            multiSelectComboBox1.setSelectedItems(selectedItems);
+        } else {
+            multiSelectComboBox1.setSelectedItems(initialChains);
+        }
+
+        // Update other controls
         if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
                 && alignStructuresJButton != null) {
-            structuralAlignmentToggleButton.setEnabled((nmaController.getReturnAlignment() != null
+            boolean multipleStructures = structureController.getStructureCount() > 1;
+
+            structuralAlignmentToggleButton.setEnabled(
+                    (nmaController.getReturnAlignment() != null
                     && !nmaController.getReturnAlignment().isEmpty()
-                    && structureController.getStructureCount() > 1) || structuralAlignmentToggleButton.isSelected());
-            comparativeToggleButton.setEnabled((structureController.getStructureCount() > 1
-                    && nmaController.getFluctMapByStruct().size() > 1) || comparativeToggleButton.isSelected());
-            alignStructuresJButton.setEnabled(structureController.getStructureCount() > 1
-                    && nmaController.isAlignmentButtonActivable());
-            newSelectionButton.setEnabled(selectionController.getSelections().size() >= 1
+                    && multipleStructures)
+                    || structuralAlignmentToggleButton.isSelected()
+            );
+
+            comparativeToggleButton.setEnabled(
+                    (multipleStructures && nmaController.getFluctMapByStruct().size() > 1)
+                    || comparativeToggleButton.isSelected()
+            );
+
+            alignStructuresJButton.setEnabled(
+                    multipleStructures && nmaController.isAlignmentButtonActivable()
+            );
+
+            newSelectionButton.setEnabled(
+                    selectionController.getSelections().size() >= 1
                     && structureController.getStructureCount() >= 1
-                    && fluctuationPanel1.globalSelection == null);
+                    && fluctuationPanel1.globalSelection == null
+            );
         }
     }
 
@@ -546,16 +645,86 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     @Override
-    public void onFluctuationsComputed(Structure structure) {
-        if (structure != null) {
-            List<String> chainIdentifiers = getChainIdentifiers(structure);
-            List<String> initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
-            if (multiSelectComboBox1.getSelectedItems() != null) {
-                multiSelectComboBox1.setSelectedItems(initialChains);
-                onChainSelectionChanged(initialChains);
+    public void onFluctuationsComputed(List<Structure> structureList) {
+        if (structureList == null || structureList.isEmpty()) {
+            return;
+        }
+
+        if (nmaController.isComparativeModeFlucts) {
+            // In comparative mode, handle all structures
+            handleComparativeModeFluctuations(structureList);
+        } else {
+            // In single mode, only handle the active structure
+            Structure activeStructure = getSelectedStructure();
+            if (activeStructure != null && structureList.contains(activeStructure)) {
+                handleSingleModeFluctuations(activeStructure);
+            }
+        }
+
+        refresh();
+    }
+
+    private void handleComparativeModeFluctuations(List<Structure> structureList) {
+        // Get unique chain identifiers across all structures that have computed fluctuations
+        Set<String> allChainIds = new LinkedHashSet<>();
+
+        for (Structure structure : structureList) {
+            List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+            if (computedChains != null) {
+                allChainIds.addAll(computedChains);
+            }
+        }
+
+        // Convert to list maintaining order
+        List<String> initialChains = new ArrayList<>(allChainIds);
+
+        if (!initialChains.isEmpty()) {
+            // Update UI and trigger selection change
+            if (!initialChains.equals(multiSelectComboBox1.getItems())) {
+                multiSelectComboBox1.setItems(initialChains);
             }
 
-            refresh();
+            // Preserve existing selections that are still valid
+            List<String> currentSelections = multiSelectComboBox1.getSelectedItems();
+            List<String> validSelections = currentSelections.stream()
+                    .filter(initialChains::contains)
+                    .collect(Collectors.toList());
+
+            // If no valid selections remain, select all available chains
+            if (validSelections.isEmpty()) {
+                validSelections = initialChains;
+            }
+
+            multiSelectComboBox1.setSelectedItems(validSelections);
+            onChainSelectionChanged(validSelections);
+        }
+    }
+
+    private void handleSingleModeFluctuations(Structure structure) {
+        // Get chain identifiers for single structure
+        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        List<String> initialChains = computedChains != null
+                ? new ArrayList<>(computedChains) : Collections.emptyList();
+
+        if (!initialChains.isEmpty()) {
+            // Update UI and trigger selection change
+            if (!initialChains.equals(multiSelectComboBox1.getItems())) {
+                multiSelectComboBox1.setItems(initialChains);
+            }
+
+            // Preserve existing selections that are still valid
+            List<String> currentSelections = multiSelectComboBox1.getSelectedItems();
+            List<String> validSelections = currentSelections.stream()
+                    .filter(initialChains::contains)
+                    .collect(Collectors.toList());
+
+            // If no valid selections remain, select all available chains
+            if (validSelections.isEmpty()) {
+                validSelections = initialChains;
+            }
+
+            multiSelectComboBox1.setSelectedItems(validSelections);
+            onChainSelectionChanged(validSelections);
         }
     }
 

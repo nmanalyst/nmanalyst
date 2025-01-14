@@ -63,12 +63,12 @@
                               <Component id="jPanel1" min="-2" pref="392" max="-2" attributes="0"/>
                               <EmptySpace min="0" pref="0" max="32767" attributes="0"/>
                           </Group>
-                          <Component id="nmaGetPanel" pref="914" max="32767" attributes="0"/>
-                          <Component id="nmaTrajectoryPanel" alignment="0" pref="914" max="32767" attributes="0"/>
+                          <Component id="nmaGetPanel" pref="908" max="32767" attributes="0"/>
+                          <Component id="nmaTrajectoryPanel" alignment="0" pref="908" max="32767" attributes="0"/>
                           <Group type="102" alignment="0" attributes="0">
                               <Component id="nmaSelectionPanel" min="-2" pref="285" max="-2" attributes="0"/>
                               <EmptySpace max="-2" attributes="0"/>
-                              <Component id="nmaNMAPanel" pref="623" max="32767" attributes="0"/>
+                              <Component id="nmaNMAPanel" pref="617" max="32767" attributes="0"/>
                           </Group>
                       </Group>
                       <EmptySpace min="-2" pref="2" max="-2" attributes="0"/>
@@ -119,7 +119,7 @@
                           <Component id="advancedSettingsCheckBox" min="-2" max="-2" attributes="0"/>
                           <EmptySpace max="32767" attributes="0"/>
                       </Group>
-                      <Component id="jPanel5" alignment="0" pref="902" max="32767" attributes="0"/>
+                      <Component id="jPanel5" alignment="0" pref="896" max="32767" attributes="0"/>
                   </Group>
                 </DimensionLayout>
                 <DimensionLayout dim="1">
@@ -889,8 +889,8 @@
               <Layout>
                 <DimensionLayout dim="0">
                   <Group type="103" groupAlignment="0" attributes="0">
-                      <Component id="nmaVisualizationPanel1" pref="611" max="32767" attributes="0"/>
-                      <Component id="nmaVisualizationPanel" pref="611" max="32767" attributes="0"/>
+                      <Component id="nmaVisualizationPanel1" pref="605" max="32767" attributes="0"/>
+                      <Component id="nmaVisualizationPanel" pref="605" max="32767" attributes="0"/>
                   </Group>
                 </DimensionLayout>
                 <DimensionLayout dim="1">
@@ -1004,7 +1004,7 @@
                                       <Component id="correlationStrategyButton1" min="-2" pref="109" max="-2" attributes="0"/>
                                   </Group>
                               </Group>
-                              <EmptySpace pref="16" max="32767" attributes="0"/>
+                              <EmptySpace max="32767" attributes="0"/>
                           </Group>
                       </Group>
                     </DimensionLayout>

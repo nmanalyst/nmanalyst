@@ -23,6 +23,7 @@ import cz.caver.visualization.dataset.IDataset;
 import cz.visitlab.renderer.events.IStructureRenderingListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionEvent;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,6 +43,7 @@ import org.openide.awt.ActionRegistration;
 import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
+import org.openide.windows.WindowManager;
 
 @ActionID(category = "View", id = "cz.caver.nma.gui.StructureFluctuationsViewAction")
 @ActionRegistration(displayName = "Fluctuations", lazy = false)
@@ -212,12 +214,15 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                 Promises.all(computationPromises)
                         .whenComplete((voids, throwable) -> {
                             SwingUtilities.invokeLater(() -> {
-                                // Unlock all structures first
-                                structuresNeedingComputation.forEach(structure
+                            // Unlock all structures first
+                            structuresNeedingComputation.forEach(structure
                                         -> structureController.unlockStructureWrite(structure));
 
                                 try {
                                     if (throwable == null) {
+                                        // Moving the fluctuation fireing at whenComplete
+                                        nmaController.fireFluctuationsComputed(new ArrayList<>(structuresNeedingComputation));
+                                        
                                         ColoringStrategy nmaColoringStrategy = structureColorController
                                                 .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
 
@@ -331,7 +336,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
     }
 
     @Override
-    public void onFluctuationsComputed(Structure structure) {
+    public void onFluctuationsComputed(List<Structure> structureList) {
         SwingUtilities.invokeLater(() -> {
             if (verifyEnabled() != null) {
                 setEnabled(verifyEnabled());

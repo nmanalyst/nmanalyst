@@ -1597,8 +1597,13 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         // Perform Traj computation
         structureController.lockStructureWrite(structure);
-        isTrajectoryAborted = modeTraj.compTrajectoryUnified(new HashSet<>(Arrays.asList(nma)));
-        structureController.unlockStructureWrite(structure);
+        try {
+            isTrajectoryAborted = modeTraj.compTrajectoryUnified(new HashSet<>(Arrays.asList(nma)));
+        } catch (Exception e) {
+            throw new IncompleteDataException(e.getMessage());
+        } finally {
+            structureController.unlockStructureWrite(structure);
+        }
 
         // Would be on a second for loop for all the snapshots of the trajectory
         tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
@@ -4257,7 +4262,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     setComputationState(structure, ComputationState.COMPLETED);
 
                     LOG_NMA.info("Fluctuations marked as complete for structure: " + structure.getName());
-                    fireFluctuationsComputed(structure);
+
                 });
     }
 
@@ -5971,6 +5976,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 //List<String> activeChainStringList = getTempComputedForChainListByStruct(structure);
                 computeFluctuations(nmaResult)
                         .whenComplete((r, t) -> {
+                            // Moving the fluctuation fireing at whenComplete
+                            fireFluctuationsComputed(Collections.singletonList(structure));
+
                             // Either finished or failed; re-enable all GUI components
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
                                 // Apply the Normal Mode Coloring Strategy
@@ -12272,7 +12280,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         activeTrajectoryModes.keySet().removeIf(k -> k.equals(struct));
     }
 
-    private HashSet<Structure> getSelectedStructuresFromFirst() {
+    public HashSet<Structure> getSelectedStructuresFromFirst() {
         if (structureController != null) {
             if (structureController.getActiveStructureCount() == 0) {
                 return null;
@@ -13574,12 +13582,18 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
 
                 setIsFromWorkspaceVolatile(true);
-                computeFluctuations(nmaResultLatest);
+                computeFluctuations(nmaResultLatest)
+                        .whenComplete((r, t) -> {
+                            // Moving the fluctuation fireing at whenComplete
+                            fireFluctuationsComputed(Collections.singletonList(structure));
 
-                setFluctuationsComputationComplete(structure, true);
-                setComputationState(structure, ComputationState.COMPLETED);
+                            // Either finished or failed; re-enable all GUI components
+                            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                setFluctuationsComputationComplete(structure, true);
+                                setComputationState(structure, ComputationState.COMPLETED);
+                            });
+                        });
 
-                fireFluctuationsComputed(structure);
             } catch (Exception e) {
                 LOG_NMA.error("Failed to compute fluctuations for structure: " + structure.getName(), e);
                 setFluctuationsComputationComplete(structure, false);
@@ -13656,9 +13670,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     // Add this method to trigger the listener
-    private void fireFluctuationsComputed(Structure structure) {
+    public void fireFluctuationsComputed(List<Structure> structureList) {
         for (NMAFluctuationListener listener : getSpecificListeners(NMAFluctuationListener.class)) {
-            listener.onFluctuationsComputed(structure);
+            listener.onFluctuationsComputed(structureList);
         }
     }
 

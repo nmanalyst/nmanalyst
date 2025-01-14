@@ -199,7 +199,11 @@ public abstract class ColoringPanel extends JPanel {
      * {@code null}.
      */
     protected Color getColor(int elementId) {
-        return getColor(elementId, getCurrentColoringStrategy());
+        ColoringStrategy strategy = getCurrentColoringStrategy();
+        if (strategy == null) {
+            return null;
+        }
+        return getColor(elementId, strategy);
     }
 
     /**
@@ -213,17 +217,22 @@ public abstract class ColoringPanel extends JPanel {
      * {@code null}.
      */
     protected Color getColor(int elementId, ColoringStrategy strategy) {
-        if (colorController == null || colorController.getActiveColorProfiles() == null) {
+        // Check not only colorController and its profiles, but also the strategy
+        if (colorController == null
+                || colorController.getActiveColorProfiles() == null
+                || strategy == null) {
             return null;
         }
-        // colors of present elements are gathered
+
         List<Color> presentElementColors = new ArrayList<>();
         for (ColorProfile profile : colorController.getActiveColorProfiles()) {
+            // Only retrieve colors if the element is present
             if (presentElements.containsKey(elementId)) {
                 presentElementColors.add(strategy.getElementColor(elementId, profile));
             }
         }
-        // check whether all colors are same
+
+        // check whether all colors are the same
         if (presentElementColors.isEmpty()) {
             // if no color for such element is present
             return null;

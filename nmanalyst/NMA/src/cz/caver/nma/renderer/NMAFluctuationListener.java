@@ -7,6 +7,7 @@ package cz.caver.nma.renderer;
 
 import com.caversoft.structure.Structure;
 import cz.visitlab.core.events.IGenericEventListener;
+import java.util.List;
 
 /**
  *
@@ -26,7 +27,7 @@ public interface NMAFluctuationListener extends IGenericEventListener {
     
     public void onStructuresAlignmentComputed();
     
-    public void onFluctuationsComputed(Structure structure);
+    public void onFluctuationsComputed(List<Structure> structureList);
     
     public void onFluctuationsChanged(Structure structure);
 }

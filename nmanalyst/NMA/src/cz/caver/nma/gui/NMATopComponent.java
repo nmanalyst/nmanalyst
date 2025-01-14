@@ -2412,6 +2412,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                                 try {
                                     if (throwable == null) {
+                                        // Moving the fluctuation fireing at whenComplete
+                                        nmaController.fireFluctuationsComputed(new ArrayList<>(structuresNeedingComputation));
+
                                         ColoringStrategy nmaColoringStrategy = structureColorController
                                                 .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
 
@@ -2549,17 +2552,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         structureController.lockStructureWrite(selectedStructure);
+        try {
+            Boolean currentState = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
+            boolean newState = !currentState;
 
-        Boolean currentState = nmaController.getVectorFieldBooleanStructMap().getOrDefault(selectedStructure, false);
-        boolean newState = !currentState;
+            // Update the state in the NMA controller
+            nmaController.setVectorFieldBooleanStructMap(selectedStructure, newState);
 
-        // Update the state in the NMA controller
-        nmaController.setVectorFieldBooleanStructMap(selectedStructure, newState);
-
-        jToggleVectorsAction(selectedStructure, newState);
-
-        structureController.unlockStructureWrite(selectedStructure);
-        setGUIEnabled(true, true, true);
+            jToggleVectorsAction(selectedStructure, newState);
+        } catch (Exception e) {
+            throw new RuntimeException(e.getMessage());
+        } finally {
+            structureController.unlockStructureWrite(selectedStructure);
+            setGUIEnabled(true, true, true);
+        }
     }//GEN-LAST:event_jToggleVectorsActionPerformed
 
     private void modeRangeSliderMousePressed(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_modeRangeSliderMousePressed
@@ -3844,7 +3850,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     @Override
-    public void onFluctuationsComputed(Structure structure) {
+    public void onFluctuationsComputed(List<Structure> structureList) {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 
