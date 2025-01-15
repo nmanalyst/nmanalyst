@@ -335,6 +335,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean matrixSelectionFilterJButtonState = false;
     private boolean alignStructuresToggleButtonState = false;
 
+    private Map<Integer, Structure> selectedStructuresForAlignmentMapByIndex = new HashMap<>();
+    
     private MustangWrapper mustangWrapper = null;
     /**
      * Last active structure.
@@ -9206,20 +9208,25 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
 
                     // Get the list of structures
-                    List<Structure> structures = structureController.getStructures();
-                    String[] absPathStructArray = structures.stream()
+                    Set<Structure> selectedStructSet = getSelectedStructuresFromFirst();
+                    List<Structure> structList = structureController.getStructures();
+
+                    List<Structure> filteredSelectedStructList = structList.stream()
+                            .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
+
+                    String[] absPathStructArray = filteredSelectedStructList.stream()
                             .map(struct -> struct.getSources().get(0).getAbsolutePath())
                             .toArray(String[]::new);
 
                     // Create MustangWrapper with the list of structures and alignment directory
-                    mustangWrapper = new MustangWrapper(absPathStructArray, structures, new File(alignmentDir, "testMustang"));
-                    setMustangWrapperMapByStructList(structures, mustangWrapper);
+                    mustangWrapper = new MustangWrapper(absPathStructArray, filteredSelectedStructList, new File(alignmentDir, "testMustang"));
+                    setMustangWrapperMapByStructList(filteredSelectedStructList, mustangWrapper);
 
                     // Read the alignment results from the output file
                     returnAlignment = mustangWrapper.readAlignmentFromFile(afastFile.getAbsolutePath());
 
                     // Parse Mustang output files
-                    MustangParser mustangParser = new MustangParser(structures);
+                    MustangParser mustangParser = new MustangParser(filteredSelectedStructList);
                     mustangParser.parse(rmsRotFile.getAbsolutePath());
 
                     // Retrieve rotations and translations mapped by Structure
@@ -9230,7 +9237,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     Map<Pair<Structure, Structure>, Double> rmsd = mustangParser.getRmsds();
 
                     // Align visualized molecules
-                    alignVisualizedMolecules(structures, rotationMatrices, translationMatrices);
+                    alignVisualizedMolecules(filteredSelectedStructList, rotationMatrices, translationMatrices);
 
                     StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
@@ -9343,8 +9350,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         // align visualized molecules
         int structCpt = 0;
         Structure prevStruct = null;
-        for (Structure struct : structureController.getStructures()) {
-            if (struct.equals(structureController.getStructures().get(0))) {
+        for (Structure struct : inputStructList) {
+            if (struct.equals(inputStructList.get(0))) {
                 structCpt++;
                 prevStruct = struct;
                 continue;
@@ -9387,7 +9394,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
-        CenteringUtils.centerStructures(structureController.getStructures());
+        CenteringUtils.centerStructures(inputStructList);
 
         renderManager.activateStructureRenderingType(NMARenderingType.ALIGNMENT_DEBUG);
         renderManager.refresh();
@@ -14552,6 +14559,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.alignStructuresToggleButtonState = alignStructuresToggleButtonState;
     }
 
+    public void storeSelectedStructuresForAlignment(List<Integer> indicesList, List<Structure> selectedStructureList) {
+        this.selectedStructuresForAlignmentMapByIndex = zipToMap(indicesList, selectedStructureList);
+    }
+
+    public Map<Integer, Structure> getSelectedStructuresForAlignmentMapByIndex() {
+        return selectedStructuresForAlignmentMapByIndex;
+    }
+    
     // Get the first file in the directory
     public static File getResultFileFromType(String fileType, File directory) throws IOException {
         if (directory.isDirectory()) {

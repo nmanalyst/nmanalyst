@@ -228,7 +228,17 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         Structure structure = getActiveStructure();
         MyXYPlot plot = (MyXYPlot) getChart().getPlot();
 
-        if (structure == null) {
+        Set<Structure> selectedStructSet = nmaController.getSelectedStructuresFromFirst();
+        List<Structure> structList = structureController.getStructures();
+        Map<Integer, Structure> savedStructuresForAlignmentMapByIndex = nmaController.getSelectedStructuresForAlignmentMapByIndex();
+        List<Structure> filteredSelectedStructList = new ArrayList<>();
+        if (structList != null && selectedStructSet != null) {
+            filteredSelectedStructList = structList.stream()
+                    .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
+        }
+
+        if (structure == null /*|| selectedStructSet == null*/
+                && filteredSelectedStructList.isEmpty()) {
             LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
 
             plot.setDataset(null);
@@ -268,7 +278,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
             StringBuilder sb = new StringBuilder("Comparative:");
 
-            for (Structure struct : structureController.getStructures()) {
+            for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
                 sb.append(" ").append(struct.getName());
                 sb.append(", ");
             }
@@ -284,8 +294,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (struct != null) {
                     // TODO will throw NPE if Align Structures has not been run
                     List<String> residuesWithGaps = controller.getReturnAlignment().get(struct);
-                    String resWithGapsConcat = String.join("", residuesWithGaps);
-                    createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
+                    if (residuesWithGaps != null) {
+                        String resWithGapsConcat = String.join("", residuesWithGaps);
+                        createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
+                    }
                 }
             }
 
@@ -330,8 +342,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // Compartive mode flucts + NOT Structural alignment
         } else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
             StringBuilder sb = new StringBuilder("Comparative:");
+            
+            // Set xAxis label to AlignmentID
+            plot.getDomainAxis().setLabel("Residue ID");
 
-            for (Structure struct : structureController.getStructures()) {
+            for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
                 sb.append(" ").append(struct.getName());
                 sb.append(", ");
             }
@@ -384,6 +399,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
             // NOT Comparative + NOT Structural alignment
         } else {
+            // Set xAxis label to AlignmentID
+            plot.getDomainAxis().setLabel("Residue ID");
+            
             // Set chains and title strings
             StringBuilder sb = new StringBuilder(structure.getName());
             List<Chain> listChainFromFluctTopComp = controller.getActiveChainFluctuationsListByStruct(structure);

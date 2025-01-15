@@ -1,5 +1,6 @@
 package cz.caver.nma.gui.fluctuation;
 
+import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
+import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -115,7 +117,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         SwingUtilities.invokeLater(() -> {
             Structure structure = getSelectedStructure();
-            Set<Structure> selectedStructureList = nmaController.getSelectedStructuresFromFirst();
 
             // Set items for the combo box
             List<String> chainIdentifiers = new ArrayList();
@@ -365,8 +366,16 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }//GEN-LAST:event_structuralAlignmentToggleButtonActionPerformed
 
     private void alignStructuresJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_alignStructuresJButtonActionPerformed
+        Set<Structure> selectedStructSet = nmaController.getSelectedStructuresFromFirst();
         List<Structure> structList = structureController.getStructures();
-        if (structList.contains(null) || structList.size() <= 1) {
+
+        List<Structure> filteredSelectedStructList = structList.stream()
+                .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
+
+        if (filteredSelectedStructList.contains(null) || filteredSelectedStructList.size() <= 1) {
+            Dialogs.showMessageDialog("No or too few active selected structures were found.\n Please, try again.",
+                    "Selected Structures Alignment",
+                    NotifyDescriptor.ERROR_MESSAGE);
             return;
         }
 
@@ -374,14 +383,18 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         Boolean currenButtonState = nmaController.isAlignStructuresToggleButtonState();
         nmaController.setAlignStructuresToggleButtonState(!currenButtonState);
 
-        for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
+        // Store the selected structures which are being aligned
+        List<Integer> indicesList = filteredSelectedStructList.stream().map(s -> structList.indexOf(s)).collect(Collectors.toList());
+        nmaController.storeSelectedStructuresForAlignment(indicesList, filteredSelectedStructList);
+
+        for (Iterator<Structure> it = filteredSelectedStructList.iterator(); it.hasNext();) {
             Structure struc = it.next();
             structureController.lockStructureRead(struc);
         }
 
         try {
             // Run mustang multiple structure alignment and the actual visual structure alignment
-            nmaController.applyMustangMultipleStructureAlignment(structList)
+            nmaController.applyMustangMultipleStructureAlignment(filteredSelectedStructList)
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
                         WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
@@ -390,7 +403,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             throw new NullPointerException(ex.getMessage());
         } finally {
             // TODO Better manage the exceptions?
-            for (Iterator<Structure> it = structList.iterator(); it.hasNext();) {
+            for (Iterator<Structure> it = filteredSelectedStructList.iterator(); it.hasNext();) {
                 Structure struc = it.next();
                 structureController.unlockStructureRead(struc);
             }
@@ -423,6 +436,36 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         Structure activeStructure = getSelectedStructure();
         List<String> chainIdentifiers;
         List<String> initialChains;
+
+        // Update other controls
+        if (nmaController.getSelectedStructuresFromFirst() != null
+                && comparativeToggleButton != null && structuralAlignmentToggleButton != null
+                && alignStructuresJButton != null) {
+            boolean multipleSlectedStructures = nmaController.getSelectedStructuresFromFirst().size() > 1;
+            boolean multipleStructures = structureController.getStructureCount() > 1;
+
+            structuralAlignmentToggleButton.setEnabled(
+                    (nmaController.getReturnAlignment() != null
+                    && !nmaController.getReturnAlignment().isEmpty()
+                    && multipleStructures)
+                    || structuralAlignmentToggleButton.isSelected()
+            );
+
+            comparativeToggleButton.setEnabled(
+                    (multipleStructures && nmaController.getFluctMapByStruct().size() > 1)
+                    || comparativeToggleButton.isSelected()
+            );
+
+            alignStructuresJButton.setEnabled(
+                    multipleSlectedStructures && nmaController.isAlignmentButtonActivable()
+            );
+
+            newSelectionButton.setEnabled(
+                    selectionController.getSelections().size() >= 1
+                    && structureController.getStructureCount() >= 1
+                    && fluctuationPanel1.globalSelection == null
+            );
+        }
 
         if (nmaController.isComparativeModeFlucts) {
             // In comparative mode, get chains from all structures regardless of selection
@@ -490,34 +533,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             multiSelectComboBox1.setSelectedItems(selectedItems);
         } else {
             multiSelectComboBox1.setSelectedItems(initialChains);
-        }
-
-        // Update other controls
-        if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
-                && alignStructuresJButton != null) {
-            boolean multipleStructures = structureController.getStructureCount() > 1;
-
-            structuralAlignmentToggleButton.setEnabled(
-                    (nmaController.getReturnAlignment() != null
-                    && !nmaController.getReturnAlignment().isEmpty()
-                    && multipleStructures)
-                    || structuralAlignmentToggleButton.isSelected()
-            );
-
-            comparativeToggleButton.setEnabled(
-                    (multipleStructures && nmaController.getFluctMapByStruct().size() > 1)
-                    || comparativeToggleButton.isSelected()
-            );
-
-            alignStructuresJButton.setEnabled(
-                    multipleStructures && nmaController.isAlignmentButtonActivable()
-            );
-
-            newSelectionButton.setEnabled(
-                    selectionController.getSelections().size() >= 1
-                    && structureController.getStructureCount() >= 1
-                    && fluctuationPanel1.globalSelection == null
-            );
         }
     }
 
