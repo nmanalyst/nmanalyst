@@ -312,7 +312,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private int NMAIdCounter;
     private int NMACombinationIdCounter;
     // -------------------------
-    private Map<Structure, Map.Entry<Integer, Integer>> modeSliderValuesByStruct = new HashMap();
+    private final Map<Structure, Map.Entry<Integer, Integer>> modeSliderValuesByStruct = new HashMap();
+    private final Map<Structure, Map.Entry<Integer, Integer>> modeSliderComparativeFluctsValuesByStruct = new HashMap();
     private int correlationFilterDistanceSelectionSlider = 0;
     private NMA highlightMode = null;
     private Map<Map.Entry<Integer, File>, Structure> activeModeFileStructMap = new HashMap<>();
@@ -336,7 +337,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean alignStructuresToggleButtonState = false;
 
     private Map<Integer, Structure> selectedStructuresForAlignmentMapByIndex = new HashMap<>();
-    
+
     private MustangWrapper mustangWrapper = null;
     /**
      * Last active structure.
@@ -523,6 +524,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
+    private int modeSliderComparativeFluctsValue = 0;
 
     private ModeExploration modeExplorationTest = null;
 
@@ -11415,6 +11417,14 @@ public class NMAController extends AbstractVisController implements StructureLis
         return this.modeSliderValuesByStruct.get(structure);
     }
 
+    public void setModeRangeSliderComparativeFluctsValue(Structure structure, int modeSliderValueLower, int modeSliderValueUpper) {
+        this.modeSliderComparativeFluctsValuesByStruct.put(structure, new AbstractMap.SimpleEntry<>(modeSliderValueLower, modeSliderValueUpper));
+    }
+
+    public Map.Entry<Integer, Integer> getModeRangeSliderComparativeFluctsValue(Structure structure) {
+        return this.modeSliderComparativeFluctsValuesByStruct.get(structure);
+    }
+
     public List<Chain> getActiveChainListByStruct(Structure struct) {
         return activeChainListByStruct.get(struct);
     }
@@ -14566,7 +14576,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Map<Integer, Structure> getSelectedStructuresForAlignmentMapByIndex() {
         return selectedStructuresForAlignmentMapByIndex;
     }
-    
+
     // Get the first file in the directory
     public static File getResultFileFromType(String fileType, File directory) throws IOException {
         if (directory.isDirectory()) {

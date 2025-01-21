@@ -22,14 +22,16 @@
     <DimensionLayout dim="0">
       <Group type="103" groupAlignment="0" attributes="0">
           <Component id="fluctuationPanel1" alignment="0" max="32767" attributes="0"/>
-          <Group type="102" alignment="0" attributes="0">
+          <Group type="102" alignment="1" attributes="0">
               <EmptySpace max="-2" attributes="0"/>
               <Component id="newSelectionButton" min="-2" max="-2" attributes="0"/>
-              <EmptySpace min="-2" pref="27" max="-2" attributes="0"/>
+              <EmptySpace type="unrelated" max="-2" attributes="0"/>
               <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
               <EmptySpace type="unrelated" max="-2" attributes="0"/>
               <Component id="multiSelectComboBox1" min="-2" pref="146" max="-2" attributes="0"/>
-              <EmptySpace max="32767" attributes="0"/>
+              <EmptySpace type="separate" max="-2" attributes="0"/>
+              <Component id="allStructModeSelPanel" min="-2" max="-2" attributes="0"/>
+              <EmptySpace pref="9" max="32767" attributes="0"/>
               <Component id="alignStructuresJButton" min="-2" max="-2" attributes="0"/>
               <EmptySpace max="-2" attributes="0"/>
               <Component id="structuralAlignmentToggleButton" min="-2" max="-2" attributes="0"/>
@@ -42,17 +44,22 @@
     <DimensionLayout dim="1">
       <Group type="103" groupAlignment="0" attributes="0">
           <Group type="102" alignment="1" attributes="0">
-              <EmptySpace max="-2" attributes="0"/>
-              <Group type="103" groupAlignment="3" attributes="0">
-                  <Component id="newSelectionButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                  <Component id="comparativeToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                  <Component id="structuralAlignmentToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                  <Component id="alignStructuresJButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                  <Component id="multiSelectComboBox1" alignment="3" min="-2" max="-2" attributes="0"/>
-                  <Component id="jLabel1" alignment="3" min="-2" max="-2" attributes="0"/>
+              <Group type="103" groupAlignment="0" attributes="0">
+                  <Group type="102" attributes="0">
+                      <EmptySpace max="-2" attributes="0"/>
+                      <Group type="103" groupAlignment="3" attributes="0">
+                          <Component id="newSelectionButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                          <Component id="comparativeToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                          <Component id="structuralAlignmentToggleButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                          <Component id="alignStructuresJButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                          <Component id="multiSelectComboBox1" alignment="3" min="-2" max="-2" attributes="0"/>
+                          <Component id="jLabel1" alignment="3" min="-2" max="-2" attributes="0"/>
+                      </Group>
+                  </Group>
+                  <Component id="allStructModeSelPanel" min="-2" pref="56" max="-2" attributes="0"/>
               </Group>
               <EmptySpace max="-2" attributes="0"/>
-              <Component id="fluctuationPanel1" pref="360" max="32767" attributes="0"/>
+              <Component id="fluctuationPanel1" pref="385" max="32767" attributes="0"/>
           </Group>
       </Group>
     </DimensionLayout>
@@ -111,5 +118,80 @@
         </Property>
       </Properties>
     </Component>
+    <Container class="javax.swing.JPanel" name="allStructModeSelPanel">
+      <Properties>
+        <Property name="border" type="javax.swing.border.Border" editor="org.netbeans.modules.form.editors2.BorderEditor">
+          <Border info="org.netbeans.modules.form.compat2.border.TitledBorderInfo">
+            <TitledBorder title="Mode Selection for all Structures">
+              <ResourceString PropertyName="titleX" bundle="cz/caver/nma/gui/fluctuation/Bundle.properties" key="FluctuationTopComponent.allStructModeSelPanel.border.title" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </TitledBorder>
+          </Border>
+        </Property>
+        <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+          <ResourceString bundle="cz/caver/nma/gui/fluctuation/Bundle.properties" key="FluctuationTopComponent.allStructModeSelPanel.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+        </Property>
+      </Properties>
+      <AccessibilityProperties>
+        <Property name="AccessibleContext.accessibleName" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+          <ResourceString bundle="cz/caver/nma/gui/fluctuation/Bundle.properties" key="FluctuationTopComponent.allStructModeSelPanel.AccessibleContext.accessibleName" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+        </Property>
+        <Property name="AccessibleContext.accessibleDescription" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+          <ResourceString bundle="cz/caver/nma/gui/fluctuation/Bundle.properties" key="FluctuationTopComponent.allStructModeSelPanel.AccessibleContext.accessibleDescription" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+        </Property>
+      </AccessibilityProperties>
+
+      <Layout>
+        <DimensionLayout dim="0">
+          <Group type="103" groupAlignment="0" attributes="0">
+              <Group type="102" alignment="1" attributes="0">
+                  <EmptySpace max="32767" attributes="0"/>
+                  <Component id="modeRangeLowerSpinner" min="-2" max="-2" attributes="0"/>
+                  <EmptySpace max="-2" attributes="0"/>
+                  <Component id="modeRangeSlider" min="-2" pref="226" max="-2" attributes="0"/>
+                  <EmptySpace max="-2" attributes="0"/>
+                  <Component id="modeRangeUpperSpinner" min="-2" max="-2" attributes="0"/>
+                  <EmptySpace max="-2" attributes="0"/>
+              </Group>
+          </Group>
+        </DimensionLayout>
+        <DimensionLayout dim="1">
+          <Group type="103" groupAlignment="0" attributes="0">
+              <Group type="102" alignment="0" attributes="0">
+                  <EmptySpace max="-2" attributes="0"/>
+                  <Group type="103" groupAlignment="1" attributes="0">
+                      <Component id="modeRangeUpperSpinner" min="-2" max="-2" attributes="0"/>
+                      <Component id="modeRangeSlider" min="-2" max="-2" attributes="0"/>
+                      <Component id="modeRangeLowerSpinner" min="-2" max="-2" attributes="0"/>
+                  </Group>
+                  <EmptySpace max="32767" attributes="0"/>
+              </Group>
+          </Group>
+        </DimensionLayout>
+      </Layout>
+      <SubComponents>
+        <Component class="javax.swing.JSpinner" name="modeRangeLowerSpinner">
+          <Events>
+            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="modeRangeLowerSpinnerStateChanged"/>
+          </Events>
+        </Component>
+        <Component class="cz.caver.gui.rangeslider.RangeSlider" name="modeRangeSlider">
+          <Properties>
+            <Property name="maximum" type="int" value="106"/>
+            <Property name="minimum" type="int" value="7"/>
+            <Property name="lowerValue" type="int" value="7"/>
+            <Property name="upperValue" type="int" value="33"/>
+          </Properties>
+          <Events>
+            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="modeRangeSliderStateChanged"/>
+            <EventHandler event="mousePressed" listener="java.awt.event.MouseListener" parameters="java.awt.event.MouseEvent" handler="modeRangeSliderMousePressed"/>
+          </Events>
+        </Component>
+        <Component class="javax.swing.JSpinner" name="modeRangeUpperSpinner">
+          <Events>
+            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="modeRangeUpperSpinnerStateChanged"/>
+          </Events>
+        </Component>
+      </SubComponents>
+    </Container>
   </SubComponents>
 </Form>

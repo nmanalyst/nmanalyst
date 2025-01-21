@@ -251,7 +251,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         seriesKeyGenerator.getAndSet(-1l);
 
         // Check if fluctuations are ready
-        if (controller.getFluctuationsComputationCompleteByStruct(structure) == null
+        if (structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) == null
                 || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
             // Fluctuations are not ready yet, skip computation
             plot.setDataset(null);
