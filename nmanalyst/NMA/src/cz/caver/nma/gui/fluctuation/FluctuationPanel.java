@@ -1258,7 +1258,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         public MyXYPlot(XYDataset dataset, ValueAxis domainAxis, ValueAxis rangeAxis, XYItemRenderer renderer) {
             super(dataset, domainAxis, rangeAxis, renderer);
-            this.setNoDataMessage("There are no data items to display, please toggle the Fluctuations first.");
+            this.setNoDataMessage("There are no data items to display, please compute the normal modes for this structure first.");
         }
 
         @Override
@@ -1445,7 +1445,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     Set<Residue> structureResidues;
 
                     for (Structure struct : structureController.getStructures()) {
-                        if (struct != null) {
+                        if (struct != null && controller.getTempComputedForChainListByStruct(struct) != null) {
                             structureResidues = new HashSet<>();
                             List<Chain> testChainList = new ArrayList<>(struct.getChains(new HashSet(controller.getTempComputedForChainListByStruct(struct))));
                             List<Residue> resList = new ArrayList<>();

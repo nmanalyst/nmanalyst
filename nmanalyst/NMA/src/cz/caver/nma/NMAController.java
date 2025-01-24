@@ -10085,13 +10085,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 fireActiveNMACombinationsChangedEvent(struct, getActiveCombinationByStruct(struct), isFromWorkspace);
             }
         }
-        /*else if (nmaCombination.getNmaSet().size() == 1){
-        // The slider / mode remove button left only one mode item in nmaListSel
-        NMA singleModeToActivate = nmaCombination.getNmaSet().iterator().next();
-        if (!isActiveByStruct(struct, singleModeToActivate)) {
-        setActiveModeByStruct(struct, singleModeToActivate);
-        }
-        }*/
     }
 
     /**
@@ -10402,7 +10395,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void addAllToActiveCombinationByStruct(Structure struct, List<NMA> nmaListForStruct) {
-        getActiveCombinationByStruct(struct).getNmaSet().addAll(nmaListForStruct);
+        getActiveCombinationByStruct(struct).addToNmaSet(nmaListForStruct);
     }
 
     public TreeSet<NMA> getActiveModes(Structure struct) {
@@ -11537,7 +11530,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return activeNmaListSelMapByStruct.get(struct);
     }
 
-    public void setActiveNmaListSelMapByStruct(Structure struct, List<NMA> activeNmaListSel) {
+    public void setActiveNmaListSelMapByStruct(Structure struct, List<NMA> activeNmaListSel, boolean isGUIStateUpdated) {
         if (struct == null) {
             return;
         }
@@ -11552,7 +11545,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        if (shouldPut) {
+        if (shouldPut && isGUIStateUpdated) {
             getAsyncStateHandler().signalStateChange(); // Signal that a state change is about to happen
 
             // Update the state
@@ -14078,7 +14071,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                                 if (ntc != null) {
-                                    ntc.ADDModesToNmaListSELByStruct(structure, new HashSet<>(newModeList));
+                                    ntc.ADDModesToNmaListSELByStruct(structure, new HashSet<>(newModeList), true, false);
                                     ntc.sortNmaListSelFromModel(structure); // TODO Already has State change/stable call
                                 }
                             }
