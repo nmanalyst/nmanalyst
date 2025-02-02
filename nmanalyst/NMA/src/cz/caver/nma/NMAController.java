@@ -455,6 +455,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private Map<Structure, AtomicBoolean> normalModeLoadingCompleteByStructure = new ConcurrentHashMap<>();
 
+    private volatile boolean comingFromMainSlider = false;
+
     /**
      * PRIVATE TUNNEL MAPS Variables
      */
@@ -524,7 +526,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
-    private int modeSliderComparativeFluctsValue = 0;
+    //private int modeSliderComparativeFluctsValue = 0;
 
     private ModeExploration modeExplorationTest = null;
 
@@ -9848,7 +9850,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      *
      * @param NMA
      */
-    public void setActiveModeByStruct(Structure struct, NMA nma) {
+    public void setActiveModeByStruct(Structure struct, NMA nma, boolean isActiveNmaChangedFired) {
         if (struct == null) {
             return;
         }
@@ -9871,10 +9873,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         removeActiveCombination(struct, false);
 
         // 5. Fire events
-        fireActiveNMAsChangedEvent(nma);
+        if (isActiveNmaChangedFired) {
+            fireActiveNMAsChangedEvent(nma);
 
-        // 6. Update colors
-        colorChangeForStructuresAndRefresh();
+            // 6. Update colors
+            colorChangeForStructuresAndRefresh();
+        }
     }
 
     public void colorChangeForStructuresAndRefresh() {
@@ -10225,7 +10229,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             if (nmaListForStruct.size() == 1) {
                 // Only one mode, set it as the active mode
                 NMA singleNMA = nmaListForStruct.get(0);
-                setActiveModeByStruct(struct, singleNMA);
+                setActiveModeByStruct(struct, singleNMA, true);
                 removeActiveCombination(struct, true);
             } else {
                 // No modes, remove active combination and mode
@@ -13514,6 +13518,73 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
+    public Promise<Void> waitForActiveCombinationChanged(Structure struct, NMACombination combination) {
+        CompletableFuture<Void> future = new CompletableFuture<>();
+
+        // We create a listener that checks for the exact structure + combination
+        NMACombinationListener comboListener = new NMACombinationListener() {
+            @Override
+            public void activeNMACombinationsChanged(NMACombinationEvent e) {
+                if (e.getStructure() == null || e.getNMACombination() == null) {
+                    return;
+                }
+                // If the event matches our structure and combination
+                if (e.getStructure().equals(struct)
+                        && e.getNMACombination().equals(combination)) {
+
+                    // Mark future complete and unregister
+                    future.complete(null);
+                    removeListener(this);
+                }
+            }
+
+            @Override
+            public void activeNMACombinationSetsChanged() {
+            }
+
+            @Override
+            public IDataType getDataType() {
+                return null;
+            }
+
+            @Override
+            public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
+            }
+        };
+
+        // 1) Register the listener
+        registerListener(comboListener);
+
+        // 2) Check if the combination is already the active one
+        //    If so, we complete immediately
+        if (getActiveCombinationByStruct(struct) != null
+                && getActiveCombinationByStruct(struct).equals(combination)) {
+            future.complete(null);
+            removeListener(comboListener);
+        }
+
+        // 3) (Optional) Add a timeout so we don’t hang forever
+        long timeoutSec = 30; // or anything you prefer
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        executor.schedule(() -> {
+            if (!future.isDone()) {
+                future.completeExceptionally(
+                        new TimeoutException("Timeout waiting for active combination changed for " + struct.getName()));
+                removeListener(comboListener);
+            }
+        }, timeoutSec, TimeUnit.SECONDS);
+
+        // 4) Return a Promise that also cleans up the executor
+        return Promises.from(future).handle((val, ex) -> {
+            executor.shutdownNow();
+            if (ex != null) {
+                LOG_NMA.error("Error waiting for active combination changed for struct: " + struct.getName(), ex);
+                throw new CompletionException(ex);
+            }
+            return null;
+        });
+    }
+
     private Promise<NMAResult> loadNormalModeFileFromWs(File computationDirectory, Structure structure) {
         return computeAsyncTask("Load Normal Mode from workspace for " + structure.getName(), () -> {
             File file;
@@ -14031,7 +14102,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         } else if (newModeList.size() == 1) {
             // Only one mode, set it as the active mode
             NMA singleMode = newModeList.get(0);
-            setActiveModeByStruct(structure, singleMode);
+            setActiveModeByStruct(structure, singleMode, true);
             // Remove any active combination
             removeActiveCombination(structure, true);
         } else {
@@ -14082,7 +14153,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Recreate the NMA using the lookup map
                         NMA nma = nmaMap.get(activeStorableMode.number);
                         if (nma != null) {
-                            setActiveModeByStruct(structure, nma);
+                            setActiveModeByStruct(structure, nma, true);
                         }
 
                         // Recreate the NMACombination using the lookup map
@@ -14881,4 +14952,19 @@ public class NMAController extends AbstractVisController implements StructureLis
         return structureIndicesFromWorkspace;
     }
 
+    /**
+     * Sets the flag indicating whether the main slider is currently driving the
+     * mode/combination change.
+     */
+    public void setComingFromMainSlider(boolean val) {
+        comingFromMainSlider = val;
+    }
+
+    /**
+     * Returns true if the current combination or mode change is coming from the
+     * main slider in NMATopComponent.
+     */
+    public boolean isComingFromMainSlider() {
+        return comingFromMainSlider;
+    }
 }

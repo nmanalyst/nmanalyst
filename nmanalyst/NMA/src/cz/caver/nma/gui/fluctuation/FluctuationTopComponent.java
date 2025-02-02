@@ -13,10 +13,13 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.nma.NMACombinationEvent;
+import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.GUIState;
+import cz.caver.nma.gui.fluctuation.FluctuationPanel.MyXYPlot;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
@@ -26,20 +29,26 @@ import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
+import org.jfree.data.xy.XYSeries;
+import org.jfree.data.xy.XYSeriesCollection;
 import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -67,7 +76,7 @@ import org.openide.windows.WindowManager;
     "PACKAGE_FluctuationTopComponent=cz.caver.nma.gui.fluctuation"
 })
 public class FluctuationTopComponent extends TopComponent implements StructureListener, IStructureActivityListener, NMAFluctuationListener, NMAListener,
-        SelectionActivityListener, SelectionListener, StructureModificationListener, WorkspaceStateListener {
+        NMACombinationListener, SelectionActivityListener, SelectionListener, StructureModificationListener, WorkspaceStateListener {
 
 //==============================================================================
 // Variables
@@ -97,6 +106,19 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     protected HashMap<Structure, Integer> maxModeValueByStruct = new HashMap<>();
 
     private boolean comparativeMode = false;
+
+    /**
+     * This flag helps us suppress re-entrant combination changed events.
+     */
+    private boolean isHandlingCombinationChange = false;
+
+    // chain selection 
+    private volatile Map<Structure, Set<String>> persistentChainSelectionByStruct = new HashMap<>();
+    // --- NEW: Global active chain selection (replaces per-structure persistent map)
+    private final Set<String> globalActiveChains = new HashSet<>();
+
+    private final Map<Structure, Set<String>> backupPersistentChainSelectionByStruct = new HashMap<>();
+    private Structure lastPlottedStructure = null;
 
     //==============================================================================
 // Constructors
@@ -134,22 +156,29 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         SwingUtilities.invokeLater(() -> {
             Structure structure = getSelectedStructure();
+            Set<Structure> structureSet = nmaController.getSelectedStructuresFromFirst();
 
-            // Set items for the combo box
-            List<String> chainIdentifiers = new ArrayList();
+            // Use the plotted structure if more than one is active.
+            List<String> chainIdentifiers = new ArrayList<>();
             if (structure != null) {
                 chainIdentifiers = getChainIdentifiers(structure);
-                multiSelectComboBox1.setItems(chainIdentifiers);
+            } else if (structureSet != null && !structureSet.isEmpty()) {
+                structure = findStructureWithActiveSeries(structureSet);
+                chainIdentifiers = getChainIdentifiers(structure);
             }
+            multiSelectComboBox1.setItems(chainIdentifiers);
 
-            // Optionally, set initial selections: ALL chains
+            // Set initial selections to all available chains for the plotted structure.
             List<String> initialSelectedChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
             multiSelectComboBox1.setSelectedItems(initialSelectedChains);
 
-            // Select the chains a init
+            globalActiveChains.clear();
+            globalActiveChains.addAll(getAvailableChains());
+
+            // Apply the initial chain selection.
             onChainSelectionChanged(initialSelectedChains);
 
-            // Add a property change listener for selection changes
+            // Listen for selection changes.
             multiSelectComboBox1.addPropertyChangeListener("selectedItems", evt -> {
                 @SuppressWarnings("unchecked")
                 List<String> selectedChains = (List<String>) evt.getNewValue();
@@ -157,26 +186,74 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             });
         });
 
+        fluctuationPanel1.addPropertyChangeListener("seriesAvailable", evt -> {
+            // Once series are available from the FluctuationPanel, update the combo box.
+            setGUIEnabled(true);
+        });
+
         initializeSpinners();
+    }
+
+    // Depending on the mode, returns the available chain identifiers.
+    private List<String> getAvailableChains() {
+        if (nmaController.isComparativeModeFlucts) {
+            // Global union of all computed chains for all loaded structures.
+            Set<String> unionChains = new HashSet<>();
+            for (Structure s : structureController.getStructures()) {
+                List<String> computedChains = nmaController.getTempComputedForChainListByStruct(s);
+                if (computedChains != null) {
+                    unionChains.addAll(computedChains);
+                }
+            }
+            List<String> unionList = new ArrayList<>(unionChains);
+            Collections.sort(unionList);
+            return unionList;
+        } else {
+            // Non-comparative mode: available chains are those for the currently active (plotted) structure.
+            Structure active = getSelectedStructure();
+            if (active == null) {
+                Set<Structure> candidates = nmaController.getSelectedStructuresFromFirst();
+                if (candidates != null && !candidates.isEmpty()) {
+                    active = findStructureWithActiveSeries(candidates);
+                }
+            }
+            return getAvailableChainsForStructure(active);
+        }
+    }
+
+    // Returns computed chain identifiers for a given structure.
+    private List<String> getAvailableChainsForStructure(Structure structure) {
+        if (structure == null) {
+            return Collections.emptyList();
+        }
+        return structure.getChains().stream()
+                .map(Chain::getIdentifier)
+                .filter(c -> {
+                    List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+                    return computedChains != null && computedChains.contains(c);
+                })
+                .collect(Collectors.toList());
     }
 
     private void initializeSpinners() {
         int minValue = modeRangeSlider.getMinimum();
         int maxValue = modeRangeSlider.getMaximum();
+
         int initialLowerValue = modeRangeSlider.getLowerValue();
         int initialUpperValue = modeRangeSlider.getUpperValue();
 
-        // Create SpinnerNumberModels with correct initial, min, max, and step values
-        SpinnerNumberModel lowerSpinnerModel = new SpinnerNumberModel(initialLowerValue, minValue, maxValue, 1);
-        SpinnerNumberModel upperSpinnerModel = new SpinnerNumberModel(initialUpperValue, minValue, maxValue, 1);
+        SpinnerNumberModel lowerSpinnerModel = new SpinnerNumberModel(
+                initialLowerValue, minValue, maxValue, 1
+        );
+        SpinnerNumberModel upperSpinnerModel = new SpinnerNumberModel(
+                initialUpperValue, minValue, maxValue, 1
+        );
 
         modeRangeLowerSpinner.setModel(lowerSpinnerModel);
         modeRangeUpperSpinner.setModel(upperSpinnerModel);
 
-        // Ensure the spinners display the initial values
         modeRangeLowerSpinner.setValue(initialLowerValue);
         modeRangeUpperSpinner.setValue(initialUpperValue);
-
     }
 
     @Override
@@ -202,33 +279,38 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
 
             if (selectedStructure != null) {
-                // Set the max mode value to sliders and labels
                 setMaxModeValueToSliderAndLabel(selectedStructure);
 
-                int lowerValue = nmaController.getModeRangeSliderComparativeFluctsValue(selectedStructure).getKey();
-                int upperValue = nmaController.getModeRangeSliderComparativeFluctsValue(selectedStructure).getValue();
+                // Let's get the pre-stored range for "comparative flucts" or normal
+                Map.Entry<Integer, Integer> storedRange = nmaController.getModeRangeSliderComparativeFluctsValue(selectedStructure);
+                int lowerValue = (storedRange != null) ? storedRange.getKey() : 7;
+                int upperValue = (storedRange != null) ? storedRange.getValue() : modeRangeSlider.getMaximum();
 
-                // Update the slider state
-                /*nmaController.getAsyncStateHandler().signalStateChange();
-                GUIState updatedState = nmaController.getGuiStateByStruct(selectedStructure)
-                .withModeRangeSliderValues(lowerValue, upperValue);
-                nmaController.setGuiStateByStruct(updatedState, selectedStructure);
-                nmaController.getAsyncStateHandler().signalStateStable();*/
-                // Simply set the mode range slider values
-                modeRangeSlider.setUpperValue(upperValue);
+                // set the slider to that range
                 modeRangeSlider.setLowerValue(lowerValue);
-
-                // After setting the initial slider values
+                modeRangeSlider.setUpperValue(upperValue);
                 initializeSpinners();
-
-                // Update the NMA list models
-                //updateNMALists(selectedStructure);
-                // Update selections and active modes
-                //updateSelectionsAndActiveModes(selectedStructure);
-                // Refresh the GUI
                 refresh();
             }
         });
+    }
+
+    public void syncComparativeSliderFromMain(int mainLower, int mainUpper) {
+        if (!comparativeMode) {
+            return;
+        }
+        isUpdatingFromSlider = true;
+        try {
+            modeRangeSlider.setLowerValue(mainLower);
+            modeRangeSlider.setUpperValue(mainUpper);
+            modeRangeLowerSpinner.setValue(mainLower);
+            modeRangeUpperSpinner.setValue(mainUpper);
+
+            // Apply the standard finalization logic for local combos/modes:
+            handleComparativeModeSliderFinished(mainLower, mainUpper);
+        } finally {
+            isUpdatingFromSlider = false;
+        }
     }
 
     private void setMaxModeValueToSliderAndLabel(Structure structure) {
@@ -283,132 +365,128 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     private void adjustCurrentValues(Structure structure, int minValue, int maxValue) {
-        boolean valuesAdjusted = false;
+        boolean changed = false;
+        int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+        int upperVal = (Integer) modeRangeUpperSpinner.getValue();
 
-        int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
-        int upperValue = (Integer) modeRangeUpperSpinner.getValue();
-
-        if (lowerValue < minValue) {
-            lowerValue = minValue;
-            valuesAdjusted = true;
-        } else if (lowerValue > maxValue) {
-            lowerValue = maxValue;
-            valuesAdjusted = true;
+        if (lowerVal < minValue) {
+            lowerVal = minValue;
+            changed = true;
+        }
+        if (lowerVal > maxValue) {
+            lowerVal = maxValue;
+            changed = true;
+        }
+        if (upperVal < minValue) {
+            upperVal = minValue;
+            changed = true;
+        }
+        if (upperVal > maxValue) {
+            upperVal = maxValue;
+            changed = true;
         }
 
-        if (upperValue < minValue) {
-            upperValue = minValue;
-            valuesAdjusted = true;
-        } else if (upperValue > maxValue) {
-            upperValue = maxValue;
-            valuesAdjusted = true;
-        }
-
-        if (valuesAdjusted) {
+        if (changed) {
             isUpdatingFromSlider = true;
             isUpdatingFromSpinner = true;
+            modeRangeLowerSpinner.setValue(lowerVal);
+            modeRangeUpperSpinner.setValue(upperVal);
+            modeRangeSlider.setLowerValue(lowerVal);
+            modeRangeSlider.setUpperValue(upperVal);
 
-            modeRangeLowerSpinner.setValue(lowerValue);
-            modeRangeUpperSpinner.setValue(upperValue);
-            modeRangeSlider.setLowerValue(lowerValue);
-            modeRangeSlider.setUpperValue(upperValue);
+            nmaController.setModeRangeSliderComparativeFluctsValue(structure,
+                    lowerVal,
+                    upperVal);
 
             isUpdatingFromSlider = false;
             isUpdatingFromSpinner = false;
         }
 
-        // Update initial values
         if (structure != null) {
-            initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-            initialUpperSliderValueMapByStruct.put(structure, upperValue);
+            initialLowerSliderValueMapByStruct.put(structure, lowerVal);
+            initialUpperSliderValueMapByStruct.put(structure, upperVal);
         }
     }
 
     private void setSingleStructureMaxMode(Structure structure) {
-        // Initialize the maxMode JLabel maxModeSlider1
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (nmaResult.isPresent()) {
-            int size = nmaResult.get().getNMAs().getNMAList().size();
-            modeRangeSlider.setMaximum(size);
-            maxModeValueByStruct.put(structure, size);
-        } else {
-            return; // If there's no NMAResult, we cannot proceed further
+        if (!nmaResult.isPresent()) {
+            return;
         }
 
-        int maxValue = maxModeValueByStruct.get(structure);
-        int minValue = modeRangeSlider.getMinimum(); // Assuming the minimum is always the same
+        int size = nmaResult.get().getNMAs().getNMAList().size();
+        modeRangeSlider.setMaximum(size);
+        maxModeValueByStruct.put(structure, size);
 
-        // Update the spinners' models
+        int minValue = modeRangeSlider.getMinimum();
         SpinnerNumberModel lowerSpinnerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
         SpinnerNumberModel upperSpinnerModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
 
-        // Update the spinners' models with new min and max
         lowerSpinnerModel.setMinimum(minValue);
-        lowerSpinnerModel.setMaximum(maxValue);
+        lowerSpinnerModel.setMaximum(size);
         upperSpinnerModel.setMinimum(minValue);
-        upperSpinnerModel.setMaximum(maxValue);
+        upperSpinnerModel.setMaximum(size);
 
-        // Ensure spinners' values are within the new range
-        int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
-        int upperValue = (Integer) modeRangeUpperSpinner.getValue();
+        int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+        int upperVal = (Integer) modeRangeUpperSpinner.getValue();
 
-        boolean valuesAdjusted = false;
-
-        if (lowerValue < minValue) {
-            lowerValue = minValue;
-            modeRangeLowerSpinner.setValue(lowerValue);
-            valuesAdjusted = true;
-        } else if (lowerValue > maxValue) {
-            lowerValue = maxValue;
-            modeRangeLowerSpinner.setValue(lowerValue);
-            valuesAdjusted = true;
+        boolean changed = false;
+        if (lowerVal < minValue) {
+            lowerVal = minValue;
+            changed = true;
+        }
+        if (lowerVal > size) {
+            lowerVal = size;
+            changed = true;
+        }
+        if (upperVal < minValue) {
+            upperVal = minValue;
+            changed = true;
+        }
+        if (upperVal > size) {
+            upperVal = size;
+            changed = true;
         }
 
-        if (upperValue < minValue) {
-            upperValue = minValue;
-            modeRangeUpperSpinner.setValue(upperValue);
-            valuesAdjusted = true;
-        } else if (upperValue > maxValue) {
-            upperValue = maxValue;
-            modeRangeUpperSpinner.setValue(upperValue);
-            valuesAdjusted = true;
-        }
-
-        // Update the slider's values if necessary
-        if (valuesAdjusted) {
-            // Prevent triggering events during programmatic updates
+        if (changed) {
             isUpdatingFromSlider = true;
             isUpdatingFromSpinner = true;
-
-            modeRangeSlider.setLowerValue(lowerValue);
-            modeRangeSlider.setUpperValue(upperValue);
-
+            modeRangeSlider.setLowerValue(lowerVal);
+            modeRangeSlider.setUpperValue(upperVal);
             isUpdatingFromSlider = false;
             isUpdatingFromSpinner = false;
         }
-
-        // Update initial values in case they are used elsewhere
-        initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-        initialUpperSliderValueMapByStruct.put(structure, upperValue);
+        initialLowerSliderValueMapByStruct.put(structure, lowerVal);
+        initialUpperSliderValueMapByStruct.put(structure, upperVal);
     }
 
     private List<String> getChainIdentifiers(Structure structure) {
-
         // In comparative mode, get chains from all structures
         if (nmaController.isComparativeModeFlucts) {
-            return structureController.getStructures().stream()
+            List<Structure> structures = structureController.getStructures();
+            System.out.println("Number of structures: " + structures.size());
+
+            List<String> allChains = structures.stream()
                     .flatMap(struct -> struct.getChains().stream())
                     .map(Chain::getIdentifier)
-                    .distinct() // Remove duplicates
+                    .distinct()
+                    .collect(Collectors.toList());
+            System.out.println("All chain identifiers before filtering: " + allChains);
+
+            List<String> filteredChains = allChains.stream()
                     .filter(c -> {
-                        // Filter chains that have computed modes for ANY structure
-                        return structureController.getStructures().stream()
+                        boolean hasComputedModes = structures.stream()
                                 .anyMatch(s -> {
                                     List<String> computedChains = nmaController.getTempComputedForChainListByStruct(s);
+                                    System.out.println("Structure " + s.getName() + " computed chains: " + computedChains);
                                     return computedChains != null && computedChains.contains(c);
                                 });
+                        System.out.println("Chain " + c + " has computed modes: " + hasComputedModes);
+                        return hasComputedModes;
                     })
                     .collect(Collectors.toList());
+            System.out.println("Filtered chains: " + filteredChains);
+            return filteredChains;
         }
 
         if (structure == null) {
@@ -425,48 +503,107 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .collect(Collectors.toList());
     }
 
-    private void onChainSelectionChanged(List<String> selectedChains) {
-        Set<Structure> selectedStructures = nmaController.getSelectedStructuresFromFirst();
-        if (selectedStructures == null || selectedStructures.isEmpty()) {
+    // Overloaded method: update the active chain list for a structure using the provided selection set.
+    private void updateActiveChainsForStructure(Structure structure, Set<String> selection) {
+        if (structure == null || selection == null) {
             return;
         }
-
-        if (nmaController.isComparativeModeFlucts) {
-            // In comparative mode, apply chain selection to all structures
-            for (Structure structure : structureController.getStructures()) {
-                updateStructureChains(structure, selectedChains);
-            }
-        } else {
-            // In normal mode, only update active structure
-            Structure structure = getSelectedStructure();
-            if (structure != null) {
-                updateStructureChains(structure, selectedChains);
-            }
-        }
-
-        // Refresh the fluctuation graph from event
-        fluctuationPanel1.recomputeDataset(false);
-    }
-
-    private void updateStructureChains(Structure structure, List<String> selectedChains) {
-        // Update the state
-        GUIState guiState = nmaController.getGuiStateByStruct(structure);
-        if (guiState != null) {
-            GUIState updatedState = guiState.withChainFluctuationsList(selectedChains);
-            nmaController.setGuiStateByStruct(updatedState, structure);
-        }
-
-        // Get filtered chains that exist in this structure and have computed modes
-        List<Chain> structChains = structure.getChains().stream()
+        List<Chain> activeChains = structure.getChains().stream()
                 .filter(c -> {
                     List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
                     return computedChains != null
                             && computedChains.contains(c.getIdentifier())
-                            && selectedChains.contains(c.getIdentifier());
+                            && selection.contains(c.getIdentifier());
                 })
                 .collect(Collectors.toList());
+        nmaController.setActiveChainFluctuationsListByStruct(structure, activeChains, true);
+    }
 
-        nmaController.setActiveChainFluctuationsListByStruct(structure, structChains, true);
+    private void onChainSelectionChanged(List<String> selectedChains) {
+        if (nmaController.isComparativeModeFlucts) {
+            // Comparative mode: update the global selection.
+            globalActiveChains.clear();
+            globalActiveChains.addAll(selectedChains);
+            // Apply the global selection to every structure.
+            for (Structure s : structureController.getStructures()) {
+                updateActiveChainsForStructure(s, globalActiveChains);
+            }
+        } else {
+            // Non-comparative mode: update the persistent selection for the currently active (plotted) structure.
+            Structure active = getSelectedStructure();
+            if (active == null) {
+                Set<Structure> candidates = nmaController.getSelectedStructuresFromFirst();
+                if (candidates != null && !candidates.isEmpty()) {
+                    active = findStructureWithActiveSeries(candidates);
+                }
+            }
+            if (active != null) {
+                Set<String> persistent = persistentChainSelectionByStruct.get(active);
+                if (persistent == null) {
+                    persistent = new HashSet<>();
+                    persistentChainSelectionByStruct.put(active, persistent);
+                }
+                persistent.clear();
+                persistent.addAll(selectedChains);
+                updateActiveChainsForStructure(active, persistent);
+            }
+        }
+        fluctuationPanel1.recomputeDataset(false);
+    }
+
+    /**
+     * Finds the structure that currently has its series displayed in the plot.
+     * If the last–plotted structure is known (and is among the candidates), it
+     * is returned, even if its series list is empty. Otherwise, we try to find
+     * one with an active (thick-stroked) series. If none qualifies, a fallback
+     * candidate is returned.
+     *
+     * @param candidateStructures Set of structures to check
+     * @return The structure to be considered “active”
+     */
+    private Structure findStructureWithActiveSeries(Set<Structure> candidateStructures) {
+        // If we have a last-plotted structure and it is among the candidates, return it.
+        if (lastPlottedStructure != null && candidateStructures.contains(lastPlottedStructure)) {
+            return lastPlottedStructure;
+        }
+
+        MyXYPlot plot = (MyXYPlot) fluctuationPanel1.getChart().getPlot();
+        XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+        HashMap<Structure, ArrayList<Entry<Long, XYSeries>>> seriesByStruct = fluctuationPanel1.getSeriesByStruct();
+        XYSeriesCollection mainCollection = fluctuationPanel1.getMainCollection();
+
+        // First, try to find a structure with an active (thick-stroked) series.
+        for (Structure struct : candidateStructures) {
+            if (seriesByStruct.containsKey(struct)) {
+                ArrayList<Entry<Long, XYSeries>> seriesList = seriesByStruct.get(struct);
+                if (seriesList == null || seriesList.isEmpty()) {
+                    continue; // Skip candidates with no series data.
+                }
+                for (Map.Entry<Long, XYSeries> entry : seriesList) {
+                    int seriesIndex = mainCollection.indexOf(entry.getValue());
+                    if (seriesIndex >= 0 && renderer.getSeriesStroke(seriesIndex)
+                            .equals(new BasicStroke(4.0f))) {
+                        return struct;
+                    }
+                }
+            }
+        }
+
+        // If no candidate has an active (thick-stroked) series:
+        // If there's only one candidate, return it.
+        if (candidateStructures.size() == 1) {
+            return candidateStructures.iterator().next();
+        }
+
+        // Otherwise, return the first candidate that exists in seriesByStruct (even if its series are empty).
+        for (Structure struct : candidateStructures) {
+            if (seriesByStruct.containsKey(struct)) {
+                return struct;
+            }
+        }
+
+        // Last resort: return the first candidate.
+        return candidateStructures.iterator().next();
     }
 
     public void refresh() {
@@ -474,14 +611,19 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
         refreshGUI();
-
+        // Try to get the active structure. getSelectedStructure() returns null if several structures are active.
         Structure structure = getSelectedStructure();
         if (structure == null) {
-            //setGUIEnabled(false, true);
+            Set<Structure> candidates = nmaController.getSelectedStructuresFromFirst();
+            if (candidates != null && !candidates.isEmpty()) {
+                structure = findStructureWithActiveSeries(candidates);
+            }
+        }
+        if (structure == null) {
             return;
         }
-
-        // currently active structure is set
+        // Store the currently plotted structure (even if it was derived via the candidate set).
+        lastPlottedStructure = structure;
         setWindowTitle(structure.getName());
     }
 
@@ -507,6 +649,31 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         } else {
             return Lookup.getDefault().lookup(StructureController.class).getFirstActiveStructure();
         }
+    }
+
+    private void comparativeToggleButtonAction(boolean isReversed) {
+        if (isReversed) {
+            if (!comparativeToggleButton.isSelected()) {
+                nmaController.setIsComparativeModeFlucts(true);
+            } else {
+                nmaController.setIsComparativeModeFlucts(false);
+            }
+
+            // comparativeMode
+            comparativeMode = !comparativeToggleButton.isSelected();
+        } else {
+            if (comparativeToggleButton.isSelected()) {
+                nmaController.setIsComparativeModeFlucts(true);
+            } else {
+                nmaController.setIsComparativeModeFlucts(false);
+            }
+
+            // comparativeMode
+            comparativeMode = comparativeToggleButton.isSelected();
+        }
+        SwingUtilities.invokeLater(() -> this.refresh());
+
+        setGUIEnabled(true);
     }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
@@ -624,7 +791,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 146, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
                 .addComponent(allStructModeSelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 9, Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(alignStructuresJButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(structuralAlignmentToggleButton)
@@ -664,17 +831,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
     private void comparativeToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comparativeToggleButtonActionPerformed
-        if (comparativeToggleButton.isSelected()) {
-            nmaController.setIsComparativeModeFlucts(true);
-        } else {
-            nmaController.setIsComparativeModeFlucts(false);
-        }
-
-        // comparativeMode
-        comparativeMode = comparativeToggleButton.isSelected();
-        SwingUtilities.invokeLater(() -> this.refresh());
-
-        setGUIEnabled(true);
+        comparativeToggleButtonAction(false);
     }//GEN-LAST:event_comparativeToggleButtonActionPerformed
 
     private void structuralAlignmentToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_structuralAlignmentToggleButtonActionPerformed
@@ -736,17 +893,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
         try {
             isUpdatingFromSlider = true;
-
             int lowerValue = modeRangeSlider.getLowerValue();
             int upperValue = modeRangeSlider.getUpperValue();
-
-            // Update spinners
             updateSpinnersFromSlider(lowerValue, upperValue);
 
             boolean isAdjusting = modeRangeSlider.getValueIsAdjusting();
-
             if (!wasAdjusting && isAdjusting) {
-                // Interaction started - store initial values for all structures in comparative mode
+                // User just started dragging
                 if (nmaController.isComparativeModeFlucts) {
                     storeInitialValuesForAllStructures(lowerValue, upperValue);
                 } else {
@@ -757,17 +910,11 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     }
                 }
             } else if (wasAdjusting && !isAdjusting) {
-                // Interaction ended
+                // User just finished dragging
                 if (nmaController.isComparativeModeFlucts) {
-                    handleSliderInteractionFinished(null, lowerValue, upperValue); // null indicates comparative mode
-                } else {
-                    Structure structure = getSelectedStructure();
-                    if (structure != null) {
-                        handleSliderInteractionFinished(structure, lowerValue, upperValue);
-                    }
+                    handleComparativeModeSliderFinished(lowerValue, upperValue);
                 }
             }
-
             wasAdjusting = isAdjusting;
         } finally {
             isUpdatingFromSpinner = false;
@@ -791,25 +938,21 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
         try {
             isUpdatingFromSpinner = true;
-
-            int spinnerValue = (Integer) modeRangeLowerSpinner.getValue();
-            int upperValue = (Integer) modeRangeUpperSpinner.getValue();
-
-            // Enforce bounds
-            if (spinnerValue > upperValue) {
-                spinnerValue = upperValue;
-                modeRangeLowerSpinner.setValue(spinnerValue);
+            int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+            int upperVal = (Integer) modeRangeUpperSpinner.getValue();
+            if (lowerVal > upperVal) {
+                lowerVal = upperVal;
+                modeRangeLowerSpinner.setValue(lowerVal);
             }
-
-            if (modeRangeSlider.getLowerValue() != spinnerValue) {
+            if (modeRangeSlider.getLowerValue() != lowerVal) {
                 isUpdatingFromSlider = true;
-                modeRangeSlider.setLowerValue(spinnerValue);
+                modeRangeSlider.setLowerValue(lowerVal);
             }
-
-            // Handle value change
-            Structure structure = getSelectedStructure();
-            if (structure != null) {
-                handleSliderInteractionFinished(structure, spinnerValue, upperValue);
+            // Possibly finalize for single or comparative
+            if (!modeRangeSlider.getValueIsAdjusting()) {
+                if (nmaController.isComparativeModeFlucts) {
+                    handleComparativeModeSliderFinished(lowerVal, upperVal);
+                }
             }
         } finally {
             isUpdatingFromSlider = false;
@@ -823,25 +966,21 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
         try {
             isUpdatingFromSpinner = true;
-
-            int spinnerValue = (Integer) modeRangeUpperSpinner.getValue();
-            int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
-
-            // Enforce bounds
-            if (spinnerValue < lowerValue) {
-                spinnerValue = lowerValue;
-                modeRangeUpperSpinner.setValue(spinnerValue);
+            int upperVal = (Integer) modeRangeUpperSpinner.getValue();
+            int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+            if (upperVal < lowerVal) {
+                upperVal = lowerVal;
+                modeRangeUpperSpinner.setValue(upperVal);
             }
-
-            if (modeRangeSlider.getUpperValue() != spinnerValue) {
+            if (modeRangeSlider.getUpperValue() != upperVal) {
                 isUpdatingFromSlider = true;
-                modeRangeSlider.setUpperValue(spinnerValue);
+                modeRangeSlider.setUpperValue(upperVal);
             }
-
-            // Handle value change
-            Structure structure = getSelectedStructure();
-            if (structure != null) {
-                handleSliderInteractionFinished(structure, lowerValue, spinnerValue);
+            // Possibly finalize
+            if (!modeRangeSlider.getValueIsAdjusting()) {
+                if (nmaController.isComparativeModeFlucts) {
+                    handleComparativeModeSliderFinished(lowerVal, upperVal);
+                }
             }
         } finally {
             isUpdatingFromSlider = false;
@@ -867,14 +1006,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private void updateSpinnersFromSlider(int lowerValue, int upperValue) {
         try {
             isUpdatingFromSpinner = true;
-
-            // Update lower spinner if necessary
-            if ((Integer) modeRangeLowerSpinner.getValue() != lowerValue) {
+            int currLower = (Integer) modeRangeLowerSpinner.getValue();
+            int currUpper = (Integer) modeRangeUpperSpinner.getValue();
+            if (currLower != lowerValue) {
                 modeRangeLowerSpinner.setValue(lowerValue);
             }
-
-            // Update upper spinner if necessary
-            if ((Integer) modeRangeUpperSpinner.getValue() != upperValue) {
+            if (currUpper != upperValue) {
                 modeRangeUpperSpinner.setValue(upperValue);
             }
         } finally {
@@ -896,120 +1033,132 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onComparativeModeDeactivated() {
-        // Reset to single structure mode
+        // If user toggles out of comparative mode, update the slider.
         Structure activeStructure = getSelectedStructure();
+        Set<Structure> structureSet = nmaController.getSelectedStructuresFromFirst();
         if (activeStructure != null) {
-            // Restore individual structure's state
-            GUIState state = nmaController.getGuiStateByStruct(activeStructure);
-            if (state != null) {
-                int lowerValue = state.getModeRangeSliderValueLower() + 1;
-                int upperValue = state.getModeRangeSliderValueLower();
-
-                isUpdatingFromSlider = true;
-                try {
-                    modeRangeSlider.setLowerValue(lowerValue);
-                    modeRangeSlider.setUpperValue(upperValue);
-                    modeRangeLowerSpinner.setValue(lowerValue);
-                    modeRangeUpperSpinner.setValue(upperValue);
-                } finally {
-                    isUpdatingFromSlider = false;
-                }
-            }
+            syncComparativeModeSliderFromMainSlider(activeStructure);
+        } else if (structureSet != null && !structureSet.isEmpty()) {
+            Structure activeStructureFromSet = structureSet.iterator().next();
+            syncComparativeModeSliderFromMainSlider(activeStructureFromSet);
         }
 
-        // Clear comparative mode state
+        // Determine the active structure (using candidates if necessary)
+        if (activeStructure == null && structureSet != null && !structureSet.isEmpty()) {
+            activeStructure = structureSet.iterator().next();
+        }
+
+        // Restore the persistent chain selection for the active structure from backup.
+        if (activeStructure != null && backupPersistentChainSelectionByStruct.containsKey(activeStructure)) {
+            persistentChainSelectionByStruct.put(activeStructure,
+                    new HashSet<>(backupPersistentChainSelectionByStruct.get(activeStructure)));
+        }
+
+        // Clear the global state and backup.
+        globalActiveChains.clear();
+        backupPersistentChainSelectionByStruct.clear();
         initialLowerSliderValueMapByStruct.clear();
         initialUpperSliderValueMapByStruct.clear();
-
         refresh();
     }
 
-    private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue) {
-        // COMPARATIVE Mode
-        handleComparativeStructuresSliderInteraction(lowerValue, upperValue);
-    }
+    private void syncComparativeModeSliderFromMainSlider(Structure activeStructure) {
+        GUIState st = nmaController.getGuiStateByStruct(activeStructure);
+        if (st != null && nmaController.getFluctMapByStruct(activeStructure) != null
+                && !nmaController.getFluctMapByStruct(activeStructure).isEmpty()) {
+            // e.g. restore the previous slider range from that state
+            int oldLower = st.getModeRangeSliderValueLower();
+            int oldUpper = st.getModeRangeSliderValueUpper();
 
-    private void handleComparativeStructuresSliderInteraction(int lowerValue, int upperValue) {
-        int adjustedLowerValue = lowerValue - 1;
-
-        // Get all structures with computed fluctuations
-        List<Structure> structuresWithFluctuations = structureController.getStructures().stream()
-                .filter(s -> {
-                    Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(s);
-                    return fluctMap != null && !fluctMap.isEmpty();
-                })
-                .collect(Collectors.toList());
-
-        // Update each structure's mode range
-        for (Structure struct : structuresWithFluctuations) {
-            nmaController.setModeRangeSliderComparativeFluctsValue(struct, lowerValue, upperValue);
-
-            // Update the state for each structure
-            /*GUIState updatedState = nmaController.getGuiStateByStruct(struct)
-            .withModeRangeSliderValues(adjustedLowerValue, upperValue);
-            nmaController.setGuiStateByStruct(updatedState, struct);*/
-            // Update initial values for each structure
-            initialLowerSliderValueMapByStruct.put(struct, lowerValue);
-            initialUpperSliderValueMapByStruct.put(struct, upperValue);
-        }
-
-        final boolean isUniqueSliderSelection = adjustedLowerValue == upperValue;
-
-        // Batch update UI
-        SwingUtilities.invokeLater(() -> {
-            nmaController.getAsyncStateHandler().signalStateChange();
+            isUpdatingFromSlider = true;
             try {
-                for (Structure struct : structuresWithFluctuations) {
-                    if (isUniqueSliderSelection && nmaController.getActiveModeByStruct(struct) != null) {
-                        nmaController.removeModeInActiveModeStructMap(struct, false);
-                    }
-                    updateNmaListSelFromSlider(struct, isUniqueSliderSelection);
-                }
+                modeRangeSlider.setLowerValue(oldLower);
+                modeRangeSlider.setUpperValue(oldUpper);
+
+                nmaController.setModeRangeSliderComparativeFluctsValue(activeStructure,
+                        oldLower, oldUpper);
+
+                modeRangeLowerSpinner.setValue(oldLower);
+                modeRangeUpperSpinner.setValue(oldUpper);
             } finally {
-                nmaController.getAsyncStateHandler().signalStateStable();
+                isUpdatingFromSlider = false;
             }
-        });
+        }
     }
 
-    private void updateNmaListSelFromSlider(Structure structure, boolean isUniqueSliderSelection) {
-        nmaController.getAsyncStateHandler().signalStateChange();
+    private void handleComparativeModeSliderFinished(int lowerValue, int upperValue) {
+        // The key "transactional" approach for all structures in comparative mode
+        //int adjustedLower = lowerValue - 1;
+        boolean wasHandling = isHandlingCombinationChange;
+        isHandlingCombinationChange = true;
         try {
-            List<NMA> newModeList = loadModesFromSliderRange(structure);
-            NMACombination activeCombination = nmaController.getActiveCombinationByStruct(structure);
-            NMA activeMode = nmaController.getActiveModeByStruct(structure);
+            // 1) For each structure, store the new range in the controller
+            List<Structure> structures = structureController.getStructures();
+            for (Structure s : structures) {
+                nmaController.setModeRangeSliderComparativeFluctsValue(s, lowerValue, upperValue);
+                initialLowerSliderValueMapByStruct.put(s, lowerValue);
+                initialUpperSliderValueMapByStruct.put(s, upperValue);
+            }
 
-            boolean activeStateChanged = false;
-
-            if (isUniqueSliderSelection) {
-                // Handle unique slider selection case
-                if (!newModeList.isEmpty()) {
-                    NMA selectedMode = newModeList.get(0);
-                    nmaController.setActiveModeByStruct(structure, selectedMode);
-                    // Remove any active combination
-                    nmaController.removeActiveCombination(structure, true);
-                    activeStateChanged = true;
+            // 2) Remove old combos / modes (fireEvent = false) so we don't re-trigger old states
+            for (Structure s : structures) {
+                if (nmaController.getActiveCombinationByStruct(s) != null) {
+                    nmaController.removeActiveCombination(s, false);
                 }
-            } else {
-                // Handle normal slider range case
-                if (activeCombination != null) {
-                    activeStateChanged = updateActiveCombination(structure, newModeList, activeCombination);
-                } else if (activeMode != null) {
-                    activeStateChanged = updateActiveMode(structure, newModeList, activeMode);
-                } else {
-                    // No active combination or mode, create new combination or set active mode
-                    activeStateChanged = nmaController.createNewActiveState(structure, newModeList);
+                if (nmaController.getActiveModeByStruct(s) != null) {
+                    nmaController.removeModeInActiveModeStructMap(s, false);
                 }
             }
 
-            /*NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-            if (ntc != null) {
-            ntc.updateNmaListSelContent(structure, newModeList, activeStateChanged, isUniqueSliderSelection);
-            }*/
+            // 3) Build the new combos / or single mode
+            final boolean isUniqueSelection = (/*adjustedLower*/lowerValue == upperValue);
+            for (Structure s : structures) {
+                List<NMA> newModeList = loadModesFromSliderRange(s);
+                if (isUniqueSelection) {
+                    if (!newModeList.isEmpty()) {
+                        NMA single = newModeList.get(0);
+                        nmaController.setActiveModeByStruct(s, single, false);
+                    }
+                } else {
+                    if (newModeList.size() > 1) {
+                        LinkedHashSet<NMA> set = new LinkedHashSet<>(newModeList);
+                        NMACombination newComb = new NMACombination(
+                                nmaController.generateNMACombinationId(),
+                                set,
+                                Color.CYAN
+                        );
+                        // fireEvent=false => no immediate activeNMACombinationsChanged
+                        nmaController.setActiveCombinationByStruct(s, newComb, false, false);
+                    } else if (newModeList.size() == 1) {
+                        nmaController.setActiveModeByStruct(s, newModeList.get(0), false);
+                    }
+                }
+            }
+
+            // 4) Now update your local UI in one pass (ex: refresh the chart, re-plot, etc.)
+            SwingUtilities.invokeLater(() -> {
+                // If you have a JList or chart that needs the new combination data, do that here
+                // For example:
+                // for (Structure s : structures) {
+                //     updateFluctuationListSelFromSlider(s, ...);
+                // }
+                fluctuationPanel1.recomputeDataset(true);
+                refresh();
+            });
         } finally {
-            nmaController.getAsyncStateHandler().signalStateStable();
+            isHandlingCombinationChange = wasHandling;
         }
 
-        refresh();
+        // 5) If you want to broadcast a final "active combination changed" for each structure,
+        // DON'T, the modifications are only descending FROM the main slider to the ad-hoc one
+        //    do it now once everything is stable:
+        /*for (Structure s : structureController.getStructures()) {
+        NMACombination finalComb = nmaController.getActiveCombinationByStruct(s);
+        if (finalComb != null) {
+        // re-fire with fireEvent = true
+        nmaController.setActiveCombinationByStruct(s, finalComb, true, false);
+        }
+        }*/
     }
 
     private List<NMA> loadModesFromSliderRange(Structure structure) {
@@ -1049,85 +1198,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         return ((int) this.modeRangeSlider.getUpperValue());
     }
 
-    private boolean updateActiveCombination(Structure structure, List<NMA> newModeList, NMACombination activeCombination) {
-        // Convert lists to sets for easier comparison
-        Set<NMA> currentSet = activeCombination.getNmaSet();
-        Set<NMA> newSet = new LinkedHashSet<>(newModeList);
-
-        // Check if either:
-        // 1. Some current modes are not in new range (need removal)
-        // 2. Some modes in new range are not in current set (need addition)
-        boolean needsUpdate = !currentSet.containsAll(newSet) || !newSet.containsAll(currentSet);
-
-        if (needsUpdate) {
-            // Create updated set from new mode list
-            LinkedHashSet<NMA> updatedSet = new LinkedHashSet<>(newModeList);
-
-            if (updatedSet.size() >= 2) {
-                NMACombination newCombination = new NMACombination(
-                        nmaController.generateNMACombinationId(),
-                        updatedSet,
-                        activeCombination.getColor()
-                );
-                nmaController.setActiveCombinationByStruct(structure, newCombination, true, false);
-            } else if (updatedSet.size() == 1) {
-                NMA singleNMA = updatedSet.iterator().next();
-                nmaController.setActiveModeByStruct(structure, singleNMA);
-                nmaController.removeActiveCombination(structure, true);
-            } else {
-                nmaController.removeActiveCombination(structure, true);
-                nmaController.removeModeInActiveModeStructMap(structure, false);
-            }
-            return true;
-        }
-        return false;
-    }
-
-    private boolean updateActiveMode(Structure structure, List<NMA> newModeList, NMA activeMode) {
-        int lowerBound = getModeRangeSliderValueLower() - 1;
-        int upperBound = getModeRangeSliderValueUpper() - 1;
-        int activeModeNumber = activeMode.getNumber();
-
-        boolean activeModeRemoved = false;
-
-        // Check if active mode is outside the slider range
-        if (activeModeNumber < lowerBound || activeModeNumber > upperBound) {
-            // Active mode is now out of range
-            nmaController.removeModeInActiveModeStructMap(structure, false);
-            activeModeRemoved = true;
-        } else if (!newModeList.contains(activeMode)) {
-            // Active mode is not in the new mode list
-            nmaController.removeModeInActiveModeStructMap(structure, true);
-            activeModeRemoved = true;
-        }
-
-        if (activeModeRemoved) {
-            // Decide what to do next based on newModeList
-            if (newModeList.size() >= 2) {
-                // Create a new NMACombination with the new modes
-                NMACombination newCombination = new NMACombination(
-                        nmaController.generateNMACombinationId(),
-                        new LinkedHashSet<>(newModeList),
-                        Color.MAGENTA // Or another default color
-                );
-                nmaController.setActiveCombinationByStruct(structure, newCombination, true, false);
-            } else if (newModeList.size() == 1) {
-                // Only one mode available, set it as the active mode
-                NMA newActiveMode = newModeList.get(0);
-                nmaController.setActiveModeByStruct(structure, newActiveMode);
-                // Remove any active combination
-                nmaController.removeActiveCombination(structure, true);
-            } else {
-                // No modes available, remove both active mode and combination
-                nmaController.removeActiveCombination(structure, true);
-                nmaController.removeModeInActiveModeStructMap(structure, false);
-            }
-            return true; // Active state changed
-        }
-
-        return false; // Active mode remains the same
-    }
-
     /**
      * Resets all container panels and disables all GUI components.
      */
@@ -1138,20 +1208,25 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // comparativeMode
         allStructModeSelPanel.setVisible(comparativeMode);
 
-        revalidate();
         setGUIEnabled(false);
+
+        revalidate();
     }
 
     private void setGUIEnabled(boolean enabled) {
         Structure activeStructure = getSelectedStructure();
-        List<String> chainIdentifiers;
-        List<String> initialChains;
+        Set<Structure> muldipleStructureSet = nmaController.getSelectedStructuresFromFirst();
+
+        if (activeStructure == null && muldipleStructureSet == null) {
+            return;
+        }
 
         // Update other controls
-        if (nmaController.getSelectedStructuresFromFirst() != null
+        if (muldipleStructureSet != null
                 && comparativeToggleButton != null && structuralAlignmentToggleButton != null
                 && alignStructuresJButton != null) {
-            boolean multipleSlectedStructures = nmaController.getSelectedStructuresFromFirst().size() > 1;
+
+            boolean multipleSlectedStructures = muldipleStructureSet.size() > 1;
             boolean multipleStructures = structureController.getStructureCount() > 1;
 
             structuralAlignmentToggleButton.setEnabled(
@@ -1161,10 +1236,16 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     || structuralAlignmentToggleButton.isSelected()
             );
 
+            boolean isAnyFluctuationComputed = muldipleStructureSet.stream()
+                    .anyMatch(s -> nmaController.getFluctMapByStruct(s) != null
+                    && !nmaController.getFluctMapByStruct(s).isEmpty());
+
             comparativeToggleButton.setEnabled(
-                    (multipleStructures && nmaController.getFluctMapByStruct().size() > 1)
-                    || comparativeToggleButton.isSelected()
-            );
+                    ((activeStructure != null
+                    && nmaController.getFluctMapByStruct(activeStructure) != null
+                    && !nmaController.getFluctMapByStruct(activeStructure).isEmpty())
+                    || (multipleStructures && isAnyFluctuationComputed))
+                    || (comparativeToggleButton.isSelected() && activeStructure != null));
 
             alignStructuresJButton.setEnabled(
                     multipleSlectedStructures && nmaController.isAlignmentButtonActivable()
@@ -1177,79 +1258,41 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             );
         }
 
+        List<String> availableChains = getAvailableChains();
+        if (!availableChains.equals(multiSelectComboBox1.getItems())) {
+            multiSelectComboBox1.setItems(availableChains);
+        }
+        List<String> selectedItems = new ArrayList<>();
         if (nmaController.isComparativeModeFlucts) {
-            // In comparative mode, get chains from all structures regardless of selection
-            chainIdentifiers = structureController.getStructures().stream()
-                    .flatMap(struct -> struct.getChains().stream())
-                    .map(Chain::getIdentifier)
-                    .distinct()
-                    .filter(c -> {
-                        // Filter chains that have computed modes for ANY structure
-                        return structureController.getStructures().stream()
-                                .anyMatch(s -> {
-                                    List<String> computedChains = nmaController.getTempComputedForChainListByStruct(s);
-                                    return computedChains != null && computedChains.contains(c);
-                                });
-                    })
-                    .collect(Collectors.toList());
-
-            initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
-
-            // Enable if ANY structure has computed fluctuations
-            boolean hasComputedFluctuations = structureController.getStructures().stream()
-                    .anyMatch(s -> {
-                        Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(s);
-                        return fluctMap != null && !fluctMap.isEmpty();
-                    });
-            multiSelectComboBox1.setEnabled(hasComputedFluctuations);
-
-            // Mode Range Slider for comparative mode
-            modeRangeSlider.setEnabled(hasComputedFluctuations);
-
-            modeRangeLowerSpinner.setEnabled(hasComputedFluctuations);
-            modeRangeUpperSpinner.setEnabled(hasComputedFluctuations);
-
-        } else {
-            // In single mode, we need a valid single structure selection
-            if (activeStructure == null) {
-                // No single structure selected, disable and clear the combo box
-                multiSelectComboBox1.setItems(Collections.emptyList());
-                multiSelectComboBox1.setSelectedItems(Collections.emptyList());
-                multiSelectComboBox1.setEnabled(false);
-                return;
+            // In comparative mode, both available items and the selection are global.
+            if (globalActiveChains.isEmpty()) {
+                globalActiveChains.addAll(availableChains);
             }
-
-            // Get chains only for the active structure
-            chainIdentifiers = activeStructure.getChains().stream()
-                    .map(Chain::getIdentifier)
-                    .filter(c -> {
-                        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(activeStructure);
-                        return computedChains != null && computedChains.contains(c);
-                    })
-                    .collect(Collectors.toList());
-
-            initialChains = chainIdentifiers.isEmpty() ? Collections.emptyList() : chainIdentifiers;
-
-            // Enable only if active structure has computed fluctuations
-            Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(activeStructure);
-            multiSelectComboBox1.setEnabled(fluctMap != null && !fluctMap.isEmpty());
-        }
-
-        // Update combo box items if they've changed
-        if (!chainIdentifiers.equals(multiSelectComboBox1.getItems())) {
-            multiSelectComboBox1.setItems(initialChains);
-        }
-
-        // Preserve valid selected items
-        List<String> selectedItems = multiSelectComboBox1.getSelectedItems().stream()
-                .filter(initialChains::contains)
-                .collect(Collectors.toList());
-
-        if (!selectedItems.isEmpty()) {
-            multiSelectComboBox1.setSelectedItems(selectedItems);
+            selectedItems.addAll(globalActiveChains);
         } else {
-            multiSelectComboBox1.setSelectedItems(initialChains);
+            // Non-comparative mode: use the persistent selection for the currently active (plotted) structure.
+            Structure active = getSelectedStructure();
+            if (active == null) {
+                Set<Structure> candidates = nmaController.getSelectedStructuresFromFirst();
+                if (candidates != null && !candidates.isEmpty()) {
+                    active = findStructureWithActiveSeries(candidates);
+                }
+            }
+            if (active != null) {
+                Set<String> persistent = persistentChainSelectionByStruct.get(active);
+                if (persistent == null) {
+                    selectedItems.addAll(availableChains);
+                } else {
+                    selectedItems.addAll(availableChains.stream()
+                            .filter(s -> persistent.contains(s))
+                            .collect(Collectors.toList()));
+                }
+            } else {
+                selectedItems.clear();
+                multiSelectComboBox1.setEnabled(false);
+            }
         }
+        multiSelectComboBox1.setSelectedItems(selectedItems);
     }
 
     @Override
@@ -1294,10 +1337,22 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 setMaxModeValueToSliderAndLabel(addingStructure);
                 initialLowerSliderValueMapByStruct.put(addingStructure, modeRangeSlider.getLowerValue());
                 initialUpperSliderValueMapByStruct.put(addingStructure, modeRangeSlider.getUpperValue());
+
+                // re-activate the comparative jToggle button if necessary
+                if (comparativeToggleButton.isSelected()
+                        && nmaController.getFluctMapByStruct(addingStructure) != null
+                        && !nmaController.getFluctMapByStruct(addingStructure).isEmpty()) {
+                    comparativeToggleButtonAction(false);
+                }
             } else {
-                // Comparative mode - only refresh visuals for the newly active structure
-                refresh();
+                if (nmaController.getFluctMapByStruct(addingStructure) == null
+                        || (nmaController.getFluctMapByStruct(addingStructure) != null
+                        && nmaController.getFluctMapByStruct(addingStructure).isEmpty())) {
+                    comparativeToggleButtonAction(true);
+                }
             }
+
+            refresh();
 
             repaint();
         });
@@ -1305,14 +1360,61 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-        // JB: moved from controller
-        //setGUIEnabled(false, true);
         refresh();
     }
 
     @Override
     public void onComparativeModeActivated() {
+        if (!comparativeMode) {
+            comparativeMode = true;
+        }
 
+        // Backup each structure’s persistent chain selection.
+        for (Structure s : structureController.getStructures()) {
+            Set<String> persistent = persistentChainSelectionByStruct.get(s);
+            if (persistent == null) {
+                // If no persistent selection exists, use the computed chains for that structure.
+                persistent = new HashSet<>(getAvailableChainsForStructure(s));
+            }
+            backupPersistentChainSelectionByStruct.put(s, new HashSet<>(persistent));
+        }
+
+        // Build global active chains as the union of persistent selections.
+        globalActiveChains.clear();
+        for (Structure s : structureController.getStructures()) {
+            Set<String> persistent = persistentChainSelectionByStruct.get(s);
+            if (persistent != null) {
+                globalActiveChains.addAll(persistent);
+            }
+        }
+
+        // Determine which structure’s main slider range to use.
+        Structure struct = nmaController.getSelectedStructure();
+        if (struct == null) {
+            refresh();
+            return;
+        }
+        Map.Entry<Integer, Integer> mainSliderRange = nmaController.getModeRangeSliderValue(struct);
+        if (mainSliderRange == null) {
+            refresh();
+            return;
+        }
+        int mainLower = mainSliderRange.getKey();
+        int mainUpper = mainSliderRange.getValue();
+
+        isUpdatingFromSlider = true;
+        try {
+            modeRangeSlider.setLowerValue(mainLower);
+            modeRangeSlider.setUpperValue(mainUpper);
+            modeRangeLowerSpinner.setValue(mainLower);
+            modeRangeUpperSpinner.setValue(mainUpper);
+        } finally {
+            isUpdatingFromSlider = false;
+        }
+
+        // Rebuild combos/modes for comparative mode.
+        handleComparativeModeSliderFinished(mainLower, mainUpper);
+        refresh();
     }
 
     @Override
@@ -1396,8 +1498,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
                 SwingUtilities.invokeLater(() -> {
                     // Simply set the mode range slider values
-                    modeRangeSlider.setUpperValue(upperValue);
                     modeRangeSlider.setLowerValue(lowerValue);
+                    modeRangeSlider.setUpperValue(upperValue);
                 });
             }
         }
@@ -1429,8 +1531,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     // Initialize with current slider values for new computations
                     int spinnerValue = (Integer) modeRangeUpperSpinner.getValue();
                     int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
-                    nmaController.setModeRangeSliderComparativeFluctsValue(struct,
-                            lowerValue, spinnerValue);
+                    nmaController.setModeRangeSliderComparativeFluctsValue(struct, lowerValue, spinnerValue);
                 }
             }
             handleComparativeModeFluctuations(structureList);
@@ -1449,8 +1550,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 } else {
                     int spinnerValue = (Integer) modeRangeUpperSpinner.getValue();
                     int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
-                    nmaController.setModeRangeSliderComparativeFluctsValue(activeStructure,
-                            lowerValue, spinnerValue);
+                    nmaController.setModeRangeSliderComparativeFluctsValue(activeStructure, lowerValue, spinnerValue);
                 }
                 handleSingleModeFluctuations(activeStructure);
             }
@@ -1571,7 +1671,61 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        // 1. Ensure this top component is open
+        if (!this.isOpened()) {
+            return;
+        }
+
+        // 2. Identify the structure that triggered the event
+        final Structure struct = e.getStructure();
+        if (struct == null) {
+            return;
+        }
+
+        // 3. Check if we have exactly one active mode for that structure
+        final NMA singleMode = nmaController.getActiveModeByStruct(struct);
+
+        // If there's exactly one mode selected (no combination):
+        if (singleMode != null) {
+            // 4. Retrieve the integer mode index from singleMode
+            //    For example, if NMA has a method getModeNumber() that returns 1-based or 0-based.
+            //    Suppose getModeNumber() returns 1-based.
+            int modeNumber = singleMode.getNumber() + 1;
+
+            // 5. Temporarily disable local slider events so we don't push changes upstream
+            isUpdatingFromSlider = true;
+            try {
+                // 6. Set the local slider/spinners to reflect this single mode
+                //    If getModeNumber() is already 1-based, we can use it directly.
+                modeRangeSlider.setLowerValue(modeNumber);
+                modeRangeSlider.setUpperValue(modeNumber);
+
+                nmaController.setModeRangeSliderComparativeFluctsValue(struct,
+                        modeNumber, modeNumber);
+
+                modeRangeLowerSpinner.setValue(modeNumber);
+                modeRangeUpperSpinner.setValue(modeNumber);
+
+                // 7. Update the fluctuation chart
+                //    a) Single-structure mode => re-plot just the active structure
+                //    b) Comparative mode => re-plot all structures
+                if (comparativeMode) {
+                    // 4) Now update your local UI in one pass (ex: refresh the chart, re-plot, etc.)
+                    SwingUtilities.invokeLater(() -> {
+                        // If you have a JList or chart that needs the new combination data, do that here
+                        // For example:
+                        // for (Structure s : structures) {
+                        //     updateFluctuationListSelFromSlider(s, ...);
+                        // }
+                        fluctuationPanel1.recomputeDataset(true);
+                        refresh();
+                    });
+                }
+            } finally {
+                isUpdatingFromSlider = false;
+            }
+        }
+        // else if multiple modes or a combination is active, we do nothing special here
     }
 
     @Override
@@ -1596,6 +1750,82 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onFluctuationsChanged(Structure structures) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void activeNMACombinationsChanged(NMACombinationEvent e) {
+        // 1) Skip if not in comparative mode
+        if (!comparativeMode) {
+            return;
+        }
+
+        // 2) Skip if we’re already in the middle of a combo change
+        if (isHandlingCombinationChange) {
+            return;
+        }
+
+        // 3) Skip if main slider code is the source (avoid double sync)
+        if (nmaController.isComingFromMainSlider()) {
+            return;
+        }
+
+        isHandlingCombinationChange = true;
+        try {
+            // 4) Identify the structure and combination
+            final Structure s = e.getStructure();
+            if (s == null) {
+                return;
+            }
+            final NMACombination comb = e.getNMACombination();
+            if (comb == null) {
+                return;
+            }
+            // Also ensure comb is truly the active combination (optional):
+            // if (comb != nmaController.getActiveCombinationByStruct(s)) return;
+
+            // 5) Extract min and max mode number from the combination’s set
+            //    Suppose each NMA is 0-based internally, so we do nma.getNumber() + 1 for the slider
+            List<Integer> modeNumbers = comb.getNmaSet().stream()
+                    .map(nma -> nma.getNumber() + 1)
+                    .collect(Collectors.toList());
+            if (modeNumbers.isEmpty()) {
+                return;
+            }
+
+            int localMin = Collections.min(modeNumbers);
+            int localMax = Collections.max(modeNumbers);
+
+            // 6) Temporarily disable local slider events so we don’t push changes up
+            isUpdatingFromSlider = true;
+            try {
+                modeRangeSlider.setLowerValue(localMin);
+                modeRangeSlider.setUpperValue(localMax);
+                modeRangeLowerSpinner.setValue(localMin);
+                modeRangeUpperSpinner.setValue(localMax);
+            } finally {
+                isUpdatingFromSlider = false;
+            }
+
+            // 7) *DO NOT* call handleComparativeModeSliderFinished(...) here,
+            //    because that would override the discontinuous selection and
+            //    force all modes in [localMin..localMax] to be selected.
+            // 8) If you want the chart to immediately reflect the new combination,
+            //    just re-plot. The combination is already set in NMAController,
+            //    so the chart should reflect the actual discontinuous set.
+            //    e.g.:
+            SwingUtilities.invokeLater(() -> {
+                fluctuationPanel1.recomputeDataset(true);
+                refresh();
+            });
+
+        } finally {
+            isHandlingCombinationChange = false;
+        }
+    }
+
+    @Override
+    public void activeNMACombinationSetsChanged() {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 }

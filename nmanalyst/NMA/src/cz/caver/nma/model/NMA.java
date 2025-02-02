@@ -540,7 +540,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                             tempIntSet.add(activeNmaListSel.indexOf(mode));
                                             nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                         }
-                                        nmaController.setActiveModeByStruct(struct, mode);
+                                        nmaController.setActiveModeByStruct(struct, mode, true);
                                     } else {
                                         nmaController.addModeInActiveCombinationOrCreate(struct, tempList);
                                     }
@@ -555,7 +555,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         tempIntSet.add(activeNmaListSel.indexOf(mode));
                                         nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
                                     }
-                                    nmaController.setActiveModeByStruct(struct, mode);
+                                    nmaController.setActiveModeByStruct(struct, mode, true);
                                 }
                             } else {
                                 if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {

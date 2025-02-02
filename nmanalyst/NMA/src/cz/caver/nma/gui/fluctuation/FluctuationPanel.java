@@ -251,8 +251,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         seriesKeyGenerator.getAndSet(-1l);
 
         // Check if fluctuations are ready
-        if (structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) == null
-                || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
+        if ((structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) == null
+                || (structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) != null
+                && !controller.getFluctuationsComputationCompleteByStruct(structure)))
+                && (nmaController.isComparativeModeFlucts
+                && structList != null
+                && structList.stream().allMatch(s -> controller.getFluctuationsComputationCompleteByStruct(structure) != null
+                && !controller.getFluctuationsComputationCompleteByStruct(structure)))) {
             // Fluctuations are not ready yet, skip computation
             plot.setDataset(null);
             plot.isNoMessageDrawn = true;
@@ -342,11 +347,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // Compartive mode flucts + NOT Structural alignment
         } else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
             StringBuilder sb = new StringBuilder("Comparative:");
-            
+
             // Set xAxis label to AlignmentID
             plot.getDomainAxis().setLabel("Residue ID");
 
-            for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
+            for (Structure struct : selectedStructSet) {
                 sb.append(" ").append(struct.getName());
                 sb.append(", ");
             }
@@ -388,9 +393,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             // Update line thickness for the selected structure
-            if (structure != null && seriesByStruct.get(structure) != null) {
+            if (structure != null && seriesByStruct.get(structure) != null
+                    || (structure != null && nmaController.isComparativeModeFlucts
+                    && structList != null
+                    && structList.stream().anyMatch(s -> {
+                        return controller.getFluctuationsComputationCompleteByStruct(s) != null
+                                && controller.getFluctuationsComputationCompleteByStruct(s);
+                    }))) {
                 int structureSelectedIndex = structureController.getStructures().indexOf(structure);
-                if (structureSelectedIndex >= 0) {
+                if (structureSelectedIndex >= 0 && seriesByStruct.get(structure) != null) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                         renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
@@ -401,7 +412,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         } else {
             // Set xAxis label to AlignmentID
             plot.getDomainAxis().setLabel("Residue ID");
-            
+
             // Set chains and title strings
             StringBuilder sb = new StringBuilder(structure.getName());
             List<Chain> listChainFromFluctTopComp = controller.getActiveChainFluctuationsListByStruct(structure);
@@ -436,7 +447,18 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         recomputeSelections();
 
         Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
-        if (fluctMap != null && !fluctMap.isEmpty()) {
+        if ((fluctMap != null && !fluctMap.isEmpty())
+                || (structure != null && nmaController.isComparativeModeFlucts
+                && structList != null
+                && structList.stream().anyMatch(s -> {
+                    return controller.getFluctuationsComputationCompleteByStruct(s) != null
+                            && controller.getFluctuationsComputationCompleteByStruct(s);
+                }))
+                || (structure == null && structList != null && !structList.isEmpty()
+                && structList.stream().anyMatch(s -> {
+                    return controller.getFluctuationsComputationCompleteByStruct(s) != null
+                            && controller.getFluctuationsComputationCompleteByStruct(s);
+                }))) {
             plot.setDataset(mainCollection);
             plot.isNoMessageDrawn = false;
         } else {
@@ -1258,7 +1280,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         public MyXYPlot(XYDataset dataset, ValueAxis domainAxis, ValueAxis rangeAxis, XYItemRenderer renderer) {
             super(dataset, domainAxis, rangeAxis, renderer);
-            this.setNoDataMessage("There are no data items to display, please compute the normal modes for this structure first.");
+            this.setNoDataMessage("There are no data items to display, please select any structure(s) with already computed normal modes.");
         }
 
         @Override
@@ -1650,6 +1672,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void selectionNameChanged(GlobalSelection selection) {
     }
 
+    public XYSeriesCollection getMainCollection() {
+        return mainCollection;
+    }
+
+    public HashMap<Structure, ArrayList<Map.Entry<Long, XYSeries>>> getSeriesByStruct() {
+        return seriesByStruct;
+    }
+
 //==============================================================================
 // NMAFluctuationListener
 //==============================================================================
@@ -1665,6 +1695,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     if (computationFuture != null) {
                         computationFuture.thenRun(() -> {
                             recomputeDataset(false);
+                            // Fire event indicating that series are now available.
+                            firePropertyChange("seriesAvailable", false, true);
                         }).exceptionally(ex -> {
                             LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
                             return null;

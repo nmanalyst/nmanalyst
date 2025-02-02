@@ -29,6 +29,7 @@ import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import static cz.caver.nma.gui.OpenModeFileWizardAction.showOpenWizard;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
+import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -1924,45 +1925,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return String.join(", ", ranges);
     }
 
-    private void updateNmaListSelFromSlider(Structure structure, boolean isUniqueSliderSelection) {
-        nmaController.getAsyncStateHandler().signalStateChange();
-        try {
-            List<NMA> newModeList = loadModesFromSliderRange(structure);
-            NMACombination activeCombination = nmaController.getActiveCombinationByStruct(structure);
-            NMA activeMode = nmaController.getActiveModeByStruct(structure);
-
-            boolean activeStateChanged = false;
-
-            if (isUniqueSliderSelection) {
-                // Handle unique slider selection case
-                if (!newModeList.isEmpty()) {
-                    NMA selectedMode = newModeList.get(0);
-                    nmaController.setActiveModeByStruct(structure, selectedMode);
-                    // Remove any active combination
-                    nmaController.removeActiveCombination(structure, true);
-                    activeStateChanged = true;
-                }
-            } else {
-                // Handle normal slider range case
-                if (activeCombination != null) {
-                    activeStateChanged = updateActiveCombination(structure, newModeList, activeCombination);
-                } else if (activeMode != null) {
-                    activeStateChanged = updateActiveMode(structure, newModeList, activeMode);
-                } else {
-                    // No active combination or mode, create new combination or set active mode
-                    activeStateChanged = nmaController.createNewActiveState(structure, newModeList);
-                }
-            }
-
-            updateNmaListSelContent(structure, newModeList, activeStateChanged, isUniqueSliderSelection);
-        } finally {
-            nmaController.getAsyncStateHandler().signalStateStable();
-        }
-
-        refreshComboBoxes(structure, true);
-        setGUIEnabled(true, true, false);
-    }
-
     private List<NMA> loadModesFromSliderRange(Structure structure) {
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (!nmaResult.isPresent()) {
@@ -1972,82 +1934,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         int lowerValue = getModeRangeSliderValueLower() - 1;
         int upperValue = getModeRangeSliderValueUpper();
         return new ArrayList<>(nmaResult.get().getNMAs().getNMAList().subList(lowerValue, upperValue));
-    }
-
-    private boolean updateActiveCombination(Structure structure, List<NMA> newModeList, NMACombination activeCombination) {
-        // Compute the intersection of the activeCombination's NMAs and the newModeList
-        LinkedHashSet<NMA> updatedCombinationSet = new LinkedHashSet<>(activeCombination.getNmaSet());
-        updatedCombinationSet.retainAll(newModeList);
-
-        if (!updatedCombinationSet.equals(activeCombination.getNmaSet())) {
-            if (updatedCombinationSet.size() >= 2) {
-                // Create a new NMACombination with the updated set
-                NMACombination newCombination = new NMACombination(
-                        nmaController.generateNMACombinationId(),
-                        updatedCombinationSet,
-                        activeCombination.getColor()
-                );
-
-                // The method here removes the active mode by struct
-                nmaController.setActiveCombinationByStruct(structure, newCombination, true, false);
-            } else if (updatedCombinationSet.size() == 1) {
-                // Only one NMA left, set it as the active mode
-                NMA singleNMA = updatedCombinationSet.iterator().next();
-                nmaController.setActiveModeByStruct(structure, singleNMA);
-                nmaController.removeActiveCombination(structure, true);
-            } else {
-                // No NMAs left, remove active combination and mode
-                nmaController.removeActiveCombination(structure, true);
-                nmaController.removeModeInActiveModeStructMap(structure, false);
-            }
-            return true;
-        }
-        return false; // No changes to active combination
-    }
-
-    private boolean updateActiveMode(Structure structure, List<NMA> newModeList, NMA activeMode) {
-        int lowerBound = getModeRangeSliderValueLower() - 1;
-        int upperBound = getModeRangeSliderValueUpper() - 1;
-        int activeModeNumber = activeMode.getNumber();
-
-        boolean activeModeRemoved = false;
-
-        // Check if active mode is outside the slider range
-        if (activeModeNumber < lowerBound || activeModeNumber > upperBound) {
-            // Active mode is now out of range
-            nmaController.removeModeInActiveModeStructMap(structure, false);
-            activeModeRemoved = true;
-        } else if (!newModeList.contains(activeMode)) {
-            // Active mode is not in the new mode list
-            nmaController.removeModeInActiveModeStructMap(structure, true);
-            activeModeRemoved = true;
-        }
-
-        if (activeModeRemoved) {
-            // Decide what to do next based on newModeList
-            if (newModeList.size() >= 2) {
-                // Create a new NMACombination with the new modes
-                NMACombination newCombination = new NMACombination(
-                        nmaController.generateNMACombinationId(),
-                        new LinkedHashSet<>(newModeList),
-                        Color.MAGENTA // Or another default color
-                );
-                nmaController.setActiveCombinationByStruct(structure, newCombination, true, false);
-            } else if (newModeList.size() == 1) {
-                // Only one mode available, set it as the active mode
-                NMA newActiveMode = newModeList.get(0);
-                nmaController.setActiveModeByStruct(structure, newActiveMode);
-                // Remove any active combination
-                nmaController.removeActiveCombination(structure, true);
-            } else {
-                // No modes available, remove both active mode and combination
-                nmaController.removeActiveCombination(structure, true);
-                nmaController.removeModeInActiveModeStructMap(structure, false);
-            }
-            return true; // Active state changed
-        }
-
-        return false; // Active mode remains the same
     }
 
     /*private void checkCorrelationSticksFromButtonByStruct(Structure structure) {
@@ -2241,7 +2127,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             //3. Set active mode (this will handle event firing and other necessary updates)
             nmaController.removeModeInActiveModeStructMap(struct, false);
-            nmaController.setActiveModeByStruct(struct, selectedMode);
+            nmaController.setActiveModeByStruct(struct, selectedMode, true);
 
             //5. Refresh GUI
             refreshGUI(struct);
@@ -2582,6 +2468,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (isUpdatingFromSlider) {
             return;
         }
+
         try {
             isUpdatingFromSlider = true;
 
@@ -2986,7 +2873,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue) {
         // 1) Prepare final bounds
-        int adjustedLowerValue = lowerValue - 1;
+        /*int adjustedLowerValue = lowerValue - 1;*/
 
         // 2) Check if anything actually changed
         Integer initialLowerValue = initialLowerSliderValueMapByStruct.get(structure);
@@ -3001,17 +2888,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
+        // 2.5) Set the flag to ensure we are coming from the main slider in nmaCombination event
+        nmaController.setComingFromMainSlider(true);
+
         // 3) Update the slider range in the GUI state
-        nmaController.setModeRangeSliderValue(structure, adjustedLowerValue, upperValue);
+        nmaController.setModeRangeSliderValue(structure, /*adjustedLowerValue*/ lowerValue, upperValue);
         GUIState updatedState = nmaController.getGuiStateByStruct(structure)
-                .withModeRangeSliderValues(adjustedLowerValue, upperValue);
+                .withModeRangeSliderValues(/*adjustedLowerValue*/lowerValue, upperValue);
         nmaController.setGuiStateByStruct(updatedState, structure);
 
         // 4) Figure out the new list of NMAs from that range
         List<NMA> newModeList = loadModesFromSliderRange(structure);
 
         // 5) Pick single vs. multi combination logic
-        final boolean isUniqueSliderSelection = (adjustedLowerValue == upperValue);
+        final boolean isUniqueSliderSelection = (/*adjustedLowerValue*/lowerValue == upperValue);
 
         // 6) Temporarily suppress combination‐changed events to avoid re‐triggering the old combination
         boolean originalVal = isHandlingCombinationChange;
@@ -3030,7 +2920,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (isUniqueSliderSelection) {
                 if (!newModeList.isEmpty()) {
                     NMA singleNma = newModeList.get(0);
-                    nmaController.setActiveModeByStruct(structure, singleNma);
+                    nmaController.setActiveModeByStruct(structure, singleNma, false);
                 }
                 // else no modes -> effectively nothing is active
             } else {
@@ -3044,7 +2934,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // setActiveCombinationByStruct => pass fireEvent=false
                     nmaController.setActiveCombinationByStruct(structure, newComb, false, false);
                 } else if (newModeList.size() == 1) {
-                    nmaController.setActiveModeByStruct(structure, newModeList.get(0));
+                    nmaController.setActiveModeByStruct(structure, newModeList.get(0), false);
                 }
                 // else no modes
             }
@@ -3070,22 +2960,52 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 refreshComboBoxes(structure, true);
                 setGUIEnabled(true, true, false);
             });
+
+            // 8) If your design requires other parts of the code to know about the new combination,
+            //    you can now explicitly fire the event once everything is stable:
+            NMACombination finalComb = nmaController.getActiveCombinationByStruct(structure);
+            NMA finalNma = nmaController.getActiveModeByStruct(structure);
+            if (finalComb != null && finalNma == null) {
+                // We *now* call setActiveCombinationByStruct with fireEvent = true
+                nmaController.setActiveCombinationByStruct(structure, finalComb, true, false);
+            }
+            if (finalComb == null && finalNma != null) {
+                // We *now* call setActiveModeByStruct with fireEvent = true
+                nmaController.setActiveModeByStruct(structure, finalNma, true);
+            }
+
+            // 3) Now wait for that event to be seen by FluctuationTopComponent
+            //    or any other listener
+            nmaController.waitForActiveCombinationChanged(structure, finalComb)
+                    .whenComplete((v, ex) -> {
+                        // 4) Only once that event is definitely handled do we reset
+                        //    the isComingFromMainSlider flag
+                        nmaController.setComingFromMainSlider(false);
+
+                        // If you want, handle errors if ex != null
+                        if (ex != null) {
+                            log.error("Error waiting for nmaCombination event for structure: " + structure.getName(), ex);
+                        }
+                    });
+
+            // 9) Update initial slider values
+            initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+            initialUpperSliderValueMapByStruct.put(structure, upperValue);
+
+            // One-way sync from main slider to the ad-hoc slider:
+            FluctuationTopComponent fluctTC = (FluctuationTopComponent) WindowManager.getDefault().findTopComponent(FluctuationTopComponent.UNIQUE_NAME);
+            if (fluctTC != null && fluctTC.isOpened()) {
+                fluctTC.syncComparativeSliderFromMain(lowerValue, upperValue);
+            }
+
         } finally {
             // 7) Re‐enable combination‐change events
             isHandlingCombinationChange = originalVal;
-        }
 
-        // 8) If your design requires other parts of the code to know about the new combination,
-        //    you can now explicitly fire the event once everything is stable:
-        NMACombination finalComb = nmaController.getActiveCombinationByStruct(structure);
-        if (finalComb != null) {
-            // We *now* call setActiveCombinationByStruct with fireEvent = true
-            nmaController.setActiveCombinationByStruct(structure, finalComb, true, false);
+            /*SwingUtilities.invokeLater(() -> {
+            nmaController.setComingFromMainSlider(false);
+            });*/
         }
-
-        // 9) Update initial slider values
-        initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-        initialUpperSliderValueMapByStruct.put(structure, upperValue);
     }
 
     private void computeTrajetory() {
@@ -3211,7 +3131,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 } else if (wholeNMAListFromSlider.size() == 1) {
                     NMA singleModeToActivate = wholeNMAListFromSlider.iterator().next();
                     if (!nmaController.isActiveByStruct(selectedStructure, singleModeToActivate)) {
-                        nmaController.setActiveModeByStruct(selectedStructure, singleModeToActivate);
+                        nmaController.setActiveModeByStruct(selectedStructure, singleModeToActivate, true);
                     }
                 }
             }
@@ -3588,7 +3508,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 handleIndexNmaListSelContentStructureMatch(structure, activeModes);
             } else if (modesToRemove.isEmpty()) {
                 if (!nmaController.isActiveByStruct(structure, activeMode)) {
-                    nmaController.setActiveModeByStruct(structure, activeMode);
+                    nmaController.setActiveModeByStruct(structure, activeMode, true);
                 }
                 // This call has a GUI State update
                 SETSelectedIndicesNmaListSel(ArrayUtils.toObject(alreadySelectedIndex.stream().mapToInt(Number::intValue).toArray()));
@@ -3611,7 +3531,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 handleIndexNmaListSelContentStructureMatch(structure, activeModes);
             } else if (!nmaComb.getNmaSet().isEmpty()) {
                 // the Slider as reduce the nmaComb to only 1 mode
-                nmaController.setActiveModeByStruct(structure, nmaComb.getNmaSet().iterator().next());
+                nmaController.setActiveModeByStruct(structure, nmaComb.getNmaSet().iterator().next(), true);
             }
         }
     }
@@ -3782,7 +3702,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private List<Integer> getAllChainListEnabledIndex(Structure structure) {
         List<Integer> allChainListEnabledIndex = IntStream.range(0, chainListModel.size()).boxed()
                 .filter(i -> {
-                    if (enabledFlagsChainByStruct.get(structure) != null) {
+                    if (enabledFlagsChainByStruct.get(structure) != null
+                            && i < enabledFlagsChainByStruct.get(structure).length) {
                         return enabledFlagsChainByStruct.get(structure)[i];
                     } else {
                         return false;
@@ -4886,7 +4807,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     } else if (combinationListWithActiveModes.size() == 1) {
                         NMA singleModeToActivate = combinationListWithActiveModes.iterator().next();
                         if (!nmaController.isActiveByStruct(struct, singleModeToActivate)) {
-                            nmaController.setActiveModeByStruct(struct, singleModeToActivate);
+                            nmaController.setActiveModeByStruct(struct, singleModeToActivate, true);
                         }
                     }
                 });
@@ -5294,7 +5215,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // This call has a GUI State update
                     nmaController.setNmaListSelIndexMapByStruct(struct, selectedIndexfromGUINmaListSel);
 
-                    nmaController.setActiveModeByStruct(struct, value);
+                    nmaController.setActiveModeByStruct(struct, value, true);
                 }
             } else {
                 /**
