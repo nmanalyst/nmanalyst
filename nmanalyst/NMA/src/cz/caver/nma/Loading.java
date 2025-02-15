@@ -185,7 +185,7 @@ public class Loading implements AutoCloseable {
             }
 
             // Update the state
-            GUIState updatedState = nmaController.getGuiStateByStruct(struct).withNmaList(modeList);
+            GUIState updatedState = nmaController.getGuiStateByStruct(struct).withAllAvailableModeList(modeList);
             nmaController.setGuiStateByStruct(updatedState, struct);
         } catch (NumberFormatException nfe) {
             log.error(nfe);

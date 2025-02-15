@@ -356,7 +356,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 sb.append(", ");
             }
             sb.append(" Mode(s): ");
-            sb = getActiveModeStringBuider(structure, sb);
+            sb = getActiveModeStringBuider(selectedStructSet.iterator().next(), sb);
             sb.trimToSize();
             // set the chart title
             if (getChart() != null) {
@@ -409,7 +409,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 }
             }
             // NOT Comparative + NOT Structural alignment
-        } else {
+        } else if (structure != null) {
             // Set xAxis label to AlignmentID
             plot.getDomainAxis().setLabel("Residue ID");
 

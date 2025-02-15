@@ -1,6 +1,7 @@
 package cz.caver.nma.gui.fluctuation;
 
 import com.caversoft.core.gui.dialog.Dialogs;
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
@@ -13,12 +14,14 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.GUIState;
+import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.fluctuation.FluctuationPanel.MyXYPlot;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -98,6 +101,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
 
+    private volatile boolean isUpdatingFromOtherComponent = false;
+
     // Flags to prevent cyclical updates
     private boolean isUpdatingFromSpinner = false;
     private boolean isUpdatingFromSlider = false;
@@ -119,6 +124,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     private final Map<Structure, Set<String>> backupPersistentChainSelectionByStruct = new HashMap<>();
     private Structure lastPlottedStructure = null;
+
+    private static final Log LOG = new Log(Functions.class);
 
     //==============================================================================
 // Constructors
@@ -300,6 +307,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
         isUpdatingFromSlider = true;
+        isUpdatingFromOtherComponent = true;
         try {
             modeRangeSlider.setLowerValue(mainLower);
             modeRangeSlider.setUpperValue(mainUpper);
@@ -310,6 +318,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             handleComparativeModeSliderFinished(mainLower, mainUpper);
         } finally {
             isUpdatingFromSlider = false;
+            isUpdatingFromOtherComponent = false;
         }
     }
 
@@ -323,45 +332,96 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }
 
+    // Helper method to update slider and spinners based on a new maximum mode value.
+    private void updateSliderForStructure(Structure structure, int newMax) {
+        // Get the fixed minimum value (pre-set to 7)
+        int minValue = modeRangeSlider.getMinimum();
+
+        // Update the slider maximum
+        modeRangeSlider.setMaximum(newMax);
+
+        // Update spinner models for lower and upper values
+        SpinnerNumberModel lowerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
+        SpinnerNumberModel upperModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
+        lowerModel.setMinimum(minValue);
+        lowerModel.setMaximum(newMax);
+        upperModel.setMinimum(minValue);
+        upperModel.setMaximum(newMax);
+
+        // Clamp current values if they fall out of the new bounds
+        int currentLower = (Integer) modeRangeLowerSpinner.getValue();
+        int currentUpper = (Integer) modeRangeUpperSpinner.getValue();
+        //boolean adjusted = false;
+
+        if (currentLower < minValue) {
+            currentLower = minValue;
+            //adjusted = true;
+        } else if (currentLower > newMax) {
+            currentLower = newMax;
+            //adjusted = true;
+        }
+        if (currentUpper < minValue) {
+            currentUpper = minValue;
+            //adjusted = true;
+        } else if (currentUpper > newMax) {
+            currentUpper = newMax;
+            //adjusted = true;
+        }
+
+        //if (adjusted) {
+        // Prevent feedback loops if these components are bound
+        isUpdatingFromSlider = true;
+        isUpdatingFromSpinner = true;
+        //modeRangeLowerSpinner.setValue(currentLower);
+        //modeRangeUpperSpinner.setValue(currentUpper);
+        modeRangeSlider.setLowerValue(currentLower);
+        modeRangeSlider.setUpperValue(currentUpper);
+        isUpdatingFromSlider = false;
+        isUpdatingFromSpinner = false;
+        //}
+
+        // Optionally store the updated values for later retrieval per structure
+        if (structure != null) {
+            initialLowerSliderValueMapByStruct.put(structure, currentLower);
+            initialUpperSliderValueMapByStruct.put(structure, currentUpper);
+        }
+    }
+
+// Called when a structure’s NMA result is available in single-structure mode.
+    private void setSingleStructureMaxMode(Structure structure) {
+        Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResultOpt.isPresent()) {
+            return;
+        }
+        int modeCount = nmaResultOpt.get().getNMAs().getNMAList().size();
+        // Store individual maximum for this structure if needed
+        maxModeValueByStruct.put(structure, modeCount);
+
+        // Delegate the slider/spinner update to the helper method
+        updateSliderForStructure(structure, modeCount);
+    }
+
+// Called in comparative mode to set the global maximum based on all active structures.
     private void setComparativeModeMaxMode() {
-        // Find maximum mode number across all structures
-        int maxModeValue = structureController.getStructures().stream()
+        // Compute the global maximum among all active structures.
+        int globalMax = structureController.getStructures().stream()
                 .map(struct -> nmaController.getLatestCompletedNMAResultByStructure(struct))
                 .filter(Optional::isPresent)
                 .mapToInt(result -> result.get().getNMAs().getNMAList().size())
                 .max()
-                .orElse(modeRangeSlider.getMinimum());  // Fallback to minimum if no structures available
+                .orElse(modeRangeSlider.getMinimum());
 
-        // Update for all structures
+        // Optionally, store each structure's own maximum for future reference.
         for (Structure struct : structureController.getStructures()) {
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(struct);
-            if (nmaResult.isPresent()) {
-                int structSize = nmaResult.get().getNMAs().getNMAList().size();
-                maxModeValueByStruct.put(struct, structSize); // Store individual maximums
+            Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(struct);
+            if (nmaResultOpt.isPresent()) {
+                int structMax = nmaResultOpt.get().getNMAs().getNMAList().size();
+                maxModeValueByStruct.put(struct, structMax);
             }
         }
 
-        // Update UI with global maximum
-        updateSliderAndSpinnersMaxValue(null, maxModeValue);
-    }
-
-    private void updateSliderAndSpinnersMaxValue(Structure structure, int maxValue) {
-        int minValue = modeRangeSlider.getMinimum();
-
-        // Update slider maximum
-        modeRangeSlider.setMaximum(maxValue);
-
-        // Update spinner models
-        SpinnerNumberModel lowerSpinnerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
-        SpinnerNumberModel upperSpinnerModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
-
-        lowerSpinnerModel.setMinimum(minValue);
-        lowerSpinnerModel.setMaximum(maxValue);
-        upperSpinnerModel.setMinimum(minValue);
-        upperSpinnerModel.setMaximum(maxValue);
-
-        // Adjust current values if needed
-        adjustCurrentValues(structure, minValue, maxValue);
+        // Update the slider and spinners using the computed global maximum.
+        updateSliderForStructure(null, globalMax);
     }
 
     private void adjustCurrentValues(Structure structure, int minValue, int maxValue) {
@@ -406,58 +466,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             initialLowerSliderValueMapByStruct.put(structure, lowerVal);
             initialUpperSliderValueMapByStruct.put(structure, upperVal);
         }
-    }
-
-    private void setSingleStructureMaxMode(Structure structure) {
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (!nmaResult.isPresent()) {
-            return;
-        }
-
-        int size = nmaResult.get().getNMAs().getNMAList().size();
-        modeRangeSlider.setMaximum(size);
-        maxModeValueByStruct.put(structure, size);
-
-        int minValue = modeRangeSlider.getMinimum();
-        SpinnerNumberModel lowerSpinnerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
-        SpinnerNumberModel upperSpinnerModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
-
-        lowerSpinnerModel.setMinimum(minValue);
-        lowerSpinnerModel.setMaximum(size);
-        upperSpinnerModel.setMinimum(minValue);
-        upperSpinnerModel.setMaximum(size);
-
-        int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
-        int upperVal = (Integer) modeRangeUpperSpinner.getValue();
-
-        boolean changed = false;
-        if (lowerVal < minValue) {
-            lowerVal = minValue;
-            changed = true;
-        }
-        if (lowerVal > size) {
-            lowerVal = size;
-            changed = true;
-        }
-        if (upperVal < minValue) {
-            upperVal = minValue;
-            changed = true;
-        }
-        if (upperVal > size) {
-            upperVal = size;
-            changed = true;
-        }
-
-        if (changed) {
-            isUpdatingFromSlider = true;
-            isUpdatingFromSpinner = true;
-            modeRangeSlider.setLowerValue(lowerVal);
-            modeRangeSlider.setUpperValue(upperVal);
-            isUpdatingFromSlider = false;
-            isUpdatingFromSpinner = false;
-        }
-        initialLowerSliderValueMapByStruct.put(structure, lowerVal);
-        initialUpperSliderValueMapByStruct.put(structure, upperVal);
     }
 
     private List<String> getChainIdentifiers(Structure structure) {
@@ -893,11 +901,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
         try {
             isUpdatingFromSlider = true;
+
             int lowerValue = modeRangeSlider.getLowerValue();
             int upperValue = modeRangeSlider.getUpperValue();
-            updateSpinnersFromSlider(lowerValue, upperValue);
+
+            updateSpinnersFromSliderIfNecessary(lowerValue, upperValue);
 
             boolean isAdjusting = modeRangeSlider.getValueIsAdjusting();
+
             if (!wasAdjusting && isAdjusting) {
                 // User just started dragging
                 if (nmaController.isComparativeModeFlucts) {
@@ -933,58 +944,114 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }//GEN-LAST:event_modeRangeSliderMousePressed
 
     private void modeRangeLowerSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeLowerSpinnerStateChanged
+        // If the spinner is being updated programmatically, skip
         if (isUpdatingFromSpinner) {
             return;
         }
+
+        // We'll store the final values here
+        int lowerVal, upperVal;
+        // We'll track whether we want to finalize after resetting flags
+        boolean doFinalize = false;
+
         try {
             isUpdatingFromSpinner = true;
-            int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
-            int upperVal = (Integer) modeRangeUpperSpinner.getValue();
+
+            // 1) Read the spinners
+            lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+            upperVal = (Integer) modeRangeUpperSpinner.getValue();
+
+            // Fix out-of-range
             if (lowerVal > upperVal) {
                 lowerVal = upperVal;
                 modeRangeLowerSpinner.setValue(lowerVal);
             }
+
+            // 2) Update the slider if necessary
             if (modeRangeSlider.getLowerValue() != lowerVal) {
+                // Setting the slider => isUpdatingFromSlider = true
                 isUpdatingFromSlider = true;
                 modeRangeSlider.setLowerValue(lowerVal);
             }
-            // Possibly finalize for single or comparative
-            if (!modeRangeSlider.getValueIsAdjusting()) {
-                if (nmaController.isComparativeModeFlucts) {
-                    handleComparativeModeSliderFinished(lowerVal, upperVal);
-                }
+
+            // 3) Decide if we want to finalize a continuous selection
+            //    We'll do that if:
+            //     - the slider is not adjusting
+            //     - we are in comparative mode
+            //     - AND we are NOT in the middle of a programmatic update (isUpdatingFromSlider)
+            //         e.g. from activeNMACombinationsChanged bounding a discontinuous combo
+            if (!modeRangeSlider.getValueIsAdjusting()
+                    && nmaController.isComparativeModeFlucts
+                    && !isUpdatingFromSlider) {
+                doFinalize = true;
             }
+
         } finally {
+            // 4) Reset flags
             isUpdatingFromSlider = false;
             isUpdatingFromSpinner = false;
+        }
+
+        // 5) Actually finalize after flags are cleared,
+        //    but only if doFinalize==true
+        if (doFinalize) {
+            handleComparativeModeSliderFinished(lowerVal, upperVal);
         }
     }//GEN-LAST:event_modeRangeLowerSpinnerStateChanged
 
     private void modeRangeUpperSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeUpperSpinnerStateChanged
+        // If the spinner is being updated programmatically, skip
         if (isUpdatingFromSpinner) {
             return;
         }
+
+        // We'll store the final values here
+        int lowerVal, upperVal;
+        // We'll track whether we want to finalize after resetting flags
+        boolean doFinalize = false;
+
         try {
             isUpdatingFromSpinner = true;
-            int upperVal = (Integer) modeRangeUpperSpinner.getValue();
-            int lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+
+            // 1) Read the spinners
+            lowerVal = (Integer) modeRangeLowerSpinner.getValue();
+            upperVal = (Integer) modeRangeUpperSpinner.getValue();
+
+            // Fix out-of-range
             if (upperVal < lowerVal) {
                 upperVal = lowerVal;
                 modeRangeUpperSpinner.setValue(upperVal);
             }
+
+            // 2) Update the slider if necessary
             if (modeRangeSlider.getUpperValue() != upperVal) {
+                // Setting the slider => isUpdatingFromSlider = true
                 isUpdatingFromSlider = true;
                 modeRangeSlider.setUpperValue(upperVal);
             }
-            // Possibly finalize
-            if (!modeRangeSlider.getValueIsAdjusting()) {
-                if (nmaController.isComparativeModeFlucts) {
-                    handleComparativeModeSliderFinished(lowerVal, upperVal);
-                }
+
+            // 3) Decide if we want to finalize a continuous selection
+            //    We'll do that if:
+            //     - the slider is not adjusting
+            //     - we are in comparative mode
+            //     - AND we are NOT in the middle of a programmatic update (isUpdatingFromSlider)
+            //         e.g. from activeNMACombinationsChanged bounding a discontinuous combo
+            if (!modeRangeSlider.getValueIsAdjusting()
+                    && nmaController.isComparativeModeFlucts
+                    && !isUpdatingFromSlider) {
+                doFinalize = true;
             }
+
         } finally {
+            // 4) Reset flags
             isUpdatingFromSlider = false;
             isUpdatingFromSpinner = false;
+        }
+
+        // 5) Actually finalize after flags are cleared,
+        //    but only if doFinalize==true
+        if (doFinalize) {
+            handleComparativeModeSliderFinished(lowerVal, upperVal);
         }
     }//GEN-LAST:event_modeRangeUpperSpinnerStateChanged
 
@@ -1003,15 +1070,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private javax.swing.JToggleButton structuralAlignmentToggleButton;
     // End of variables declaration//GEN-END:variables
 
-    private void updateSpinnersFromSlider(int lowerValue, int upperValue) {
+    private void updateSpinnersFromSliderIfNecessary(int lowerValue, int upperValue) {
         try {
             isUpdatingFromSpinner = true;
-            int currLower = (Integer) modeRangeLowerSpinner.getValue();
-            int currUpper = (Integer) modeRangeUpperSpinner.getValue();
-            if (currLower != lowerValue) {
+            if ((Integer) modeRangeLowerSpinner.getValue() != lowerValue) {
                 modeRangeLowerSpinner.setValue(lowerValue);
             }
-            if (currUpper != upperValue) {
+            if ((Integer) modeRangeUpperSpinner.getValue() != upperValue) {
                 modeRangeUpperSpinner.setValue(upperValue);
             }
         } finally {
@@ -1113,7 +1178,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             // 3) Build the new combos / or single mode
             final boolean isUniqueSelection = (/*adjustedLower*/lowerValue == upperValue);
             for (Structure s : structures) {
-                List<NMA> newModeList = loadModesFromSliderRange(s);
+                List<NMA> newModeList = nmaController.loadModesFromSliderRange(s, lowerValue - 1, upperValue);
                 if (isUniqueSelection) {
                     if (!newModeList.isEmpty()) {
                         NMA single = newModeList.get(0);
@@ -1142,7 +1207,16 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 // for (Structure s : structures) {
                 //     updateFluctuationListSelFromSlider(s, ...);
                 // }
+
                 fluctuationPanel1.recomputeDataset(true);
+
+                if (!isUpdatingFromOtherComponent) {
+                    NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                    if (nmaTC != null && nmaTC.isOpened()) {
+                        nmaTC.syncComparativeSliderFromFluctuationTopComp(lastPlottedStructure, lowerValue, upperValue);
+                    }
+                }
+
                 refresh();
             });
         } finally {
@@ -1159,35 +1233,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         nmaController.setActiveCombinationByStruct(s, finalComb, true, false);
         }
         }*/
-    }
-
-    private List<NMA> loadModesFromSliderRange(Structure structure) {
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (!nmaResult.isPresent()) {
-            return Collections.emptyList();
-        }
-
-        List<NMA> nmaList = nmaResult.get().getNMAs().getNMAList();
-        int totalModes = nmaList.size();
-
-        // Calculate bounded indices
-        int lowerValue = Math.min(getModeRangeSliderValueLower() - 1, totalModes - 1);
-        int upperValue = Math.min(getModeRangeSliderValueUpper(), totalModes);
-
-        // Ensure valid range
-        if (lowerValue < 0) {
-            lowerValue = 0;
-        }
-        if (upperValue <= lowerValue) {
-            upperValue = lowerValue + 1;
-        }
-
-        // Final bounds check
-        if (lowerValue >= totalModes) {
-            return Collections.emptyList();
-        }
-
-        return new ArrayList<>(nmaList.subList(lowerValue, upperValue));
     }
 
     public int getModeRangeSliderValueLower() {
@@ -1332,9 +1377,11 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 return;
             }
 
+            // Update max value for new structure
+            setMaxModeValueToSliderAndLabel(addingStructure);
+
             if (!nmaController.isComparativeModeFlucts) {
-                // Single structure mode - update max value for new structure
-                setMaxModeValueToSliderAndLabel(addingStructure);
+
                 initialLowerSliderValueMapByStruct.put(addingStructure, modeRangeSlider.getLowerValue());
                 initialUpperSliderValueMapByStruct.put(addingStructure, modeRangeSlider.getUpperValue());
 
@@ -1646,9 +1693,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     if (structure.equals(selectedStructure)) {
                         // Original logic for matching structures when not loading from workspace
                         setMaxModeValueToSliderAndLabel(structure);
-
-                        // TODO?????
-                        //actionSetWholeModeListFromSliderAsync(structure, false, false);
                     }
                 }
 

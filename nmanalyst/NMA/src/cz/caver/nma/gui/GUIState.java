@@ -18,9 +18,11 @@ public class GUIState implements Comparable<GUIState> {
     private final List<Integer> selectedChainIndices; // chains of chainList for computing trajectories
     private final List<String> chainList;
     private final List<String> chainFluctuationsList;
-    private final List<NMA> nmaList;
+    private final List<NMA> allAvailableModeList;
     private final int modeRangeSliderValueLower;
     private final int modeRangeSliderValueUpper;
+    private final List<NMA> testListSelContent;
+    private final Set<Integer> selectedTestListSelIndices;
 
     public GUIState() {
         this.id = System.identityHashCode(this);
@@ -31,10 +33,12 @@ public class GUIState implements Comparable<GUIState> {
         this.selectedChainCompSelListIndices = new HashSet<>();
         this.chainList = new ArrayList<>();
         this.chainFluctuationsList = new ArrayList<>();
-        this.nmaList = new ArrayList<>();
+        this.allAvailableModeList = new ArrayList<>();
         this.nmaListSel = new ArrayList<>();
         this.modeRangeSliderValueLower = 0;
         this.modeRangeSliderValueUpper = 0;
+        this.testListSelContent = new ArrayList<>();
+        this.selectedTestListSelIndices = new HashSet<>();
     }
 
     // Deep copy constructor
@@ -47,10 +51,12 @@ public class GUIState implements Comparable<GUIState> {
         this.selectedChainCompSelListIndices = new HashSet<>(other.selectedChainCompSelListIndices);
         this.chainList = new ArrayList<>(other.chainList);
         this.chainFluctuationsList = new ArrayList<>(other.chainFluctuationsList);
-        this.nmaList = new ArrayList<>(other.nmaList);
+        this.allAvailableModeList = new ArrayList<>(other.allAvailableModeList);
         this.nmaListSel = new ArrayList<>(other.nmaListSel);
         this.modeRangeSliderValueLower = other.modeRangeSliderValueLower;
         this.modeRangeSliderValueUpper = other.modeRangeSliderValueUpper;
+        this.testListSelContent = other.testListSelContent;
+        this.selectedTestListSelIndices = other.selectedTestListSelIndices;
     }
 
     // Private constructor used by with-methods
@@ -63,10 +69,12 @@ public class GUIState implements Comparable<GUIState> {
             Set<Integer> selectedChainCompSelListIndices,
             List<String> chainList,
             List<String> chainFluctuationsList,
-            List<NMA> nmaList,
+            List<NMA> allAvailableModeList,
             List<NMA> nmaListSel,
             int modeRangeSliderValueLower,
-            int modeRangeSliderValueUpper
+            int modeRangeSliderValueUpper,
+            List<NMA> testListSelContent,
+            Set<Integer> selectedTestListSelIndices
     ) {
         this.id = id;
         this.selectedChainIndices = new ArrayList<>(selectedChainIndices);
@@ -76,10 +84,12 @@ public class GUIState implements Comparable<GUIState> {
         this.selectedChainCompSelListIndices = new HashSet<>(selectedChainCompSelListIndices);
         this.chainList = new ArrayList<>(chainList);
         this.chainFluctuationsList = new ArrayList<>(chainFluctuationsList);
-        this.nmaList = new ArrayList<>(nmaList);
+        this.allAvailableModeList = new ArrayList<>(allAvailableModeList);
         this.nmaListSel = new ArrayList<>(nmaListSel);
         this.modeRangeSliderValueLower = modeRangeSliderValueLower;
         this.modeRangeSliderValueUpper = modeRangeSliderValueUpper;
+        this.testListSelContent = testListSelContent;
+        this.selectedTestListSelIndices = selectedTestListSelIndices;
     }
 
     // Getters
@@ -111,8 +121,8 @@ public class GUIState implements Comparable<GUIState> {
         return new ArrayList<>(chainFluctuationsList);
     }
 
-    public List<NMA> getNmaList() {
-        return new ArrayList<>(nmaList);
+    public List<NMA> getAllAvailableModeList() {
+        return new ArrayList<>(allAvailableModeList);
     }
 
     public List<NMA> getNmaListSel() {
@@ -138,10 +148,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -155,10 +167,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -172,10 +186,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -189,10 +205,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -206,10 +224,12 @@ public class GUIState implements Comparable<GUIState> {
                 newSelectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -223,10 +243,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 newChainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -240,14 +262,16 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 newChainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
-    public GUIState withNmaList(List<NMA> newNmaList) {
+    public GUIState withAllAvailableModeList(List<NMA> newAllAvailableModeList) {
         return new GUIState(
                 this.id,
                 this.selectedChainIndices,
@@ -257,10 +281,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                newNmaList,
+                newAllAvailableModeList,
                 this.nmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -274,10 +300,12 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 newNmaListSel,
                 this.modeRangeSliderValueLower,
-                this.modeRangeSliderValueUpper
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
         );
     }
 
@@ -291,10 +319,58 @@ public class GUIState implements Comparable<GUIState> {
                 this.selectedChainCompSelListIndices,
                 this.chainList,
                 this.chainFluctuationsList,
-                this.nmaList,
+                this.allAvailableModeList,
                 this.nmaListSel,
                 newLower,
-                newUpper
+                newUpper,
+                this.testListSelContent,
+                this.selectedTestListSelIndices
+        );
+    }
+
+    public List<NMA> getTestListSelContent() {
+        return testListSelContent;
+    }
+
+    public Set<Integer> getSelectedTestListSelIndices() {
+        return selectedTestListSelIndices;
+    }
+
+    public GUIState withTestListSelContent(List<NMA> newContent) {
+        return new GUIState(
+                this.id,
+                this.selectedChainIndices,
+                this.selectedNmaListSelIndices,
+                this.computedForChains,
+                this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
+                this.chainList,
+                this.chainFluctuationsList,
+                this.allAvailableModeList,
+                this.nmaListSel,
+                this.modeRangeSliderValueUpper,
+                this.modeRangeSliderValueUpper,
+                newContent,
+                this.selectedTestListSelIndices
+        );
+    }
+
+    public GUIState withSelectedTestListSelIndices(Set<Integer> newIndices) {
+        return new GUIState(
+                this.id,
+                this.selectedChainIndices,
+                this.selectedNmaListSelIndices,
+                this.computedForChains,
+                this.chainCompSelList,
+                this.selectedChainCompSelListIndices,
+                this.chainList,
+                this.chainFluctuationsList,
+                this.allAvailableModeList,
+                this.nmaListSel,
+                this.modeRangeSliderValueUpper,
+                this.modeRangeSliderValueUpper,
+                this.testListSelContent,
+                newIndices
         );
     }
 
@@ -323,7 +399,7 @@ public class GUIState implements Comparable<GUIState> {
                 && Objects.equals(selectedChainCompSelListIndices, otherState.selectedChainCompSelListIndices)
                 && Objects.equals(chainList, otherState.chainList)
                 && Objects.equals(chainFluctuationsList, otherState.chainFluctuationsList)
-                && Objects.equals(nmaList, otherState.nmaList)
+                && Objects.equals(allAvailableModeList, otherState.allAvailableModeList)
                 && Objects.equals(nmaListSel, otherState.nmaListSel)
                 && modeRangeSliderValueLower == otherState.modeRangeSliderValueLower
                 && modeRangeSliderValueUpper == otherState.modeRangeSliderValueUpper;
