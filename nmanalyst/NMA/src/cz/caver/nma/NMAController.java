@@ -543,6 +543,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private final Map<Integer, Structure> structureIndicesFromWorkspace = new HashMap<>();
 
+    private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
+    private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
+
     /**
      * Constructs a new controller with one asynchronous request allowed to run
      * in parallel.
@@ -2130,7 +2133,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 colorList.add(new Color(0xfb9a99));
                 colorList.add(new Color(0xe31a1c));
 
-                NMACombination nmaComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
+                NMACombination nmaComb = new NMACombination(
+                        generateNMACombinationId(),
+                        structure,
+                        new LinkedHashSet<>(),
+                        new Color(0, 0, 0));
                 double value = 0;
                 LinkedHashMap<NMA, Double> tempSortedMapSingleMode = getReturnSortedMapSingleModeMapByStruct(structure);
                 for (int i = 1; i < 3; i++) {
@@ -2146,7 +2153,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
                 tempNmaCombinationMap.put(nmaComb, value);
-                NMACombination nmaComb2 = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
+                NMACombination nmaComb2 = new NMACombination(
+                        generateNMACombinationId(),
+                        structure,
+                        new LinkedHashSet<>(),
+                        new Color(0, 0, 0));
                 double value2 = 0;
                 for (int i = 1; i < 4; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
@@ -2160,7 +2171,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                     nmaComb2.setColor(colorList.get((i + 2) - 1));
                 }
                 tempNmaCombinationMap.put(nmaComb2, value2);
-                NMACombination nmaComb3 = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(), new Color(0, 0, 0));
+                NMACombination nmaComb3 = new NMACombination(
+                        generateNMACombinationId(),
+                        structure,
+                        new LinkedHashSet<>(),
+                        new Color(0, 0, 0));
                 double value3 = 0;
                 for (int i = 1; i < 5; i++) {
                     Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
@@ -2380,7 +2395,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     // Create the reconstructed spheres
                                     ArrayList<Vector4f> sphereVecList = compSphereVec(getActiveTunnelByStruct(struct), posInitTunnel, testSnapMap);
                                     // Create the modeCombination
-                                    NMACombination modeComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()), Color.CYAN);
+                                    NMACombination modeComb = new NMACombination(
+                                            generateNMACombinationId(),
+                                            struct,
+                                            new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()),
+                                            Color.CYAN);
                                     modeComb.setPhases(combMapFloatList);
                                     nmaCombinationList.add(modeComb);
                                     for (Vector4f sphere : getActiveTunnelByStruct(struct).getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
@@ -2621,7 +2640,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Create the reconstructed spheres
                         ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, testSnapMap, false);
                         // Create the modeCombination
-                        NMACombination modeComb = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()), Color.CYAN);
+                        NMACombination modeComb = new NMACombination(
+                                generateNMACombinationId(),
+                                struct,
+                                new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()),
+                                Color.CYAN);
                         modeComb.setPhases(combMapFloatList);
                         nmaCombinationList.add(modeComb);
 
@@ -9217,8 +9240,32 @@ public class NMAController extends AbstractVisController implements StructureLis
                     Set<Structure> selectedStructSet = getSelectedStructuresFromFirst();
                     List<Structure> structList = structureController.getStructures();
 
-                    List<Structure> filteredSelectedStructList = structList.stream()
-                            .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
+                    List<Structure> filteredSelectedStructList = new ArrayList<>();
+                    if (selectedStructSet != null) {
+                        filteredSelectedStructList = structList.stream()
+                                .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
+                    } else {
+                        // Detect aligned structures from the .afasta file
+                        List<String> alignedStructurePaths = new ArrayList<>();
+                        try (BufferedReader reader = new BufferedReader(new FileReader(afastFile))) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                if (line.startsWith(">")) {
+                                    // Remove the '>' and trim whitespace to obtain the structure's file path
+                                    String filePath = line.substring(1).trim();
+                                    alignedStructurePaths.add(filePath);
+                                }
+                            }
+                        } catch (IOException e) {
+                            throw new RuntimeException("Error reading the alignment file: " + e.getMessage(), e);
+                        }
+                        // Filter the complete structure list based on whether their primary source's absolute path
+                        // is found among the aligned structure file paths extracted from the .afasta file.
+                        filteredSelectedStructList = structList.stream()
+                                .filter(s -> !s.getSources().isEmpty()
+                                && alignedStructurePaths.contains(s.getSources().get(0).getAbsolutePath()))
+                                .collect(Collectors.toList());
+                    }
 
                     String[] absPathStructArray = filteredSelectedStructList.stream()
                             .map(struct -> struct.getSources().get(0).getAbsolutePath())
@@ -10244,6 +10291,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Create a new NMACombination
         NMACombination newCombination = new NMACombination(
                 generateNMACombinationId(),
+                struct,
                 new LinkedHashSet<>(nmaListForStruct),
                 Color.MAGENTA // Or any desired color
         );
@@ -10305,7 +10353,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .isCombined(isCombined)
                 .chains(new ArrayList<>(structure.getChains(new HashSet(getTempComputedForChainListByStruct(structure)))))
                 .amplitude((float) getAmplitude2SliderValue())
-                .modeRange(getModeSliderValue());
+                .modeRange(getTrajectoryAmplitudeSliderValue());
 
         int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         if (activeTunnel != null) {
@@ -10508,7 +10556,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     .isCombined(isCombined)
                     .chains(new ArrayList<>(structure.getChains(new HashSet(getTempComputedForChainListByStruct(structure)))))
                     .amplitude((float) getAmplitude2SliderValue())
-                    .modeRange(getModeSliderValue());
+                    .modeRange(getTrajectoryAmplitudeSliderValue());
 
             int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
             TunnelSnapshot currentInitialTunnelSnapshot = tunnel.getTunnelSnapshotById(currentInitialTunnelSnapshotId);
@@ -11303,7 +11351,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         this.amplitude2SliderValue = amplitude2SliderValue;
     }
 
-    public int getModeSliderValue() {
+    public int getTrajectoryAmplitudeSliderValue() {
         return modeSliderValue;
     }
 
@@ -11761,15 +11809,15 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public HashMap<Structure, Set<Integer>> getTestListSelIndexMapByStruct() {
-    return testListSelIndexMapByStruct;
-}
-
-public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
-    synchronized (testListSelIndexMapByStruct) {
-        return testListSelIndexMapByStruct.get(struct);
+        return testListSelIndexMapByStruct;
     }
-}
-    
+
+    public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
+        synchronized (testListSelIndexMapByStruct) {
+            return testListSelIndexMapByStruct.get(struct);
+        }
+    }
+
     public void removeModeIndexFromNmaListSelIndexSet(Structure struct, int index) {
         synchronized (nmaListSelIndexMapByStruct) {
             getAsyncStateHandler().signalStateChange(); // the state is about to change
@@ -11805,7 +11853,7 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
         }
     }
 
-        public void removeStructInTestListSelIndexMapByStruct(Structure struct) {
+    public void removeStructInTestListSelIndexMapByStruct(Structure struct) {
         synchronized (testListSelIndexMapByStruct) {
 
             getAsyncStateHandler().signalStateChange();
@@ -11819,7 +11867,7 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
             getAsyncStateHandler().signalStateStable();
         }
     }
-    
+
     public void setNmaListSelIndexMapByStruct(Structure struct, Set<Integer> nmaListSelIndexSet) {
         synchronized (nmaListSelIndexMapByStruct) {
             Set<Integer> currentIndices = nmaListSelIndexMapByStruct.get(struct);
@@ -11844,25 +11892,25 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
     }
 
     public void setTestListSelIndexMapByStruct(Structure struct, Set<Integer> testListSelIndexSet) {
-    synchronized (testListSelIndexMapByStruct) {
-        Set<Integer> currentIndices = testListSelIndexMapByStruct.get(struct);
-        boolean shouldPut = currentIndices == null || !currentIndices.equals(testListSelIndexSet);
+        synchronized (testListSelIndexMapByStruct) {
+            Set<Integer> currentIndices = testListSelIndexMapByStruct.get(struct);
+            boolean shouldPut = currentIndices == null || !currentIndices.equals(testListSelIndexSet);
 
-        if (shouldPut) {
-            getAsyncStateHandler().signalStateChange();
-            testListSelIndexMapByStruct.put(struct, testListSelIndexSet);
-            
-            // Update GUI state
-            GUIState guiState = getGuiStateByStruct(struct);
-            if (struct != null && guiState != null) {
-                GUIState updatedState = guiState.withSelectedTestListSelIndices(testListSelIndexSet);
-                setGuiStateByStruct(updatedState, struct);
+            if (shouldPut) {
+                getAsyncStateHandler().signalStateChange();
+                testListSelIndexMapByStruct.put(struct, testListSelIndexSet);
+
+                // Update GUI state
+                GUIState guiState = getGuiStateByStruct(struct);
+                if (struct != null && guiState != null) {
+                    GUIState updatedState = guiState.withSelectedTestListSelIndices(testListSelIndexSet);
+                    setGuiStateByStruct(updatedState, struct);
+                }
+                getAsyncStateHandler().signalStateStable();
             }
-            getAsyncStateHandler().signalStateStable();
         }
     }
-}
-    
+
     public void addToNmaListSelIndex(Structure struct, Integer index) {
         synchronized (nmaListSelIndexMapByStruct) {
             Set<Integer> selectedIndexfromMapNmaListSel = nmaListSelIndexMapByStruct.get(struct);
@@ -11937,6 +11985,7 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
         // If we have a valid current range (at least two modes), create the combination.
         NMACombination newCombination = new NMACombination(
                 generateNMACombinationId(),
+                structure,
                 new LinkedHashSet<>(currentRange),
                 Color.MAGENTA
         );
@@ -11950,8 +11999,8 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
     }
 
     /**
-     * Called when a single normal mode is selected from the testListSel (full list)
-     * Uses the actual testList index rather than mode.getNumber()-1.
+     * Called when a single normal mode is selected from the testListSel (full
+     * list) Uses the actual testList index rather than mode.getNumber()-1.
      */
     public void userSelectedSingleModeFromTestList(Structure structure, NMA mode, int testListIndex) {
         // Setting an active mode clears any combination.
@@ -11963,8 +12012,8 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
     }
 
     /**
-     * Called when a combination is selected from testListSel.
-     * The selection is taken directly from the testListSel indices.
+     * Called when a combination is selected from testListSel. The selection is
+     * taken directly from the testListSel indices.
      */
     public void userSelectedModeCombinationFromTestList(Structure structure, List<NMA> modes, Set<Integer> testListIndices) {
         // Create or update the active combination.
@@ -11974,18 +12023,13 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
         setGuiStateByStruct(newState, structure);
     }
 
-    
     public void updateSliderRange(Structure structure, int lower, int upper) {
         setModeRangeSliderValue(structure, lower, upper); // Existing method, presumably
         GUIState updatedState = getGuiStateByStruct(structure).withModeRangeSliderValues(lower, upper);
         setGuiStateByStruct(updatedState, structure); // And existing method
     }
 
-    public List<NMA> loadModesForSliderRange(Structure structure, int lower, int upper) {
-        return loadModesFromSliderRange(structure, lower - 1, upper); // Existing method, adjust for 0-based
-    }
-
-    public void updateActiveSelectionFromSlider(Structure structure, List<NMA> nmasInRange) {
+    public void updateActiveModeOrCombinationFromSlider(Structure structure, List<NMA> nmasInRange) {
         if (nmasInRange.isEmpty()) {
             removeActiveCombination(structure, true);
             removeModeInActiveModeStructMap(structure, true);
@@ -11993,19 +12037,197 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
             setActiveModeByStruct(structure, nmasInRange.get(0), true);
             removeActiveCombination(structure, false);
         } else {
-            NMACombination newCombination = new NMACombination(generateNMACombinationId(), new LinkedHashSet<>(nmasInRange), Color.MAGENTA);
+            NMACombination newCombination = new NMACombination(
+                    generateNMACombinationId(),
+                    structure,
+                    new LinkedHashSet<>(nmasInRange), Color.MAGENTA);
             setActiveCombinationByStruct(structure, newCombination, true, false);
         }
     }
 
     /**
-     * One-way sync from main slider to the ad-hoc slider.
+     * Synchronizes the fluctuation top component (ad-hoc) slider with the main
+     * slider values. In comparative mode, this forces the active combination on
+     * all active structures.
      */
     public void syncFluctuationTopComponent(int lower, int upper) {
-        FluctuationTopComponent fluctTC = (FluctuationTopComponent) WindowManager.getDefault().findTopComponent(FluctuationTopComponent.UNIQUE_NAME);
-        if (fluctTC != null && fluctTC.isOpened()) {
-            fluctTC.syncComparativeSliderFromMain(lower, upper);
+        // In comparative mode, update all active structures:
+        if (isComparativeModeFlucts) {
+            // Get the selected structure, if any
+            Structure selectedStruct = getSelectedStructure();
+
+            // Check if the selected structure has a discontinuous combination
+            boolean hasDiscontinuousSelection = selectedStruct != null
+                    && getActiveCombinationByStruct(selectedStruct) != null
+                    && isDiscontinuousCombinationNmaSet(getActiveCombinationByStruct(selectedStruct).getNmaSet());
+
+            // If we have a discontinuous combination, don't force the slider span on all structures
+            if (hasDiscontinuousSelection) {
+                // Instead, propagate the actual combination to all structures
+                propagateDiscontinuousCombination(selectedStruct);
+                return;
+            }
+
+            // Proceed with normal slider synchronization for continuous ranges
+            List<Structure> nmaFluctuationResults = structureController.getStructures().stream()
+                    .filter(s -> hasFluctuations(s))
+                    .collect(Collectors.toList());
+
+            if (nmaFluctuationResults != null) {
+                for (Structure s : nmaFluctuationResults) {
+                    setModeRangeSliderComparativeFluctsValue(s, lower, upper);
+                }
+
+                FluctuationTopComponent fluctTop = (FluctuationTopComponent) WindowManager.getDefault().findTopComponent(FluctuationTopComponent.UNIQUE_NAME);
+                if (fluctTop != null && fluctTop.isOpened()) {
+                    fluctTop.syncComparativeSliderFromMain(lower, upper);
+                }
+            }
         }
+    }
+
+    public boolean hasFluctuationData(Structure structure) {
+        // Example: correlation map is non-null & non-empty
+        return getFluctMapByStruct(structure) != null
+                && !getFluctMapByStruct(structure).isEmpty();
+    }
+
+    /**
+     * Find the current global combination that's being applied to all
+     * structures in comparative mode.
+     *
+     * @return The NMACombination being applied globally, or null if none exists
+     */
+    public NMACombination findGlobalComparativeCombination() {
+        if (!isComparativeModeFlucts()) {
+            return null;
+        }
+
+        // Get all structures with fluctuation data
+        List<Structure> structuresWithData = structureController.getStructures().stream()
+                .filter(this::hasFluctuationData)
+                .collect(Collectors.toList());
+
+        if (structuresWithData.isEmpty()) {
+            return null;
+        }
+
+        // If the structures don't have the same combination, we need to determine the "most representative" one
+        Map<String, Integer> combinationCounts = new HashMap<>();
+        Map<String, NMACombination> combinationMap = new HashMap<>();
+
+        // Count occurrences of each unique combination signature
+        for (Structure struct : structuresWithData) {
+            NMACombination combination = getActiveCombinationByStruct(struct);
+            if (combination != null && !combination.getNmaSet().isEmpty()) {
+                // Create a signature string that uniquely identifies the mode numbers in this combination
+                List<Integer> modeNumbers = combination.getNmaSet().stream()
+                        .map(NMA::getNumber)
+                        .sorted()
+                        .collect(Collectors.toList());
+                String signature = modeNumbers.toString();
+
+                // Count this signature
+                combinationCounts.put(signature, combinationCounts.getOrDefault(signature, 0) + 1);
+                combinationMap.put(signature, combination);
+            }
+        }
+
+        // No combinations found
+        if (combinationMap.isEmpty()) {
+            return null;
+        }
+
+        // Find the most common combination
+        String mostCommonSignature = combinationCounts.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .orElse(null);
+
+        if (mostCommonSignature != null) {
+            return combinationMap.get(mostCommonSignature);
+        }
+
+        // Fallback: Just use the first valid combination we find
+        for (Structure struct : structuresWithData) {
+            NMACombination combination = getActiveCombinationByStruct(struct);
+            if (combination != null && !combination.getNmaSet().isEmpty()) {
+                return combination;
+            }
+        }
+
+        return null;
+    }
+
+    public void propagateDiscontinuousCombination(Structure sourceStruct) {
+        if (sourceStruct == null || !isComparativeModeFlucts) {
+            return;
+        }
+
+        NMACombination sourceComb = getActiveCombinationByStruct(sourceStruct);
+        if (sourceComb == null) {
+            return;
+        }
+
+        // Get all structures with fluctuation data
+        List<Structure> targetsWithFlucts = structureController.getStructures().stream()
+                .filter(s -> s != sourceStruct && hasFluctuations(s))
+                .collect(Collectors.toList());
+
+        // For each target structure, create a similar combination with its own modes
+        for (Structure targetStruct : targetsWithFlucts) {
+            // Get corresponding modes from the target structure
+            List<NMA> sourceNMAs = new ArrayList<>(sourceComb.getNmaSet());
+            List<NMA> targetNMAs = new ArrayList<>();
+
+            for (NMA sourceNMA : sourceNMAs) {
+                // Find the equivalent mode by number in the target structure
+                Optional<NMA> matchingNMA = getAllModesForAllAvailableModeList(targetStruct).stream()
+                        .filter(nma -> nma.getNumber() == sourceNMA.getNumber())
+                        .findFirst();
+
+                if (matchingNMA.isPresent()) {
+                    targetNMAs.add(matchingNMA.get());
+                }
+            }
+
+            // Only create a combination if we found matching modes
+            if (!targetNMAs.isEmpty()) {
+                if (targetNMAs.size() == 1) {
+                    // Single mode
+                    setActiveModeByStruct(targetStruct, targetNMAs.get(0), false);
+                } else {
+                    // Multi-mode combination
+                    NMACombination newComb = new NMACombination(
+                            generateNMACombinationId(),
+                            targetStruct,
+                            new LinkedHashSet<>(targetNMAs),
+                            Color.CYAN
+                    );
+                    setActiveCombinationByStruct(targetStruct, newComb, false, false);
+                }
+            }
+        }
+
+        // Update the UI in the FluctuationTopComponent
+        FluctuationTopComponent fluctTop = (FluctuationTopComponent) WindowManager.getDefault().findTopComponent(FluctuationTopComponent.UNIQUE_NAME);
+        if (fluctTop != null && fluctTop.isOpened()) {
+            fluctTop.refreshWithoutSliderUpdate();
+        }
+    }
+
+    public List<NMA> getAllModesForAllAvailableModeList(Structure structure) {
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        List<NMA> tempNMAList = new ArrayList<>();
+        if (nmaResult.isPresent()) {
+            tempNMAList = nmaResult.get().getNMAs().getNMAList()
+                    .stream()
+                    .filter(NMA.class::isInstance)
+                    .filter(p -> p.getNumber() > 5)
+                    .map(NMA.class::cast)
+                    .collect(Collectors.toList());
+        }
+        return tempNMAList;
     }
 
     public Map<Structure, LinkedHashSet<Residue>> getFilteredResiduesCorrMatrixByStructMap() {
@@ -13291,7 +13513,7 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
                 }
 
                 // ======== SingleNMATopComponent ==============================
-                storableNMAChart.nmaSlider = getModeSliderValue();
+                storableNMAChart.nmaSlider = getTrajectoryAmplitudeSliderValue();
 
                 storableNMAChart.amplitudeSlider = getAmplitude2SliderValue();
 
@@ -13671,71 +13893,192 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
         });
     }
 
-    public Promise<Void> waitForActiveCombinationChanged(Structure struct, NMACombination combination) {
+    /**
+     * Waits for either an active NMA or NMACombination to be changed for the
+     * specified structure.
+     *
+     * @param struct The structure to monitor for changes
+     * @param combination The NMACombination to wait for (can be null if waiting
+     * for NMA only)
+     * @param nma The NMA to wait for (can be null if waiting for NMACombination
+     * only)
+     * @return A Promise that completes when the appropriate event occurs
+     */
+    public Promise<Void> waitForActiveChanged(Structure struct, NMACombination combination, NMA nma) {
         CompletableFuture<Void> future = new CompletableFuture<>();
 
-        // We create a listener that checks for the exact structure + combination
-        NMACombinationListener comboListener = new NMACombinationListener() {
+        // Create a flag to track if we need event handlers
+        final boolean waitForCombination = combination != null;
+        final boolean waitForNMA = nma != null;
+
+        if (!waitForCombination && !waitForNMA) {
+            throw new IllegalArgumentException("Either combination or nma must be provided");
+        }
+
+        // Reference holders for our listeners so we can remove them later
+        final NMACombinationListener[] comboListenerRef = new NMACombinationListener[1];
+        final NMAListener[] nmaListenerRef = new NMAListener[1];
+
+        // Helper method to clean up all listeners
+        final Runnable cleanup = new Runnable() {
             @Override
-            public void activeNMACombinationsChanged(NMACombinationEvent e) {
-                if (e.getStructure() == null || e.getNMACombination() == null) {
-                    return;
+            public void run() {
+                if (comboListenerRef[0] != null) {
+                    removeListener(comboListenerRef[0]);
                 }
-                // If the event matches our structure and combination
-                if (e.getStructure().equals(struct)
-                        && e.getNMACombination().equals(combination)) {
-
-                    // Mark future complete and unregister
-                    future.complete(null);
-                    removeListener(this);
+                if (nmaListenerRef[0] != null) {
+                    removeListener(nmaListenerRef[0]);
                 }
-            }
-
-            @Override
-            public void activeNMACombinationSetsChanged() {
-            }
-
-            @Override
-            public IDataType getDataType() {
-                return null;
-            }
-
-            @Override
-            public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
             }
         };
 
-        // 1) Register the listener
-        registerListener(comboListener);
+        // Create and register the combination listener if needed
+        if (waitForCombination) {
+            NMACombinationListener comboListener = new NMACombinationListener() {
+                @Override
+                public void activeNMACombinationsChanged(NMACombinationEvent e) {
+                    if (e.getStructure() == null || e.getNMACombination() == null) {
+                        return;
+                    }
+                    // If the event matches our structure and combination
+                    if (e.getStructure().equals(struct) && e.getNMACombination().equals(combination)) {
+                        // Mark future complete and unregister
+                        if (!future.isDone()) {
+                            future.complete(null);
+                            cleanup.run();
+                        }
+                    }
+                }
 
-        // 2) Check if the combination is already the active one
-        //    If so, we complete immediately
-        if (getActiveCombinationByStruct(struct) != null
-                && getActiveCombinationByStruct(struct).equals(combination)) {
-            future.complete(null);
-            removeListener(comboListener);
+                @Override
+                public void activeNMACombinationSetsChanged() {
+                    // Nothing to do here
+                }
+
+                @Override
+                public IDataType getDataType() {
+                    return null;
+                }
+
+                @Override
+                public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
+                    // Nothing to do here
+                }
+            };
+
+            comboListenerRef[0] = comboListener;
+            registerListener(comboListener);
+
+            // Check if the combination is already the active one
+            if (getActiveCombinationByStruct(struct) != null
+                    && getActiveCombinationByStruct(struct).equals(combination)) {
+                future.complete(null);
+                cleanup.run();
+                return Promises.from(future);
+            }
         }
 
-        // 3) (Optional) Add a timeout so we don’t hang forever
-        long timeoutSec = 30; // or anything you prefer
+        // Create and register the NMA listener if needed
+        if (waitForNMA) {
+            NMAListener nmaListener = new NMAListener() {
+                @Override
+                public void nmaResultAdded(NMAEvent e) {
+                    // Not relevant for our use case
+                }
+
+                @Override
+                public void nmaResultRemoved(NMAEvent e) {
+                    // Not relevant for our use case
+                }
+
+                @Override
+                public void nmaRemoved(NMAEvent e) {
+                    // Not relevant for our use case
+                }
+
+                @Override
+                public void activeNMAsChanged(NMAEvent e) {
+                    if (e.getStructure() == null || e.getNMA() == null) {
+                        return;
+                    }
+                    // If the event matches our structure and NMA
+                    if (e.getStructure().equals(struct) && e.getNMA().equals(nma)) {
+                        // Mark future complete and unregister
+                        if (!future.isDone()) {
+                            future.complete(null);
+                            cleanup.run();
+                        }
+                    }
+                }
+
+                @Override
+                public void activeNMASetsChanged() {
+                    // Nothing to do here
+                }
+
+                @Override
+                public void refreshNMAResultEvent(NMAEvent e) {
+                    // Not relevant for our use case
+                }
+
+                @Override
+                public IDataType getDataType() {
+                    return null;
+                }
+
+                @Override
+                public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
+                    // Nothing to do here
+                }
+            };
+
+            nmaListenerRef[0] = nmaListener;
+            registerListener(nmaListener);
+
+            // Check if the NMA is already the active one
+            if (getActiveModeByStruct(struct) != null
+                    && getActiveModeByStruct(struct).equals(nma)) {
+                future.complete(null);
+                cleanup.run();
+                return Promises.from(future);
+            }
+        }
+
+        // Add a timeout so we don't hang forever
+        long timeoutSec = 10; // or anything you prefer
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
         executor.schedule(() -> {
             if (!future.isDone()) {
                 future.completeExceptionally(
-                        new TimeoutException("Timeout waiting for active combination changed for " + struct.getName()));
-                removeListener(comboListener);
+                        new TimeoutException("Timeout waiting for active change for " + struct.getName()));
+                cleanup.run();
             }
         }, timeoutSec, TimeUnit.SECONDS);
 
-        // 4) Return a Promise that also cleans up the executor
+        // Return a Promise that also cleans up the executor
         return Promises.from(future).handle((val, ex) -> {
             executor.shutdownNow();
             if (ex != null) {
-                LOG_NMA.error("Error waiting for active combination changed for struct: " + struct.getName(), ex);
+                LOG_NMA.error("Error waiting for active change for struct: " + struct.getName(), ex);
                 throw new CompletionException(ex);
             }
             return null;
         });
+    }
+
+    /**
+     * Convenience method to wait specifically for NMACombination changes
+     * (maintains backward compatibility)
+     */
+    public Promise<Void> waitForActiveCombinationChanged(Structure struct, NMACombination combination) {
+        return waitForActiveChanged(struct, combination, null);
+    }
+
+    /**
+     * Convenience method to wait specifically for NMA changes
+     */
+    public Promise<Void> waitForActiveNMAChanged(Structure struct, NMA nma) {
+        return waitForActiveChanged(struct, null, nma);
     }
 
     private Promise<NMAResult> loadNormalModeFileFromWs(File computationDirectory, Structure structure) {
@@ -14173,31 +14516,408 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
         }
     }
 
-    public List<NMA> loadModesFromSliderRange(Structure structure, int lowerValue, int upperValue) {
+    /**
+     * Propagates a mode pattern (from a combination or single mode) to all
+     * structures in comparative mode. This method centralizes the propagation
+     * logic used by both TopComponents when changes need to be applied
+     * globally.
+     *
+     * @param sourceStruct The structure from which the pattern originates
+     * @param sourceCombination The combination to propagate (null if sourceMode
+     * is provided)
+     * @param sourceMode The single mode to propagate (null if sourceCombination
+     * is provided)
+     * @param lowerValue The lower slider value to use
+     * @param upperValue The upper slider value to use
+     * @param updateGUI Whether to update UI components after propagation
+     * @return True if the propagation succeeded, false otherwise
+     */
+    public boolean propagateModePatternsInComparativeMode(Structure sourceStruct,
+            NMACombination sourceCombination, NMA sourceMode,
+            int lowerValue, int upperValue, boolean updateGUI) {
+
+        // Only proceed if in comparative mode
+        if (!isComparativeModeFlucts) {
+            return false;
+        }
+
+        // Extract mode numbers from source (combination or single mode)
+        List<Integer> patternModeNumbers = new ArrayList<>();
+        if (sourceCombination != null && !sourceCombination.getNmaSet().isEmpty()) {
+            patternModeNumbers = sourceCombination.getNmaSet().stream()
+                    .map(NMA::getNumber)
+                    .collect(Collectors.toList());
+        } else if (sourceMode != null) {
+            patternModeNumbers.add(sourceMode.getNumber());
+        }
+
+        if (patternModeNumbers.isEmpty()) {
+            return false;  // No pattern to propagate
+        }
+
+        // Calculate slider bounds based on the pattern
+        int minModeNumber = Collections.min(patternModeNumbers);
+        int maxModeNumber = Collections.max(patternModeNumbers);
+
+        // If no explicit slider values were provided, use pattern bounds
+        if (lowerValue <= 0 || upperValue <= 0) {
+            lowerValue = minModeNumber /*+ 1*/;  // Add 1 for UI display (1-based)
+            upperValue = maxModeNumber /*+ 1*/;
+        }
+
+        // Get all structures with fluctuation data
+        Set<Structure> structuresToUpdate = structureController.getStructures().stream()
+                .filter(this::hasFluctuationData)
+                .collect(Collectors.toSet());
+
+        if (structuresToUpdate.isEmpty()) {
+            return false;
+        }
+
+        // For each target structure
+        for (Structure targetStruct : structuresToUpdate) {
+            // Skip source structure if requested by caller
+            if (targetStruct == sourceStruct && !updateGUI) {
+                continue;
+            }
+
+            // Update slider values in the controller
+            setModeRangeSliderComparativeFluctsValue(targetStruct, lowerValue, upperValue);
+            initialLowerSliderValueMapByStruct.put(targetStruct, lowerValue);
+            initialUpperSliderValueMapByStruct.put(targetStruct, upperValue);
+
+            // Get modes matching the pattern for this structure
+            List<NMA> newModeList;
+            if (!patternModeNumbers.isEmpty()) {
+                // Get all modes in range for this structure
+                List<NMA> allModesInRange = loadModesFromSliderRange(targetStruct, lowerValue - 1, upperValue);
+
+                // Filter to match pattern
+                List<NMA> matchingModes = new ArrayList<>();
+                for (NMA mode : allModesInRange) {
+                    if (patternModeNumbers.contains(mode.getNumber())) {
+                        matchingModes.add(mode);
+                    }
+                }
+
+                // Use matching modes if found, otherwise use the full range
+                newModeList = !matchingModes.isEmpty() ? matchingModes : allModesInRange;
+            } else {
+                // No pattern, use slider range
+                newModeList = loadModesFromSliderRange(targetStruct, lowerValue - 1, upperValue);
+            }
+
+            // Create and set appropriate combination or mode
+            if (newModeList.size() > 1) {
+                LinkedHashSet<NMA> set = new LinkedHashSet<>(newModeList);
+                NMACombination newComb = new NMACombination(
+                        generateNMACombinationId(),
+                        targetStruct,
+                        set,
+                        Color.CYAN
+                );
+
+                // Set without firing events to avoid loops
+                setActiveCombinationByStruct(targetStruct, newComb, false, false);
+
+                // Update list selection maps
+                setActiveNmaListSelMapByStruct(targetStruct, newModeList, true);
+                setNmaListSelIndexMapByStruct(targetStruct, new HashSet<>());
+            } else if (newModeList.size() == 1) {
+                // Set single mode
+                setActiveModeByStruct(targetStruct, newModeList.get(0), false);
+
+                // Update list selection maps
+                setActiveNmaListSelMapByStruct(targetStruct, newModeList, true);
+                setNmaListSelIndexMapByStruct(targetStruct, new HashSet<>());
+            }
+        }
+
+        // Update UI if requested
+        if (updateGUI) {
+            updateTopComponentsAfterPropagation(lowerValue, upperValue);
+        }
+
+        return true;
+    }
+
+    /**
+     * Propagates a null combination (clearing all selections) to all structures
+     * in comparative mode.
+     *
+     * @param updateGUI Whether to update UI components after propagation
+     * @return True if the propagation succeeded, false otherwise
+     */
+    public boolean propagateNullCombinationInComparativeMode(boolean updateGUI) {
+        if (!isComparativeModeFlucts) {
+            return false;
+        }
+
+        // Get all structures with fluctuation data
+        Set<Structure> structuresToUpdate = structureController.getStructures().stream()
+                .filter(this::hasFluctuationData)
+                .collect(Collectors.toSet());
+
+        if (structuresToUpdate.isEmpty()) {
+            return false;
+        }
+
+        // Clear combinations for all structures
+        for (Structure targetStruct : structuresToUpdate) {
+            removeActiveCombination(targetStruct, false);
+
+            // Also clear any active mode
+            if (getActiveModeByStruct(targetStruct) != null) {
+                removeModeInActiveModeStructMap(targetStruct, false);
+            }
+
+            // Clear selection indices
+            setNmaListSelIndexMapByStruct(targetStruct, new HashSet<>());
+        }
+
+        // Update UI if requested
+        if (updateGUI) {
+            updateTopComponentsAfterPropagation(0, 0);
+        }
+
+        return true;
+    }
+
+    /**
+     * Helper method to update both TopComponents after a propagation operation.
+     * This ensures the UI reflects the changes made by propagation.
+     *
+     * @param lowerValue Lower value of the slider range
+     * @param upperValue Upper value of the slider range
+     */
+    private void updateTopComponentsAfterPropagation(int lowerValue, int upperValue) {
+        SwingUtilities.invokeLater(() -> {
+            // Update NMATopComponent
+            NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+            if (nmaTC != null && nmaTC.isOpened()) {
+                // If valid slider values were provided, update the slider
+                if (lowerValue > 0 && upperValue > 0) {
+                    nmaTC.syncComparativeSliderFromController(getSelectedStructure(), lowerValue, upperValue);
+                }
+                nmaTC.refreshAfterComparativePropagation();
+            }
+
+            // Update FluctuationTopComponent
+            FluctuationTopComponent fluctTC = (FluctuationTopComponent) WindowManager.getDefault().findTopComponent(FluctuationTopComponent.UNIQUE_NAME);
+            if (fluctTC != null && fluctTC.isOpened()) {
+                if (lowerValue > 0 && upperValue > 0) {
+                    fluctTC.syncComparativeSliderFromMain(lowerValue, upperValue);
+                }
+                fluctTC.refresh();
+            }
+        });
+    }
+
+    /**
+     * Returns true if the provided combination is discontinuous (i.e. its modes
+     * do not form a continuous sequence).
+     */
+    public boolean isDiscontinuousCombinationNmaSet(Set<NMA> activeCombModeSet) {
+        if (activeCombModeSet == null || activeCombModeSet.size() < 2) {
+            return false;
+        }
+
+        List<NMA> modes = new ArrayList<>(activeCombModeSet);
+        modes.sort(Comparator.comparingInt(NMA::getNumber));
+
+        for (int i = 1; i < modes.size(); i++) {
+            if (modes.get(i).getNumber() > modes.get(i - 1).getNumber() + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Determines whether to use a saved discontinuous combination or reload
+     * from slider range. This method handles various slider interaction
+     * scenarios with discontinuous selections, with special handling for range
+     * expansion to add newly included modes.
+     *
+     * @param structure The protein structure
+     * @param nmaCombination The current active combination (may be null)
+     * @param lowerValue The lower bound of the slider
+     * @param upperValue The upper bound of the slider
+     * @return A list of NMAs to use based on the decision
+     */
+    public List<NMA> useSavedDiscontinuousCombOrReloadFromSlider(Structure structure, Set<NMA> nmaCombinationModeSet,
+            Integer lowerValue, Integer upperValue) {
+        // Check if we have a valid discontinuous combination
+        boolean hasValidDiscontinuousComb = false;
+        if (nmaCombinationModeSet != null) {
+            hasValidDiscontinuousComb = isDiscontinuousCombinationNmaSet(nmaCombinationModeSet);
+        }
+
+        // Get the previous slider range for this structure, if available
+        Integer previousLower = initialLowerSliderValueMapByStruct.get(structure);
+        Integer previousUpper = initialUpperSliderValueMapByStruct.get(structure);
+
+        // If we don't have previous values, use current values
+        if (previousLower == null || previousUpper == null) {
+            previousLower = lowerValue;
+            previousUpper = upperValue;
+        }
+
+        // Get the resulting mode list based on the interaction
+        List<NMA> newModeList;
+        List<NMA> combinationModeLsitForStructure;
+
+        // Check if the combination is from a different structure
+        boolean isCrossStructureCombination = false;
+        if (nmaCombinationModeSet != null && !nmaCombinationModeSet.isEmpty()) {
+            NMA firstMode = nmaCombinationModeSet.iterator().next();
+            if (firstMode.getStructure() != structure) {
+                isCrossStructureCombination = true;
+            }
+        }
+
+        if (isCrossStructureCombination) {
+            // Special handling for cross-structure combination (in comparative mode)
+
+            // Extract mode numbers from the source combination
+            List<Integer> patternModeNumbers = new ArrayList<>();
+            for (NMA mode : nmaCombinationModeSet) {
+                patternModeNumbers.add(mode.getNumber());
+            }
+
+            // Get all modes in the slider range for this structure
+            List<NMA> allModesInRange = loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
+
+            // Match modes by number
+            combinationModeLsitForStructure = new ArrayList<>();
+            for (NMA mode : allModesInRange) {
+                if (patternModeNumbers.contains(mode.getNumber())) {
+                    combinationModeLsitForStructure.add(mode);
+                }
+            }
+
+            // If no matching modes found, fall back to all modes in range
+            if (combinationModeLsitForStructure.isEmpty()) {
+                combinationModeLsitForStructure = allModesInRange;
+            }
+        } else {
+            combinationModeLsitForStructure = new ArrayList<>(nmaCombinationModeSet);
+        }
+
+        if (hasValidDiscontinuousComb) {
+            // Normal case - same structure with valid discontinuous combination
+
+            // Determine how the range changed
+            boolean lowerDecreased = lowerValue < previousLower;
+            boolean upperIncreased = upperValue > previousUpper;
+            boolean rangeNarrowed = lowerValue > previousLower || upperValue < previousUpper;
+            boolean rangeShifted = false;
+
+            if (previousLower != null && previousUpper != null
+                    && lowerValue != null && upperValue != null) {
+                rangeShifted = (!lowerValue.equals(previousLower) && !upperValue.equals(previousUpper))
+                        && (upperValue - lowerValue == previousUpper - previousLower);
+            }
+
+            // Process based on slider interaction type
+            if (rangeShifted) {
+                // If range was shifted, create a new continuous selection
+                newModeList = loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
+            } else if ((lowerDecreased || upperIncreased) && !rangeNarrowed) {
+                // Range expansion case (ensure it's not also narrowing)
+
+                // Get all modes in the new range
+                List<NMA> allModesInRange = loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
+
+                // If lower decreased, add newly included modes at the lower end
+                if (lowerDecreased) {
+                    for (NMA mode : allModesInRange) {
+                        if (mode.getNumber() < previousLower - 1) {
+                            combinationModeLsitForStructure.add(mode);
+                        }
+                    }
+                }
+
+                // If upper increased, add newly included modes at the upper end
+                if (upperIncreased) {
+                    for (NMA mode : allModesInRange) {
+                        if (mode.getNumber() > previousUpper - 1) {
+                            combinationModeLsitForStructure.add(mode);
+                        }
+                    }
+                }
+
+                // Convert back to list
+                newModeList = new ArrayList<>(combinationModeLsitForStructure);
+            } else if (rangeNarrowed) {
+                // For narrowing, preserve discontinuous selection but respect bounds
+                newModeList = new ArrayList<>();
+                for (NMA mode : combinationModeLsitForStructure) {
+                    if (mode != null && mode.getNumber() >= lowerValue - 1 && mode.getNumber() <= upperValue - 1) {
+                        newModeList.add(mode);
+                    }
+                }
+
+                // If no modes remain after narrowing, fallback to continuous selection
+                if (newModeList.isEmpty()) {
+                    newModeList = loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
+                }
+            } else {
+                // No change in range, maintain current selection
+                newModeList = new ArrayList<>(combinationModeLsitForStructure);
+            }
+        } else {
+            // Without a valid discontinuous combination, use continuous selection
+            newModeList = loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
+        }
+
+        // Update the stored range values for future reference
+        initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+        initialUpperSliderValueMapByStruct.put(structure, upperValue);
+
+        // Ensure we return a properly ordered list
+        List<NMA> reorderedNewModeList = reorderListNmaContent(newModeList);
+
+        return reorderedNewModeList;
+    }
+
+    public List<NMA> reorderListNmaContent(List<NMA> listNMA) {
+        return listNMA.stream()
+                .sorted(Comparator.comparingInt(NMA::getNumber))
+                .collect(Collectors.toList());
+    }
+
+    public List<NMA> loadModesFromSliderRange(Structure structure, int adjustedLowerValue, int upperValue) {
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (!nmaResult.isPresent()) {
             return Collections.emptyList();
         }
 
-        return new ArrayList<>(nmaResult.get().getNMAs().getNMAList().subList(lowerValue, upperValue));
+        // NOTE: subList: toIndex is EXCLUSIVE
+        return new ArrayList<>(nmaResult.get().getNMAs().getNMAList().subList(adjustedLowerValue, upperValue));
     }
 
-       /**
-     * Checks whether the current active combination for the given structure is continuous.
-     * A continuous combination means that its modes exactly cover the range [lower, upper].
+    /**
+     * Checks whether the current active combination for the given structure is
+     * continuous. A continuous combination means that its modes exactly cover
+     * the range [lower, upper].
      */
     public boolean isActiveCombinationContinuous(Structure struct, int lower, int upper) {
         NMACombination activeComb = getActiveCombinationByStruct(struct);
-        if (activeComb == null) return true; // if none, treat as continuous
+        if (activeComb == null) {
+            return true; // if none, treat as continuous
+        }
         List<NMA> modes = new ArrayList<>(activeComb.getNmaSet());
-        if (modes.isEmpty()) return true;
+        if (modes.isEmpty()) {
+            return true;
+        }
         modes.sort(Comparator.comparingInt(NMA::getNumber));
         int min = modes.get(0).getNumber();
         int max = modes.get(modes.size() - 1).getNumber();
         // Check if the span matches and if the number of modes equals (max - min + 1)
         return (min == lower && max == upper && modes.size() == (max - min + 1));
     }
-    
+
     private Promise<Void> processAdditionalData(StorableNMAResultsAndActiveModes storableData, LoadContext context) {
         List<Promise<Object>> additionalDataPromises = new ArrayList<>();
 
@@ -14271,6 +14991,7 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
             // Create a new NMACombination
             NMACombination newCombination = new NMACombination(
                     generateNMACombinationId(),
+                    structure,
                     new LinkedHashSet<>(newModeList),
                     Color.MAGENTA // Or any desired color
             );
@@ -14314,13 +15035,13 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
                             // First, repopulate the nmaListSel if needed
                             if (getActiveNmaListSelMapByStruct(structure) != null
                                     && getActiveNmaListSelMapByStruct(structure).isEmpty()) {
-                                int lowerValue = getModeRangeSliderValue(structure).getKey() - 1;
+                                int adjustedLowerValue = getModeRangeSliderValue(structure).getKey() - 1;
                                 int upperValue = getModeRangeSliderValue(structure).getValue();
-                                List<NMA> newModeList = loadModesFromSliderRange(structure, lowerValue, upperValue);
+                                List<NMA> newModeList = loadModesFromSliderRange(structure, adjustedLowerValue, upperValue);
 
                                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                                 if (ntc != null) {
-                                    ntc.ADDModesToNmaListSelByStruct(structure, newModeList, true/*, false*/);
+                                    ntc.ADDModesToNmaListSelByStruct(structure, newModeList, true, false);
                                     ntc.reorderNmaListSelFromModel(structure); // TODO Already has State change/stable call
                                 }
                             }
@@ -15128,6 +15849,14 @@ public Set<Integer> getTestListSelIndexSetByStruct(Structure struct) {
 
     public Map<Integer, Structure> getStructureIndicesFromWorkspace() {
         return structureIndicesFromWorkspace;
+    }
+
+    public HashMap<Structure, Integer> getInitialLowerSliderValueMapByStruct() {
+        return initialLowerSliderValueMapByStruct;
+    }
+
+    public HashMap<Structure, Integer> getInitialUpperSliderValueMapByStruct() {
+        return initialUpperSliderValueMapByStruct;
     }
 
     /**

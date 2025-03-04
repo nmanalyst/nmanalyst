@@ -229,15 +229,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         MyXYPlot plot = (MyXYPlot) getChart().getPlot();
 
         Set<Structure> selectedStructSet = nmaController.getSelectedStructuresFromFirst();
-        List<Structure> structList = structureController.getStructures();
+        List<Structure> structAllList = structureController.getStructures();
         Map<Integer, Structure> savedStructuresForAlignmentMapByIndex = nmaController.getSelectedStructuresForAlignmentMapByIndex();
         List<Structure> filteredSelectedStructList = new ArrayList<>();
-        if (structList != null && selectedStructSet != null) {
-            filteredSelectedStructList = structList.stream()
+        if (structAllList != null && selectedStructSet != null) {
+            filteredSelectedStructList = structAllList.stream()
                     .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
         }
 
-        if (structure == null /*|| selectedStructSet == null*/
+        if (structAllList == null || structAllList.isEmpty() || structure == null /*|| selectedStructSet == null*/
                 && filteredSelectedStructList.isEmpty()) {
             LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
 
@@ -255,8 +255,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 || (structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) != null
                 && !controller.getFluctuationsComputationCompleteByStruct(structure)))
                 && (nmaController.isComparativeModeFlucts
-                && structList != null
-                && structList.stream().allMatch(s -> controller.getFluctuationsComputationCompleteByStruct(structure) != null
+                && structAllList.stream().allMatch(s -> controller.getFluctuationsComputationCompleteByStruct(structure) != null
                 && !controller.getFluctuationsComputationCompleteByStruct(structure)))) {
             // Fluctuations are not ready yet, skip computation
             plot.setDataset(null);
@@ -278,6 +277,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (mappingResidueSequResidueIndexComparativeByStruct != null) {
             mappingResidueSequResidueIndexComparativeByStruct.clear();
         }
+
+        List<Structure> allComputedStructureList = structAllList.stream()
+                .filter(s -> nmaController.getFluctMapByStruct(s) != null
+                && !nmaController.getFluctMapByStruct(s).isEmpty())
+                .collect(Collectors.toList());
 
         // Comparative mode flucts + Structural alignment
         if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
@@ -351,7 +355,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // Set xAxis label to AlignmentID
             plot.getDomainAxis().setLabel("Residue ID");
 
-            for (Structure struct : selectedStructSet) {
+            for (Structure struct : allComputedStructureList) {
                 sb.append(" ").append(struct.getName());
                 sb.append(", ");
             }
@@ -364,7 +368,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             // create the data for comparative mode WITHOUT structural alignment
-            for (Structure struct : structureController.getStructures()) {
+            for (Structure struct : allComputedStructureList) {
                 if (struct != null) {
                     createData(struct, isActiveModeChanged);
                 }
@@ -378,7 +382,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             // Set unique color for each structure's series
             int structureIndex = 0;
-            for (Structure struct : structureController.getStructures()) {
+            for (Structure struct : allComputedStructureList) {
                 if (seriesByStruct.get(struct) != null) {
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
@@ -395,8 +399,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // Update line thickness for the selected structure
             if (structure != null && seriesByStruct.get(structure) != null
                     || (structure != null && nmaController.isComparativeModeFlucts
-                    && structList != null
-                    && structList.stream().anyMatch(s -> {
+                    && structAllList.stream().anyMatch(s -> {
                         return controller.getFluctuationsComputationCompleteByStruct(s) != null
                                 && controller.getFluctuationsComputationCompleteByStruct(s);
                     }))) {
@@ -449,13 +452,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
         if ((fluctMap != null && !fluctMap.isEmpty())
                 || (structure != null && nmaController.isComparativeModeFlucts
-                && structList != null
-                && structList.stream().anyMatch(s -> {
+                && structAllList.stream().anyMatch(s -> {
                     return controller.getFluctuationsComputationCompleteByStruct(s) != null
                             && controller.getFluctuationsComputationCompleteByStruct(s);
                 }))
-                || (structure == null && structList != null && !structList.isEmpty()
-                && structList.stream().anyMatch(s -> {
+                || (structure == null && !structAllList.isEmpty()
+                && structAllList.stream().anyMatch(s -> {
                     return controller.getFluctuationsComputationCompleteByStruct(s) != null
                             && controller.getFluctuationsComputationCompleteByStruct(s);
                 }))) {

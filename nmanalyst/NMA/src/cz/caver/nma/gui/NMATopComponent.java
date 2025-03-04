@@ -50,6 +50,7 @@ import cz.visitlab.renderer.events.IStructureRenderingListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Font;
 import java.awt.event.InputEvent;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
@@ -92,7 +93,10 @@ import javax.swing.JRadioButton;
 import javax.swing.JSpinner;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.event.ChangeListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -182,8 +186,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private volatile boolean isUpdatingList = false;
     private volatile boolean isUpdatingTestList = false;
     private volatile boolean isHandlingCombinationChange = false;
-    private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
-    private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
 
     private volatile boolean isUpdatingFromOtherComponent = false;
 
@@ -453,9 +455,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             int index = nmaListSelModel.indexOf(activeMode);
             if (index >= 0) {
                 nmaController.setNmaListSelIndexMapByStruct(structure, new HashSet<>(Arrays.asList(index)));
-                withListenerDisabled(() -> {
-                    SETSelectedIndicesNmaListSel(new Integer[]{index});
-                });
+                SETSelectedIndicesNmaListSel(new Integer[]{index});
             }
         } else if (activeCombination != null) {
             // Combination case.
@@ -470,9 +470,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .filter(i -> i >= 0)
                         .collect(Collectors.toList());
                 nmaController.setNmaListSelIndexMapByStruct(structure, new HashSet<>(indices));
-                withListenerDisabled(() -> {
-                    SETSelectedIndicesNmaListSel(ArrayUtils.toObject(indices.stream().mapToInt(Integer::intValue).toArray()));
-                });
+                SETSelectedIndicesNmaListSel(ArrayUtils.toObject(indices.stream().mapToInt(Integer::intValue).toArray()));
             }
         }
     }
@@ -496,6 +494,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initTextLabel(maxModeSlider1, "max");
 
         jPanel1.setVisible(false);
+        nmaSelectionPanel.setVisible(false);
+
+        comparativeFeedbackLabel.setForeground(Color.RED); // use a distinct color
+        comparativeFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
+        comparativeFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        comparativeFeedbackLabel.setVisible(false); // hidden by default
     }
 
     private void initializeSpinners() {
@@ -559,6 +563,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jScrollPane5 = new javax.swing.JScrollPane();
         chainCompSelList = new javax.swing.JList<>();
         advancedSettingsCheckBox = new javax.swing.JCheckBox();
+        jPanel11 = new javax.swing.JPanel();
+        comparativeFeedbackLabel = new javax.swing.JLabel();
         nmaTrajectoryPanel = new javax.swing.JPanel();
         jPanel8 = new javax.swing.JPanel();
         computeTrajButton = new javax.swing.JButton();
@@ -575,8 +581,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaSlider = new javax.swing.JSlider();
         jLabel6 = new javax.swing.JLabel();
         modeInfoLabel = new javax.swing.JLabel();
-        jScrollPane7 = new javax.swing.JScrollPane();
-        testListSel = new javax.swing.JList<>();
         nmaSelectionPanel = new javax.swing.JPanel();
         jScrollPane3 = new javax.swing.JScrollPane();
         nmaListSel = new javax.swing.JList<>();
@@ -624,6 +628,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         secondSnapshotJSpinner = new javax.swing.JSpinner();
         motionButton = new javax.swing.JButton();
         isAChainFilterRadioButton = new javax.swing.JRadioButton();
+        testListSelSelectionPanel = new javax.swing.JPanel();
+        jScrollPane7 = new javax.swing.JScrollPane();
+        testListSel = new javax.swing.JList<>();
 
         setMinimumSize(new java.awt.Dimension(450, 0));
         setPreferredSize(new java.awt.Dimension(460, 846));
@@ -712,18 +719,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addContainerGap()
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jLabel7)
+                        .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addGroup(jPanel3Layout.createSequentialGroup()
-                                .addGap(23, 23, 23)
-                                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 238, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(jLabel7)
+                                    .addGroup(jPanel3Layout.createSequentialGroup()
+                                        .addGap(23, 23, 23)
+                                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 238, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                             .addGroup(jPanel3Layout.createSequentialGroup()
-                                .addGap(63, 63, 63)
+                                .addComponent(jLabel8, javax.swing.GroupLayout.PREFERRED_SIZE, 19, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(44, 44, 44)
                                 .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addGap(70, 70, 70)
-                                .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addComponent(jLabel8, javax.swing.GroupLayout.PREFERRED_SIZE, 19, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(38, 38, 38)))
                         .addComponent(maxModeSlider1))
                     .addGroup(jPanel3Layout.createSequentialGroup()
                         .addComponent(jLabel1)
@@ -741,17 +751,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jLabel7)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(jLabel8)
-                    .addComponent(maxModeSlider1))
-                .addGap(3, 3, 3)
-                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(maxModeSlider1)
                     .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addContainerGap())
+                .addGap(34, 34, 34))
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel3.text")); // NOI18N
@@ -770,18 +778,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel5Layout.createSequentialGroup()
                 .addContainerGap()
-                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel5Layout.createSequentialGroup()
-                        .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 107, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(8, 8, 8)
-                        .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel5Layout.createSequentialGroup()
+                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(jPanel5Layout.createSequentialGroup()
+                                .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 107, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(8, 8, 8)
+                                .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(computeModes, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel5Layout.createSequentialGroup()
-                        .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(computeModes, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel5Layout.setVerticalGroup(
@@ -796,9 +805,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(jLabel3, javax.swing.GroupLayout.DEFAULT_SIZE, 47, Short.MAX_VALUE)
                     .addComponent(computeModes, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(32, 32, 32))
+                .addGap(18, 18, 18)
+                .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, 108, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(31, 31, 31))
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(advancedSettingsCheckBox, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.advancedSettingsCheckBox.text")); // NOI18N
@@ -808,22 +817,45 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
+        jPanel11.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel11.border.title"))); // NOI18N
+        jPanel11.setPreferredSize(new java.awt.Dimension(330, 45));
+
+        org.openide.awt.Mnemonics.setLocalizedText(comparativeFeedbackLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.comparativeFeedbackLabel.text")); // NOI18N
+
+        javax.swing.GroupLayout jPanel11Layout = new javax.swing.GroupLayout(jPanel11);
+        jPanel11.setLayout(jPanel11Layout);
+        jPanel11Layout.setHorizontalGroup(
+            jPanel11Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel11Layout.createSequentialGroup()
+                .addComponent(comparativeFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 268, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(0, 50, Short.MAX_VALUE))
+        );
+        jPanel11Layout.setVerticalGroup(
+            jPanel11Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(comparativeFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 22, javax.swing.GroupLayout.PREFERRED_SIZE)
+        );
+
         javax.swing.GroupLayout nmaGetPanelLayout = new javax.swing.GroupLayout(nmaGetPanel);
         nmaGetPanel.setLayout(nmaGetPanelLayout);
         nmaGetPanelLayout.setHorizontalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 956, Short.MAX_VALUE)
             .addGroup(nmaGetPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(advancedSettingsCheckBox)
+                .addGap(12, 12, 12)
+                .addComponent(jPanel11, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 896, Short.MAX_VALUE)
         );
         nmaGetPanelLayout.setVerticalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaGetPanelLayout.createSequentialGroup()
-                .addComponent(advancedSettingsCheckBox)
+                .addGroup(nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
+                    .addComponent(advancedSettingsCheckBox, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(jPanel11, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jPanel5, javax.swing.GroupLayout.PREFERRED_SIZE, 217, Short.MAX_VALUE))
+                .addComponent(jPanel5, javax.swing.GroupLayout.PREFERRED_SIZE, 218, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(24, 24, 24))
         );
 
         nmaTrajectoryPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaTrajectoryPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
@@ -938,9 +970,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         org.openide.awt.Mnemonics.setLocalizedText(modeInfoLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.text")); // NOI18N
         modeInfoLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.toolTipText")); // NOI18N
 
-        testListSel.setModel(testListSelModel);
-        jScrollPane7.setViewportView(testListSel);
-
         javax.swing.GroupLayout jPanel8Layout = new javax.swing.GroupLayout(jPanel8);
         jPanel8.setLayout(jPanel8Layout);
         jPanel8Layout.setHorizontalGroup(
@@ -970,8 +999,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGap(18, 18, 18)
-                .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel8Layout.setVerticalGroup(
@@ -979,32 +1006,29 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addGroup(jPanel8Layout.createSequentialGroup()
                 .addContainerGap()
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 176, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addGroup(jPanel8Layout.createSequentialGroup()
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel8Layout.createSequentialGroup()
+                                .addGap(5, 5, 5)
                                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addGroup(jPanel8Layout.createSequentialGroup()
-                                        .addGap(5, 5, 5)
-                                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                            .addComponent(amplitudeLabel)
-                                            .addComponent(amplitude)))
-                                    .addComponent(modeInfoLabel, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addGroup(jPanel8Layout.createSequentialGroup()
-                                        .addGap(4, 4, 4)
-                                        .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 31, javax.swing.GroupLayout.PREFERRED_SIZE))
-                                    .addComponent(jLabel5)
-                                    .addComponent(jLabel6)))
+                                    .addComponent(amplitudeLabel)
+                                    .addComponent(amplitude)))
+                            .addComponent(modeInfoLabel, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel8Layout.createSequentialGroup()
-                                .addComponent(computeTrajButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addComponent(isTrajMinimized)))
+                                .addGap(4, 4, 4)
+                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 31, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(jLabel5)
+                            .addComponent(jLabel6)))
+                    .addGroup(jPanel8Layout.createSequentialGroup()
+                        .addComponent(computeTrajButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                            .addComponent(jPanel6, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                            .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))))
+                        .addComponent(isTrajMinimized)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                    .addComponent(jPanel6, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                 .addGap(4, 4, 4))
         );
 
@@ -1017,8 +1041,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaTrajectoryPanelLayout.setVerticalGroup(
             nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
-                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, 210, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap())
+                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(0, 0, Short.MAX_VALUE))
         );
 
         nmaSelectionPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSelectionPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
@@ -1302,7 +1326,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(jToggleCorrButton1)
                         .addGap(18, 18, 18)
                         .addComponent(correlationStrategyButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 109, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap(127, Short.MAX_VALUE))
         );
         nmaVisualizationPanel1Layout.setVerticalGroup(
             nmaVisualizationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1320,8 +1344,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaNMAPanel.setLayout(nmaNMAPanelLayout);
         nmaNMAPanelLayout.setHorizontalGroup(
             nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 605, Short.MAX_VALUE)
-            .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 605, Short.MAX_VALUE)
+            .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 722, Short.MAX_VALUE)
+            .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 722, Short.MAX_VALUE)
         );
         nmaNMAPanelLayout.setVerticalGroup(
             nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1516,38 +1540,65 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGap(9, 9, 9))
         );
 
+        testListSelSelectionPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.testListSelSelectionPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
+
+        testListSel.setModel(testListSelModel);
+        jScrollPane7.setViewportView(testListSel);
+
+        javax.swing.GroupLayout testListSelSelectionPanelLayout = new javax.swing.GroupLayout(testListSelSelectionPanel);
+        testListSelSelectionPanel.setLayout(testListSelSelectionPanelLayout);
+        testListSelSelectionPanelLayout.setHorizontalGroup(
+            testListSelSelectionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(testListSelSelectionPanelLayout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 103, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(105, Short.MAX_VALUE))
+        );
+        testListSelSelectionPanelLayout.setVerticalGroup(
+            testListSelSelectionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(testListSelSelectionPanelLayout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 249, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+        );
+
         javax.swing.GroupLayout nmaComputationPanelLayout = new javax.swing.GroupLayout(nmaComputationPanel);
         nmaComputationPanel.setLayout(nmaComputationPanelLayout);
         nmaComputationPanelLayout.setHorizontalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                        .addGap(27, 27, 27)
-                        .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 392, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(0, 0, Short.MAX_VALUE))
-                    .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 908, Short.MAX_VALUE)
-                    .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 908, Short.MAX_VALUE)
-                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                        .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 285, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(nmaNMAPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 617, Short.MAX_VALUE)))
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 968, Short.MAX_VALUE)
                 .addGap(2, 2, 2))
+            .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 392, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, 18)
+                .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 285, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 970, Short.MAX_VALUE)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
+                .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 734, javax.swing.GroupLayout.PREFERRED_SIZE))
         );
         nmaComputationPanelLayout.setVerticalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 265, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 300, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 232, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
-                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(22, 22, 22))
+                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addGap(5, 5, 5)
+                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                        .addGap(18, 18, 18)
+                        .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                        .addGap(27, 27, 27)
+                        .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(472, Short.MAX_VALUE))
         );
 
         jScrollPane4.setViewportView(nmaComputationPanel);
@@ -1610,7 +1661,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // Wait for the future to be completed        
                 nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
                     if (nmaListSelModel.isEmpty() && nmaResult.isPresent()) {
-                        List<NMA> wholeNMAList = nmaController.loadModesFromSliderRange(struct, getModeRangeSliderValueLower(), getModeRangeSliderValueUpper());
+                        List<NMA> wholeNMAList = nmaController.loadModesFromSliderRange(struct, getModeRangeSliderValueLower() - 1, getModeRangeSliderValueUpper());
                         // BE CAREFUL Why do I need to active the combination and what if there is a single mode activated already??
                         nmaController.addModeInActiveCombinationOrCreate(struct, wholeNMAList);
                     }
@@ -1660,24 +1711,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         NMACombination activeCombination = nmaController.getActiveCombinationByStruct(struct);
         NMA activeMode = nmaController.getActiveModeByStruct(struct);
 
+        List<NMA> reorderedModesToAdd = new ArrayList<>(nmaController.reorderListNmaContent(modesToAdd));
+
         if (activeCombination != null && !activeCombination.getNmaSet().isEmpty() && activeMode == null) {
             // Add modes to existing combination, and fire event.
-            nmaController.addModeInActiveCombinationOrCreate(struct, modesToAdd); //Controller takes care of events
+            nmaController.addModeInActiveCombinationOrCreate(struct, reorderedModesToAdd); //Controller takes care of events
         } else if (activeCombination != null && activeMode != null) { //Simplified condition
             // Create new combination from active mode and selected modes
-            List<NMA> newCombinationModes = new ArrayList<>(modesToAdd);
+            List<NMA> newCombinationModes = new ArrayList<>(reorderedModesToAdd);
             newCombinationModes.add(activeMode);
             nmaController.removeModeInActiveModeStructMap(struct, false); //No event, managed in controller
             nmaController.addModeInActiveCombinationOrCreate(struct, newCombinationModes); //Controller takes care of events.
         } else { //Case where there is no active mode and no active combination
-            nmaController.addModeInActiveCombinationOrCreate(struct, modesToAdd);
+            nmaController.addModeInActiveCombinationOrCreate(struct, reorderedModesToAdd);
         }
-    }
-
-    private List<NMA> reorderNmaListSelContent(List<NMA> listNMA) {
-        return listNMA.stream()
-                .sorted(Comparator.comparingInt(NMA::getNumber))
-                .collect(Collectors.toList());
     }
 
     private void updateGUIAfterModeAddition(Structure struct) {
@@ -1687,7 +1734,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         NMACombination activeCombination = nmaController.getActiveCombinationByStruct(struct);
 
         final List<NMA> updatedNmaListSelContent = activeCombination != null
-                ? reorderNmaListSelContent(new ArrayList<>(new LinkedHashSet<NMA>(currentContent) {
+                ? nmaController.reorderListNmaContent(new ArrayList<>(new LinkedHashSet<NMA>(currentContent) {
                     {
                         addAll(activeCombination.getNmaSet());
                     }
@@ -1697,7 +1744,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Update nmaListSel model with reordered content
         withListenerDisabled(() -> {
             nmaListSelModel.clear();
-            ADDModesToNmaListSelByStruct(struct, updatedNmaListSelContent, true/*, true*/);
+            ADDModesToNmaListSelByStruct(struct, updatedNmaListSelContent, true, false);
         });
 
         // Clear selection if all modes are in the combination
@@ -1793,7 +1840,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // Otherwise, update the selection to reflect the current state
                 Set<Integer> remainingSelectedIndices = nmaController.getNmaListSelIndexSetByStruct(selectedStructure);
                 if (remainingSelectedIndices != null && !remainingSelectedIndices.isEmpty()) {
-                    withListenerDisabled(() -> SETSelectedIndicesNmaListSel(ArrayUtils.toObject(remainingSelectedIndices.stream().mapToInt(Number::intValue).toArray())));
+                    SETSelectedIndicesNmaListSel(ArrayUtils.toObject(remainingSelectedIndices.stream().mapToInt(Number::intValue).toArray()));
                 }
             }
 
@@ -1976,46 +2023,143 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return String.join(", ", ranges);
     }
 
-    private void handleTestListSelValueChanged(Structure struct) {
-        if (struct == null || isHandlingCombinationChange) {
+    private Set<Integer> getTargetIndicesForNmaListSel(NMA activeMode, NMACombination activeComb) {
+        // --- For nmaListSel (bulk list) ---
+        Set<Integer> targetIndicesNma = new TreeSet<>();
+        List<NMA> nmaList = Collections.list(nmaListSelModel.elements());
+
+        if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+            // If an active combination exists, sort its modes and find their indices.
+            List<NMA> combList = new ArrayList<>(activeComb.getNmaSet());
+            combList.sort(Comparator.comparingInt(NMA::getNumber));
+            for (NMA mode : combList) {
+                int idx = nmaList.indexOf(mode);
+                if (idx >= 0) {
+                    targetIndicesNma.add(idx);
+                }
+            }
+        } else if (activeMode != null) {
+            int idx = nmaList.indexOf(activeMode);
+            if (idx >= 0) {
+                targetIndicesNma.add(idx);
+            }
+        }
+        return targetIndicesNma;
+    }
+
+    Set<Integer> getTargetIndicesForTestListSel(NMA activeMode, NMACombination activeComb) {
+        // --- For testListSel (fixed full list) ---
+        Set<Integer> targetIndicesTest = new TreeSet<>();
+        List<NMA> testList = new ArrayList<>();
+        for (int i = 0; i < testListSelModel.getSize(); i++) {
+            testList.add(testListSelModel.getElementAt(i));
+        }
+
+        if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+            // For an active combination, select the corresponding indices in the full list.
+            List<NMA> combList = new ArrayList<>(activeComb.getNmaSet());
+            combList.sort(Comparator.comparingInt(NMA::getNumber));
+            for (NMA mode : combList) {
+                int idx = testList.indexOf(mode);
+                if (idx >= 0) {
+                    targetIndicesTest.add(idx);
+                }
+            }
+        } else if (activeMode != null) {
+            int idx = testList.indexOf(activeMode);
+            if (idx >= 0) {
+                targetIndicesTest.add(idx);
+            }
+        } else {
+            // If no active selection exists, use the current slider range.
+            int lower = getModeRangeSliderValueLower();
+            int upper = getModeRangeSliderValueUpper();
+            for (int i = 0; i < testList.size(); i++) {
+                NMA mode = testList.get(i);
+                int modeNum = mode.getNumber() + 1;
+                if (modeNum >= lower && modeNum <= upper) {
+                    targetIndicesTest.add(i);
+                }
+            }
+        }
+        return targetIndicesTest;
+    }
+
+    /**
+     * Synchronizes the selection for both nmaListSel and testListSel based on
+     * the active selection stored in the controller.
+     *
+     * For nmaListSel, the list content is the bulk (slider-controlled) range.
+     * For testListSel, the list content is fixed (all modes), and its selection
+     * is computed accordingly.
+     */
+    private void updateSharedListSelection(Structure struct) {
+        if (struct == null) {
             return;
         }
-        List<NMA> selectedModes = testListSel.getSelectedValuesList();
-        // Create a set of indices from the testListSel
-        Set<Integer> selectedIndices = new TreeSet<>();
-        for (int idx : testListSel.getSelectedIndices()) {
-            selectedIndices.add(idx);
-        }
-        if (selectedModes.size() == 1) {
-            // Use the testList index for the active selection.
-            nmaController.userSelectedSingleModeFromTestList(struct, selectedModes.get(0), testListSel.getSelectedIndex());
-        } else if (!selectedModes.isEmpty()) {
-            nmaController.userSelectedModeCombinationFromTestList(struct, selectedModes, selectedIndices);
-        } else {
-            nmaController.userClearedSelection(struct);
-        }
-        // No GUI state update here.
+
+        // Retrieve the active selection from the controller:
+        // either a single active mode or an active combination.
+        NMA activeMode = nmaController.getActiveModeByStruct(struct);
+        NMACombination activeComb = nmaController.getActiveCombinationByStruct(struct);
+
+        // --- For nmaListSel (bulk list) ---
+        Set<Integer> targetIndicesNma = getTargetIndicesForNmaListSel(activeMode, activeComb);
+
+        // --- For testListSel (fixed full list) ---
+        Set<Integer> targetIndicesTest = getTargetIndicesForTestListSel(activeMode, activeComb);
+
+        // --- Update both JLists while disabling their listeners ---
+        withListenerDisabled(() -> {
+            SETSelectedIndicesNmaListSel(targetIndicesNma.toArray(new Integer[0]));
+        });
+        withTestListSelListenerDisabled(() -> {
+            SETSelectedIndicesTestListSel(targetIndicesTest.toArray(new Integer[0]));
+        });
+
+        // Optionally update the controller's memoization with the new selections.
+        nmaController.setNmaListSelIndexMapByStruct(struct, new HashSet<>(targetIndicesNma));
+        nmaController.setTestListSelIndexMapByStruct(struct, new HashSet<>(targetIndicesTest));
     }
 
     private void handleNmaListSelValueChanged(Structure struct) {
         if (struct == null || isHandlingCombinationChange) {
             return;
         }
-
-        // No need to disable the listener here; this method *only* responds to user actions.
         List<NMA> selectedModes = nmaListSel.getSelectedValuesList();
-
         if (selectedModes.size() == 1) {
-            // Single mode selection
-            nmaController.userSelectedSingleMode(struct, selectedModes.get(0)); // Controller method
+            nmaController.userSelectedSingleMode(struct, selectedModes.get(0));
         } else if (!selectedModes.isEmpty()) {
-            // Multiple modes (combination)
-            nmaController.userSelectedModeCombination(struct, selectedModes); //Controller Method
+            nmaController.userSelectedModeCombination(struct, selectedModes);
         } else {
-            // No selection:  Treat current range as combination.
-            nmaController.userClearedSelection(struct); //Controller Method
+            nmaController.userClearedSelection(struct);
         }
-        //NO GUI STATE update here
+        // After processing the change, update both lists from the shared controller state.
+        updateSharedListSelection(struct);
+        // Also, update the slider based on the active combination.
+        syncSliderFromActiveSelection(struct);
+    }
+
+    private void handleTestListSelValueChanged(Structure struct) {
+        if (struct == null || isHandlingCombinationChange) {
+            return;
+        }
+        List<NMA> selectedModes = testListSel.getSelectedValuesList();
+        Set<Integer> selectedIndices = new TreeSet<>();
+        for (int idx : testListSel.getSelectedIndices()) {
+            selectedIndices.add(idx);
+        }
+        if (selectedModes.size() == 1) {
+            nmaController.userSelectedSingleModeFromTestList(struct, selectedModes.get(0), testListSel.getSelectedIndex());
+        } else if (!selectedModes.isEmpty()) {
+            nmaController.userSelectedModeCombinationFromTestList(struct, selectedModes, selectedIndices);
+        } else {
+            nmaController.userClearedSelection(struct);
+        }
+        // Synchronize the shared selection after processing.
+        updateSharedListSelection(struct);
+        // Also, update the slider based on the active combination.
+        syncSliderFromActiveSelection(struct);
     }
 
     private void updateNmaListSel(Structure struct, boolean reloadContent) {
@@ -2024,24 +2168,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // 1. Determine the slider range content.
-        List<NMA> sliderRangeContent = nmaController.loadModesForSliderRange(
-                struct, getModeRangeSliderValueLower(), getModeRangeSliderValueUpper());
+        NMACombination activeCombination = nmaController.getActiveCombinationByStruct(struct);
+        NMA activeMode = nmaController.getActiveModeByStruct(struct);
+
+        Set<NMA> nmaCombinationModeSet = new LinkedHashSet<>();
+        if (activeCombination != null) {
+            nmaCombinationModeSet.addAll(activeCombination.getNmaSet());
+        } else if (activeMode != null) {
+            nmaCombinationModeSet.add(activeMode);
+        }
+        // check for memomized combination discontinuous
+        final List<NMA> newModeList = nmaController.useSavedDiscontinuousCombOrReloadFromSlider(struct, nmaCombinationModeSet,
+                getModeRangeSliderValueLower(), getModeRangeSliderValueUpper());
 
         // Get current model content (if any).
-        final AtomicReference<List<NMA>> currentModelContent = new AtomicReference<>(reorderNmaListSelContent(Collections.list(nmaListSelModel.elements())));
-
-        // 2. Retrieve the active mode and active combination.
-        NMA activeMode = nmaController.getActiveModeByStruct(struct);
-        NMACombination activeCombination = nmaController.getActiveCombinationByStruct(struct);
+        final AtomicReference<List<NMA>> currentModelContent = new AtomicReference<>(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
 
         withListenerDisabled(() -> {
             // (A) If we want to reload the content (e.g. due to a slider change),
             // then clear and repopulate the model.
             if (reloadContent) {
                 nmaListSelModel.clear();
-                ADDModesToNmaListSelByStruct(struct, sliderRangeContent, false);
+                ADDModesToNmaListSelByStruct(struct, newModeList, false, false);
                 // Refresh our view of the current content after reloading.
-                currentModelContent.set(reorderNmaListSelContent(Collections.list(nmaListSelModel.elements())));
+                currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
             }
 
             // (B) Handle the Active Mode case first.
@@ -2052,8 +2202,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     nmaController.setNmaListSelIndexMapByStruct(struct, Collections.singleton(index));
                 } else {
                     // The active mode is missing—add it and then select.
-                    ADDModesToNmaListSelByStruct(struct, new ArrayList<>(Collections.singleton(activeMode)), false);
-                    currentModelContent.set(reorderNmaListSelContent(Collections.list(nmaListSelModel.elements())));
+                    ADDModesToNmaListSelByStruct(struct, new ArrayList<>(Collections.singleton(activeMode)), false, false);
+                    currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
                     index = currentModelContent.get().indexOf(activeMode);
                     if (index >= 0) {
                         SETSelectedIndicesNmaListSel(new Integer[]{index});
@@ -2069,7 +2219,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // (C) Handle the Active Combination case.
             if (activeCombination != null) {
                 // Compute the combination list (sorted) from the active combination.
-                final List<NMA> combinationList = reorderNmaListSelContent(new ArrayList<>(activeCombination.getNmaSet()));
+                final List<NMA> combinationList = nmaController.reorderListNmaContent(new ArrayList<>(activeCombination.getNmaSet()));
 
                 // If the current model already includes all items of the active combination...
                 if (currentModelContent.get().containsAll(combinationList)) {
@@ -2098,10 +2248,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         modesToRemove.forEach(nmaListSelModel::removeElement);
                     }
                     if (!modesToAdd.isEmpty()) {
-                        ADDModesToNmaListSelByStruct(struct, new ArrayList<>(modesToAdd), false);
+                        ADDModesToNmaListSelByStruct(struct, new ArrayList<>(modesToAdd), false, false);
                     }
                     // Refresh our view of the current model content.
-                    currentModelContent.set(reorderNmaListSelContent(Collections.list(nmaListSelModel.elements())));
+                    currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
                     List<Integer> indices = combinationList.stream()
                             .map(currentModelContent.get()::indexOf)
                             .filter(idx -> idx >= 0)
@@ -2133,6 +2283,66 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
     }
 
+    private void updateNMAListSelContent(Structure struct, NMACombination combination, boolean isFromWorkspace) {
+        nmaController.getAsyncStateHandler().signalStateChange();
+
+        // 1. Start with the current memoized nmaListSel content
+        List<NMA> nmaListSelModes = nmaController.getActiveNmaListSelMapByStruct(struct);
+
+        // 2. Check if combination is newer than memoized content and should have precedence
+        boolean shouldUpdateFromCombination = false;
+
+        // Update from combination if:
+        // - Coming from workspace with empty list, OR
+        // - The combination contains modes not in the current list
+        if (isFromWorkspace && nmaListSelModes.isEmpty()) {
+            shouldUpdateFromCombination = true;
+        } else if (combination != null && !combination.getNmaSet().isEmpty()) {
+            // Check if all combination modes are already in the list
+            Set<NMA> combinationModes = new HashSet<>(combination.getNmaSet());
+            Set<NMA> currentModes = new HashSet<>(nmaListSelModes);
+
+            // If the combination has modes not in the current list, update from combination
+            if (!currentModes.containsAll(combinationModes)) {
+                shouldUpdateFromCombination = true;
+            }
+        }
+
+        // If we should update from the combination, ensure all its modes are included
+        if (shouldUpdateFromCombination && combination != null) {
+            // Create a set to avoid duplicates while preserving existing modes
+            Set<NMA> combinedModes = new HashSet<>(nmaListSelModes);
+            combinedModes.addAll(combination.getNmaSet());
+            nmaListSelModes = new ArrayList<>(combinedModes);
+        }
+
+        // Apply reordering to ensure a sorted list.
+        List<NMA> sortedList = nmaController.reorderListNmaContent(nmaListSelModes);
+
+        // Create a new model (we use an ArrayList here to preserve order)
+        DefaultListModel<NMA> newModel = new DefaultListModel<>();
+        for (NMA mode : sortedList) {
+            newModel.addElement(mode);
+        }
+
+        // Update the nmaListSel model if it has changed.
+        if (!newModel.equals(nmaListSelModel)) {
+            // Use withListenerDisabled to avoid triggering events
+            withListenerDisabled(() -> {
+                nmaListSelModel.clear();
+                // Add the modes in the order of sortedList.
+                ADDModesToNmaListSelByStruct(struct, sortedList, true, true);
+            });
+        }
+
+        // Update the active list in the controller to match what we just set
+        if (shouldUpdateFromCombination) {
+            nmaController.setActiveNmaListSelMapByStruct(struct, sortedList, true);
+        }
+
+        nmaController.getAsyncStateHandler().signalStateStable();
+    }
+
     private void refreshGUI(Structure struct) {
         SwingUtilities.invokeLater(() -> {
             nmaController.colorChangedFluctuations(struct);
@@ -2160,7 +2370,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (isTestListSelListenerNotified) {
             testListSel.clearSelection();
         } else {
-            withListenerDisabled(() -> testListSel.clearSelection());
+            withTestListSelListenerDisabled(() -> testListSel.clearSelection());
         }
         if (isTestListIndexRemoved) {
             nmaController.removeStructInTestListSelIndexMapByStruct(structure);
@@ -2438,8 +2648,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
         // Record the initial values at the start of interaction
-        initialLowerSliderValueMapByStruct.put(selectedStructure, this.modeRangeSlider.getLowerValue());
-        initialUpperSliderValueMapByStruct.put(selectedStructure, this.modeRangeSlider.getUpperValue());
+        nmaController.getInitialLowerSliderValueMapByStruct().put(selectedStructure, this.modeRangeSlider.getLowerValue());
+        nmaController.getInitialUpperSliderValueMapByStruct().put(selectedStructure, this.modeRangeSlider.getUpperValue());
     }//GEN-LAST:event_modeRangeSliderMousePressed
 
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
@@ -2453,15 +2663,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             int lowerValue = modeRangeSlider.getLowerValue();
             int upperValue = modeRangeSlider.getUpperValue();
 
-            // Update spinners if necessary
-            if ((Integer) modeRangeLowerSpinner.getValue() != lowerValue) {
-                isUpdatingFromSpinner = true;
-                modeRangeLowerSpinner.setValue(lowerValue);
-            }
-            if ((Integer) modeRangeUpperSpinner.getValue() != upperValue) {
-                isUpdatingFromSpinner = true;
-                modeRangeUpperSpinner.setValue(upperValue);
-            }
+            updateSpinnersFromSliderIfNecessary(lowerValue, upperValue);
 
             boolean isAdjusting = modeRangeSlider.getValueIsAdjusting();
 
@@ -2473,8 +2675,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             if (!wasAdjusting && isAdjusting) {
                 // Interaction started
-                initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-                initialUpperSliderValueMapByStruct.put(structure, upperValue);
+                nmaController.getInitialLowerSliderValueMapByStruct().put(structure, lowerValue);
+                nmaController.getInitialUpperSliderValueMapByStruct().put(structure, upperValue);
             } else if (wasAdjusting && !isAdjusting) {
                 // Interaction ended
                 handleSliderInteractionFinished(structure, lowerValue, upperValue);
@@ -2765,6 +2967,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JList<String> chainCompSelList;
     private javax.swing.JList<String> chainList;
     private javax.swing.JButton chartButton;
+    private javax.swing.JLabel comparativeFeedbackLabel;
     private javax.swing.JButton computeModes;
     private javax.swing.JButton computeTrajButton;
     private javax.swing.JLabel computedForChainsjLabel;
@@ -2797,6 +3000,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel jLabel8;
     private javax.swing.JPanel jPanel1;
     private javax.swing.JPanel jPanel10;
+    private javax.swing.JPanel jPanel11;
     private javax.swing.JPanel jPanel2;
     private javax.swing.JPanel jPanel3;
     private javax.swing.JPanel jPanel4;
@@ -2838,6 +3042,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel snapshotChoiceJLabel;
     private javax.swing.JComboBox<String> solutionComboBox;
     private javax.swing.JList<NMA> testListSel;
+    private javax.swing.JPanel testListSelSelectionPanel;
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
@@ -2853,16 +3058,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue) {
-        // 1) Check if anything actually changed
-        Integer initialLowerValue = initialLowerSliderValueMapByStruct.get(structure);
-        Integer initialUpperValue = initialUpperSliderValueMapByStruct.get(structure);
+        // 1) Check if anything actually changed.
+        // If we are NOT coming from another top component (i.e. isUpdatingFromOtherComponent is false)
+        // and neither value has changed, then return early.
+        Integer initialLowerValue = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
+        Integer initialUpperValue = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
         if (initialLowerValue == null || initialUpperValue == null) {
             initialLowerValue = lowerValue;
             initialUpperValue = upperValue;
         }
         boolean lowerValueChanged = !initialLowerValue.equals(lowerValue);
         boolean upperValueChanged = !initialUpperValue.equals(upperValue);
-        if (!lowerValueChanged && !upperValueChanged) {
+        if (!lowerValueChanged && !upperValueChanged && !isUpdatingFromOtherComponent) {
             return;
         }
 
@@ -2870,7 +3077,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setComingFromMainSlider(true);
 
         // 4) Figure out the new list of NMAs from that range
-        List<NMA> newModeList = nmaController.loadModesForSliderRange(structure, lowerValue, upperValue);
+        NMACombination activeComb = structure != null ? nmaController.getActiveCombinationByStruct(structure) : null;
+        AtomicReference<List<NMA>> newModeList = new AtomicReference<>();
+        if (activeComb != null) {
+            newModeList.set(nmaController.useSavedDiscontinuousCombOrReloadFromSlider(structure, activeComb.getNmaSet(),
+                    lowerValue, upperValue));
+        } else {
+            // Default to the range slider values?
+            newModeList.set(nmaController.loadModesFromSliderRange(structure, lowerValue - 1, upperValue));
+        }
 
         // 5) Pick single vs. multi combination logic
         final boolean isUniqueSliderSelection = (/*adjustedLowerValue*/lowerValue == upperValue);
@@ -2890,23 +3105,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // 6b) Create or set the new combination/mode, again with fireEvent=false
             if (isUniqueSliderSelection) {
-                if (!newModeList.isEmpty()) {
-                    NMA singleNma = newModeList.get(0);
+                List<NMA> listFromSlider = nmaController.loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
+                if (!listFromSlider.isEmpty()) {
+                    NMA singleNma = listFromSlider.get(0);
                     nmaController.setActiveModeByStruct(structure, singleNma, false);
                 }
                 // else no modes -> effectively nothing is active
             } else {
-                if (newModeList.size() > 1) {
-                    LinkedHashSet<NMA> set = new LinkedHashSet<>(newModeList);
+                if (newModeList.get().size() > 1) {
+                    LinkedHashSet<NMA> set = new LinkedHashSet<>(newModeList.get());
                     NMACombination newComb = new NMACombination(
                             nmaController.generateNMACombinationId(),
+                            structure,
                             set,
                             Color.CYAN // or your color
                     );
                     // setActiveCombinationByStruct => pass fireEvent=false
                     nmaController.setActiveCombinationByStruct(structure, newComb, false, false);
-                } else if (newModeList.size() == 1) {
-                    nmaController.setActiveModeByStruct(structure, newModeList.get(0), false);
+                } else if (newModeList.get().size() == 1) {
+                    nmaController.setActiveModeByStruct(structure, newModeList.get().get(0), false);
                 }
                 // else no modes
             }
@@ -2914,14 +3131,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // 6c) Now update the JList exactly once with the final combination/mode
             SwingUtilities.invokeLater(() -> {
                 removeAllElementsFromNmaListSelByStruct(structure, false, false, true);
-                if (!newModeList.isEmpty()) {
-                    reorderAndRefreshADDNmaListSelContentFromArgs(structure, newModeList, true);
+                if (!newModeList.get().isEmpty()) {
+                    reorderAndRefreshADDNmaListSelContentFromArgs(structure, newModeList.get(), true);
                 }
 
                 updateNmaListSel(structure, true);
 
                 // Update the testListSel selection based on slider values
-                updateTestListSelFromSlider(structure, lowerValue, upperValue);
+                updateTestListSel(structure, false);
 
                 refreshComboBoxes(structure, true);
                 setGUIEnabled(true, true, false);
@@ -2942,7 +3159,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // 3) Now wait for that event to be seen by FluctuationTopComponent
             //    or any other listener
-            nmaController.waitForActiveCombinationChanged(structure, finalComb)
+            nmaController.waitForActiveChanged(structure, finalComb, finalNma)
                     .whenComplete((v, ex) -> {
                         // 4) Only once that event is definitely handled do we reset
                         //    the isComingFromMainSlider flag
@@ -2955,8 +3172,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     });
 
             // 9) Update initial slider values
-            initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-            initialUpperSliderValueMapByStruct.put(structure, upperValue);
+            nmaController.getInitialLowerSliderValueMapByStruct().put(structure, lowerValue);
+            nmaController.getInitialUpperSliderValueMapByStruct().put(structure, upperValue);
 
             // One-way sync from main slider to the ad-hoc slider:
             if (!isUpdatingFromOtherComponent) {
@@ -2967,6 +3184,126 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // 7) Re‐enable combination‐change events
             isHandlingCombinationChange = originalVal;
         }
+    }
+
+    /**
+     * Overloaded version of handleSliderInteractionFinished for NMATopComponent
+     * that accepts an explicit combination to use
+     */
+    private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue,
+            NMACombination globalCombination) {
+        // 1) Check if anything actually changed.
+        Integer initialLowerValue = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
+        Integer initialUpperValue = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
+        if (initialLowerValue == null || initialUpperValue == null) {
+            initialLowerValue = lowerValue;
+            initialUpperValue = upperValue;
+        }
+        boolean lowerValueChanged = !initialLowerValue.equals(lowerValue);
+        boolean upperValueChanged = !initialUpperValue.equals(upperValue);
+        if (!lowerValueChanged && !upperValueChanged && !isUpdatingFromOtherComponent) {
+            return;
+        }
+
+        // 2.5) Set the flag to ensure we are coming from the main slider in nmaCombination event
+        nmaController.setComingFromMainSlider(true);
+
+        // When we're in comparative mode with a global combination, we want to preserve
+        // the exact mode selection pattern rather than just using the slider range
+        boolean originalVal = isHandlingCombinationChange;
+        isHandlingCombinationChange = true;
+        try {
+            // Clear existing selections
+            if (nmaController.getActiveCombinationByStruct(structure) != null) {
+                nmaController.removeActiveCombination(structure, false);
+            }
+            if (nmaController.getActiveModeByStruct(structure) != null) {
+                nmaController.removeModeInActiveModeStructMap(structure, false);
+            }
+
+            // Create a corresponding combination for this structure using the same mode numbers
+            Set<NMA> globalModes = globalCombination.getNmaSet();
+            List<Integer> modeNumbers = globalModes.stream()
+                    .map(NMA::getNumber)
+                    .collect(Collectors.toList());
+
+            // Get this structure's modes matching those numbers
+            List<NMA> correspondingModes = new ArrayList<>();
+            for (Integer modeNum : modeNumbers) {
+                Optional<NMA> modeOpt = nmaController.getAllModesForAllAvailableModeList(structure).stream()
+                        .filter(m -> m.getNumber() == modeNum)
+                        .findFirst();
+
+                if (modeOpt.isPresent()) {
+                    correspondingModes.add(modeOpt.get());
+                }
+            }
+
+            // Create a new combination or single mode based on what we found
+            if (correspondingModes.size() > 1) {
+                NMACombination newComb = new NMACombination(
+                        nmaController.generateNMACombinationId(),
+                        structure,
+                        new LinkedHashSet<>(correspondingModes),
+                        Color.CYAN
+                );
+                nmaController.setActiveCombinationByStruct(structure, newComb, false, false);
+            } else if (correspondingModes.size() == 1) {
+                nmaController.setActiveModeByStruct(structure, correspondingModes.get(0), false);
+            }
+
+            // Update UI components
+            SwingUtilities.invokeLater(() -> {
+                removeAllElementsFromNmaListSelByStruct(structure, false, false, true);
+                if (!correspondingModes.isEmpty()) {
+                    reorderAndRefreshADDNmaListSelContentFromArgs(structure, correspondingModes, true);
+                }
+
+                updateNmaListSel(structure, true);
+                updateTestListSel(structure, false);
+                refreshComboBoxes(structure, true);
+                setGUIEnabled(true, true, false);
+            });
+
+            // Fire event once everything is stable
+            NMACombination finalComb = nmaController.getActiveCombinationByStruct(structure);
+            NMA finalNma = nmaController.getActiveModeByStruct(structure);
+            if (finalComb != null && finalNma == null) {
+                nmaController.setActiveCombinationByStruct(structure, finalComb, true, false);
+            }
+            if (finalComb == null && finalNma != null) {
+                nmaController.setActiveModeByStruct(structure, finalNma, true);
+            }
+
+            nmaController.waitForActiveChanged(structure, finalComb, finalNma)
+                    .whenComplete((v, ex) -> {
+                        nmaController.setComingFromMainSlider(false);
+                        if (ex != null) {
+                            log.error("Error waiting for nmaCombination event for structure: " + structure.getName(), ex);
+                        }
+                    });
+
+            // Update initial slider values
+            nmaController.getInitialLowerSliderValueMapByStruct().put(structure, lowerValue);
+            nmaController.getInitialUpperSliderValueMapByStruct().put(structure, upperValue);
+
+        } finally {
+            isHandlingCombinationChange = originalVal;
+        }
+    }
+
+    /**
+     * Displays a brief feedback message when the comparative selection is
+     * applied.
+     */
+    public void updateComparativeFeedback(String message) {
+        comparativeFeedbackLabel.setText(message);
+        comparativeFeedbackLabel.setVisible(true);
+
+        // Use a Swing Timer to hide the message after 2 seconds.
+        Timer timer = new Timer(4000, e -> comparativeFeedbackLabel.setVisible(false));
+        timer.setRepeats(false);
+        timer.start();
     }
 
     public void syncComparativeSliderFromFluctuationTopComp(Structure structure, int mainLower, int mainUpper) {
@@ -2981,12 +3318,66 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             modeRangeLowerSpinner.setValue(mainLower);
             modeRangeUpperSpinner.setValue(mainUpper);
 
-            // Apply the standard finalization logic for local combos/modes:
-            handleSliderInteractionFinished(structure, mainLower, mainUpper);
+            // Find the global combination - this is key to maintaining consistency
+            NMACombination globalCombination = nmaController.findGlobalComparativeCombination();
+
+            if (globalCombination != null) {
+                // Apply the standard finalization logic using the global combination
+                handleSliderInteractionFinished(structure, mainLower, mainUpper, globalCombination);
+            } else {
+                // Fallback to standard behavior
+                handleSliderInteractionFinished(structure, mainLower, mainUpper);
+            }
         } finally {
             isUpdatingFromSlider = false;
             isUpdatingFromOtherComponent = false;
         }
+    }
+
+    /**
+     * This is a public method to add to NMATopComponent so it can be called
+     * from FluctuationTopComponent. It leverages existing logic to update the
+     * list selection for a structure.
+     */
+    public void updateListSelStructWithMode(Structure structure, List<NMA> modes) {
+        if (structure == null || modes == null || modes.isEmpty()) {
+            return;
+        }
+
+        // Ensure content is updated
+        withListenerDisabled(() -> {
+            // First check if we need to add any of these modes to the list
+            DefaultListModel<NMA> model = (DefaultListModel<NMA>) nmaListSelModel;
+            List<NMA> currentContent = Collections.list(model.elements());
+
+            // Add any missing modes
+            boolean contentChanged = false;
+            for (NMA mode : modes) {
+                if (!currentContent.contains(mode)) {
+                    model.addElement(mode);
+                    contentChanged = true;
+                }
+            }
+
+            // If content changed, refresh our view
+            if (contentChanged) {
+                currentContent = Collections.list(model.elements());
+            }
+
+            // Now calculate and update the indices
+            List<Integer> indices = modes.stream()
+                    .map(currentContent::indexOf)
+                    .filter(idx -> idx >= 0)
+                    .collect(Collectors.toList());
+
+            if (!indices.isEmpty()) {
+                SETSelectedIndicesNmaListSel(indices.toArray(new Integer[0]));
+                nmaController.setNmaListSelIndexMapByStruct(structure, new HashSet<>(indices));
+            }
+        });
+
+        // Also update the testListSel for consistency
+        updateTestListSel(structure, false);
     }
 
     private void computeTrajetory() {
@@ -3046,123 +3437,184 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
+    private void updateSpinnersFromSliderIfNecessary(int lowerValue, int upperValue) {
+        try {
+            isUpdatingFromSpinner = true;
+            if ((Integer) modeRangeLowerSpinner.getValue() != lowerValue) {
+                modeRangeLowerSpinner.setValue(lowerValue);
+            }
+            if ((Integer) modeRangeUpperSpinner.getValue() != upperValue) {
+                modeRangeUpperSpinner.setValue(upperValue);
+            }
+        } finally {
+            isUpdatingFromSpinner = false;
+        }
+    }
+
     /**
-     * Sets up the working group (nmaListSel) for the given structure. If a
-     * memoized GUI state exists (from a previous computation), then that state
-     * is restored. Otherwise, the slider range is used to load the modes and
-     * update the active selection.
+     * Updates the main normal mode range slider and its associated spinners.
+     * Event flags are set to avoid infinite loops.
      */
-    private void setNmaListSelWholeRangeAsync(Structure structure, int lowerValue, int upperValue) {
+    private void setSliderValues(int lower, int upper) {
+        isUpdatingFromSlider = true;
+        isUpdatingFromSpinner = true;
+        try {
+            modeRangeSlider.setLowerValue(lower);
+            modeRangeSlider.setUpperValue(upper);
+            modeRangeLowerSpinner.setValue(lower);
+            modeRangeUpperSpinner.setValue(upper);
+        } finally {
+            isUpdatingFromSpinner = false;
+            isUpdatingFromSlider = false;
+        }
+    }
+
+    /**
+     * Sets up the working group (nmaListSel) for the given structure. In
+     * addition to restoring the list and its selection (or loading new modes),
+     * this method also updates the main normal mode range slider and its
+     * spinners to match the memoized values (if available) or the default
+     * slider range.
+     */
+    private void setNmaListSelWholeRangeAsync(Structure structure, int defaultLower, int defaultUpper) {
         if (structure == null) {
             return;
         }
 
-        // Try to retrieve the memoized but from data maps innstead of GUI state.     
-        List<NMA> memoStateNmaListSelContent = nmaController.getActiveNmaListSelMapByStruct(structure);
-        Set<Integer> memoStateNmaListSelIndices = nmaController.getNmaListSelIndexSetByStruct(structure);
+        // Try to retrieve memoized state (list content and selection) from internal maps.
+        List<NMA> memoContent = nmaController.getActiveNmaListSelMapByStruct(structure);
+        Set<Integer> memoIndices = nmaController.getNmaListSelIndexSetByStruct(structure);
 
-        GUIState memoState = nmaController.getGuiStateByStruct(structure);
-
-        // Check if we have a memoized state with a non-empty nmaListSel.
-        if (memoStateNmaListSelContent != null && !memoStateNmaListSelContent.isEmpty()) {
-            // Restore the memoized state:
+        // Check if we have a memoized state.
+        if (memoContent != null && !memoContent.isEmpty()) {
             withListenerDisabled(() -> {
                 nmaListSelModel.clear();
-                // Populate from memoized list.
-                ADDModesToNmaListSelByStruct(structure, memoStateNmaListSelContent, true);
+                // Populate nmaListSel from the memoized content.
+                ADDModesToNmaListSelByStruct(structure, memoContent, true, false);
                 // Restore the memoized selection indices.
-                if (memoStateNmaListSelIndices != null && !memoStateNmaListSelIndices.isEmpty()) {
-                    int[] idxArray = memoStateNmaListSelIndices.stream().mapToInt(Integer::intValue).toArray();
+                if (memoIndices != null && !memoIndices.isEmpty()) {
+                    int[] idxArray = memoIndices.stream().mapToInt(Integer::intValue).toArray();
                     SETSelectedIndicesNmaListSel(ArrayUtils.toObject(idxArray));
                 } else {
                     nmaListSelClearSelection(structure, false, true);
                 }
             });
-            // Also restore slider values, if stored in the GUI state.
-            initialLowerSliderValueMapByStruct.put(structure, memoState.getModeRangeSliderValueLower());
-            initialUpperSliderValueMapByStruct.put(structure, memoState.getModeRangeSliderValueUpper());
+            // Retrieve memoized slider values from our internal maps.
+            Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
+            Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
+            if (memoLower != null && memoUpper != null) {
+                // Update the slider to show these memoized values.
+                setSliderValues(memoLower, memoUpper);
+            } else {
+                // If no memoized slider values exist, fall back on the default.
+                setSliderValues(defaultLower, defaultUpper);
+                nmaController.getInitialLowerSliderValueMapByStruct().put(structure, defaultLower);
+                nmaController.getInitialUpperSliderValueMapByStruct().put(structure, defaultUpper);
+            }
         } else {
-            // No memoized state exists: update slider range and recompute modes.
-            nmaController.updateSliderRange(structure, lowerValue, upperValue);
-            List<NMA> newModeList = nmaController.loadModesForSliderRange(structure, lowerValue, upperValue);
-            nmaController.updateActiveSelectionFromSlider(structure, newModeList);
+            // No memoized state: update slider range and recompute modes.
+            nmaController.updateSliderRange(structure, defaultLower, defaultUpper);
+            List<NMA> newModeList = nmaController.loadModesFromSliderRange(structure, defaultLower - 1, defaultUpper);
+            nmaController.updateActiveModeOrCombinationFromSlider(structure, newModeList);
             withListenerDisabled(() -> {
                 removeAllElementsFromNmaListSelByStruct(structure, true, false, false);
                 if (!newModeList.isEmpty()) {
-                    ADDModesToNmaListSelByStruct(structure, newModeList, true);
+                    ADDModesToNmaListSelByStruct(structure, newModeList, true, false);
                 }
             });
             // Update the nmaListSel (both content and selection) based on the new active selection.
             updateNmaListSel(structure, true);
-
-            nmaController.syncFluctuationTopComponent(lowerValue, upperValue);
-            initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-            initialUpperSliderValueMapByStruct.put(structure, upperValue);
+            nmaController.syncFluctuationTopComponent(defaultLower, defaultUpper);
+            // Update the slider to the default values.
+            setSliderValues(defaultLower, defaultUpper);
+            // Save these values in our memoization maps.
+            nmaController.getInitialLowerSliderValueMapByStruct().put(structure, defaultLower);
+            nmaController.getInitialUpperSliderValueMapByStruct().put(structure, defaultUpper);
         }
         // Refresh combo boxes to update other UI components.
         refreshComboBoxes(structure, true);
         setGUIEnabled(true, true, false);
     }
 
-    private void updateTestListSelFromSlider(Structure struct, int lowerValue, int upperValue) {
+    private void updateTestListSel(Structure struct, boolean reloadContent) {
         if (struct == null) {
             return;
         }
 
-        withTestListSelListenerDisabled(() -> {
-            // Clear current selection
-            testListSel.clearSelection();
-
-            // Create a map of mode numbers to list indices
-            Map<Integer, Integer> modeToIndexMap = new HashMap<>();
-            for (int i = 0; i < testListSelModel.getSize(); i++) {
-                NMA mode = testListSelModel.getElementAt(i);
-                modeToIndexMap.put(mode.getNumber(), i);
-            }
-
-            // Find the actual list indices corresponding to the mode numbers
-            TreeSet<Integer> indicesToSelect = new TreeSet<>(); // Using TreeSet for ordered indices
-            for (int modeNum = lowerValue; modeNum <= upperValue; modeNum++) {
-                Integer listIndex = modeToIndexMap.get(modeNum - 1); // corrected for 0 based
-                if (listIndex != null) {
-                    indicesToSelect.add(listIndex);
-                }
-            }
-
-            // Apply the selection
-            if (!indicesToSelect.isEmpty()) {
-                if (lowerValue == upperValue) {
-                    // Single mode selection
-                    Integer index = indicesToSelect.first(); // Safe since set is not empty
-                    testListSel.setSelectedIndex(index);
-                } else {
-                    // Range selection
-                    testListSel.addSelectionInterval(indicesToSelect.first(), indicesToSelect.last());
-                }
-            }
-
-            // Update controller state
-            nmaController.setTestListSelIndexMapByStruct(struct, indicesToSelect);
-        });
-    }
-
-// Content and Structure handling methods
-    private void reorderAndRefreshTestListSelContent(Structure structure) {
-        if (structure == null) {
-            return;
+        // If reloadContent is requested, force a full reload of the testListSel model.
+        if (reloadContent) {
+            List<NMA> allNmas = nmaController.getAllModesForAllAvailableModeList(struct);
+            withTestListSelListenerDisabled(() -> {
+                testListSelModel.clear();
+                allNmas.forEach(testListSelModel::addElement);
+            });
+            // Set reloadContent to false to avoid re-triggering a reload.
+            reloadContent = false;
         }
 
-        // TODO channge to testListSel here?
-        List<NMA> allNmas = getAllModesForAllAvailableModeList(structure);
+        // Build current model content from testListSelModel (all modes).
+        final List<NMA> currentModelContent = new ArrayList<>();
+        for (int i = 0; i < testListSelModel.getSize(); i++) {
+            currentModelContent.add(testListSelModel.getElementAt(i));
+        }
+
+        // Retrieve active mode and active combination from the controller.
+        NMA activeMode = nmaController.getActiveModeByStruct(struct);
+        NMACombination activeCombination = nmaController.getActiveCombinationByStruct(struct);
+
+        // Retrieve memoized testListSel indices (if any) from the controller.
+        Set<Integer> memoTestIndices = nmaController.getTestListSelIndexSetByStruct(struct);
 
         withTestListSelListenerDisabled(() -> {
-            testListSelModel.clear();
-            allNmas.forEach(testListSelModel::addElement);
-
-            // Update selection based on current slider values
-            updateTestListSelFromSlider(structure,
-                    getModeRangeSliderValueLower(),
-                    getModeRangeSliderValueUpper());
+            testListSel.clearSelection();
+            if (activeMode != null) {
+                // Single mode selection: select the index of the active mode.
+                int index = currentModelContent.indexOf(activeMode);
+                if (index >= 0) {
+                    SETSelectedIndicesTestListSel(new Integer[]{index});
+                    nmaController.setTestListSelIndexMapByStruct(struct, Collections.singleton(index));
+                } else {
+                    testListSelClearSelection(struct, false, true);
+                }
+            } else if (activeCombination != null) {
+                // Active combination: compute the indices corresponding to its modes.
+                List<NMA> combinationList = new ArrayList<>(activeCombination.getNmaSet());
+                combinationList.sort(Comparator.comparingInt(NMA::getNumber));
+                List<Integer> indices = combinationList.stream()
+                        .map(m -> currentModelContent.indexOf(m))
+                        .filter(idx -> idx >= 0)
+                        .collect(Collectors.toList());
+                if (!indices.isEmpty()) {
+                    SETSelectedIndicesTestListSel(indices.toArray(new Integer[0]));
+                    nmaController.setTestListSelIndexMapByStruct(struct, new HashSet<>(indices));
+                } else {
+                    testListSelClearSelection(struct, false, true);
+                }
+            } else if (memoTestIndices != null && !memoTestIndices.isEmpty()) {
+                // If a memoized combination selection exists (from a previous combination),
+                // restore it.
+                SETSelectedIndicesTestListSel(memoTestIndices.toArray(new Integer[0]));
+            } else {
+                // Fallback: no active mode/combination or memoized selection;
+                // derive selection from the slider range.
+                int lowerValue = getModeRangeSliderValueLower();
+                int upperValue = getModeRangeSliderValueUpper();
+                TreeSet<Integer> indicesToSelect = new TreeSet<>();
+                for (int i = 0; i < currentModelContent.size(); i++) {
+                    NMA mode = currentModelContent.get(i);
+                    int modeNum = mode.getNumber();
+                    if (modeNum >= lowerValue && modeNum <= upperValue) {
+                        indicesToSelect.add(i);
+                    }
+                }
+                if (!indicesToSelect.isEmpty()) {
+                    int[] idxArray = indicesToSelect.stream().mapToInt(Integer::intValue).toArray();
+                    SETSelectedIndicesTestListSel(ArrayUtils.toObject(idxArray));
+                    nmaController.setTestListSelIndexMapByStruct(struct, indicesToSelect);
+                } else {
+                    testListSelClearSelection(struct, false, true);
+                }
+            }
         });
     }
 
@@ -3174,19 +3626,37 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             });
             return;
         }
-
-        // Reload content
+        // Since testListSel always holds all modes, simply refresh its fixed content.
         reorderAndRefreshTestListSelContent(newStructure);
 
-        // Restore selection state if exists
+        // If a memoized selection exists, restore it; otherwise, update from active mode/slider.
         Set<Integer> savedSelection = nmaController.getTestListSelIndexSetByStruct(newStructure);
         if (savedSelection != null && !savedSelection.isEmpty()) {
             withTestListSelListenerDisabled(() -> {
                 testListSel.clearSelection();
-                savedSelection.forEach(idx
-                        -> testListSel.addSelectionInterval(idx, idx));
+                SETSelectedIndicesTestListSel(ArrayUtils.toObject(
+                        savedSelection.stream().mapToInt(Integer::intValue).toArray()));
             });
+        } else {
+            updateTestListSel(newStructure, false);
         }
+    }
+
+    // Content and Structure handling methods
+    private void reorderAndRefreshTestListSelContent(Structure structure) {
+        if (structure == null || structure != nmaController.getSelectedStructure()) {
+            return; // Abort if it doesn't match the expected structure
+        }
+
+        // TODO channge to testListSel here?
+        List<NMA> allNmas = nmaController.getAllModesForAllAvailableModeList(structure);
+        withTestListSelListenerDisabled(() -> {
+            testListSelModel.clear();
+            allNmas.forEach(testListSelModel::addElement);
+
+            // Update selection based on current slider values
+            updateTestListSel(structure, true);
+        });
     }
 
     private double getPreciseDoubleValue(JSpinner spinner) throws NumberFormatException {
@@ -3316,7 +3786,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         nmaController.getAsyncStateHandler().signalStateChange(); // Signal that state is about to change
         removeAllModesFromAllAvailableModeList();
-        removeAllModesFromTestListSel();
+        withTestListSelListenerDisabled(() -> removeAllModesFromTestListSel());
         nmaController.getAsyncStateHandler().signalStateStable(); // Signal that state is stable
 
         // Update the state for ALL structures
@@ -3417,9 +3887,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaListSelModel.clear();
 
             // GUIState will be updated in setActiveNamListSel
-            ADDModesToNmaListSelByStruct(structure, expectedNmas, isGUIStateUpdated);
+            ADDModesToNmaListSelByStruct(structure, expectedNmas, isGUIStateUpdated, false);
             int[] indices = expectedSelectedIndices.stream().mapToInt(Integer::intValue).toArray();
-            SETSelectedIndicesNmaListSel(ArrayUtils.toObject(indices));
+            if (expectedSelectedIndices.size() != nmaListSelModel.size()) {
+                SETSelectedIndicesNmaListSel(ArrayUtils.toObject(indices));
+            } else {
+                nmaListSelClearSelection(structure, false, true);
+            }
         });
 
         setGUIEnabled(true, true, false); // TODO Keep for now, will refactor later.
@@ -3433,7 +3907,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         removeAllElementsFromNmaListSelByStruct(structure, isGUIStateChanged, false, true);
 
         // This call has a GUI State update
-        ADDModesToNmaListSelByStruct(structure, reorderNmaListSelContent(new ArrayList<>(modesToAdd)), isGUIStateChanged/*, isNmaListSelListenerDisable*/);
+        ADDModesToNmaListSelByStruct(structure, nmaController.reorderListNmaContent(new ArrayList<>(modesToAdd)), isGUIStateChanged, isNmaListSelListenerDisable);
     }
 
     private void updateComputedForChainsLabel(Structure structure, List<Integer> selectedChainIndices) {
@@ -3825,7 +4299,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setWindowTitle(null);
 
         // advanced settings
-        nmaSelectionPanel.setVisible(advancedSettings);
+        testListSelSelectionPanel.setVisible(advancedSettings);
         nmaNMAPanel.setVisible(advancedSettings);
 
         revalidate();
@@ -4000,7 +4474,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         if (testListSel != null && allAvailableModeList != null && nmaListSel != null && addModeButton != null && removeModeButton != null) {
             allAvailableModeList.setEnabled(nmaResult.isPresent());
-            testListSel.setEnabled(nmaResult.isPresent());
+            withTestListSelListenerDisabled(() -> {
+                testListSel.setEnabled(nmaResult.isPresent());
+            });
             withListenerDisabled(() -> {
                 nmaListSel.setEnabled(nmaResult.isPresent());
             });
@@ -4106,7 +4582,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
         }
 
-        // No need for AsyncStateHandler; UI updates are on EDT.
         SwingUtilities.invokeLater(() -> { // Ensure UI updates on EDT
             Structure addingStructure = null;
             if (structureController.getActiveStructureCount() > 1) {
@@ -4121,30 +4596,37 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 return;
             }
 
+            // First, update the maximum slider value for the new structure.
             setMaxModeValueToSliderAndLabel(addingStructure);
 
-            // Reset the initial lower/uppper bounds of the mode Slider
-            initialLowerSliderValueMapByStruct.put(addingStructure, modeRangeSlider.getLowerValue());
-            initialUpperSliderValueMapByStruct.put(addingStructure, modeRangeSlider.getUpperValue());
+            // Determine default slider values for the new structure.
+            // For instance, use the slider's minimum (e.g. 7) and a default upper (e.g. 33).
+            int defaultLower = modeRangeSlider.getMinimum(); // or constant 7 if appropriate
+            int defaultUpper = 33; // Use a constant or derive a default for new structures
 
-            //This should take care of updating the GUI state appropriately.
-            int modeRangeSliderValueLower = 0;
-            int modeRangeSliderValueUpper = 0;
-
-            if (nmaController.isComparativeModeFlucts) {
-                modeRangeSliderValueLower = nmaController.getModeRangeSliderComparativeFluctsValue(addingStructure).getKey();
-                modeRangeSliderValueUpper = nmaController.getModeRangeSliderComparativeFluctsValue(addingStructure).getValue();
-                if (nmaController.getModeRangeSliderComparativeFluctsValue(addingStructure) != null) {
-                    setGUIEnabled(true, true, false);
-                }
+            // Check if the new structure already has memoized slider values.
+            Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(addingStructure);
+            Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(addingStructure);
+            if (memoLower != null && memoUpper != null) {
+                defaultLower = memoLower;
+                defaultUpper = memoUpper;
             } else {
-                modeRangeSliderValueLower = modeRangeSlider.getLowerValue();
-                modeRangeSliderValueUpper = modeRangeSlider.getUpperValue();
+                // Store defaults explicitly for this new structure.
+                nmaController.getInitialLowerSliderValueMapByStruct().put(addingStructure, defaultLower);
+                nmaController.getInitialUpperSliderValueMapByStruct().put(addingStructure, defaultUpper);
             }
-            setNmaListSelWholeRangeAsync(addingStructure, modeRangeSliderValueLower,
-                    modeRangeSliderValueUpper);
 
-            // update the testListSel equivalent
+            // If in comparative mode, we have already "overriden" the combination or single mode
+            // The slider should then already have the correct lower/upper
+            if (nmaController.isComparativeModeFlucts) {
+                defaultLower = modeRangeSlider.getLowerValue();
+                defaultUpper = modeRangeSlider.getUpperValue();
+            }
+
+            // Now set up the nmaListSel and update the slider/spinners accordingly.
+            setNmaListSelWholeRangeAsync(addingStructure, defaultLower, defaultUpper);
+
+            // Update the testListSel equivalent.
             updateTestListSelForStructureChange(addingStructure);
 
             // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
@@ -4153,12 +4635,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(addingStructure)) {
                     refreshDefaultSelectionChainList(addingStructure, false);
                 } else {
-                    // Update the state
-                    GUIState updatedState = nmaController.getGuiStateByStruct(addingStructure).withSelectedChainIndices(new ArrayList<Integer>() {
-                        {
-                            add(0);
-                        }
-                    });
+                    GUIState updatedState = nmaController.getGuiStateByStruct(addingStructure)
+                            .withSelectedChainIndices(Collections.singletonList(0));
                     nmaController.setGuiStateByStruct(updatedState, addingStructure);
 
                     chainList.setSelectedIndex(0);
@@ -4244,19 +4722,29 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        Structure structure = e.getStructure();
-        if (structure == null) {
+        Structure eventStructure = e.getStructure();
+        if (eventStructure == null) {
             refreshComboBoxes(null, true);
             return;
         }
 
         boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
 
+        // Resolve structure
+        Structure structure = null;
+        Structure selectedStructure = getSelectedStructure();
+        Set<Structure> listSelectedStructure = getSelectedStructuresFromFirst();
+        if (selectedStructure != null && eventStructure.equals(selectedStructure)) {
+            structure = selectedStructure;
+        } else if (listSelectedStructure != null && !listSelectedStructure.isEmpty()) {
+            structure = listSelectedStructure.iterator().next();
+        }
+
         // 1. Handle active mode(s) content and reordering based on is from workspace
-        if (!isFromWorkspace) {
-            // Only execute this block when NOT loading from workspace
-            Structure selectedStructure = getSelectedStructure();
-            if (structure.equals(selectedStructure)) {
+        if (structure != null) {
+            if (!isFromWorkspace) {
+                // Only execute this block when NOT loading from workspace
+
                 // Original logic for matching structures when not loading from workspace
                 setMaxModeValueToSliderAndLabel(structure);
                 nmaController.removeModeInActiveModeStructMap(structure, true);
@@ -4267,26 +4755,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 reorderAndRefreshTestListSelContent(structure);
 
                 // Update selection based on current slider values
-                updateTestListSelFromSlider(structure,
-                        getModeRangeSliderValueLower(),
-                        getModeRangeSliderValueUpper());
+                updateTestListSel(structure, true);
+            } else {
+                // is from Workspace
+                reorderAndRefreshAllAvailableModeListContent(structure);
+                reorderAndRefreshTestListSelContent(structure);
             }
-        } else {
-            // is from Workspace
-            reorderAndRefreshAllAvailableModeListContent(structure);
-            reorderAndRefreshTestListSelContent(structure);
-        }
 
-        // Chain list logic
-        if (!chainListModel.isEmpty()) {
-            if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(structure)) {
-                refreshDefaultSelectionChainList(structure, false);
-            } else if (!isFromWorkspace) {
-                // Update the state only when not loading from workspace
-                GUIState updatedState = nmaController.getGuiStateByStruct(structure)
-                        .withSelectedChainIndices(Collections.singletonList(0));
-                nmaController.setGuiStateByStruct(updatedState, structure);
-                chainList.setSelectedIndex(0);
+            // Chain list logic
+            if (!chainListModel.isEmpty()) {
+                if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(structure)) {
+                    refreshDefaultSelectionChainList(structure, false);
+                } else if (!isFromWorkspace) {
+                    // Update the state only when not loading from workspace
+                    GUIState updatedState = nmaController.getGuiStateByStruct(structure)
+                            .withSelectedChainIndices(Collections.singletonList(0));
+                    nmaController.setGuiStateByStruct(updatedState, structure);
+                    chainList.setSelectedIndex(0);
+                }
             }
         }
 
@@ -4328,29 +4814,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setMaxModeValueToSliderAndLabel(structure);
 
             // Check if the active mode is already in nmaListSelModel
+            // TODO Be careful here, event disabled for the single mode ADD
             NMA activeMode = nmaController.getActiveModeByStruct(structure);
             if (activeMode != null && !nmaListSelModel.contains(activeMode)) {
-                // Add the active mode to the nmaListSelModel, maintaining sorted order
-                ADDModesToNmaListSelByStruct(structure, new ArrayList<>(Collections.singleton(activeMode)), false); // Use existing method, no GUIState
+                ADDModesToNmaListSelByStruct(structure, new ArrayList<>(Collections.singleton(activeMode)), false, true);
             }
 
-            // Update the nmaListSel, handling selection and potential additions
-            updateNmaListSel(structure, false);
+            //==================================================================
+            // TODO change which forces single Mode content in nmaListSel
+            //==================================================================
+            updateNmaListSel(structure, /*false*/ true);
 
-            // update the testListSel equivalent
-            int index = testListSelModel.indexOf(activeMode);
-            if (index >= 0) {
-                withTestListSelListenerDisabled(() -> {
-                    testListSel.clearSelection();
-                    testListSel.setSelectedIndex(index);
-                });
-                nmaController.setTestListSelIndexMapByStruct(structure,
-                        Collections.singleton(index));
-            }
+            updateTestListSel(structure, false);
 
-            // Handle vector field visibility
-            jToggleVectorsAction(structure,
-                    nmaController.getVectorFieldBooleanStructMap().getOrDefault(structure, false));
+            // Finally, synchronize the slider with the active mode.
+            syncSliderFromActiveSelection(structure);
+            // Additional UI update (e.g., vector field) as needed.
+            jToggleVectorsAction(structure, nmaController.getVectorFieldBooleanStructMap().getOrDefault(structure, false));
         });
     }
 
@@ -4384,88 +4864,113 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 if (combination == null) {
                     // Clear selection if no active combination
                     withTestListSelListenerDisabled(() -> testListSel.clearSelection());
+
+                    // In comparative mode, clear for all structures
+                    if (nmaController.isComparativeModeFlucts()) {
+                        nmaController.propagateNullCombinationInComparativeMode(true);
+                    }
                     return;
                 }
 
-                // This next check ensures that if the combination
-                // is not actually the active one in the controller anymore,
-                // we do not forcibly reapply it:
+                // Instead of an identity check, compare by content.
                 NMACombination currentlyActive = nmaController.getActiveCombinationByStruct(struct);
-                if (combination != currentlyActive) {
-                    // The event is stale; do not re-apply an old combination
+                if (currentlyActive == null
+                        || !currentlyActive.getNmaSet().equals(combination.getNmaSet())) {
+                    // The event is stale; do not re-apply an old combination.
                     return;
                 }
 
+                // Handle normal (single structure) case
                 nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                    /*if (combination != null) {
                     updateNMAListSelContent(struct, combination, e.isIsFromWorkspace());
-                    }*/
-
                     updateNmaListSel(struct, false);
-
-                    // Update selection to match combination
-                    Set<Integer> indices = combination.getNmaSet().stream()
-                            .map(nma -> testListSelModel.indexOf(nma))
-                            .filter(idx -> idx >= 0)
-                            .collect(Collectors.toSet());
-
-                    withTestListSelListenerDisabled(() -> {
-                        testListSel.clearSelection();
-                        indices.forEach(idx -> testListSel.addSelectionInterval(idx, idx));
-                    });
-
-                    nmaController.setTestListSelIndexMapByStruct(struct, indices);
-
+                    updateTestListSel(struct, false);
                     refreshGUI(struct);
                 });
+
+                // Synchronize slider from active combination.
+                syncSliderFromActiveSelection(struct);
+
+                // Additional handling for comparative mode - done by the controller
+                if (nmaController.isComparativeModeFlucts()) {
+                    // The minimum and upper value will be calculated inside the method
+                    nmaController.propagateModePatternsInComparativeMode(
+                            struct, // Source structure
+                            combination, // Source combination
+                            null, // No source mode
+                            0, 0, // Let the controller calculate slider values
+                            false // Don't update the source structure's UI again
+                    );
+                }
             } finally {
                 isHandlingCombinationChange = false;
             }
         });
     }
 
-    private void updateNMAListSelContent(Structure struct, NMACombination combination, boolean isFromWorkspace) {
-        nmaController.getAsyncStateHandler().signalStateChange();
-
-        // Set selection mode (same as before)
-        withListenerDisabled(() -> {
-            nmaListSel.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        });
-
-        // 1. Update JList model from the current memoized nmaListSel.
-        // TODO and from the GUIState directly?
-        /*GUIState currentState = nmaController.getGuiStateByStruct(struct);
-        List<NMA> nmaListSelModes = currentState.getNmaListSel();*/
-        List<NMA> nmaListSelModes = nmaController.getActiveNmaListSelMapByStruct(struct);
-
-        if (isFromWorkspace && nmaListSelModes.isEmpty()) {
-            // If from workspace and no items are present, use the combination's set.
-            nmaListSelModes = new ArrayList<>(combination.getNmaSet());
+    /**
+     * For NMATopComponent: Add method to handle refreshing after propagation
+     */
+    public void refreshAfterComparativePropagation() {
+        Structure currentStructure = getSelectedStructure();
+        if (currentStructure != null) {
+            updateNmaListSel(currentStructure, true);
+            updateTestListSel(currentStructure, true);
+            refreshGUI(currentStructure);
         }
+    }
 
-        // Apply reordering to ensure a sorted list.
-        List<NMA> sortedList = reorderNmaListSelContent(nmaListSelModes);
-
-        // Create a new model (we use an ArrayList here to preserve order)
-        DefaultListModel<NMA> newModel = new DefaultListModel<>();
-        for (NMA mode : sortedList) {
-            newModel.addElement(mode);
+    /**
+     * For NMATopComponent: Add method to sync slider from controller
+     */
+    public void syncComparativeSliderFromController(Structure structure, int lowerValue, int upperValue) {
+        isUpdatingFromSlider = true;
+        isUpdatingFromOtherComponent = true;
+        try {
+            modeRangeSlider.setLowerValue(lowerValue);
+            modeRangeSlider.setUpperValue(upperValue);
+            modeRangeLowerSpinner.setValue(lowerValue);
+            modeRangeUpperSpinner.setValue(upperValue);
+        } finally {
+            isUpdatingFromSlider = false;
+            isUpdatingFromOtherComponent = false;
         }
+    }
 
-        // Update the nmaListSel model if it has changed.
-        if (!newModel.equals(nmaListSelModel)) {
-            // Use a LinkedHashSet to preserve ordering when updating the active content.
-            //Set<NMA> orderedSet = new LinkedHashSet<>(sortedList);
-            withListenerDisabled(() -> {
-                nmaListSelModel.clear();
-                // Add the modes in the order of sortedList.
-                ADDModesToNmaListSelByStruct(struct, sortedList, true/*, true*/);
-            });
+    private void withLowerSpinnerListenerDisabled(Runnable action) {
+        ChangeListener[] changeListeners = modeRangeLowerSpinner.getChangeListeners();
+        // Remove all change listeners
+        for (ChangeListener listener : changeListeners) {
+            modeRangeLowerSpinner.removeChangeListener(listener);
+        }
+        try {
+            action.run();
+        } finally {
+            // Re-add all change listeners
+            for (ChangeListener listener : changeListeners) {
+                modeRangeLowerSpinner.addChangeListener(listener);
+            }
+        }
+    }
+
+    private void withUpperSpinnerListenerDisabled(Runnable action) {
+        ChangeListener[] changeListeners = modeRangeUpperSpinner.getChangeListeners();
+        // Remove all change listeners
+        for (ChangeListener listener : changeListeners) {
+            modeRangeUpperSpinner.removeChangeListener(listener);
+        }
+        try {
+            action.run();
+        } finally {
+            // Re-add all change listeners
+            for (ChangeListener listener : changeListeners) {
+                modeRangeUpperSpinner.addChangeListener(listener);
+            }
         }
     }
 
     private void setMaxModeValueToSliderAndLabel(Structure structure) {
-        // Initialize the maxMode JLabel maxModeSlider1
+        // Initialize the maximum value from the NMA result.
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent()) {
             int size = nmaResult.get().getNMAs().getNMAList().size();
@@ -4474,64 +4979,67 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             maxModeValueByStruct.put(structure, size);
         } else {
             initTextLabel(maxModeSlider1, "max");
-            return; // If there's no NMAResult, we cannot proceed further
+            return;
         }
 
         int maxValue = maxModeValueByStruct.get(structure);
-        int minValue = modeRangeSlider.getMinimum(); // Assuming the minimum is always the same
+        int minValue = modeRangeSlider.getMinimum(); // assuming fixed minimum
 
-        // Update the spinners' models
         SpinnerNumberModel lowerSpinnerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
         SpinnerNumberModel upperSpinnerModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
 
-        // Update the spinners' models with new min and max
-        lowerSpinnerModel.setMinimum(minValue);
-        lowerSpinnerModel.setMaximum(maxValue);
-        upperSpinnerModel.setMinimum(minValue);
-        upperSpinnerModel.setMaximum(maxValue);
+        withLowerSpinnerListenerDisabled(() -> {
+            lowerSpinnerModel.setMinimum(minValue);
+            lowerSpinnerModel.setMaximum(maxValue);
+        });
+        withUpperSpinnerListenerDisabled(() -> {
+            upperSpinnerModel.setMinimum(minValue);
+            upperSpinnerModel.setMaximum(maxValue);
+        });
 
-        // Ensure spinners' values are within the new range
+        // Determine new lower and upper values.
         int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
         int upperValue = (Integer) modeRangeUpperSpinner.getValue();
 
-        boolean valuesAdjusted = false;
-
-        if (lowerValue < minValue) {
-            lowerValue = minValue;
-            modeRangeLowerSpinner.setValue(lowerValue);
-            valuesAdjusted = true;
-        } else if (lowerValue > maxValue) {
-            lowerValue = maxValue;
-            modeRangeLowerSpinner.setValue(lowerValue);
-            valuesAdjusted = true;
+        // If the structure already has memoized slider bounds, use them.
+        Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
+        Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
+        if (memoLower != null && memoUpper != null) {
+            lowerValue = memoLower;
+            upperValue = memoUpper;
+        } else {
+            boolean valuesAdjusted = false;
+            if (lowerValue < minValue) {
+                lowerValue = minValue;
+                modeRangeLowerSpinner.setValue(lowerValue);
+                valuesAdjusted = true;
+            } else if (lowerValue > maxValue) {
+                lowerValue = maxValue;
+                modeRangeLowerSpinner.setValue(lowerValue);
+                valuesAdjusted = true;
+            }
+            if (upperValue < minValue) {
+                upperValue = minValue;
+                modeRangeUpperSpinner.setValue(upperValue);
+                valuesAdjusted = true;
+            } else if (upperValue > maxValue) {
+                upperValue = maxValue;
+                modeRangeUpperSpinner.setValue(upperValue);
+                valuesAdjusted = true;
+            }
+            if (valuesAdjusted) {
+                isUpdatingFromSlider = true;
+                isUpdatingFromSpinner = true;
+                modeRangeSlider.setLowerValue(lowerValue);
+                modeRangeSlider.setUpperValue(upperValue);
+                isUpdatingFromSlider = false;
+                isUpdatingFromSpinner = false;
+            }
         }
 
-        if (upperValue < minValue) {
-            upperValue = minValue;
-            modeRangeUpperSpinner.setValue(upperValue);
-            valuesAdjusted = true;
-        } else if (upperValue > maxValue) {
-            upperValue = maxValue;
-            modeRangeUpperSpinner.setValue(upperValue);
-            valuesAdjusted = true;
-        }
-
-        // Update the slider's values if necessary
-        if (valuesAdjusted) {
-            // Prevent triggering events during programmatic updates
-            isUpdatingFromSlider = true;
-            isUpdatingFromSpinner = true;
-
-            modeRangeSlider.setLowerValue(lowerValue);
-            modeRangeSlider.setUpperValue(upperValue);
-
-            isUpdatingFromSlider = false;
-            isUpdatingFromSpinner = false;
-        }
-
-        // Update initial values in case they are used elsewhere
-        initialLowerSliderValueMapByStruct.put(structure, lowerValue);
-        initialUpperSliderValueMapByStruct.put(structure, upperValue);
+        // Update memoization with the chosen values.
+        nmaController.getInitialLowerSliderValueMapByStruct().put(structure, lowerValue);
+        nmaController.getInitialUpperSliderValueMapByStruct().put(structure, upperValue);
     }
 
     /**
@@ -4547,6 +5055,65 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
+     * Synchronizes the main slider and its spinners based on the currently
+     * active selection for the given structure. This method uses the active
+     * nmaCombination (or active mode if no combination exists) as the single
+     * source of truth.
+     */
+    private void syncSliderFromActiveSelection(Structure struct) {
+        if (struct == null) {
+            return;
+        }
+
+        int newLower, newUpper;
+        NMA activeMode = nmaController.getActiveModeByStruct(struct);
+        NMACombination activeComb = nmaController.getActiveCombinationByStruct(struct);
+
+        if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+            // Compute the span from the combination.
+            List<NMA> modes = new ArrayList<>(activeComb.getNmaSet());
+            // Sort modes by their mode number
+            modes.sort(Comparator.comparingInt(NMA::getNumber));
+            // Assume mode.getNumber() is 0-based; if you want 1-based, add one as needed.
+            newLower = modes.get(0).getNumber() + 1;
+            newUpper = modes.get(modes.size() - 1).getNumber() + 1;
+        } else if (activeMode != null) {
+            // Single active mode: both lower and upper equal that mode number.
+            newLower = newUpper = activeMode.getNumber() + 1;
+        } else {
+            // No active selection; fall back on the current slider values.
+            newLower = modeRangeSlider.getLowerValue();
+            newUpper = modeRangeSlider.getUpperValue();
+        }
+
+        // If the slider already reflects these bounds, do nothing.
+        if (newLower == modeRangeSlider.getLowerValue() && newUpper == modeRangeSlider.getUpperValue()) {
+            return;
+        }
+
+        // Update slider and spinners (disable listeners to avoid events)
+        isUpdatingFromSlider = true;
+        isUpdatingFromSpinner = true;
+        try {
+            modeRangeSlider.setLowerValue(newLower);
+            modeRangeSlider.setUpperValue(newUpper);
+            modeRangeLowerSpinner.setValue(newLower);
+            modeRangeUpperSpinner.setValue(newUpper);
+        } finally {
+            isUpdatingFromSpinner = false;
+            isUpdatingFromSlider = false;
+        }
+
+        // Update controller state.
+        nmaController.updateSliderRange(struct, newLower, newUpper);
+        nmaController.syncFluctuationTopComponent(newLower, newUpper);
+
+        // Also update our memoization maps.
+        nmaController.getInitialLowerSliderValueMapByStruct().put(struct, newLower);
+        nmaController.getInitialUpperSliderValueMapByStruct().put(struct, newUpper);
+    }
+
+    /**
      * The state has to be signal as changing BEFORE this method The state has
      * to be signal as stable AFTER this method
      *
@@ -4558,7 +5125,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .filter(p -> p.getStructure().equals(struct))
                     .collect(Collectors.toList());
 
-            final List<NMA> reorderedModeContentList = reorderNmaListSelContent(new ArrayList<>(new LinkedHashSet<>(reorderedList)));
+            final List<NMA> reorderedModeContentList = nmaController.reorderListNmaContent(new ArrayList<>(new LinkedHashSet<>(reorderedList)));
 
             // Signal that the state is about to change
             nmaController.getAsyncStateHandler().signalStateChange();
@@ -4566,7 +5133,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaListSelModel.clear();
 
                 // GUIState will be updated in setActiveNamListSel
-                ADDModesToNmaListSelByStruct(struct, reorderedModeContentList, true);
+                ADDModesToNmaListSelByStruct(struct, reorderedModeContentList, true, false);
             });
 
             // TODO Notify emptying the selections after clear/reorder?
@@ -4580,36 +5147,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
     }
 
-    public List<NMA> getAllModesForTestListSel(Structure structure) {
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        List<NMA> tempNMAList = new ArrayList<>();
-        if (nmaResult.isPresent()) {
-            tempNMAList = nmaResult.get().getNMAs().getNMAList()
-                    .stream()
-                    .filter(NMA.class::isInstance)
-                    .filter(p -> p.getNumber() > 5)
-                    .map(NMA.class::cast)
-                    .collect(Collectors.toList());
-        }
-        return tempNMAList;
-    }
-
-    public List<NMA> getAllModesForAllAvailableModeList(Structure structure) {
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        List<NMA> tempNMAList = new ArrayList<>();
-        if (nmaResult.isPresent()) {
-            tempNMAList = nmaResult.get().getNMAs().getNMAList()
-                    .stream()
-                    .filter(NMA.class::isInstance)
-                    .filter(p -> p.getNumber() > 5)
-                    .map(NMA.class::cast)
-                    .collect(Collectors.toList());
-        }
-        return tempNMAList;
-    }
-
     public List<NMA> reorderAndRefreshAllAvailableModeListContent(Structure structure) {
-        List<NMA> tempNMAList = getAllModesForAllAvailableModeList(structure);
+        if (structure == null || structure != nmaController.getSelectedStructure()) {
+            return null; // Abort if it doesn't match the expected structure
+        }
+
+        List<NMA> tempNMAList = nmaController.getAllModesForAllAvailableModeList(structure);
 
         tempNMAList.sort(Comparator.comparing(NMA::getInternalId));
 
@@ -4623,7 +5166,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return tempNMAList;
     }
 
-    public void reorderAndRefreshADDNmaListSelContentFromArgs(Structure structure, List<NMA> tempNmaListSel,
+    private void reorderAndRefreshADDNmaListSelContentFromArgs(Structure structure, List<NMA> tempNmaListSel,
             Boolean isPreviousNmaListSelContentSaved) {
         // 1. Filter working group by structure
         // Enforce the NMA to belong to the passed structure
@@ -4632,7 +5175,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (structure != null) {
             reorderActiveNmaListSelMapByStructByNumber(structure, nmaListSelListForStruct, isPreviousNmaListSelContentSaved);
 
-            refreshADDModesToNmaListSelForStruct(structure, new LinkedHashSet<>(nmaListSelListForStruct), false, true/*, false*/);
+            refreshADDModesToNmaListSelForStruct(structure, new LinkedHashSet<>(nmaListSelListForStruct), false, true);
         }
     }
 
@@ -4690,7 +5233,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             Boolean isPreviousNmaListSelContentSaved) {
         synchronized (nmaListSelForStruct) {
 
-            final List<NMA> reorderedModeContentList = reorderNmaListSelContent(new ArrayList<>(new LinkedHashSet<>(nmaListSelForStruct)));
+            final List<NMA> reorderedModeContentList = nmaController.reorderListNmaContent(new ArrayList<>(new LinkedHashSet<>(nmaListSelForStruct)));
 
             List<NMA> previousNmaListSelContent = nmaController.getActiveNmaListSelMapByStruct(struct);
             if (isPreviousNmaListSelContentSaved && previousNmaListSelContent != null && !previousNmaListSelContent.isEmpty()) {
@@ -4703,30 +5246,33 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    // GUIState integration
-    private void updateGUIStateForTestListSel(Structure structure) {
-        if (structure == null) {
-            return;
+    public void SETSelectedIndicesTestListSel(Integer[] indices) {
+        TreeSet<Integer> targetIndicesSet = new TreeSet<>(Arrays.asList(indices));
+
+        nmaController.getAsyncStateHandler().signalStateChange(); // Singal that the state is about to change
+        // Get the current selection and convert it to a reordered set
+        TreeSet<Integer> currentIndicesSet = new TreeSet<>();
+        for (int i : testListSel.getSelectedIndices()) {
+            currentIndicesSet.add(i);
         }
 
-        GUIState currentState = nmaController.getGuiStateByStruct(structure);
-        if (currentState == null) {
-            return;
+        // Only call setSelectedIndices if the sets are not equal
+        if (!targetIndicesSet.equals(currentIndicesSet)) {
+            int[] selectedInd = targetIndicesSet.stream().mapToInt(Integer::intValue).toArray();
+            withListenerDisabled(() -> {
+                testListSel.setSelectedIndices(selectedInd);
+            });
         }
-
-        // Update test list content in state
-        List<NMA> testListContent = Collections.list(testListSelModel.elements());
-        GUIState updatedState = currentState.withTestListSelContent(testListContent);
-
-        // Update selection in state
-        Set<Integer> selectedIndices = Arrays.stream(testListSel.getSelectedIndices())
-                .boxed()
-                .collect(Collectors.toSet());
-        updatedState = updatedState.withSelectedTestListSelIndices(selectedIndices);
-
-        nmaController.setGuiStateByStruct(updatedState, structure);
+        nmaController.getAsyncStateHandler().signalStateStable(); // Signal that the state is stable
     }
 
+    /**
+     * Main Selection method as a single point of entry for nmaListSel
+     * selection. By default *withListenerDisabled
+     *
+     *
+     * @param indices
+     */
     public void SETSelectedIndicesNmaListSel(Integer[] indices) {
         TreeSet<Integer> targetIndicesSet = new TreeSet<>(Arrays.asList(indices));
 
@@ -4771,12 +5317,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    public void ADDModesToNmaListSelByStruct(Structure structure, List<NMA> modesToAdd, boolean isGUIStateChanged) {
+    public void ADDModesToNmaListSelByStruct(Structure structure, List<NMA> modesToAdd, boolean isGUIStateChanged, boolean isEventDisabled) {
         // Only add modes for the correct structure.
-        modesToAdd.stream()
-                .filter(mode -> mode.getStructure().equals(structure))
-                .filter(mode -> !nmaListSelModel.contains(mode))
-                .forEach(nmaListSelModel::addElement);
+        if (isEventDisabled) {
+            withListenerDisabled(() -> {
+                modesToAdd.stream()
+                        .filter(mode -> mode.getStructure().equals(structure))
+                        .filter(mode -> !nmaListSelModel.contains(mode))
+                        .forEach(nmaListSelModel::addElement);
+            });
+        } else {
+            modesToAdd.stream()
+                    .filter(mode -> mode.getStructure().equals(structure))
+                    .filter(mode -> !nmaListSelModel.contains(mode))
+                    .forEach(nmaListSelModel::addElement);
+        }
 
         if (isGUIStateChanged
                 && !modesToAdd.equals(nmaController.getGuiStateByStruct(structure).getNmaListSel())) {
@@ -4833,7 +5388,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      *
      * @param struct
      */
-    public void removeAllElementsFromTestListSelForStruct(Structure struct, Boolean isGUIStateUpdated) {
+    private void removeAllElementsFromTestListSelForStruct(Structure struct, Boolean isGUIStateUpdated) {
         nmaController.getAsyncStateHandler().signalStateChange();  // Signal that a state change is about to happen
 
         removeAllModesFromTestListSel();
@@ -4899,7 +5454,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaListSel.removeSelectionInterval(index0, index1);
     }
 
-    public void selectModeInNmaListSelFromEvent() {
+    public void selectModeInNmaListSelFromDatasetSelectionEvent() {
         Structure struct = nmaController.getSelectedStructure();
         if (struct == null) {
             return;
@@ -5203,7 +5758,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     if (selectedIndexfromMapNmaListSel == null || !selectedIndexfromMapNmaListSel.containsAll(selectedIndexfromGUINmaListSel)) {
                         // Selection of Mode(s) in nmaListSel
-                        selectModeInNmaListSelFromEvent();
+                        selectModeInNmaListSelFromDatasetSelectionEvent();
                     } else {
                         // Deselect mode (in nmaListSel) on click
                         deselectModeInNmaListSelFromEvent();

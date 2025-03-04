@@ -9,6 +9,7 @@ package cz.caver.nma;
  *
  * @author Pierre
  */
+import com.caversoft.structure.Structure;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -56,9 +57,17 @@ public class StorableNMACombination {
 
     // Method to convert back to NMACombination (pseudo-code, requires actual NMA retrieval logic)
     public NMACombination toNMACombination(LinkedHashSet<NMA> nmas) {
-
+        if(nmas.isEmpty()){
+            return null;
+        }
+        
+        Structure nmasStructure = nmas.iterator().next().getStructure();
+        
         Color colorObj = convertStringToColor(this.color);
-        NMACombination nmaCombination = new NMACombination(Lookup.getDefault().lookup(NMAController.class).generateNMACombinationId(), nmas, colorObj);
+        NMACombination nmaCombination = new NMACombination(
+                Lookup.getDefault().lookup(NMAController.class).generateNMACombinationId(), 
+                nmasStructure,
+                nmas, colorObj);
         nmaCombination.setPhases(new ArrayList<>(this.phases));
         return nmaCombination;
     }

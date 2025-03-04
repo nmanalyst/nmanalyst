@@ -147,7 +147,10 @@ public class CombineNMAChartExport {
                 for (int modeIndex = 0; modeIndex < modeCombinationCount; modeIndex++) {
 
                     // Create ModeCombination
-                    NMACombination modeComb = new NMACombination(nmaController.generateNMACombinationId(), new LinkedHashSet<>(), Color.CYAN);
+                    NMACombination modeComb = new NMACombination(
+                            nmaController.generateNMACombinationId(), 
+                            structure,
+                            new LinkedHashSet<>(), Color.CYAN);
                     nmaCombinationList.add(modeComb);
                     
                     Set<NMA> currentNmas = new LinkedHashSet<>(modeComb.getNmaSet());

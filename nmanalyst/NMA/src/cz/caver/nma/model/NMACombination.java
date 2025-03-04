@@ -1,5 +1,6 @@
 package cz.caver.nma.model;
 
+import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.controller.TunnelController;
@@ -30,23 +31,41 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
     private final StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private int internalId;
     private static List<NMACombination> selectedObj = new ArrayList<>();
+    private Structure structure; // Added Structure attribute
 
-    public NMACombination(int id, LinkedHashSet<NMA> nmaSet, Color color) {
+    public NMACombination(int id, Structure structure, LinkedHashSet<NMA> nmaSet, Color color) {
         if (nmaSet == null || nmaSet.size() < 2) {
             throw new IllegalArgumentException("nmaSet cannot be null and must contain at least two NMAs");
         }
+
+        // Verify all NMAs have the same structure
+        Iterator<NMA> iterator = nmaSet.iterator();
+
+        while (iterator.hasNext()) {
+            NMA nma = iterator.next();
+            if (!structure.equals(nma.getStructure())) {
+                throw new IllegalArgumentException("All NMAs must have the same structure");
+            }
+        }
+
         this.nmaSet = new LinkedHashSet<>(nmaSet);
         this.color = color;
         this.internalId = id;
+        this.structure = structure; // Initialize structure from NMAs
     }
 
     public void addToNmaSet(Collection<NMA> nmasToAdd) {
         if (nmasToAdd == null || nmasToAdd.isEmpty()) {
             throw new IllegalArgumentException("nmasToAdd cannot be null or empty");
         }
+
+        // Verify all NMAs to be added have the same structure as this NMACombination
         for (NMA nmaToAdd : nmasToAdd) {
             if (nmaToAdd == null) {
                 throw new IllegalArgumentException("nmaToAdd cannot be null");
+            }
+            if (!this.structure.equals(nmaToAdd.getStructure())) {
+                throw new IllegalArgumentException("NMA must have the same structure as this NMACombination");
             }
             nmaSet.add(nmaToAdd);
         }
@@ -70,6 +89,11 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 
     public Set<NMA> getNmaSet() {
         return Collections.unmodifiableSet(nmaSet);
+    }
+
+    // Getter and setter for structure
+    public Structure getStructure() {
+        return structure;
     }
 
     // Removed setNmaSet method to prevent setting the set to size less than 2
