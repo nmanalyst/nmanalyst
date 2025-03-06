@@ -2027,6 +2027,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     boolean wasHandling = isHandlingCombinationChange;
                     isHandlingCombinationChange = true;
                     try {
+                        if (!isUpdatingFromOtherComponent) {
+                            NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                            if (nmaTC != null && nmaTC.isOpened()) {
+                                nmaTC.updateComparativeFeedback("Global comparative combination applied to all structures");
+                            }
+                        }
                         // Use the controller's method to propagate based on combination
                         nmaController.propagateModePatternsInComparativeMode(
                                 s, // Source structure

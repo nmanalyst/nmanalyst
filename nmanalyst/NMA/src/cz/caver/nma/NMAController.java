@@ -14561,8 +14561,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // If no explicit slider values were provided, use pattern bounds
         if (lowerValue <= 0 || upperValue <= 0) {
-            lowerValue = minModeNumber /*+ 1*/;  // Add 1 for UI display (1-based)
-            upperValue = maxModeNumber /*+ 1*/;
+            lowerValue = minModeNumber + 1;  // Add 1 for UI display (1-based)
+            upperValue = maxModeNumber + 1;
         }
 
         // Get all structures with fluctuation data
