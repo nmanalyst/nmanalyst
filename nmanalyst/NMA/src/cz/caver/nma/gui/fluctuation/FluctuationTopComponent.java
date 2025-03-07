@@ -698,19 +698,34 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         int currentLower = modeRangeSlider.getLowerValue();
         int currentUpper = modeRangeSlider.getUpperValue();
 
-        // Immediately force the ad-hoc slider update:
         // In comparative mode (when toggled on), force the override on all computed structures.
         if (isSelected) {
             // This call will update the ad-hoc slider (and spinners) in FluctuationTopComponent
             // and force the active combination (or single mode) override on all computed structures.
             handleComparativeModeSliderFinished(currentLower, currentUpper);
+
+            // Explicitly mark the sync operation as coming from a toggle
+            syncNMATopComponentForToggle(lastPlottedStructure, currentLower, currentUpper);
         } else {
             // When comparative mode is toggled off, simply sync the fluctuation slider from the main slider.
             nmaController.syncFluctuationTopComponent(currentLower, currentUpper);
         }
 
-        SwingUtilities.invokeLater(() -> this.refresh());
+        SwingUtilities.invokeLater(() -> {
+            nmaController.setIsComparativeToggleSyncing(false);
+
+            this.refresh();
+        });
         setGUIEnabled(true);
+    }
+
+    private void syncNMATopComponentForToggle(Structure structure, int lowerValue, int upperValue) {
+        NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        if (nmaTC != null && nmaTC.isOpened()) {
+            nmaController.setIsComparativeToggleSyncing(true);
+            nmaTC.syncComparativeSliderFromToggle(structure, lowerValue, upperValue);
+            nmaTC.updateComparativeFeedback("Global comparative combination applied to all structures");
+        }
     }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
@@ -1441,15 +1456,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 return;
             }
 
-            // Update max value for new structure
-            setMaxModeValueToSliderAndLabel(addingStructure);
-
             // Key difference: In comparative mode, we need to ensure we maintain the global selection
             // even when switching between structures
             if (nmaController.isComparativeModeFlucts()) {
+                // Update max value for new structure
+                setMaxModeValueToSliderAndLabel(addingStructure);
+
                 // CRITICAL FIX: Always look at the currently active mode/combination for this structure
                 // rather than the stored slider values which might be outdated
-
                 // First check for a real mode/combination
                 NMACombination activeComb = nmaController.getActiveCombinationByStruct(addingStructure);
                 NMA activeMode = nmaController.getActiveModeByStruct(addingStructure);
@@ -1867,7 +1881,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         final NMA singleMode = nmaController.getActiveModeByStruct(struct);
 
         // If there's exactly one mode selected (no combination):
-        if (singleMode != null) {
+        if (singleMode != null && comparativeMode) {
             // 4. Retrieve the integer mode index from singleMode
             //    For example, if NMA has a method getModeNumber() that returns 1-based or 0-based.
             //    Suppose getModeNumber() returns 1-based.
@@ -1908,18 +1922,18 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             // 7. Update the fluctuation chart
             //    a) Single-structure mode => re-plot just the active structure
             //    b) Comparative mode => re-plot all structures
-            if (comparativeMode) {
-                // 4) Now update your local UI in one pass (ex: refresh the chart, re-plot, etc.)
-                SwingUtilities.invokeLater(() -> {
-                    // If you have a JList or chart that needs the new combination data, do that here
-                    // For example:
-                    // for (Structure s : structures) {
-                    //     updateFluctuationListSelFromSlider(s, ...);
-                    // }
-                    fluctuationPanel1.recomputeDataset(true);
-                    refresh();
-                });
-            }
+            //if (comparativeMode) {
+            // 4) Now update your local UI in one pass (ex: refresh the chart, re-plot, etc.)
+            SwingUtilities.invokeLater(() -> {
+                // If you have a JList or chart that needs the new combination data, do that here
+                // For example:
+                // for (Structure s : structures) {
+                //     updateFluctuationListSelFromSlider(s, ...);
+                // }
+                fluctuationPanel1.recomputeDataset(true);
+                refresh();
+            });
+            //}
         }
         // else if multiple modes or a combination is active, we do nothing special here
     }

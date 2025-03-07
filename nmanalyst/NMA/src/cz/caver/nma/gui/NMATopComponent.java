@@ -3068,44 +3068,81 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 && !nmaController.getCorrMapByStruct(structure).isEmpty();
     }
 
-    private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue) {
-        // 1) Check if anything actually changed.
-        // If we are NOT coming from another top component (i.e. isUpdatingFromOtherComponent is false)
-        // and neither value has changed, then return early.
-        Integer initialLowerValue = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
-        Integer initialUpperValue = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
-        if (initialLowerValue == null || initialUpperValue == null) {
-            initialLowerValue = lowerValue;
-            initialUpperValue = upperValue;
-        }
-        boolean lowerValueChanged = !initialLowerValue.equals(lowerValue);
-        boolean upperValueChanged = !initialUpperValue.equals(upperValue);
-        if (!lowerValueChanged && !upperValueChanged && !isUpdatingFromOtherComponent) {
-            return;
+    private void withSliderStateChangeDisabled(Runnable action) {
+        ChangeListener[] listeners = modeRangeSlider.getChangeListeners();
+        for (ChangeListener listener : listeners) {
+            modeRangeSlider.removeChangeListener(listener);
         }
 
-        // 2.5) Set the flag to ensure we are coming from the main slider in nmaCombination event
-        nmaController.setComingFromMainSlider(true);
-
-        // 4) Figure out the new list of NMAs from that range
-        NMACombination activeComb = structure != null ? nmaController.getActiveCombinationByStruct(structure) : null;
-        AtomicReference<List<NMA>> newModeList = new AtomicReference<>();
-        if (activeComb != null) {
-            newModeList.set(nmaController.useSavedDiscontinuousCombOrReloadFromSlider(structure, activeComb.getNmaSet(),
-                    lowerValue, upperValue));
-        } else {
-            // Default to the range slider values?
-            newModeList.set(nmaController.loadModesFromSliderRange(structure, lowerValue - 1, upperValue));
+        try {
+            action.run();
+        } finally {
+            for (ChangeListener listener : listeners) {
+                modeRangeSlider.addChangeListener(listener);
+            }
         }
+    }
 
+    public void syncComparativeSliderFromToggle(Structure structure, int lowerValue, int upperValue) {
+        // Use a completely separate method to handle the toggle case
+        // which will avoid slider state changes triggering regular behavior
+        boolean originalHandlingValue = isHandlingCombinationChange;
+        isHandlingCombinationChange = true;
+
+        try {
+            // 1. Update the slider and spinner values directly
+            withSliderStateChangeDisabled(() -> {
+                modeRangeSlider.setLowerValue(lowerValue);
+                modeRangeSlider.setUpperValue(upperValue);
+            });
+
+            withLowerSpinnerListenerDisabled(() -> {
+                modeRangeLowerSpinner.setValue(lowerValue);
+            });
+
+            withUpperSpinnerListenerDisabled(() -> {
+                modeRangeUpperSpinner.setValue(upperValue);
+            });
+
+            // 2. If we have an active structure, retrieve its mode/combination
+            if (structure != null) {
+                NMA activeMode = nmaController.getActiveModeByStruct(structure);
+                NMACombination activeComb = nmaController.getActiveCombinationByStruct(structure);
+
+                // 3. For handling single mode or combination, adapt the UI directly
+                // without going through handleSliderInteractionFinished
+                SwingUtilities.invokeLater(() -> {
+                    if (activeMode != null) {
+                        updateNmaListSelWithMode(structure, activeMode, true);
+                        updateTestListSel(structure, false);
+                    } else if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+                        updateNmaListSelWithCombination(structure, activeComb, true);
+                        updateTestListSel(structure, false);
+                    }
+                    refreshComboBoxes(structure, true);
+                });
+            }
+
+            // 4. Update controller state to match
+            if (structure != null) {
+                nmaController.getInitialLowerSliderValueMapByStruct().put(structure, lowerValue);
+                nmaController.getInitialUpperSliderValueMapByStruct().put(structure, upperValue);
+            }
+        } finally {
+            isHandlingCombinationChange = originalHandlingValue;
+        }
+    }
+
+    private void handleSliderInteractionSubMethod(Structure structure, AtomicReference<List<NMA>> newModeList,
+            int lowerValue, int upperValue) {
         // 5) Pick single vs. multi combination logic
-        final boolean isUniqueSliderSelection = (/*adjustedLowerValue*/lowerValue == upperValue);
+        final boolean isUniqueSliderSelection = (lowerValue == upperValue);
 
         // 6) Temporarily suppress combination‐changed events to avoid re‐triggering the old combination
         boolean originalVal = isHandlingCombinationChange;
         isHandlingCombinationChange = true;
         try {
-            // 6a) Clear the old active combination or active mode if it’s no longer relevant
+            // 6a) Clear the old active combination or active mode if it's no longer relevant
             //     *Set fireEvent=false* so you do NOT trigger activeNMACombinationsChanged yet
             if (nmaController.getActiveCombinationByStruct(structure) != null) {
                 nmaController.removeActiveCombination(structure, false); // no event
@@ -3115,13 +3152,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
 
             // 6b) Create or set the new combination/mode, again with fireEvent=false
+            // Store the final mode/combination for use in the invokeLater block
+            final NMA finalSingleMode;
+            final NMACombination finalCombination;
+
             if (isUniqueSliderSelection) {
-                List<NMA> listFromSlider = nmaController.loadModesFromSliderRange(structure, lowerValue - 1, upperValue);
-                if (!listFromSlider.isEmpty()) {
-                    NMA singleNma = listFromSlider.get(0);
+                if (!newModeList.get().isEmpty()) {
+                    NMA singleNma = newModeList.get().get(0);
                     nmaController.setActiveModeByStruct(structure, singleNma, false);
+                    finalSingleMode = singleNma;
+                    finalCombination = null;
+                } else {
+                    // No modes
+                    finalSingleMode = null;
+                    finalCombination = null;
                 }
-                // else no modes -> effectively nothing is active
             } else {
                 if (newModeList.get().size() > 1) {
                     LinkedHashSet<NMA> set = new LinkedHashSet<>(newModeList.get());
@@ -3129,26 +3174,44 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             nmaController.generateNMACombinationId(),
                             structure,
                             set,
-                            Color.CYAN // or your color
+                            Color.CYAN
                     );
-                    // setActiveCombinationByStruct => pass fireEvent=false
                     nmaController.setActiveCombinationByStruct(structure, newComb, false, false);
+                    finalSingleMode = null;
+                    finalCombination = newComb;
                 } else if (newModeList.get().size() == 1) {
-                    nmaController.setActiveModeByStruct(structure, newModeList.get().get(0), false);
+                    NMA singleNma = newModeList.get().get(0);
+                    nmaController.setActiveModeByStruct(structure, singleNma, false);
+                    finalSingleMode = singleNma;
+                    finalCombination = null;
+                } else {
+                    // No modes
+                    finalSingleMode = null;
+                    finalCombination = null;
                 }
-                // else no modes
             }
 
             // 6c) Now update the JList exactly once with the final combination/mode
+            // CRITICAL FIX: Pass the finalSingleMode and finalCombination to ensure consistency
+            final List<NMA> modesForUI = new ArrayList<>(newModeList.get());
             SwingUtilities.invokeLater(() -> {
                 removeAllElementsFromNmaListSelByStruct(structure, false, false, true);
-                if (!newModeList.get().isEmpty()) {
-                    reorderAndRefreshADDNmaListSelContentFromArgs(structure, newModeList.get(), true);
+                if (!modesForUI.isEmpty()) {
+                    reorderAndRefreshADDNmaListSelContentFromArgs(structure, modesForUI, true);
                 }
 
-                updateNmaListSel(structure, true);
+                // IMPORTANT: Use a special version of updateNmaListSel that doesn't rely on slider values
+                // but instead uses the modes/combination we determined earlier
+                if (finalSingleMode != null) {
+                    updateNmaListSelWithMode(structure, finalSingleMode, true);
+                } else if (finalCombination != null) {
+                    updateNmaListSelWithCombination(structure, finalCombination, true);
+                } else {
+                    // Fallback to normal update
+                    updateNmaListSel(structure, true);
+                }
 
-                // Update the testListSel selection based on slider values
+                // Update the testListSel selection based on current active mode/combination
                 updateTestListSel(structure, false);
 
                 refreshComboBoxes(structure, true);
@@ -3195,6 +3258,186 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // 7) Re‐enable combination‐change events
             isHandlingCombinationChange = originalVal;
         }
+    }
+
+    private void handleSliderInteractionFinished(Structure structure, int lowerValue, int upperValue) {
+        // 1) Check if anything actually changed.
+        // If we are NOT coming from another top component (i.e. isUpdatingFromOtherComponent is false)
+        // and neither value has changed, then return early.
+        Integer initialLowerValue = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
+        Integer initialUpperValue = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
+        if (initialLowerValue == null || initialUpperValue == null) {
+            initialLowerValue = lowerValue;
+            initialUpperValue = upperValue;
+        }
+        boolean lowerValueChanged = !initialLowerValue.equals(lowerValue);
+        boolean upperValueChanged = !initialUpperValue.equals(upperValue);
+        if (!lowerValueChanged && !upperValueChanged && !isUpdatingFromOtherComponent) {
+            return;
+        }
+
+        // 2.5) Set the flag to ensure we are coming from the main slider in nmaCombination event
+        nmaController.setComingFromMainSlider(true);
+
+        // 4) Figure out the new list of NMAs from that range
+        AtomicReference<List<NMA>> newModeList = new AtomicReference<>();
+
+        if (nmaController.isIsComparativeToggleSyncing()) {
+            // This is definitely a comparative mode toggle sync operation
+            // Preserve the exact active mode/combination
+            NMA activeMode = nmaController.getActiveModeByStruct(structure);
+            NMACombination activeComb = nmaController.getActiveCombinationByStruct(structure);
+
+            if (activeMode != null) {
+                // If there's a single mode, preserve it exactly
+                newModeList.set(Collections.singletonList(activeMode));
+            } else if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+                // If there's a combination, preserve it exactly
+                newModeList.set(new ArrayList<>(activeComb.getNmaSet()));
+            } else {
+                // Fallback to range
+                newModeList.set(nmaController.loadModesFromSliderRange(structure, lowerValue - 1, upperValue));
+            }
+
+            handleSliderInteractionSubMethod(structure, newModeList, initialLowerValue, initialUpperValue);
+
+            // Resset the comparativeToggle syncing flag for its use in FluctuatuioonTopComponent
+            nmaController.setIsComparativeToggleSyncing(false);
+
+            return;
+        } else {
+            // Normal user interaction or other case - process as usual
+            NMACombination activeComb = structure != null ? nmaController.getActiveCombinationByStruct(structure) : null;
+            Set<NMA> nmaCombinationModeSet = null;
+            if (activeComb != null) {
+                nmaCombinationModeSet = activeComb.getNmaSet();
+            }
+
+            if (nmaCombinationModeSet != null) {
+                newModeList.set(nmaController.useSavedDiscontinuousCombOrReloadFromSlider(structure, nmaCombinationModeSet,
+                        lowerValue, upperValue));
+            } else {
+                // Default to the range slider values
+                newModeList.set(nmaController.loadModesFromSliderRange(structure, lowerValue - 1, upperValue));
+            }
+        }
+
+        handleSliderInteractionSubMethod(structure, newModeList, lowerValue, upperValue);
+    }
+
+    /**
+     * Special version of updateNmaListSel that directly uses a specific mode.
+     * This avoids relying on potentially inconsistent slider values.
+     */
+    private void updateNmaListSelWithMode(Structure struct, NMA mode, boolean reloadContent) {
+        if (struct == null || mode == null) {
+            return;
+        }
+
+        // Get current model content (if any).
+        final AtomicReference<List<NMA>> currentModelContent = new AtomicReference<>(
+                nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
+
+        withListenerDisabled(() -> {
+            // If we want to reload, clear and repopulate with just this mode
+            if (reloadContent) {
+                nmaListSelModel.clear();
+                ADDModesToNmaListSelByStruct(struct, Collections.singletonList(mode), false, false);
+                currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
+            }
+
+            // Find and select the mode
+            int index = currentModelContent.get().indexOf(mode);
+            if (index >= 0) {
+                SETSelectedIndicesNmaListSel(new Integer[]{index});
+                nmaController.setNmaListSelIndexMapByStruct(struct, Collections.singleton(index));
+            } else {
+                // Mode not found - add it
+                ADDModesToNmaListSelByStruct(struct, Collections.singletonList(mode), false, false);
+                currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
+                index = currentModelContent.get().indexOf(mode);
+                if (index >= 0) {
+                    SETSelectedIndicesNmaListSel(new Integer[]{index});
+                    nmaController.setNmaListSelIndexMapByStruct(struct, Collections.singleton(index));
+                } else {
+                    nmaListSelClearSelection(struct, false, true);
+                }
+            }
+
+            // Update memoized content
+            nmaController.setActiveNmaListSelMapByStruct(struct,
+                    nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())), true);
+        });
+    }
+
+    /**
+     * Special version of updateNmaListSel that directly uses a specific
+     * combination. This avoids relying on potentially inconsistent slider
+     * values.
+     */
+    private void updateNmaListSelWithCombination(Structure struct, NMACombination combination, boolean reloadContent) {
+        if (struct == null || combination == null || combination.getNmaSet().isEmpty()) {
+            return;
+        }
+
+        // Get current model content (if any).
+        final AtomicReference<List<NMA>> currentModelContent = new AtomicReference<>(
+                nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
+
+        // Get the combination modes in order
+        final List<NMA> combinationList = nmaController.reorderListNmaContent(
+                new ArrayList<>(combination.getNmaSet()));
+
+        withListenerDisabled(() -> {
+            // If reload requested, update the model
+            if (reloadContent) {
+                nmaListSelModel.clear();
+                ADDModesToNmaListSelByStruct(struct, combinationList, false, false);
+                currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
+            }
+
+            // If model contains all combination modes...
+            if (currentModelContent.get().containsAll(combinationList)) {
+                // Check if model is exactly the combination
+                if (currentModelContent.get().size() == combinationList.size()) {
+                    nmaListSelClearSelection(struct, false, true);
+                } else {
+                    // Update selection indices
+                    List<Integer> indices = combinationList.stream()
+                            .map(currentModelContent.get()::indexOf)
+                            .filter(idx -> idx >= 0)
+                            .collect(Collectors.toList());
+                    SETSelectedIndicesNmaListSel(indices.toArray(new Integer[0]));
+                    nmaController.setNmaListSelIndexMapByStruct(struct, new HashSet<>(indices));
+                }
+            } else {
+                // Model doesn't contain all combination modes, update it
+                Set<NMA> modesToAdd = new LinkedHashSet<>(combinationList);
+                modesToAdd.removeAll(currentModelContent.get());
+                List<NMA> modesToRemove = new ArrayList<>(currentModelContent.get());
+                modesToRemove.removeAll(combinationList);
+
+                if (!modesToRemove.isEmpty()) {
+                    modesToRemove.forEach(nmaListSelModel::removeElement);
+                }
+                if (!modesToAdd.isEmpty()) {
+                    ADDModesToNmaListSelByStruct(struct, new ArrayList<>(modesToAdd), false, false);
+                }
+
+                // Refresh and update selection
+                currentModelContent.set(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
+                List<Integer> indices = combinationList.stream()
+                        .map(currentModelContent.get()::indexOf)
+                        .filter(idx -> idx >= 0)
+                        .collect(Collectors.toList());
+                SETSelectedIndicesNmaListSel(indices.toArray(new Integer[0]));
+                nmaController.setNmaListSelIndexMapByStruct(struct, new HashSet<>(indices));
+            }
+
+            // Update memoized content
+            nmaController.setActiveNmaListSelMapByStruct(struct,
+                    nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())), true);
+        });
     }
 
     /**

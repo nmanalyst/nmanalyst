@@ -458,6 +458,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, AtomicBoolean> normalModeLoadingCompleteByStructure = new ConcurrentHashMap<>();
 
     private volatile boolean comingFromMainSlider = false;
+        /**
+     * For NMATopComponent: Add an explicit flag for comparative mode toggling
+     */
+    private volatile boolean isComparativeToggleSyncing = false;
 
     /**
      * PRIVATE TUNNEL MAPS Variables
@@ -15874,4 +15878,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     public boolean isComingFromMainSlider() {
         return comingFromMainSlider;
     }
+
+    public boolean isIsComparativeToggleSyncing() {
+        return isComparativeToggleSyncing;
+    }
+
+    public void setIsComparativeToggleSyncing(boolean isComparativeToggleSyncing) {
+        this.isComparativeToggleSyncing = isComparativeToggleSyncing;
+    }
+    
 }
