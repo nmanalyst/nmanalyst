@@ -1,6 +1,7 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.color.strategy.ColoringStrategy;
+import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.log.Log;
 import com.caversoft.log.SeverityLevel;
@@ -75,6 +76,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -105,6 +107,9 @@ import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -494,7 +499,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initTextLabel(maxModeSlider1, "max");
 
         jPanel1.setVisible(false);
-        nmaSelectionPanel.setVisible(true);
+        nmaSelectionPanel.setVisible(false);
 
         comparativeFeedbackLabel.setForeground(Color.RED); // use a distinct color
         comparativeFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
@@ -2316,7 +2321,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // 1. Start with the current memoized nmaListSel content
         List<NMA> nmaListSelModes = nmaController.getActiveNmaListSelMapByStruct(struct);
-        if (nmaListSelModes == null){
+        if (nmaListSelModes == null) {
             return;
         }
 
@@ -2757,35 +2762,79 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setGUIEnabled(false, false, false);
 
         HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
-        if (selectedStructures == null) {
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            setGUIEnabled(true, false, false);
             return;
         }
 
+        // Setup progress tracking
+        int totalStructures = selectedStructures.size();
+        final AtomicInteger completedStructures = new AtomicInteger(0);
+
+        // Show progress if multiple structures are selected
+        final ProgressHandle progressHandle = totalStructures > 1
+                ? ProgressHandleFactory.createHandle("Computing Normal Modes") : null;
+
+        if (progressHandle != null) {
+            progressHandle.start(totalStructures);
+        }
+
         for (Structure selectedStructure : selectedStructures) {
+            // Skip structures that are already computing
+            if (nmaController.isComputationInProgress(selectedStructure)) {
+                log.info("Skipping computation for structure " + selectedStructure.getName()
+                        + " as it is already in progress");
+                continue;
+            }
+
             // Invoke the computation
-            Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(selectedStructure, result -> {
+            Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(
+                    selectedStructure,
+                    result -> {
+                        // Update progress if needed
+                        if (progressHandle != null) {
+                            progressHandle.progress(completedStructures.incrementAndGet());
+                            if (completedStructures.get() >= totalStructures) {
+                                progressHandle.finish();
+                            }
+                        }
 
-                withListenerDisabled(() -> {
-                    setNmaListSelWholeRangeAsync(selectedStructure,
-                            getModeRangeSliderValueLower(),
-                            getModeRangeSliderValueUpper()
-                    /*,true, true*/);
-                });
+                        withListenerDisabled(() -> {
+                            setNmaListSelWholeRangeAsync(selectedStructure,
+                                    getModeRangeSliderValueLower(),
+                                    getModeRangeSliderValueUpper()
+                            );
+                        });
 
-                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                    List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                    if (!nmaListSelModel.isEmpty()) {
-                        nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent, true);
+                        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                            List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                            if (!nmaListSelModel.isEmpty()) {
+                                nmaController.setActiveNmaListSelMapByStruct(result.getStructure(), nmaListSelContent, true);
+                            }
+                        });
+
+                        // re-enable all GUI components
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            setGUIEnabled(true, false, false);
+                        });
                     }
-                });
-                // re-enable all GUI components
-                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    setGUIEnabled(true, false, false);
-                });
-            });
+            );
 
             if (promisedComputation != null) {
                 promisedComputation.handle((result, error) -> {
+                    // Handle errors
+                    if (error != null) {
+                        log.error("Error in normal mode computation for " + selectedStructure.getName(), error);
+
+                        // Show error dialog on EDT
+                        SwingUtilities.invokeLater(() -> {
+                            Dialogs.showMessageDialog(
+                                    "Error computing normal modes for " + selectedStructure.getName() + ": " + error.getMessage(),
+                                    "Computation Error",
+                                    NotifyDescriptor.ERROR_MESSAGE
+                            );
+                        });
+                    }
 
                     // re-enable GUI components
                     WindowManager.getDefault().invokeWhenUIReady(() -> {

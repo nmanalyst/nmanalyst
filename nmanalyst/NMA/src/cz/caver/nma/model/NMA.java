@@ -153,49 +153,74 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
     }
 
+    /**
+     * Initializes the mode atom map from eigenvectors. This method creates
+     * vectors for each atom in the structure based on the eigenvector data.
+     *
+     * @param myEigenVectorsMode The eigenvector matrix
+     * @param caAtomListFilter The list of alpha carbon atoms
+     * @throws IllegalStateException if the eigenvector matrix is not compatible
+     * with the atom list
+     */
     public void initModeAtomMapFromVectors(double[][] myEigenVectorsMode, List<Atom> caAtomListFilter) {
-        /*List<String> activeChains = nmaController.getActiveChainCompSelectionByStruct(this.getStructure());
-         List<Residue> residues = this.getStructure().getResidues().stream().filter(r -> r.isAminoAcid()
-        && !r.isSolvent()
-        && r.getAlphaCarbon() != null
-        && activeChains.contains(r.getChain().getIdentifier())
-        && nmaController.getAtomIsAlternateLocationMatching(r.getAlphaCarbon())
-        ).collect(Collectors.toList());*/
-
-        final double[][] localEigenVectors = myEigenVectorsMode;
-
-        // Check columns
-        if (localEigenVectors[0].length <= this.number) {
-            throw new IllegalStateException("Mode index 'this.number'=" + this.number
-                    + " is invalid. Only " + localEigenVectors[0].length + " modes available.");
+        // Validate basic dimensions before proceeding
+        if (myEigenVectorsMode == null) {
+            throw new IllegalArgumentException("Eigenvector matrix cannot be null");
         }
 
-// Each residue (atom) requires 3 rows, so check that 3 * caAtomListFilter.size() <= localEigenVectors.length
+        if (myEigenVectorsMode.length == 0 || myEigenVectorsMode[0].length == 0) {
+            throw new IllegalArgumentException("Eigenvector matrix cannot be empty");
+        }
+
+        // Log the dimensions for debugging
+        log.info("Initializing mode " + this.number + " with eigenvector matrix of size "
+                + myEigenVectorsMode.length + "x" + myEigenVectorsMode[0].length
+                + " for " + caAtomListFilter.size() + " atoms");
+
+        // Check mode index is within bounds
+        if (myEigenVectorsMode[0].length <= this.number) {
+            throw new IllegalStateException("Mode index 'this.number'=" + this.number
+                    + " is invalid. Only " + myEigenVectorsMode[0].length + " modes available.");
+        }
+
+        // Each residue (atom) requires 3 rows, so check that 3 * caAtomListFilter.size() <= myEigenVectorsMode.length
         int neededRows = caAtomListFilter.size() * 3;
-        if (localEigenVectors.length < neededRows) {
+        if (myEigenVectorsMode.length < neededRows) {
             throw new IllegalStateException(
                     "Eigenvector matrix not tall enough. Expecting at least " + neededRows
                     + " rows for " + caAtomListFilter.size() + " alpha carbons, but found only "
-                    + localEigenVectors.length + " rows."
+                    + myEigenVectorsMode.length + " rows. This may be caused by using eigenvectors calculated "
+                    + "for a different structure or a concurrent computation issue."
             );
         }
 
+        // Clear existing data
         this.modeArray.clear();
         this.modeAtomMap.clear();
         this.modeAtomIntegerMap.clear();
 
+        // Extract vectors for each atom
         int line_cpt = 0;
         for (Atom tempCaAtom : caAtomListFilter) {
-            float x = (float) localEigenVectors[line_cpt][this.number];
-            float y = (float) localEigenVectors[line_cpt + 1][this.number];
-            float z = (float) localEigenVectors[line_cpt + 2][this.number];
-            line_cpt += 3;
+            try {
+                float x = (float) myEigenVectorsMode[line_cpt][this.number];
+                float y = (float) myEigenVectorsMode[line_cpt + 1][this.number];
+                float z = (float) myEigenVectorsMode[line_cpt + 2][this.number];
+                line_cpt += 3;
 
-            Vector3f newVec = new Vector3f(x, y, z);
-            this.modeArray.add(newVec);
-            this.modeAtomMap.put(tempCaAtom, newVec);
-            this.modeAtomIntegerMap.put(tempCaAtom.getSerialNumber(), newVec);
+                Vector3f newVec = new Vector3f(x, y, z);
+                this.modeArray.add(newVec);
+                this.modeAtomMap.put(tempCaAtom, newVec);
+                this.modeAtomIntegerMap.put(tempCaAtom.getSerialNumber(), newVec);
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new IllegalStateException(
+                        "Error accessing eigenvector data at position [" + line_cpt + "][" + this.number
+                        + "]. Matrix dimensions: " + myEigenVectorsMode.length + "x" + myEigenVectorsMode[0].length, e
+                );
+            }
         }
+
+        log.info("Successfully initialized mode " + this.number + " with " + this.modeAtomMap.size() + " atom vectors");
     }
 
     public void setModeArray(List<Vector3f> array) {
