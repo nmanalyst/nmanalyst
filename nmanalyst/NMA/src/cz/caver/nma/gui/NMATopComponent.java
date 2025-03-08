@@ -2316,6 +2316,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // 1. Start with the current memoized nmaListSel content
         List<NMA> nmaListSelModes = nmaController.getActiveNmaListSelMapByStruct(struct);
+        if (nmaListSelModes == null){
+            return;
+        }
 
         // 2. Check if combination is newer than memoized content and should have precedence
         boolean shouldUpdateFromCombination = false;

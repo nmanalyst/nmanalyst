@@ -458,7 +458,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, AtomicBoolean> normalModeLoadingCompleteByStructure = new ConcurrentHashMap<>();
 
     private volatile boolean comingFromMainSlider = false;
-        /**
+    /**
      * For NMATopComponent: Add an explicit flag for comparative mode toggling
      */
     private volatile boolean isComparativeToggleSyncing = false;
@@ -9244,12 +9244,22 @@ public class NMAController extends AbstractVisController implements StructureLis
                     Set<Structure> selectedStructSet = getSelectedStructuresFromFirst();
                     List<Structure> structList = structureController.getStructures();
 
+                    // Check if we have any structures to work with
+                    if (structList.isEmpty()) {
+                        LOG_NMA.warn("No structures available for alignment");
+                        return;
+                    }
+
                     List<Structure> filteredSelectedStructList = new ArrayList<>();
-                    if (selectedStructSet != null) {
+                    if (selectedStructSet != null && !selectedStructSet.isEmpty()) {
+                        // Only include structures that are both in the selection set and in the loaded structures list
                         filteredSelectedStructList = structList.stream()
-                                .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
+                                .filter(s -> selectedStructSet.contains(s))
+                                .collect(Collectors.toList());
+                        LOG_NMA.info("Selected structures for alignment: " + filteredSelectedStructList.size());
                     } else {
                         // Detect aligned structures from the .afasta file
+                        LOG_NMA.info("No structure selection found, detecting from alignment file");
                         List<String> alignedStructurePaths = new ArrayList<>();
                         try (BufferedReader reader = new BufferedReader(new FileReader(afastFile))) {
                             String line;
@@ -9258,55 +9268,144 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     // Remove the '>' and trim whitespace to obtain the structure's file path
                                     String filePath = line.substring(1).trim();
                                     alignedStructurePaths.add(filePath);
+                                    LOG_NMA.info("Found aligned structure path: " + filePath);
                                 }
                             }
                         } catch (IOException e) {
+                            LOG_NMA.error("Error reading the alignment file: " + e.getMessage(), e);
                             throw new RuntimeException("Error reading the alignment file: " + e.getMessage(), e);
                         }
-                        // Filter the complete structure list based on whether their primary source's absolute path
-                        // is found among the aligned structure file paths extracted from the .afasta file.
-                        filteredSelectedStructList = structList.stream()
-                                .filter(s -> !s.getSources().isEmpty()
-                                && alignedStructurePaths.contains(s.getSources().get(0).getAbsolutePath()))
-                                .collect(Collectors.toList());
+
+                        // Match structures by path
+                        if (!alignedStructurePaths.isEmpty()) {
+                            Map<String, Structure> structPathMap = new HashMap<>();
+                            for (Structure s : structList) {
+                                if (!s.getSources().isEmpty()) {
+                                    String path = s.getSources().get(0).getAbsolutePath();
+                                    structPathMap.put(path, s);
+                                    // Also add just the filename for more flexible matching
+                                    File file = new File(path);
+                                    structPathMap.put(file.getName(), s);
+                                }
+                            }
+
+                            // Find structures matching the aligned paths
+                            for (String alignedPath : alignedStructurePaths) {
+                                Structure matchedStruct = null;
+
+                                // Try direct path matching
+                                if (structPathMap.containsKey(alignedPath)) {
+                                    matchedStruct = structPathMap.get(alignedPath);
+                                } else {
+                                    // Try matching just by filename
+                                    File file = new File(alignedPath);
+                                    String fileName = file.getName();
+                                    if (structPathMap.containsKey(fileName)) {
+                                        matchedStruct = structPathMap.get(fileName);
+                                    } else {
+                                        // Try more fuzzy matching
+                                        for (Map.Entry<String, Structure> entry : structPathMap.entrySet()) {
+                                            if (entry.getKey().endsWith(fileName)) {
+                                                matchedStruct = entry.getValue();
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (matchedStruct != null && !filteredSelectedStructList.contains(matchedStruct)) {
+                                    filteredSelectedStructList.add(matchedStruct);
+                                    LOG_NMA.info("Matched structure from alignment: " + matchedStruct.getName());
+                                } else {
+                                    LOG_NMA.warn("Could not find structure matching path: " + alignedPath);
+                                }
+                            }
+                        }
                     }
 
+                    // Verify we have structures to align
+                    if (filteredSelectedStructList.isEmpty()) {
+                        LOG_NMA.warn("No structures matched for alignment");
+                        return;
+                    }
+
+                    LOG_NMA.info("Processing " + filteredSelectedStructList.size() + " structures for alignment");
+
+                    // Get the absolute paths of the selected structures
                     String[] absPathStructArray = filteredSelectedStructList.stream()
+                            .filter(s -> !s.getSources().isEmpty()) // Only include structures with sources
                             .map(struct -> struct.getSources().get(0).getAbsolutePath())
                             .toArray(String[]::new);
+
+                    if (absPathStructArray.length < filteredSelectedStructList.size()) {
+                        LOG_NMA.warn("Some structures don't have source files and will be excluded from alignment");
+                    }
+
+                    if (absPathStructArray.length == 0) {
+                        LOG_NMA.warn("No structures with source files found for alignment");
+                        return;
+                    }
 
                     // Create MustangWrapper with the list of structures and alignment directory
                     mustangWrapper = new MustangWrapper(absPathStructArray, filteredSelectedStructList, new File(alignmentDir, "testMustang"));
                     setMustangWrapperMapByStructList(filteredSelectedStructList, mustangWrapper);
 
                     // Read the alignment results from the output file
-                    returnAlignment = mustangWrapper.readAlignmentFromFile(afastFile.getAbsolutePath());
+                    Map<Structure, List<String>> returnAlign = mustangWrapper.readAlignmentFromFile(afastFile.getAbsolutePath());
+                    if (returnAlign.isEmpty()) {
+                        LOG_NMA.warn("No alignment data could be read from file");
+                        return;
+                    }
 
-                    // Parse Mustang output files
-                    MustangParser mustangParser = new MustangParser(filteredSelectedStructList);
-                    mustangParser.parse(rmsRotFile.getAbsolutePath());
+                    returnAlignment = returnAlign;
+                    LOG_NMA.info("Read alignment data for " + returnAlignment.size() + " structures");
 
-                    // Retrieve rotations and translations mapped by Structure
-                    Map<Structure, double[][]> rotationMatrices = mustangParser.getRotations();
-                    Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
+                    // Only proceed with parsing rotation/translation if we have alignment data
+                    if (!returnAlignment.isEmpty()) {
+                        // Parse Mustang output files
+                        MustangParser mustangParser = new MustangParser(filteredSelectedStructList);
+                        mustangParser.parse(rmsRotFile.getAbsolutePath());
 
-                    // Output of RMSD
-                    Map<Pair<Structure, Structure>, Double> rmsd = mustangParser.getRmsds();
+                        // Retrieve rotations and translations mapped by Structure
+                        Map<Structure, double[][]> rotationMatrices = mustangParser.getRotations();
+                        Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
 
-                    // Align visualized molecules
-                    alignVisualizedMolecules(filteredSelectedStructList, rotationMatrices, translationMatrices);
+                        if (rotationMatrices.isEmpty() || translationMatrices.isEmpty()) {
+                            LOG_NMA.warn("No rotation or translation matrices found");
+                            return;
+                        }
 
-                    StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
+                        // Output of RMSD
+                        Map<Pair<Structure, Structure>, Double> rmsd = mustangParser.getRmsds();
+                        LOG_NMA.info("RMSD data available for " + rmsd.size() + " structure pairs");
 
-                    getSpecificListeners(NMAFluctuationListener.class).forEach(listener -> {
-                        listener.onStructuresAlignmentComputed();
-                    });
+                        // Align visualized molecules - only include structures with rotation/translation data
+                        List<Structure> structuresToAlign = filteredSelectedStructList.stream()
+                                .filter(s -> rotationMatrices.containsKey(s) && translationMatrices.containsKey(s))
+                                .collect(Collectors.toList());
 
+                        if (structuresToAlign.isEmpty()) {
+                            LOG_NMA.warn("No structures have complete alignment data");
+                            return;
+                        }
+
+                        LOG_NMA.info("Applying alignment to " + structuresToAlign.size() + " structures");
+                        alignVisualizedMolecules(structuresToAlign, rotationMatrices, translationMatrices);
+
+                        StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
+
+                        // Notify listeners
+                        getSpecificListeners(NMAFluctuationListener.class).forEach(listener -> {
+                            listener.onStructuresAlignmentComputed();
+                        });
+                    }
                 } catch (IOException | IllegalArgumentException e) {
-                    LOG_NMA.error(e.getMessage());
+                    LOG_NMA.error("Error applying structural alignment", e);
+                    throw e; // Re-throw to ensure Promise is completed exceptionally
                 }
             }
         };
+
         return computeAsyncTask("Apply Mustang Multiple Structure Alignment.", runnable)
                 .thenApply(r -> null);
     }
@@ -14897,8 +14996,13 @@ public class NMAController extends AbstractVisController implements StructureLis
             return Collections.emptyList();
         }
 
+        List<NMA> nmaList = nmaResult.get().getNMAs().getNMAList();
+
+        // Safeguard: ensure upperValue doesn't exceed the size of the list
+        int effectiveUpperValue = Math.min(upperValue, nmaList.size());
+
         // NOTE: subList: toIndex is EXCLUSIVE
-        return new ArrayList<>(nmaResult.get().getNMAs().getNMAList().subList(adjustedLowerValue, upperValue));
+        return new ArrayList<>(nmaList.subList(adjustedLowerValue, effectiveUpperValue));
     }
 
     /**
@@ -15886,5 +15990,5 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setIsComparativeToggleSyncing(boolean isComparativeToggleSyncing) {
         this.isComparativeToggleSyncing = isComparativeToggleSyncing;
     }
-    
+
 }
