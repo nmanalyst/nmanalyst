@@ -1,7 +1,6 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.color.strategy.ColoringStrategy;
-import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.log.Log;
 import com.caversoft.log.SeverityLevel;
@@ -109,7 +108,6 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
-import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -2767,6 +2765,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
+        // Force cleanup any stale progress monitors
+        nmaController.cleanupAllProgressMonitors();
+
         // Setup progress tracking
         int totalStructures = selectedStructures.size();
         final AtomicInteger completedStructures = new AtomicInteger(0);
@@ -2780,12 +2781,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         for (Structure selectedStructure : selectedStructures) {
-            // Skip structures that are already computing
-            if (nmaController.isComputationInProgress(selectedStructure)) {
-                log.info("Skipping computation for structure " + selectedStructure.getName()
-                        + " as it is already in progress");
-                continue;
-            }
+            // Skip structures that are already computing - they'll be cancelled in computeNormalModesAsync
 
             // Invoke the computation
             Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(
@@ -2826,14 +2822,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     if (error != null) {
                         log.error("Error in normal mode computation for " + selectedStructure.getName(), error);
 
-                        // Show error dialog on EDT
-                        SwingUtilities.invokeLater(() -> {
-                            Dialogs.showMessageDialog(
-                                    "Error computing normal modes for " + selectedStructure.getName() + ": " + error.getMessage(),
-                                    "Computation Error",
-                                    NotifyDescriptor.ERROR_MESSAGE
-                            );
-                        });
+                        // Update progress even on error
+                        if (progressHandle != null) {
+                            progressHandle.progress(completedStructures.incrementAndGet());
+                            if (completedStructures.get() >= totalStructures) {
+                                progressHandle.finish();
+                            }
+                        }
                     }
 
                     // re-enable GUI components

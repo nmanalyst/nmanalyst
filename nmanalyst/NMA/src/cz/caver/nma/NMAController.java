@@ -4441,16 +4441,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
         if (existingTask != null) {
             if (!existingTask.isDone()) {
-                // If a computation is already in progress, provide feedback
-                LOG_NMA.info("Normal modes computation already in progress for structure " + structure.getName());
+                // If a computation is already in progress, provide feedback and cancel it
+                LOG_NMA.info("Normal modes computation already in progress for structure " + structure.getName() + ". Cancelling previous computation.");
+                existingTask.cancel(true);
+                activeNMAResultStructPromiseSetMap.remove(structure);
+                // Let the user know what's happening
                 SwingUtilities.invokeLater(() -> {
                     Dialogs.showMessageDialog(
-                            "Computation already in progress for structure " + structure.getName(),
+                            "Previous computation was cancelled. Starting a new computation for " + structure.getName(),
                             "NMA Computation",
                             NotifyDescriptor.INFORMATION_MESSAGE
                     );
                 });
-                return null;
             } else {
                 // If the previous task is done but still in the map, remove it
                 activeNMAResultStructPromiseSetMap.remove(structure);
@@ -4506,7 +4508,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 });
             }
         }).whenComplete((result, error) -> {
-            // Clean up the task from the maps when done
+            // Ensure the task is removed from the map, regardless of outcome
             activeNMAResultStructPromiseSetMap.remove(structure);
 
             if (error != null) {

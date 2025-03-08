@@ -86,6 +86,17 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
     }
 
     /**
+     * Forces completion of all progress monitors associated with this
+     * controller. This method can be called during application shutdown or when
+     * needed to clean up potentially stale progress monitors.
+     */
+    public void cleanupAllProgressMonitors() {
+        // This is a defensive cleanup - it will likely not be needed but is a safeguard
+        // against stale progress monitors remaining visible in the UI
+        cancelAsyncTask();
+    }
+
+    /**
      * The starting point for running any asynchronous code in the controller.
      *
      * @param message the initial message for progress handle
