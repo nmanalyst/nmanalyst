@@ -197,6 +197,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private boolean isUpdatingFromSlider = false;
     private boolean wasAdjusting = false;
 
+    private Map<Structure, List<String>> structureChainCache = new HashMap<>();
+    private Map<String, Set<Structure>> chainStructureMapping = new HashMap<>();
+
     /**
      * O(n) complexity, consider refactoring for large set of Modes
      */
@@ -508,6 +511,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         discontinuousFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
         discontinuousFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
         discontinuousFeedbackLabel.setVisible(false); // hidden by default
+
+        //initialize the chain selection component
+        initializeChainSelectionComponent();
     }
 
     private void initializeSpinners() {
@@ -2653,6 +2659,146 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jToggleVectors.setSelected(newState);
     }
 
+    /**
+     * Handles chain selection for multiple structures
+     *
+     * @param structures The set of structures to handle selection for
+     */
+    private void handleChainSelectionForMultipleStructures(Set<Structure> structures) {
+        // Get selected indices and chain list content
+        int[] selectedIndices = chainCompSelList.getSelectedIndices();
+        List<String> chainCompSelListContent = Collections.list(chainCompSelListModel.elements());
+
+        // Early return if nothing is selected
+        if (selectedIndices.length == 0) {
+            return;
+        }
+
+        // Create a set of selected chain IDs
+        Set<String> selectedChainIds = new HashSet<>();
+        for (int index : selectedIndices) {
+            if (index >= 0 && index < chainCompSelListModel.getSize()) {
+                selectedChainIds.add(chainCompSelListModel.getElementAt(index));
+            }
+        }
+
+        // For each structure, determine which selected chains apply to it
+        for (Structure struct : structures) {
+            // First, update the chain list content
+            nmaController.setActiveChainComplSelListByStruct(struct, chainCompSelListContent);
+
+            // Get the set of chain IDs that exist in this structure
+            Set<String> structChainIds = struct.getChains().stream()
+                    .map(Chain::getIdentifier)
+                    .collect(Collectors.toSet());
+
+            // Find indices of chains that both exist in the structure AND are selected
+            Set<Integer> applicableIndices = new HashSet<>();
+            for (int i = 0; i < chainCompSelListModel.getSize(); i++) {
+                String chainId = chainCompSelListModel.getElementAt(i);
+                if (structChainIds.contains(chainId) && selectedChainIds.contains(chainId)) {
+                    applicableIndices.add(i);
+                }
+            }
+
+            // Update controller with the applicable selection for this structure
+            nmaController.setActiveSelectedChainCompSelListIndicesByStruct(struct, applicableIndices, true);
+
+            // Debug log
+            System.out.println("Updated structure " + struct.getName()
+                    + " with " + applicableIndices.size() + " selected chains: "
+                    + applicableIndices.stream()
+                            .map(i -> chainCompSelListModel.getElementAt(i))
+                            .collect(Collectors.joining(", ")));
+        }
+
+        // Update GUI to reflect the change
+        refreshGUI(false);
+    }
+
+    /**
+     * Handle chain selection for a single structure
+     *
+     * @param structure The structure to handle selection for
+     */
+    private void handleChainSelectionForSingleStructure(Structure structure) {
+        Set<Integer> selectedIndices = Arrays.stream(chainCompSelList.getSelectedIndices())
+                .boxed()
+                .collect(Collectors.toSet());
+        List<String> chainCompSelListContent = Collections.list(chainCompSelListModel.elements());
+
+        // Update controller with selection
+        nmaController.setActiveChainComplSelListByStruct(structure, chainCompSelListContent);
+        if (!selectedIndices.isEmpty()) {
+            nmaController.setActiveSelectedChainCompSelListIndicesByStruct(structure, selectedIndices, true);
+        }
+
+        // Update GUI to reflect the change
+        refreshGUI(false);
+    }
+
+    /**
+     * Custom cell renderer for the chain selection list that provides visual
+     * feedback about which chains belong to which structures.
+     */
+    private class ChainSelectionRenderer extends DefaultListCellRenderer {
+
+        @Override
+        public Component getListCellRendererComponent(JList<?> list, Object value,
+                int index, boolean isSelected, boolean cellHasFocus) {
+
+            JLabel label = (JLabel) super.getListCellRendererComponent(
+                    list, value, index, isSelected, cellHasFocus);
+
+            // Get current selection context
+            HashSet<Structure> structures = getSelectedStructuresFromFirst();
+
+            // Single structure case - all chains are available
+            if (structures == null || structures.isEmpty()) {
+                return label;
+            }
+
+            // Multiple structure case - show availability
+            String chainId = value.toString();
+            StringBuilder tooltip = new StringBuilder("<html>Chain ").append(chainId).append(":<br>");
+            int availableCount = 0;
+
+            for (Structure struct : structures) {
+                boolean available = struct.getChains().stream()
+                        .anyMatch(chain -> chain.getIdentifier().equals(chainId));
+
+                if (available) {
+                    availableCount++;
+                }
+
+                tooltip.append("• ").append(struct.getName()).append(": ");
+                tooltip.append(available
+                        ? "<font color='green'>Available</font>"
+                        : "<font color='red'>Not available</font>");
+                tooltip.append("<br>");
+            }
+            tooltip.append("</html>");
+
+            // Update visual appearance based on availability
+            if (availableCount == 0) {
+                // Not available in any structure - should be impossible due to filtering
+                label.setEnabled(false);
+                label.setForeground(Color.LIGHT_GRAY);
+            } else if (availableCount < structures.size()) {
+                // Available in some but not all structures
+                if (!isSelected) {
+                    // Use a visibly different but subtle background
+                    label.setBackground(new Color(240, 240, 255));
+                }
+                // Add availability indicator
+                label.setText(String.format("%s (%d/%d)", chainId, availableCount, structures.size()));
+            }
+
+            label.setToolTipText(tooltip.toString());
+            return label;
+        }
+    }
+
 
     private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
         Structure selectedStructure = getSelectedStructure();
@@ -2730,24 +2876,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         HashSet<Structure> multipleStructures = getSelectedStructuresFromFirst();
-        if (multipleStructures == null) {
+
+        // Handle no selection case
+        if ((multipleStructures == null || multipleStructures.isEmpty())
+                && getSelectedStructure() == null) {
             return;
         }
 
         // Wait for the future to be completed
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            Set<Integer> listSel = Arrays.stream(chainCompSelList.getSelectedIndices()).boxed().collect(Collectors.toSet());
-            List<String> chainCompSelListContent = Collections.list(chainCompSelListModel.elements());
-
-            for (Structure structure : multipleStructures) {
-                nmaController.setActiveChainComplSelListByStruct(structure, chainCompSelListContent);
-                if (!chainCompSelListContent.isEmpty()) {
-                    nmaController.setActiveSelectedChainCompSelListIndicesByStruct(structure, listSel, true);
+            // Multiple structure selection case
+            if (multipleStructures != null && !multipleStructures.isEmpty()) {
+                handleChainSelectionForMultipleStructures(multipleStructures);
+            } // Single structure selection case 
+            else {
+                Structure structure = getSelectedStructure();
+                if (structure != null) {
+                    handleChainSelectionForSingleStructure(structure);
                 }
             }
-
-            refreshGUI(false);
-
         });
     }//GEN-LAST:event_chainCompSelListValueChanged
 
@@ -4380,48 +4527,273 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.setActiveChainListByStruct(structure, structChains);
     }
 
-    protected void refreshChainCompSelList(Structure structure) {
-        DefaultListModel<String> listModel = (DefaultListModel<String>) chainCompSelList.getModel();
-
-        List<String> structListString = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
-
-        Set<Integer> ind = new HashSet<>();
-
-        List<String> selectedChains = chainCompSelList.getSelectedValuesList();
-
-        // check if some selection where made from another structure
-        Set<Integer> activeChainCompSelListSelectionInd = nmaController.getActiveSelectedChainCompSelListIndicesByStruct(structure);
-        if (activeChainCompSelListSelectionInd != null) {
-            ind = activeChainCompSelListSelectionInd;
-        } else {
-            for (String st : selectedChains) {
-                ind.add(structListString.indexOf(st));
+    /**
+     * Refreshes the chainCompSelList to show available chains for computation.
+     * Enhanced to handle multiple structure selection by showing a union of all
+     * chains.
+     *
+     * @param structure The primary structure or null if multiple structures are
+     * selected
+     */
+    private void refreshChainCompSelList(Structure structure) {
+        // Store previous selection to preserve it when possible
+        Set<String> previouslySelectedChains = new HashSet<>();
+        for (int i = 0; i < chainCompSelList.getSelectedIndices().length; i++) {
+            int idx = chainCompSelList.getSelectedIndices()[i];
+            if (idx >= 0 && idx < chainCompSelListModel.getSize()) {
+                previouslySelectedChains.add(chainCompSelListModel.getElementAt(idx));
             }
         }
 
-        // refresh the list based on structure chains
-        // TODO be careful here, removeAllElements calls list valueChanged
+        boolean isUpdatingListOld = isUpdatingList;
+        isUpdatingList = true;
+
         try {
-            isUpdatingList = true;
-            listModel.removeAllElements();
-            for (Chain ch : structure.getChains()) {
-                listModel.addElement(ch.getIdentifier());
+            // Clear the current chain list
+            chainCompSelListModel.removeAllElements();
+
+            HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+
+            // Multiple structure selection case
+            if (selectedStructures != null && !selectedStructures.isEmpty()) {
+                // Collect and display a union of all available chains
+                Set<String> allUniqueChains = collectUniqueChains(selectedStructures);
+
+                // Apply chain filtering or other business logic if needed
+                // ... (additional filtering logic would go here)
+                // Sort the chains for consistent display
+                List<String> sortedChains = new ArrayList<>(allUniqueChains);
+                Collections.sort(sortedChains);
+
+                // Populate the list model with all unique chains
+                for (String chain : sortedChains) {
+                    chainCompSelListModel.addElement(chain);
+                }
+
+                // Store the chain list content for all selected structures
+                for (Structure struct : selectedStructures) {
+                    nmaController.setActiveChainComplSelListByStruct(struct, Collections.list(chainCompSelListModel.elements()));
+                }
+
+                // Debug log
+                log.debug("Multi-structure mode: Set " + sortedChains.size()
+                        + " unique chains for " + selectedStructures.size() + " structures");
+            } // Single structure selection
+            else if (structure != null) {
+                // Add all chains from the single structure
+                for (Chain chain : structure.getChains()) {
+                    chainCompSelListModel.addElement(chain.getIdentifier());
+                }
+
+                // Store the chain list content for the single structure
+                nmaController.setActiveChainComplSelListByStruct(
+                        structure,
+                        Collections.list(chainCompSelListModel.elements())
+                );
+
+                // Debug log
+                log.debug("Single-structure mode: Set " + structure.getChains().size()
+                        + " chains for structure " + structure.getName());
             }
+
+            // Restore previous selection when possible
+            restoreChainSelection(previouslySelectedChains);
+
+            // Update enabled flags for visualization
+            updateChainCompSelListEnabledFlags(selectedStructures, structure);
+
+            // Ensure chain selection state is consistent with the controller
+            syncChainSelectionWithController(selectedStructures, structure);
         } finally {
-            isUpdatingList = false;
+            isUpdatingList = isUpdatingListOld;
+        }
+    }
+
+    /**
+     * Collects all unique chains from the given structures.
+     *
+     * @param structures The set of structures to collect chains from
+     * @return Set of unique chain identifiers
+     */
+    private Set<String> collectUniqueChains(Set<Structure> structures) {
+        // For performance, use caching if we've seen this structure before
+        Set<String> result = new HashSet<>();
+
+        // Collect and merge all chain identifiers
+        for (Structure struct : structures) {
+            result.addAll(getCachedChainsForStructure(struct));
         }
 
-        Integer[] indices = new Integer[ind.size()];
-        ind.toArray(indices);
-        int[] chainIndArray = Arrays.stream(indices).mapToInt(Integer::intValue).toArray();
-        chainCompSelList.setSelectedIndices(chainIndArray);
+        return result;
+    }
 
-        final Set<Integer> newFinalSet = ind;
+    /**
+     * Restores chain selection based on previously selected chains.
+     *
+     * @param previouslySelectedChains The chains that were previously selected
+     */
+    private void restoreChainSelection(Set<String> previouslySelectedChains) {
+        // Skip if no previous selection or empty list
+        if (previouslySelectedChains.isEmpty() || chainCompSelListModel.getSize() == 0) {
+            return;
+        }
 
-        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            nmaController.setActiveChainComplSelListByStruct(structure, structListString);
-            nmaController.setActiveSelectedChainCompSelListIndicesByStruct(structure, newFinalSet, true);
-        });
+        // Clear current selection
+        chainCompSelList.clearSelection();
+
+        // Add each previously selected chain if it still exists
+        for (int i = 0; i < chainCompSelListModel.getSize(); i++) {
+            String chain = chainCompSelListModel.getElementAt(i);
+            if (previouslySelectedChains.contains(chain)) {
+                chainCompSelList.addSelectionInterval(i, i);
+            }
+        }
+
+        // If nothing was selected but we have items, select the first one
+        if (chainCompSelList.getSelectedIndices().length == 0) {
+            chainCompSelList.setSelectedIndex(0);
+        }
+    }
+
+    /**
+     * Updates enabled flags for chain selection list based on structure(s)
+     *
+     * @param selectedStructures Set of selected structures or null
+     * @param singleStructure Single structure or null
+     */
+    private void updateChainCompSelListEnabledFlags(HashSet<Structure> selectedStructures, Structure singleStructure) {
+        // For multiple selected structures
+        if (selectedStructures != null && !selectedStructures.isEmpty()) {
+            // Track which chains belong to which structures for UI display
+            Map<String, Set<Structure>> chainToStructuresMap = new HashMap<>();
+
+            // Build the mapping
+            for (Structure struct : selectedStructures) {
+                Set<String> structChains = struct.getChains().stream()
+                        .map(Chain::getIdentifier)
+                        .collect(Collectors.toSet());
+
+                for (String chain : structChains) {
+                    chainToStructuresMap.computeIfAbsent(chain, k -> new HashSet<>()).add(struct);
+                }
+
+                // Create or update enabled flags for this structure
+                boolean[] flags = enabledFlagsChainByStruct.computeIfAbsent(struct,
+                        k -> new boolean[chainCompSelListModel.getSize()]);
+
+                // Adjust array size if needed
+                if (flags.length != chainCompSelListModel.getSize()) {
+                    boolean[] newFlags = new boolean[chainCompSelListModel.getSize()];
+                    System.arraycopy(flags, 0, newFlags, 0, Math.min(flags.length, newFlags.length));
+                    flags = newFlags;
+                    enabledFlagsChainByStruct.put(struct, flags);
+                }
+
+                // Update flags based on chain availability
+                for (int i = 0; i < chainCompSelListModel.getSize(); i++) {
+                    String chainId = chainCompSelListModel.getElementAt(i);
+                    flags[i] = structChains.contains(chainId);
+                }
+            }
+
+            // Store the mapping for renderer use
+            chainStructureMapping = chainToStructuresMap;
+        } // For single selected structure
+        else if (singleStructure != null) {
+            boolean[] flags = enabledFlagsChainByStruct.computeIfAbsent(singleStructure,
+                    k -> new boolean[chainCompSelListModel.getSize()]);
+
+            // Adjust array size if needed
+            if (flags.length != chainCompSelListModel.getSize()) {
+                flags = new boolean[chainCompSelListModel.getSize()];
+                for (int i = 0; i < flags.length; i++) {
+                    flags[i] = true; // All chains should be available for single structure
+                }
+                enabledFlagsChainByStruct.put(singleStructure, flags);
+            }
+
+            // Clear the mapping as it's not needed for single structure
+            chainStructureMapping = null;
+        }
+    }
+
+    /**
+     * Synchronizes UI chain selection with controller state.
+     *
+     * @param selectedStructures Multiple selected structures or null
+     * @param singleStructure Single selected structure or null
+     */
+    private void syncChainSelectionWithController(HashSet<Structure> selectedStructures, Structure singleStructure) {
+        if (selectedStructures != null && !selectedStructures.isEmpty()) {
+            // For multi-structure: check if any structure has a selection
+            boolean hasAnySelection = false;
+            Structure firstStructure = selectedStructures.iterator().next();
+
+            for (Structure struct : selectedStructures) {
+                Set<Integer> selIndices = nmaController.getActiveSelectedChainCompSelListIndicesByStruct(struct);
+                if (selIndices != null && !selIndices.isEmpty()) {
+                    hasAnySelection = true;
+                    break;
+                }
+            }
+
+            // If no structure has a selection, create default selection
+            if (!hasAnySelection && chainCompSelListModel.getSize() > 0) {
+                // Select first item by default
+                chainCompSelList.setSelectedIndex(0);
+
+                // Process the selection through normal event handling
+                chainCompSelListValueChanged(new ListSelectionEvent(
+                        chainCompSelList, 0, 0, false));
+            }
+        } else if (singleStructure != null) {
+            // For single structure: check controller state
+            Set<Integer> selIndices = nmaController.getActiveSelectedChainCompSelListIndicesByStruct(singleStructure);
+
+            // If no selection in controller but we have items, select first by default
+            if ((selIndices == null || selIndices.isEmpty()) && chainCompSelListModel.getSize() > 0) {
+                chainCompSelList.setSelectedIndex(0);
+
+                // Process the selection through normal event handling
+                chainCompSelListValueChanged(new ListSelectionEvent(
+                        chainCompSelList, 0, 0, false));
+            }
+        }
+    }
+
+    /**
+     * Gets chains for a structure with caching
+     */
+    private List<String> getCachedChainsForStructure(Structure structure) {
+        return structureChainCache.computeIfAbsent(structure, s
+                -> s.getChains().stream()
+                        .map(Chain::getIdentifier)
+                        .sorted()
+                        .collect(Collectors.toList())
+        );
+    }
+
+    /**
+     * Initializes the chain selection component with custom renderer. Call this
+     * from the constructor or initialization method.
+     */
+    private void initializeChainSelectionComponent() {
+        // Apply custom renderer
+        chainCompSelList.setCellRenderer(new ChainSelectionRenderer());
+
+        // Initialize cache
+        structureChainCache = new HashMap<>();
+
+        // Initialize mapping field
+        chainStructureMapping = new HashMap<>();
+    }
+
+    /**
+     * Clears the chain cache when appropriate. Call this when structures are
+     * added/removed or when structure data changes.
+     */
+    private void clearChainCache() {
+        structureChainCache.clear();
     }
 
     @Override
@@ -4916,7 +5288,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
         }
 
-        SwingUtilities.invokeLater(() -> { // Ensure UI updates on EDT
+        SwingUtilities.invokeLater(() -> {
+            // Existing logic for single structure case
             Structure addingStructure = null;
             if (structureController.getActiveStructureCount() > 1) {
                 nmaController.setWereMultipleActiveStructure(true);
@@ -4925,65 +5298,66 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.setWereMultipleActiveStructure(false);
             }
 
-            if (addingStructure == null || nmaController.getSelectedStructure() == null) {
+            if (addingStructure == null && nmaController.getSelectedStructure() == null) {
                 refreshComboBoxes(null, true);
                 return;
             }
 
-            if (nmaController.getActiveCombinationByStruct(addingStructure) != null) {
-                callDiscontinuousCombinationMessage(nmaController.getActiveCombinationByStruct(addingStructure));
-            }
+            // Handle multiple structure selection
+            HashSet<Structure> multipleStructures = getSelectedStructuresFromFirst();
 
-            // First, update the maximum slider value for the new structure.
-            setMaxModeValueToSliderAndLabel(addingStructure);
+            if (multipleStructures != null && multipleStructures.size() > 1) {
+                // Multiple structures are now selected - refresh with null to trigger multi-structure path
+                refreshComboBoxes(null, true);
 
-            // Determine default slider values for the new structure.
-            // For instance, use the slider's minimum (e.g. 7) and a default upper (e.g. 33).
-            int defaultLower = modeRangeSlider.getMinimum(); // or constant 7 if appropriate
-            int defaultUpper = 33; // Use a constant or derive a default for new structures
-
-            // Check if the new structure already has memoized slider values.
-            Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(addingStructure);
-            Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(addingStructure);
-            if (memoLower != null && memoUpper != null) {
-                defaultLower = memoLower;
-                defaultUpper = memoUpper;
-            } else {
-                // Store defaults explicitly for this new structure.
-                nmaController.getInitialLowerSliderValueMapByStruct().put(addingStructure, defaultLower);
-                nmaController.getInitialUpperSliderValueMapByStruct().put(addingStructure, defaultUpper);
-            }
-
-            // If in comparative mode, we have already "overriden" the combination or single mode
-            // The slider should then already have the correct lower/upper
-            if (nmaController.isComparativeModeFlucts) {
-                defaultLower = modeRangeSlider.getLowerValue();
-                defaultUpper = modeRangeSlider.getUpperValue();
-            }
-
-            // Now set up the nmaListSel and update the slider/spinners accordingly.
-            setNmaListSelWholeRangeAsync(addingStructure, defaultLower, defaultUpper);
-
-            // Update the testListSel equivalent.
-            updateTestListSelForStructureChange(addingStructure);
-
-            // Refresh and Initialize GUI components before rate limitng on refreshComboBoxes
-            // force first time selection of chainList for default mode actions
-            if (!chainListModel.isEmpty()) {
-                if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(addingStructure)) {
-                    refreshDefaultSelectionChainList(addingStructure, false);
-                } else {
-                    GUIState updatedState = nmaController.getGuiStateByStruct(addingStructure)
-                            .withSelectedChainIndices(Collections.singletonList(0));
-                    nmaController.setGuiStateByStruct(updatedState, addingStructure);
-
-                    chainList.setSelectedIndex(0);
+                // Clear chain selection cache to force rebuild
+                clearChainCache();
+            } else if (addingStructure != null) {
+                // Handle the rest of the existing code for single structure
+                if (nmaController.getActiveCombinationByStruct(addingStructure) != null) {
+                    callDiscontinuousCombinationMessage(nmaController.getActiveCombinationByStruct(addingStructure));
                 }
+
+                setMaxModeValueToSliderAndLabel(addingStructure);
+
+                // Existing slider logic
+                int defaultLower = modeRangeSlider.getMinimum();
+                int defaultUpper = 33;
+
+                Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(addingStructure);
+                Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(addingStructure);
+                if (memoLower != null && memoUpper != null) {
+                    defaultLower = memoLower;
+                    defaultUpper = memoUpper;
+                } else {
+                    nmaController.getInitialLowerSliderValueMapByStruct().put(addingStructure, defaultLower);
+                    nmaController.getInitialUpperSliderValueMapByStruct().put(addingStructure, defaultUpper);
+                }
+
+                if (nmaController.isComparativeModeFlucts) {
+                    defaultLower = modeRangeSlider.getLowerValue();
+                    defaultUpper = modeRangeSlider.getUpperValue();
+                }
+
+                setNmaListSelWholeRangeAsync(addingStructure, defaultLower, defaultUpper);
+                updateTestListSelForStructureChange(addingStructure);
+
+                // Rest of existing logic...
+                if (!chainListModel.isEmpty()) {
+                    if (!enabledFlagsChainByStruct.isEmpty() && enabledFlagsChainByStruct.containsKey(addingStructure)) {
+                        refreshDefaultSelectionChainList(addingStructure, false);
+                    } else {
+                        GUIState updatedState = nmaController.getGuiStateByStruct(addingStructure)
+                                .withSelectedChainIndices(Collections.singletonList(0));
+                        nmaController.setGuiStateByStruct(updatedState, addingStructure);
+
+                        chainList.setSelectedIndex(0);
+                    }
+                }
+
+                updateCorrelationStrategyButtonState();
+                refresh(false);
             }
-
-            updateCorrelationStrategyButtonState();
-
-            refresh(false); // TODO Check if really necessary, setNmaListSelWholeRangeAsync does refresh
         });
 
         revalidate();
@@ -5022,26 +5396,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-
-        if (structures == null || structures.isEmpty()
-                || isMultipleActiveStructuresUnSelected()) {
+        if (structures == null || structures.isEmpty() || isMultipleActiveStructuresUnSelected()) {
             refreshComboBoxes(null, true);
             return;
         }
 
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                setGUIEnabled(false, true, false);
-                refresh(false);
+        java.awt.EventQueue.invokeLater(() -> {
+            setGUIEnabled(false, true, false);
+            refresh(false);
 
-                discontinuousFeedbackLabel.setVisible(false);
+            discontinuousFeedbackLabel.setVisible(false);
 
-                if (!nmaController.isComparativeModeFlucts
-                        || (getSelectedStructuresFromFirst() == null
-                        || getSelectedStructuresFromFirst().isEmpty())) {
-                    refreshComboBoxes(null, true);
-                }
+            // Check for multiple structures still selected
+            HashSet<Structure> remainingStructures = getSelectedStructuresFromFirst();
+
+            if (remainingStructures != null && remainingStructures.size() > 1) {
+                // Still have multiple structures - refresh chain list
+                refreshComboBoxes(null, true);
+            } else if (remainingStructures != null && remainingStructures.size() == 1) {
+                // Transitioned from multiple to single structure
+                Structure singleStructure = remainingStructures.iterator().next();
+                refreshComboBoxes(singleStructure, true);
+            } else if (!nmaController.isComparativeModeFlucts) {
+                // No structures left, not in comparative mode
+                refreshComboBoxes(null, true);
             }
         });
     }
