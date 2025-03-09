@@ -2669,6 +2669,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         int[] selectedIndices = chainCompSelList.getSelectedIndices();
         List<String> chainCompSelListContent = Collections.list(chainCompSelListModel.elements());
 
+        // Debug the state
+        System.out.println("Chain selection handler called with: "
+                + Arrays.toString(selectedIndices) + " for " + structures.size() + " structures");
+
         // Early return if nothing is selected
         if (selectedIndices.length == 0) {
             return;
@@ -4607,6 +4611,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         } finally {
             isUpdatingList = isUpdatingListOld;
         }
+
+        // Add this call after isUpdatingList is restored to false
+        ensureChainSelectionRegistered();
     }
 
     /**
@@ -5052,6 +5059,43 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (nmaComputationPanel != null) {
             nmaComputationPanel.revalidate();
             nmaComputationPanel.repaint();
+        }
+    }
+
+    /**
+     * Ensures initial chain selection is properly registered with the
+     * controller. Call this after chains have been loaded and initially
+     * selected.
+     */
+    private void ensureChainSelectionRegistered() {
+        // Skip if the list is empty
+        if (chainCompSelListModel.isEmpty()) {
+            return;
+        }
+
+        // If nothing is visually selected but we have items, select the first one
+        if (chainCompSelList.getSelectedIndices().length == 0 && chainCompSelListModel.getSize() > 0) {
+            chainCompSelList.setSelectedIndex(0);
+        }
+
+        // Important: Force trigger the selection event with isUpdatingList=false
+        boolean oldUpdatingValue = isUpdatingList;
+        isUpdatingList = false;
+        try {
+            // Create and dispatch a manual selection event
+            ListSelectionEvent event = new ListSelectionEvent(
+                    chainCompSelList,
+                    0,
+                    chainCompSelList.getSelectedIndices().length - 1,
+                    false
+            );
+            chainCompSelListValueChanged(event);
+
+            // Debug output
+            System.out.println("Forced chain selection registration: "
+                    + Arrays.toString(chainCompSelList.getSelectedIndices()));
+        } finally {
+            isUpdatingList = oldUpdatingValue;
         }
     }
 
