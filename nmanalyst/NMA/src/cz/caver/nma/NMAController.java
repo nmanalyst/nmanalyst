@@ -9667,7 +9667,23 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         String[] absPathStructArray = inputStructList.stream()
                 .map(inputStruct -> {
-                    return inputStruct.getSources().get(0).getAbsolutePath();
+                    String absolutePath = "";
+                    int sizeSources = inputStruct.getSources().size();
+                    if (sizeSources == 1) {
+                        absolutePath = inputStruct.getSources().get(0).getAbsolutePath();
+                    } else if (sizeSources > 1) {
+                        String absPathTemp = inputStruct.getSources()
+                                .get(getActiveInitialStructureSnapshotIdByStruct(inputStruct)).getAbsolutePath();
+
+                        // Check if path ends with "0.0" or similar pattern
+                        if (absPathTemp.matches(".*\\d+\\.\\d+$")) {
+                            // Remove the trailing decimal number
+                            absolutePath = absPathTemp.replaceAll("\\d+\\.\\d+$", "");
+                        } else {
+                            absolutePath = absPathTemp;
+                        }
+                    }
+                    return absolutePath;
                 })
                 .collect(Collectors.toList()).toArray(new String[0]);
 
