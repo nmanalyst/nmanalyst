@@ -1,8 +1,3 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package cz.caver.nma;
 
 import com.caversoft.structure.controller.StorableStructure;
@@ -13,13 +8,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- *
- * @author Pierre
+ * Main storage class for NMA-related data in workspace.
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"isWorkspaceExperimental", "nmaResults", "correlations", "activeStorableModes", "activeStorableNmaListSelContents",
-            "activeStorableCombinations", "fluctuations", "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts",
-        "structureListIndices"})
+        fieldOrder = {"isWorkspaceExperimental", "nmaResults", "correlations", "activeStorableModes", 
+            "activeStorableNmaListSelContents", "activeStorableCombinations", "fluctuations", 
+            "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts",
+            "structureListIndices", "nmaTrajectories"})
 public class StorableNMAResultsAndActiveModes {
 
     public static final String UUID = "e4537d81-b699-4bb8-8216-8ef5ddf25937";
@@ -31,22 +26,22 @@ public class StorableNMAResultsAndActiveModes {
      * All computed NMAs.
      */
     @XStreamAlias("nmaResults")
-    public Map<StorableStructure, /*List<*/ StorableNMAResult> nmaResults;
+    public Map<StorableStructure, StorableNMAResult> nmaResults;
 
     @XStreamAlias("correlations")
-    public Map<StorableStructure, /*List<*/ StorableCorrelations> correlations;
+    public Map<StorableStructure, StorableCorrelations> correlations;
 
     @XStreamAlias("fluctuations")
-    public Map<StorableStructure, /*List<*/ StorableFluctuations> fluctuations;
+    public Map<StorableStructure, StorableFluctuations> fluctuations;
 
     @XStreamAlias("structureAlignmentComputationDirectory")
     public File structureAlignmentComputationDirectory;
 
     @XStreamAlias("nmaCharts")
-    public Map<StorableStructure, /*List<*/ StorableNMAChart> nmaCharts;
+    public Map<StorableStructure, StorableNMAChart> nmaCharts;
 
     @XStreamAlias("combineNmaCharts")
-    public Map<StorableStructure, /*List<*/ StorableCombineNMAChart> combineNmaCharts;
+    public Map<StorableStructure, StorableCombineNMAChart> combineNmaCharts;
 
     @XStreamAlias("structureListIndices")
     public Map<Integer, StorableStructure> structureListIndices;
@@ -61,9 +56,14 @@ public class StorableNMAResultsAndActiveModes {
     public Map<StorableStructure, List<StorableNMA>> activeStorableNmaListSelContents;
     
     /**
-     * Active single mode.
+     * Active mode combinations.
      */
     @XStreamAlias("activeStorableCombinations")
     public Map<StorableStructure, StorableNMACombination> activeStorableCombinations;
-
+    
+    /**
+     * Normal mode trajectories.
+     */
+    @XStreamAlias("nmaTrajectories")
+    public Map<StorableStructure, StorableNMATrajectory> nmaTrajectories;
 }

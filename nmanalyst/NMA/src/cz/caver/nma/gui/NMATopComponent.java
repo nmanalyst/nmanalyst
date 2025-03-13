@@ -4984,7 +4984,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    private int getAmplitudeSliderValue() {
+    public int getAmplitudeSliderValue() {
         return ((int) this.nmaSlider.getValue());
     }
 
