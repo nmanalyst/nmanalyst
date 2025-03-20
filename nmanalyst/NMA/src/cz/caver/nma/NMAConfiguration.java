@@ -19,8 +19,8 @@ import org.openide.util.lookup.ServiceProvider;
  * Configuration provides access to application-wide settings and parameters.
  * This class is registered as a singleton service through Lookup.
  */
-@ServiceProvider(service = Configuration.class)
-public class Configuration {
+@ServiceProvider(service = NMAConfiguration.class)
+public class NMAConfiguration {
 
     /**
      * Common parameter names
@@ -38,7 +38,7 @@ public class Configuration {
     /**
      * Default constructor
      */
-    public Configuration() {
+    public NMAConfiguration() {
         initializeDefaults();
     }
 
@@ -48,11 +48,9 @@ public class Configuration {
     private void initializeDefaults() {
         // Set defaults for trajectory-related parameters
         parameters.put(PARAM_PERSIST_ALL_TRAJECTORIES, Boolean.FALSE);
-        parameters.put(PARAM_TRAJECTORY_ATOM_THRESHOLD, 1000);
+        parameters.put(PARAM_TRAJECTORY_ATOM_THRESHOLD, 10000);
         parameters.put(PARAM_COMPRESS_TRAJECTORIES, Boolean.TRUE);
 
-        // Add other application defaults as needed
-        // ...
     }
 
     /**
@@ -128,7 +126,7 @@ public class Configuration {
      *
      * @return The Configuration instance
      */
-    public static Configuration getDefault() {
-        return Lookup.getDefault().lookup(Configuration.class);
+    public static NMAConfiguration getDefault() {
+        return Lookup.getDefault().lookup(NMAConfiguration.class);
     }
 }

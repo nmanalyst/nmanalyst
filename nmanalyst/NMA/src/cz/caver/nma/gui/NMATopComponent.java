@@ -2803,6 +2803,53 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
+    /**
+     * Add this method to NMATopComponent class to update progress bar.
+     *
+     * @param percentage The percentage of completion (0-100)
+     * @param message The status message to display
+     */
+    public void updateProgressBar(int percentage, String message) {
+        // Ensure we're on the EDT
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> updateProgressBar(percentage, message));
+            return;
+        }
+
+        // Create or update progress handle
+        if (progressHandle == null) {
+            progressHandle = ProgressHandleFactory.createHandle(message);
+            progressHandle.start(100); // 0-100 percent
+        }
+
+        // Update progress and message
+        progressHandle.progress(message, percentage);
+
+        // Complete if done
+        if (percentage >= 100) {
+            progressHandle.finish();
+            progressHandle = null;
+        }
+    }
+
+    /**
+     * Add this field to NMATopComponent class for progress tracking.
+     */
+    private ProgressHandle progressHandle;
+
+    /**
+     * Add this getter method to NMATopComponent.
+     */
+    public ProgressHandle getProgressHandle() {
+        return progressHandle;
+    }
+
+    /**
+     * Add this setter method to NMATopComponent.
+     */
+    public void setProgressHandle(ProgressHandle progressHandle) {
+        this.progressHandle = progressHandle;
+    }
 
     private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
         Structure selectedStructure = getSelectedStructure();
@@ -5007,7 +5054,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     /**
      * Resets all container panels and disables all GUI components.
      */
-    private void refreshGUI(boolean excludeTrajButton) {
+    public void refreshGUI(boolean excludeTrajButton) {
         // window title with current structure is cleared
         setWindowTitle(null);
 

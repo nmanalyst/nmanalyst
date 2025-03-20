@@ -51,7 +51,9 @@ import cz.caver.workspace.WorkspaceDataListener;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.annotation.WorkspaceMember;
 import java.awt.EventQueue;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.FileAlreadyExistsException;
@@ -71,6 +73,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.swing.JFileChooser;
 import net.tascalate.concurrent.DependentPromise;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
@@ -102,8 +107,9 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     private StructureController structureController;
     private StructureColorController structureColorController;
     /**
-     * Dynamics loaders that were used to load a dynamics. A dynamics loader may use system resources, e.g., opened
-     * files, that should be closed after structure removal.
+     * Dynamics loaders that were used to load a dynamics. A dynamics loader may
+     * use system resources, e.g., opened files, that should be closed after
+     * structure removal.
      */
     private Map<File, DynamicsLoader> notLoadedDynamicsLoaders = new HashMap<>();
     private Map<Structure, DynamicsLoader> dynamicsLoaders = new HashMap<>();
@@ -698,14 +704,79 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                 File topologyFile = sources.get(0);
                 structures = Collections.singletonList(loadDynamicsFromPDBSync(topologyFile).getStructure());
             } else if (ss.topologyFile == null) { // PDB, PQR, 3DM, ...
-                File topologyFile = sources.get(0);
-                if (sources.size() > 1) {
-                    File[] trajectoryFiles = sources.subList(1, sources.size()).toArray(new File[]{});
-                    structures = Collections.singletonList(
-                            loadDynamicsSync(topologyFile, trajectoryFiles, StructureFileFormat.PDB).getStructure());
-                } else {
-                    structures = loadStructureSync(topologyFile);
+    File topologyFile = sources.get(0);
+    if (sources.size() > 1) {
+        File[] trajectoryFiles = sources.subList(1, sources.size()).toArray(new File[]{});
+
+        // Check if this is a trajectory placeholder file
+        File file = trajectoryFiles[0];
+
+        if (isTrajectoryPlaceholder(file)) {
+            log.info("Detected trajectory placeholders for " + ss.name);
+            
+            // CRITICAL FIX: We need to find the original PDB file
+            File originalPdbFile = findOriginalPdbFile(topologyFile, ss.name);
+            
+            if (originalPdbFile != null && originalPdbFile.exists()) {
+                log.info("Found original PDB file: " + originalPdbFile.getAbsolutePath());
+                
+                // Load structure from original PDB file
+                structures = loadStructureSync(originalPdbFile);
+                
+                // Get the structure we just loaded
+                if (!structures.isEmpty()) {
+                    Structure structure = structures.get(0);
+                    
+                    // Set placeholder files as sources for later trajectory reconstruction
+                    structure.setSources(sources);
+                    
+                    // Extract and register trajectory parameters
+                    registerTrajectoryParameters(topologyFile, structure.getName());
+                    
+                    log.info("Structure loaded for trajectory reconstruction: " + structure.getName());
                 }
+            } /*else {
+            // Could not find original PDB - ask user
+            MutableObject<File> selectedFile = new MutableObject<>();
+            
+            EventQueueUtils.invokeAndWait(() -> {
+            // Create file chooser dialog
+            JFileChooser fileChooser = new JFileChooser();
+            fileChooser.setDialogTitle("Select original PDB file for " + ss.name);
+            fileChooser.setFileFilter(new PDBStructureFileFilter());
+            
+            if (fileChooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            selectedFile.setValue(fileChooser.getSelectedFile());
+            }
+            });
+            
+            if (selectedFile.getValue() != null) {
+            // Load structure from user-selected PDB file
+            structures = loadStructureSync(selectedFile.getValue());
+            
+            if (!structures.isEmpty()) {
+            Structure structure = structures.get(0);
+            
+            // Set placeholder files as sources
+            structure.setSources(sources);
+            
+            // Register parameters
+            registerTrajectoryParameters(topologyFile, structure.getName());
+            
+            log.info("Structure loaded from user-selected PDB for trajectory reconstruction");
+            }
+            } else {
+            log.warn("User canceled PDB selection, skipping trajectory structure");
+            }
+            }*/
+        } else {
+            // Normal dynamics loading for regular files
+            structures = Collections.singletonList(
+                    loadDynamicsSync(topologyFile, trajectoryFiles, StructureFileFormat.PDB).getStructure());
+        }
+    } else {
+        structures = loadStructureSync(topologyFile);
+    }
             } else { // AMBER, GROMACS, CHARMM
                 StructureFileFormat format = storables.get(ss);
 
@@ -758,6 +829,155 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         });
     }
 
+    /**
+ * Find the original PDB file based on trajectory placeholder information
+ * @param placeholderFile The placeholder file
+ * @param structureName The structure name
+ * @return The original PDB file or null if not found
+ */
+private File findOriginalPdbFile(File placeholderFile, String structureName) {
+    // Strategy 1: Check manifest information via TrajectoryPlaceholderRegistry
+    String sourcePath = TrajectoryPlaceholderRegistry.getInstance().getSourcePattern(structureName);
+    if (sourcePath != null) {
+        File sourceFile = new File(sourcePath);
+        if (sourceFile.exists()) {
+            return sourceFile;
+        }
+    }
+    
+    // Strategy 2: Try to find the base PDB in the same directory as placeholders
+    File parentDir = placeholderFile.getParentFile();
+    if (parentDir != null && parentDir.exists()) {
+        // Look for structureName.pdb
+        File candidateFile = new File(parentDir, structureName + ".pdb");
+        if (candidateFile.exists()) {
+            return candidateFile;
+        }
+    }
+    
+    // Strategy 3: Parse the placeholder name to get base name
+    String baseFileName = extractBasePdbName(placeholderFile.getName());
+    if (baseFileName != null) {
+        // Look in standard directories
+        List<File> searchDirs = new ArrayList<>();
+        
+        // Add current directory
+        searchDirs.add(placeholderFile.getParentFile());
+        
+        // Add parent directory
+        if (placeholderFile.getParentFile() != null && 
+            placeholderFile.getParentFile().getParentFile() != null) {
+            searchDirs.add(placeholderFile.getParentFile().getParentFile());
+        }
+        
+        // Add user directory
+        searchDirs.add(new File(System.getProperty("user.home")));
+        
+        // Add application data directory
+        String caverHomeDir = (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+        if (caverHomeDir != null) {
+            searchDirs.add(new File(caverHomeDir));
+        }
+        
+        // Search for the file
+        for (File dir : searchDirs) {
+            if (dir != null && dir.exists()) {
+                File candidate = new File(dir, baseFileName);
+                if (candidate.exists()) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    
+    // Strategy 4: Import directory
+    String caverHomeDir = (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+    if (caverHomeDir != null) {
+        File importDir = new File(new File(caverHomeDir), "import");
+        if (importDir.exists()) {
+            // Search recursively
+            File foundFile = findFileRecursively(importDir, structureName + ".pdb");
+            if (foundFile != null) {
+                return foundFile;
+            }
+        }
+    }
+    
+    // Not found
+    return null;
+}
+
+/**
+ * Extract the base PDB filename from a placeholder name
+ */
+private String extractBasePdbName(String fileName) {
+    // Common patterns:
+    // 1bn6.pdb-10.0 -> 1bn6.pdb
+    // 1bn6.pdb-10.0_2_7.5 -> 1bn6.pdb
+    
+    // Regex to match PDB filename
+    Pattern pattern = Pattern.compile("(.+\\.pdb)[-_].*");
+    Matcher matcher = pattern.matcher(fileName);
+    
+    if (matcher.matches()) {
+        return matcher.group(1);
+    }
+    
+    return null;
+}
+
+/**
+ * Find a file recursively in a directory
+ */
+private File findFileRecursively(File directory, String fileName) {
+    if (directory == null || !directory.exists() || !directory.isDirectory()) {
+        return null;
+    }
+    
+    File[] files = directory.listFiles();
+    if (files == null) {
+        return null;
+    }
+    
+    for (File file : files) {
+        if (file.isDirectory()) {
+            File found = findFileRecursively(file, fileName);
+            if (found != null) {
+                return found;
+            }
+        } else if (file.getName().equals(fileName)) {
+            return file;
+        }
+    }
+    
+    return null;
+}
+
+/**
+ * Register trajectory parameters with the TrajectoryPlaceholderRegistry
+ */
+private void registerTrajectoryParameters(File placeholderFile, String structureName) {
+    TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
+    
+    // Register source pattern
+    registry.registerSourcePattern(structureName, placeholderFile.getAbsolutePath());
+    
+    // Extract amplitude if possible
+    String fileName = placeholderFile.getName();
+    Pattern pattern = Pattern.compile("(.+\\.pdb)-([0-9]+\\.[0-9]+).*");
+    Matcher matcher = pattern.matcher(fileName);
+    
+    if (matcher.matches()) {
+        try {
+            float amplitude = Float.parseFloat(matcher.group(2));
+            registry.registerAmplitude(structureName, amplitude);
+            log.info("Registered amplitude " + amplitude + " for structure " + structureName);
+        } catch (NumberFormatException e) {
+            log.debug("Could not extract amplitude from filename: " + fileName);
+        }
+    }
+}
+    
     @Override
     public List<List<File>> saveExtraData(boolean saveInputData) throws Exception {
         List<List<File>> dataFiles = new ArrayList<>();
@@ -793,6 +1013,32 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         }
 
         return dataFiles;
+    }
+
+    /**
+     * Checks if a file is a trajectory placeholder that should be skipped
+     */
+    private boolean isTrajectoryPlaceholder(File file) {
+        try {
+            // Check file size first (placeholders should be tiny)
+            if (file.length() > 100) {
+                return false;
+            }
+
+            // Check if registered in TrajectoryPlaceholderRegistry
+            if (TrajectoryPlaceholderRegistry.getInstance().isPlaceholder(file)) {
+                return true;
+            }
+
+            // Check content directly as fallback
+            try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                String content = reader.readLine();
+                return content != null && content.trim().equals(TrajectoryPlaceholderRegistry.PLACEHOLDER_MARKER);
+            }
+        } catch (IOException e) {
+            // If we can't read the file, it's not a valid placeholder
+            return false;
+        }
     }
 
     @Override

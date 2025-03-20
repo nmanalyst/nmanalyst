@@ -565,6 +565,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
             ap.removeSnapshot(0);
             // Important to also clean up the opther data structures here!
+            
+            nmaController.saveOriginalTrajectorySourceByStructName(structure.getName(), files.get(0));
+            
             files.remove(0);
         }
 

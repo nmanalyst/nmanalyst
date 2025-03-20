@@ -1,5 +1,6 @@
 package cz.caver.nma;
 
+import com.caversoft.loader.TrajectoryPlaceholderRegistry;
 import algorithms.search.DijkstraTunnelComputation;
 import algorithms.search.VoronoiDiagramSearches;
 import algorithms.triangulation.VoronoiDiagram;
@@ -232,12 +233,15 @@ import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
+import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
+import java.util.concurrent.CancellationException;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -272,7 +276,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Lookup.getDefault().lookup(NMAController.class);
     }
 
-    Configuration configuration = Configuration.getDefault();
+    NMAConfiguration nmaConfiguration = NMAConfiguration.getDefault();
 
     private static final int MAX_HISTORY_SIZE = 10;
     private static final Map<String, Float> ATOMIC_MASSES;
@@ -552,6 +556,44 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
+
+    private final AtomicBoolean cancellationRequested = new AtomicBoolean(false);
+    private final HashMap<String, File> originalTrajectorySourceByStructName = new HashMap<>();
+    /**
+     * Tracking map to know when structures and normal modes are loaded
+     */
+    private final Map<String, TrajectoryLoadStatus> trajectoryLoadStatus = new ConcurrentHashMap<>();
+
+    /**
+     * Storage for trajectory information from manifests
+     */
+    private final Map<String, Map<String, String>> externalTrajectoryInfo = new ConcurrentHashMap<>();
+
+    /**
+     * Tracking map to know when structures and normal modes are loaded
+     */
+    private final Map<StorableStructure, StorableNMATrajectory> pendingTrajectories = new ConcurrentHashMap<>();
+
+    /**
+     * Set the cancellation flag
+     */
+    public void setCancellationRequested(boolean cancelled) {
+        cancellationRequested.set(cancelled);
+    }
+
+    /**
+     * Check if cancellation was requested
+     */
+    public boolean isCancellationRequested() {
+        return cancellationRequested.get();
+    }
+
+    /**
+     * Reset the cancellation flag
+     */
+    public void resetCancellationFlag() {
+        cancellationRequested.set(false);
+    }
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -1020,6 +1062,34 @@ public class NMAController extends AbstractVisController implements StructureLis
         return activeModes;
     }
 
+    /**
+     * Get active NMA objects based on mode numbers
+     */
+    private List<NMA> getActiveNMAForTrajectory(Structure structure, List<Integer> modeNumbers) {
+        List<NMA> activeModes = new ArrayList<>();
+
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            return activeModes;
+        }
+
+        NMAs nmas = nmaResult.get().getNMAs();
+        if (nmas == null) {
+            return activeModes;
+        }
+
+        // Convert mode numbers to actual NMA objects
+        for (Integer modeNumber : modeNumbers) {
+            // Mode numbers are 1-based, but NMA internal numbers are 0-based
+            NMA nma = nmas.getNMAList().get(modeNumber - 1);
+            if (nma != null) {
+                activeModes.add(nma);
+            }
+        }
+
+        return activeModes;
+    }
+
     public void removeActiveTrajectoryModes(Structure structure) {
         activeTrajectoryModes.remove(structure);
     }
@@ -1077,12 +1147,15 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void onWorkspaceLoadStarted() {
-
+        // Clear trajectory tracking state
+        trajectoryLoadStatus.clear();
+        pendingTrajectories.clear();
+        externalTrajectoryInfo.clear();
     }
 
     @Override
     public void onWorkspaceLoadFinished() {
-        // Trying to activate the single or combined normal mode from the saved workspace
+
     }
 
     private class ModeController extends AbstractController {
@@ -13919,91 +13992,609 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 storableCombineNMAChart.amplitude = getAmplitude2SliderValue();
 
-                // ======== Process and save trajectories ======================
-                LOG_NMA.info("Processing trajectories for saving");
-                // Skip structures without computed trajectories
-                if (!structure.isDynamic() || structure.getSnapshotCount() <= 1) {
-                    continue;
-                }
-
-                // Get storable structure
-                if (storableStructure == null) {
-                    LOG_NMA.warn("Could not get StorableStructure for " + structure.getName() + ", skipping trajectory");
-                    continue;
-                }
-
-                // Get trajectory information from structure
-                int snapshotCount = structure.getSnapshotCount();
-
-                // Get ModeTrajectory for this structure
-                ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
-                if (modeTraj == null) {
-                    LOG_NMA.warn("No ModeTrajectory found for " + structure.getName() + ", skipping trajectory");
-                    continue;
-                }
-
-                // Get base source file pattern
-                String sourcePattern = "";
-                if (!structure.getSources().isEmpty()) {
-                    sourcePattern = structure.getSources().get(0).getAbsolutePath();
-                }
-
-                // Get initial snapshot ID
-                int initialSnapshotId = getActiveInitialStructureSnapshotIdByStruct(structure);
-
-                // Get active trajectory modes
-                List<Integer> activeModes = getActiveTrajectoryModeNumbers(structure);
-                if (activeModes == null) {
-                    activeModes = new ArrayList<>();
-                }
-
-                // Determine whether to persist full atom positions
-                boolean persistPositions = shouldPersistAtomPositions(structure);
-
-                // Get trajectory parameters
-                float amplitude = modeTraj.getAmplitude();
-                int trajRangeNegPos = modeTraj.getTrajRangeNegPos();
-
-                // Create StorableTrajectory based on persistence strategy
-                StorableNMATrajectory trajectory;
-                if (persistPositions) {
-                    // Create with full atom positions
-                    trajectory = new StorableNMATrajectory(
-                            amplitude,
-                            trajRangeNegPos,
-                            sourcePattern,
-                            snapshotCount,
-                            initialSnapshotId,
-                            activeModes,
-                            structure.getAtomPositions(),
-                            shouldCompressTrajectory()
-                    );
-                } else {
-                    // Create with minimal data for recomputation
-                    trajectory = new StorableNMATrajectory(
-                            amplitude,
-                            trajRangeNegPos,
-                            sourcePattern,
-                            snapshotCount,
-                            initialSnapshotId,
-                            activeModes
-                    );
-                }
-
-                // Add to trajectories map
-                storableNMAResultsAndActiveModes.nmaTrajectories.put(storableStructure, trajectory);
-                LOG_NMA.info("Saved trajectory for structure: " + structure.getName()
-                        + (persistPositions ? " with full atom positions" : " for recomputation"));
-
                 // Stores the cursors. TODO currently support just for one
                 /*cursors.keySet().forEach((cursor) -> {
-        storableSettings.cursorPosition = cursor.getValue();
-        });*/
+                storableSettings.cursorPosition = cursor.getValue();
+                });*/
                 storableNMAResultsAndActiveModes.combineNmaCharts.put(storableStructure, storableCombineNMAChart);
             }
+
+            // ======== Process and save trajectories ==========================
+            LOG_NMA.info("Processing trajectories for saving");
+            // Skip structures without computed trajectories
+            if (!structure.isDynamic() || structure.getSnapshotCount() <= 1) {
+                continue;
+            }
+
+            // Get storable structure
+            if (storableStructure == null) {
+                LOG_NMA.warn("Could not get StorableStructure for " + structure.getName() + ", skipping trajectory");
+                continue;
+            }
+
+            // Get trajectory information from structure
+            int snapshotCount = structure.getSnapshotCount();
+
+            // Get ModeTrajectory for this structure
+            ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
+            if (modeTraj == null) {
+                LOG_NMA.warn("No ModeTrajectory found for " + structure.getName() + ", skipping trajectory");
+                continue;
+            }
+
+            // Get base source file pattern
+            String sourcePattern = "";
+            if (!structure.getSources().isEmpty()) {
+                sourcePattern = structure.getSources().get(0).getAbsolutePath();
+            }
+
+            // Get initial snapshot ID
+            int initialSnapshotId = getActiveInitialStructureSnapshotIdByStruct(structure);
+
+            // Get active trajectory modes
+            List<Integer> activeModes = getActiveTrajectoryModeNumbers(structure);
+            if (activeModes == null) {
+                activeModes = new ArrayList<>();
+            }
+
+            // Determine whether to persist full atom positions
+            boolean persistPositions = shouldPersistAtomPositions(structure);
+
+            // Get trajectory parameters
+            float amplitude = modeTraj.getAmplitude();
+            int trajRangeNegPos = modeTraj.getTrajRangeNegPos();
+
+            // Create StorableTrajectory based on persistence strategy
+            StorableNMATrajectory trajectory;
+            if (persistPositions) {
+                // Create with full atom positions
+                trajectory = new StorableNMATrajectory(
+                        amplitude,
+                        trajRangeNegPos,
+                        sourcePattern,
+                        snapshotCount,
+                        initialSnapshotId,
+                        activeModes,
+                        structure.getAtomPositions(),
+                        shouldCompressTrajectory()
+                );
+            } else {
+                // Create with minimal data for recomputation
+                trajectory = new StorableNMATrajectory(
+                        amplitude,
+                        trajRangeNegPos,
+                        sourcePattern,
+                        snapshotCount,
+                        initialSnapshotId,
+                        activeModes
+                );
+            }
+
+            // Add to trajectories map
+            storableNMAResultsAndActiveModes.nmaTrajectories.put(storableStructure, trajectory);
+            LOG_NMA.info("Saved trajectory for structure: " + structure.getName()
+                    + (persistPositions ? " with full atom positions" : " for recomputation"));
         }
 
         return storableNMAResultsAndActiveModes;
+    }
+
+    /**
+     * Memory-efficient version of applyTrajectoryData with enhanced
+     * optimizations
+     */
+    private void applyTrajectoryDataBatchedOptimized(
+            Structure structure,
+            StorableNMATrajectory storableTrajectory,
+            AdaptiveMemoryMonitor memoryMonitor,
+            TrajectoryLoadStatus status) throws IOException {
+
+        String structureName = structure.getName();
+        LOG_NMA.info("Applying trajectory data with optimized batching for: " + structureName);
+
+        // Decompress if necessary
+        if (storableTrajectory.isCompressed) {
+            LOG_NMA.info("Decompressing trajectory data");
+            storableTrajectory.decompressAtomPositionsData();
+        }
+
+        try {
+            int atomCount = structure.getAtomCount();
+            int snapshotCount = storableTrajectory.snapshotCount;
+
+            // Check for extremely large structure case
+            if (atomCount > 100000 || snapshotCount > 1000) {
+                if (!handleExtremelyLargeStructure(structure, storableTrajectory)) {
+                    LOG_NMA.info("User chose to skip trajectory loading for large structure: " + structureName);
+                    return;
+                }
+            }
+
+            // Calculate initial batch size based on memory and structure size
+            int initialBatchSize = memoryMonitor.calculateAdaptiveBatchSize(0);
+            status.currentBatchSize = initialBatchSize;
+
+            LOG_NMA.info("Processing " + snapshotCount + " snapshots with adaptive batching (initial size: "
+                    + initialBatchSize + ")");
+
+            // Create a FastAtomPositions to store trajectory data
+            FastAtomPositions positions = new FastAtomPositions();
+
+            // Track progress
+            ProgressTracker tracker = new ProgressTracker(snapshotCount,
+                    "Loading trajectory for " + structureName);
+
+            // Process snapshots in batches with adaptive sizing
+            int batchCount = 0;
+            for (int batchStart = 0; batchStart < snapshotCount;) {
+                // Check for cancellation
+                if (status.isCancelled()) {
+                    throw new CancellationException("Trajectory loading cancelled by user");
+                }
+
+                // Recalculate batch size based on memory usage and previous batches
+                int currentBatchSize = memoryMonitor.calculateAdaptiveBatchSize(batchCount);
+
+                // If memory pressure was detected, use the reduced size from status
+                if (status.memoryPressureDetected) {
+                    currentBatchSize = Math.min(currentBatchSize, status.currentBatchSize);
+                }
+
+                status.currentBatchSize = currentBatchSize;
+
+                // Calculate batch boundaries
+                int batchEnd = Math.min(batchStart + currentBatchSize, snapshotCount);
+                LOG_NMA.debug("Processing batch " + batchCount + " (" + batchStart + " to " + (batchEnd - 1)
+                        + ") with size " + currentBatchSize);
+
+                // Process the batch
+                for (int i = batchStart; i < batchEnd; i++) {
+                    try {
+                        List<Vector3f> snapshot = convertSerializableSnapshot(
+                                storableTrajectory.atomPositionsData.get(i));
+                        positions.addSnapshot(snapshot);
+
+                        // Update progress every 5 snapshots or on last snapshot
+                        if (i % 5 == 0 || i == batchEnd - 1) {
+                            tracker.update(i + 1);
+                            status.updateProgress(i + 1, snapshotCount);
+
+                            // Report progress to UI periodically
+                            if (i % 10 == 0 || i == batchEnd - 1) {
+                                reportTrajectoryProgress(structure, i + 1, snapshotCount);
+                            }
+                        }
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error processing snapshot " + i + ", using interpolated data", e);
+
+                        // Use interpolation for corrupted snapshots
+                        if (positions.getSnapshotCount() > 0) {
+                            positions.addSnapshot(new ArrayList<>(positions.getSnapshot(positions.getSnapshotCount() - 1)));
+                        } else {
+                            // Create empty snapshot as placeholder
+                            List<Vector3f> emptySnapshot = new ArrayList<>(atomCount);
+                            for (int j = 0; j < atomCount; j++) {
+                                emptySnapshot.add(new Vector3f(0, 0, 0));
+                            }
+                            positions.addSnapshot(emptySnapshot);
+                        }
+                    }
+                }
+
+                // Move to next batch
+                batchStart = batchEnd;
+                batchCount++;
+
+                // Check memory pressure after each batch
+                if (memoryMonitor.isMemoryLow()) {
+                    LOG_NMA.warn("Memory pressure detected after batch " + batchCount
+                            + " - memory usage: " + String.format("%.1f%%", memoryMonitor.getCurrentMemoryUsage() * 100));
+                    status.handleMemoryPressure();
+
+                    // Request garbage collection and wait for it to complete
+                    System.gc();
+                    Thread.sleep(500);
+                } else if (batchCount % 5 == 0) {
+                    // Periodically request garbage collection
+                    System.gc();
+                }
+
+                // Log progress information
+                LOG_NMA.info("Batch " + batchCount + " complete: "
+                        + String.format("%.1f%%", ((float) batchEnd / snapshotCount) * 100)
+                        + " - Memory usage: "
+                        + String.format("%.1f%%", memoryMonitor.getCurrentMemoryUsage() * 100));
+            }
+
+            // Update structure with loaded positions
+            structure.setAtomPositions(positions);
+            structure.setLastFrame(positions.getSnapshotCount() - 1);
+            structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
+
+            LOG_NMA.info("Successfully applied trajectory data (" + positions.getSnapshotCount()
+                    + " snapshots) to: " + structureName);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Trajectory loading was interrupted", e);
+        }
+    }
+
+    /**
+     * Helper method to convert a serializable snapshot to Vector3f list
+     */
+    private List<Vector3f> convertSerializableSnapshot(List<StorableNMATrajectory.SerializableVector3f> serializableSnapshot) {
+        List<Vector3f> snapshot = new ArrayList<>(serializableSnapshot.size());
+
+        for (StorableNMATrajectory.SerializableVector3f serVec : serializableSnapshot) {
+            snapshot.add(serVec.toVector3f());
+        }
+
+        return snapshot;
+    }
+
+    /**
+     * Computes a trajectory based on normal modes and parameters. This is used
+     * when trajectory data wasn't persisted or needs to be recomputed.
+     *
+     * @param structure The structure to compute trajectory for
+     * @param activeModes List of normal modes to use
+     * @param amplitude Amplitude of the motion
+     * @param trajRangeNegPos Number of snapshots in each direction (total =
+     * 2*trajRangeNegPos + 1)
+     * @return true if computation succeeded, false if aborted
+     * @throws IOException If there's an error during computation
+     * @throws IncompleteDataException If required data is missing
+     * @throws InterruptedException If the process is interrupted
+     */
+    private boolean computeTrajectory(Structure structure, List<NMA> activeModes,
+            float amplitude, int trajRangeNegPos)
+            throws IOException, IncompleteDataException, InterruptedException {
+
+        // Validate input parameters
+        if (activeModes == null || activeModes.isEmpty()) {
+            throw new IllegalArgumentException("Active modes cannot be null or empty");
+        }
+
+        LOG_NMA.info("Computing trajectory for structure: " + structure.getName()
+                + " with " + activeModes.size() + " modes, amplitude: " + amplitude);
+
+        if (amplitude <= 0) {
+            throw new IllegalArgumentException("Amplitude must be positive");
+        }
+
+        if (trajRangeNegPos <= 0) {
+            throw new IllegalArgumentException("Trajectory range must be positive");
+        }
+
+        // Make sure structure is ready for computation
+        if (structure.getSnapshotCount() < 1) {
+            throw new IncompleteDataException("Structure must have at least one snapshot");
+        }
+
+        // Get initial atom positions (snapshot 0)
+        List<Vector3f> initialPositions = structure.getSnapshot(0);
+        int atomCount = initialPositions.size();
+
+        // Calculate total number of snapshots
+        int totalSnapshots = 2 * trajRangeNegPos + 1;
+        LOG_NMA.info("Creating trajectory with " + totalSnapshots + " snapshots");
+
+        // Create atom positions storage
+        FastAtomPositions atomPositions = new FastAtomPositions();
+        atomPositions.addSnapshot(new ArrayList<>(initialPositions)); // Add initial snapshot (midpoint)
+
+        // Calculate step size
+        float step = amplitude / (float) trajRangeNegPos;
+
+        // Use progress tracker for feedback
+        ProgressTracker tracker = new ProgressTracker(totalSnapshots - 1,
+                "Computing trajectory for " + structure.getName());
+
+        // Pre-calculate mode vectors for each atom for performance
+        Map<Atom, Map<NMA, Vector3f>> atomModeVectors = prepareAtomModeVectors(structure, activeModes);
+
+        // Generate snapshots in positive direction
+        for (int i = 1; i <= trajRangeNegPos; i++) {
+            // Check for interruption
+            if (Thread.currentThread().isInterrupted()) {
+                LOG_NMA.warn("Trajectory computation interrupted");
+                return false;
+            }
+
+            float currentAmplitude = i * step;
+            List<Vector3f> deformedPositions = calculateDeformedPositionsParallel(
+                    structure, activeModes, initialPositions, currentAmplitude, atomModeVectors);
+
+            atomPositions.addSnapshot(deformedPositions);
+
+            // Report progress
+            tracker.update(i);
+        }
+
+        // Generate snapshots in negative direction
+        for (int i = 1; i <= trajRangeNegPos; i++) {
+            // Check for interruption
+            if (Thread.currentThread().isInterrupted()) {
+                LOG_NMA.warn("Trajectory computation interrupted");
+                return false;
+            }
+
+            float currentAmplitude = -i * step;
+            List<Vector3f> deformedPositions = calculateDeformedPositionsParallel(
+                    structure, activeModes, initialPositions, currentAmplitude, atomModeVectors);
+
+            atomPositions.addSnapshot(deformedPositions);
+
+            // Report progress
+            tracker.update(trajRangeNegPos + i);
+        }
+
+        // Set the computed positions and update structure properties
+        structure.setAtomPositions(atomPositions);
+        structure.setLastFrame(totalSnapshots - 1);
+        structure.setCurrentFrame(trajRangeNegPos); // Middle frame is trajRangeNegPos
+
+        // Notify controllers
+        structureController.updateStructure(structure);
+
+        LOG_NMA.info("Successfully computed trajectory for: " + structure.getName());
+        return true;
+    }
+
+    /**
+     * Pre-calculate mode vectors for each atom to optimize performance.
+     */
+    private Map<Atom, Map<NMA, Vector3f>> prepareAtomModeVectors(Structure structure, List<NMA> activeModes) {
+        Map<Atom, Map<NMA, Vector3f>> atomModeVectors = new HashMap<>();
+
+        for (Atom atom : structure.getAtoms()) {
+            Map<NMA, Vector3f> modeVectors = new HashMap<>();
+            for (NMA mode : activeModes) {
+                Vector3f vector = mode.getModeAtomMap().get(atom);
+                if (vector != null) {
+                    modeVectors.put(mode, vector);
+                }
+            }
+            atomModeVectors.put(atom, modeVectors);
+        }
+
+        return atomModeVectors;
+    }
+
+    /**
+     * Optimized version of calculateDeformedPositions that uses parallel
+     * streams for faster computation on multi-core systems.
+     */
+    private List<Vector3f> calculateDeformedPositionsParallel(
+            Structure structure,
+            List<NMA> activeModes,
+            List<Vector3f> initialPositions,
+            float amplitude,
+            Map<Atom, Map<NMA, Vector3f>> atomModeVectors) {
+
+        // Create a mapping from position index to atom for faster lookup
+        Map<Integer, Atom> positionToAtom = new HashMap<>();
+        for (int i = 0; i < structure.getAtomCount(); i++) {
+            positionToAtom.put(i, structure.getAtom(i));
+        }
+
+        // Process positions in parallel using streams
+        return IntStream.range(0, initialPositions.size())
+                .parallel()
+                .mapToObj(i -> {
+                    Vector3f initial = initialPositions.get(i);
+                    Vector3f deformed = new Vector3f(initial);
+
+                    Atom atom = positionToAtom.get(i);
+                    if (atom != null) {
+                        Map<NMA, Vector3f> modeVectors = atomModeVectors.get(atom);
+                        if (modeVectors != null) {
+                            for (NMA mode : activeModes) {
+                                Vector3f modeVector = modeVectors.get(mode);
+                                if (modeVector != null) {
+                                    Vector3f contribution = new Vector3f(modeVector);
+                                    contribution.scale(amplitude);
+                                    deformed.add(contribution);
+                                }
+                            }
+                        }
+                    }
+
+                    return deformed;
+                })
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Check if a trajectory should be recomputed rather than loaded from stored
+     * data This considers factors like available memory, trajectory size, and
+     * preferences
+     */
+    private boolean shouldRecomputeTrajectory(Structure structure, StorableNMATrajectory trajectory) {
+        // If trajectory doesn't have persistAtomPositions set, we must recompute
+        if (!trajectory.persistAtomPositions) {
+            return true;
+        }
+
+        // Get memory monitor
+        MemoryMonitor memoryMonitor = new MemoryMonitor(0.85f);
+
+        // If very large trajectory, check memory
+        int atomCount = structure.getAtomCount();
+        int snapshotCount = trajectory.snapshotCount;
+
+        // Estimate memory requirements (20 bytes per Vector3f * atoms * snapshots + overhead)
+        long estimatedMemoryBytes = atomCount * snapshotCount * 20L + (1024 * 1024);
+        long availableMemory = memoryMonitor.getAvailableMemory();
+
+        if (estimatedMemoryBytes > availableMemory * 0.8) {
+            LOG_NMA.info("Choosing to recompute trajectory for " + structure.getName()
+                    + " due to memory constraints (need: " + formatBytes(estimatedMemoryBytes)
+                    + ", available: " + formatBytes(availableMemory) + ")");
+            return true;
+        }
+
+        // For small trajectories, direct loading is usually faster
+        if (atomCount < 5000 && snapshotCount < 30) {
+            return false;
+        }
+
+        // Check user preference (could be loaded from configuration)
+        // boolean preferRecomputation = getUserPreference("trajectory.prefer_recomputation", false);
+        boolean preferRecomputation = false;
+
+        return preferRecomputation;
+    }
+
+    /**
+     * Called when a structure is loaded - used to track readiness for
+     * trajectory processing
+     */
+    public void onStructureLoaded(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        String structureName = structure.getName();
+        TrajectoryLoadStatus status = trajectoryLoadStatus.get(structureName);
+
+        if (status != null) {
+            status.structureLoaded = true;
+            LOG_NMA.info("Structure loaded for trajectory: " + structureName);
+
+            // Check if we can process the trajectory
+            checkAndProcessTrajectory(structure);
+        }
+    }
+
+    /**
+     * Check if prerequisites are met and process the trajectory if so
+     */
+    private void checkAndProcessTrajectory(Structure structure) {
+        String structureName = structure.getName();
+        TrajectoryLoadStatus status = trajectoryLoadStatus.get(structureName);
+
+        if (status != null && status.structureLoaded && status.nmaDataLoaded && !status.trajectoryProcessed) {
+            LOG_NMA.info("Prerequisites met - preparing to process trajectory for: " + structureName);
+
+            // Mark as processed to avoid duplicate processing
+            status.trajectoryProcessed = true;
+
+            // Create a StorableNMATrajectory from the manifest data
+            StorableNMATrajectory trajectory = createTrajectoryFromManifest(structure);
+
+            if (trajectory != null) {
+                // Add to the processing queue instead of processing directly
+                // This will integrate with your existing trajectory processing pipeline
+                queueTrajectoryForProcessing(structure, trajectory);
+            }
+        }
+    }
+
+    /**
+     * Register trajectory information from manifest files
+     */
+    public void registerExternalTrajectoryInfo(Map<String, Map<String, String>> trajectoryInfoByStructure) {
+        if (trajectoryInfoByStructure == null || trajectoryInfoByStructure.isEmpty()) {
+            LOG_NMA.warn("No trajectory information to register");
+            return;
+        }
+
+        LOG_NMA.info("Registering external trajectory information for " + trajectoryInfoByStructure.size() + " structures");
+
+        // Store trajectory information
+        for (Map.Entry<String, Map<String, String>> entry : trajectoryInfoByStructure.entrySet()) {
+            String structureName = entry.getKey();
+            Map<String, String> properties = entry.getValue();
+
+            // Store trajectory information
+            externalTrajectoryInfo.put(structureName, new HashMap<>(properties));
+
+            // Find matching structure
+            Structure structure = null;
+            for (Structure s : structureController.getStructures()) {
+                if (s.getName().equals(structureName)) {
+                    structure = s;
+                    break;
+                }
+            }
+
+            // If structure is found and has NMA data, queue it for processing
+            if (structure != null && getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+                StorableNMATrajectory trajectory = createTrajectoryFromManifest(structure);
+                if (trajectory != null) {
+                    StorableStructure storableStructure = new StorableStructure();
+                    storableStructure.name = structureName;
+                    storableStructure.sources = structure.getSources();
+                    pendingTrajectories.put(storableStructure, trajectory);
+                }
+            }
+        }
+
+        // Note: No direct processing - this will be handled by processTrajectories()
+    }
+
+    /**
+     * Create a StorableNMATrajectory from manifest data
+     */
+    private StorableNMATrajectory createTrajectoryFromManifest(Structure structure) {
+        String structureName = structure.getName();
+        Map<String, String> properties = externalTrajectoryInfo.get(structureName);
+
+        if (properties == null || properties.isEmpty()) {
+            LOG_NMA.warn("No trajectory properties found for structure: " + structureName);
+            return null;
+        }
+
+        try {
+            // Parse properties
+            float amplitude = Float.parseFloat(properties.getOrDefault("AMPLITUDE", "10.0"));
+            int trajRangeNegPos = Integer.parseInt(properties.getOrDefault("TRAJ_RANGE", "8"));
+            int snapshotCount = Integer.parseInt(properties.getOrDefault("SNAPSHOT_COUNT", "17"));
+            int initialSnapshotId = Integer.parseInt(properties.getOrDefault("INITIAL_SNAPSHOT_ID", "4"));
+
+            // Parse active modes
+            List<Integer> activeModes = new ArrayList<>();
+            String activeModesStr = properties.get("ACTIVE_MODES");
+            if (activeModesStr != null && !activeModesStr.isEmpty()) {
+                for (String modeStr : activeModesStr.split(",")) {
+                    try {
+                        activeModes.add(Integer.parseInt(modeStr.trim()));
+                    } catch (NumberFormatException e) {
+                        LOG_NMA.warn("Invalid mode number: " + modeStr);
+                    }
+                }
+            }
+
+            // Get base source
+            String sourcePattern = properties.get("BASE_SOURCE");
+            if (sourcePattern == null || sourcePattern.isEmpty()) {
+                sourcePattern = properties.get("ORIGINAL_PDB_FILENAME");
+                if (sourcePattern == null || sourcePattern.isEmpty()) {
+                    // Try to get from registry
+                    sourcePattern = TrajectoryPlaceholderRegistry.getInstance()
+                            .getSourcePattern(structureName);
+                }
+            }
+
+            // Create StorableNMATrajectory
+            StorableNMATrajectory trajectory = new StorableNMATrajectory(
+                    amplitude,
+                    trajRangeNegPos,
+                    sourcePattern,
+                    snapshotCount,
+                    initialSnapshotId,
+                    activeModes
+            );
+
+            LOG_NMA.info("Created trajectory object from manifest for: " + structureName
+                    + " with " + activeModes.size() + " active modes");
+
+            return trajectory;
+        } catch (Exception e) {
+            LOG_NMA.error("Failed to create trajectory from manifest for: " + structureName, e);
+            return null;
+        }
     }
 
     /**
@@ -14016,7 +14607,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean shouldPersistAtomPositions(Structure structure) {
         // Get configuration preference if available
         Boolean persistAllTrajectories = Boolean.valueOf(
-                configuration.getParameter("PERSIST_ALL_TRAJECTORIES").toString());
+                nmaConfiguration.getParameter("PERSIST_ALL_TRAJECTORIES").toString());
 
         if (persistAllTrajectories) {
             return true;
@@ -14024,7 +14615,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Get atom count threshold from configuration
         Integer atomThreshold = Integer.valueOf(
-                configuration.getParameter("TRAJECTORY_ATOM_THRESHOLD").toString());
+                nmaConfiguration.getParameter("TRAJECTORY_ATOM_THRESHOLD").toString());
 
         // Persist only for small structures
         return structure.getAtomCount() <= atomThreshold;
@@ -14039,7 +14630,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Almost always compress to save space
         Boolean compressTrajectories = Boolean.FALSE;
         try {
-            Object value = configuration.getParameter("PARAM_COMPRESS_TRAJECTORIES");
+            Object value = nmaConfiguration.getParameter("PARAM_COMPRESS_TRAJECTORIES");
             if (value != null) {
                 compressTrajectories = Boolean.valueOf(value.toString());
             }
@@ -15071,6 +15662,13 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
             Structure structure = context.getObject(entry.getKey(), Structure.class);
+
+            // Track structure as loaded for trajectories
+            String structureName = structure.getName();
+            TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(
+                    structureName, k -> new TrajectoryLoadStatus());
+            status.structureLoaded = true;
+
             StorableNMAResult snmar = entry.getValue();
 
             // initialize for structures to load
@@ -15091,6 +15689,14 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 
             Promise<Object> structurePromise = processStructure(structure, snmar, structuresWithFluctuations)
+                    .thenApply(v -> {
+                        // Mark NMA data as loaded
+                        TrajectoryLoadStatus loadStatus = trajectoryLoadStatus.get(structureName);
+                        if (loadStatus != null) {
+                            loadStatus.nmaDataLoaded = true;;
+                        }
+                        return null;
+                    })
                     .handle((result, ex) -> {
                         if (ex != null) {
                             LOG_NMA.error("Error processing structure: " + structure.getName(), ex);
@@ -15142,6 +15748,896 @@ public class NMAController extends AbstractVisController implements StructureLis
         } catch (Exception e) {
             LOG_NMA.error("Error waiting for all workspace loading tasks to complete", e);
         }
+    }
+
+    // Helper method to find structure by name
+    public Structure findStructureByName(String name) {
+        StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
+        for (Structure s : structureController.getStructures()) {
+            if (s.getName().equals(name)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    public void registerTrajectory(String structureName, StorableNMATrajectory trajectory) {
+        // Create or update tracking status
+        TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(
+                structureName, k -> new TrajectoryLoadStatus());
+
+        // Store the trajectory for later processing if needed
+        //status.pendingTrajectory = trajectory;
+        // If prerequisites are already met, process it immediately
+        if (status.structureLoaded && status.nmaDataLoaded && !status.trajectoryProcessed) {
+            Structure structure = findStructureByName(structureName);
+            if (structure != null) {
+                queueTrajectoryForProcessing(structure, trajectory);
+            }
+        }
+    }
+
+    public void saveOriginalTrajectorySourceByStructName(String structureName, File sourceFileBeforeRemoval) {
+        originalTrajectorySourceByStructName.put(structureName, sourceFileBeforeRemoval);
+    }
+
+    /**
+     * Processes trajectories from workspace data, with improved error handling
+     * and recovery
+     */
+    private List<Promise<Object>> processTrajectories(StorableNMAResultsAndActiveModes storableData, LoadContext context) {
+        LOG_NMA.info("Processing trajectories from workspace");
+        List<Promise<Object>> trajectoryPromises = new ArrayList<>();
+
+        // Track which structures already have trajectory tasks
+        Set<String> processedStructures = new HashSet<>();
+
+        // Get overall memory monitor to help determine concurrency level
+        MemoryMonitor globalMemoryMonitor = new MemoryMonitor(0.85f);
+
+        // Adaptive concurrency based on available memory
+        long availableMemory = globalMemoryMonitor.getAvailableMemory();
+        int availableProcessors = Runtime.getRuntime().availableProcessors();
+
+        int maxParallelTasks = calculateOptimalConcurrency(availableMemory, availableProcessors);
+
+        LOG_NMA.info("Using up to " + maxParallelTasks + " parallel tasks for trajectory processing "
+                + "(available memory: " + formatBytes(availableMemory) + ")");
+
+        // Create a semaphore to limit concurrent processing
+        final Semaphore concurrencyLimiter = new Semaphore(maxParallelTasks);
+
+        // Reset cancellation flag
+        resetCancellationFlag();
+
+        // Process stored trajectories
+        if (storableData.nmaTrajectories != null && !storableData.nmaTrajectories.isEmpty()) {
+            // Sort trajectories by structure atom count (process smaller structures first)
+            List<Map.Entry<StorableStructure, StorableNMATrajectory>> sortedTrajectories
+                    = new ArrayList<>(storableData.nmaTrajectories.entrySet());
+
+            sortedTrajectories.sort((e1, e2) -> {
+                Structure s1 = context.getObject(e1.getKey(), Structure.class);
+                Structure s2 = context.getObject(e2.getKey(), Structure.class);
+                return Integer.compare(
+                        s1 != null ? s1.getAtomCount() : Integer.MAX_VALUE,
+                        s2 != null ? s2.getAtomCount() : Integer.MAX_VALUE);
+            });
+
+            // Process each trajectory
+            for (Map.Entry<StorableStructure, StorableNMATrajectory> entry : sortedTrajectories) {
+                try {
+                    Structure structure = context.getObject(entry.getKey(), Structure.class);
+                    if (structure == null) {
+                        LOG_NMA.warn("Could not resolve structure for trajectory, skipping");
+                        continue;
+                    }
+
+                    String structureName = structure.getName();
+
+                    StorableNMATrajectory storableTrajectory = entry.getValue();
+                    if (storableTrajectory == null) {
+                        LOG_NMA.warn("Null trajectory data for structure: " + structureName + ", skipping");
+                        continue;
+                    }
+
+                    // Create a promise that acquires the semaphore before processing and releases it after
+                    Promise<Object> trajectoryPromise = Promises.from(CompletableFuture.supplyAsync(() -> {
+                        try {
+                            // Acquire semaphore (wait if too many concurrent tasks)
+                            concurrencyLimiter.acquire();
+                            LOG_NMA.debug("Starting trajectory processing for " + structureName
+                                    + " (active tasks: " + (maxParallelTasks - concurrencyLimiter.availablePermits())
+                                    + "/" + maxParallelTasks + ")");
+
+                            // Update the UI with processing status
+                            SwingUtilities.invokeLater(() -> {
+                                StatusDisplayer.getDefault().setStatusText(
+                                        "Starting trajectory processing for " + structureName);
+                            });
+
+                            return structure;
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new CompletionException(e);
+                        }
+                    }))
+                            .thenCompose(struct -> processTrajectory((Structure) struct, storableTrajectory))
+                            .thenApply(v -> null)
+                            .whenComplete((r, t) -> {
+                                // Always release the semaphore
+                                concurrencyLimiter.release();
+                                if (t != null) {
+                                    LOG_NMA.error("Error processing trajectory for " + structureName, t);
+
+                                    // Update UI with error information
+                                    SwingUtilities.invokeLater(() -> {
+                                        StatusDisplayer.getDefault().setStatusText(
+                                                "Error processing trajectory for " + structureName);
+                                    });
+                                } else {
+                                    LOG_NMA.debug("Finished trajectory processing for " + structureName
+                                            + " (active tasks: " + (maxParallelTasks - concurrencyLimiter.availablePermits())
+                                            + "/" + maxParallelTasks + ")");
+
+                                    // Update UI with completion status
+                                    SwingUtilities.invokeLater(() -> {
+                                        StatusDisplayer.getDefault().setStatusText(
+                                                "Completed trajectory processing for " + structureName);
+                                    });
+                                }
+                            });
+
+                    processedStructures.add(structureName);
+
+                    trajectoryPromises.add(trajectoryPromise);
+                } catch (Exception e) {
+                    LOG_NMA.error("Error setting up trajectory processing for structure: "
+                            + entry.getKey().name, e);
+                    // Continue with other trajectories even if one fails
+                }
+            }
+        }
+
+        // Process pending trajectories from manifests that aren't already being processed
+        for (Map.Entry<StorableStructure, StorableNMATrajectory> entry : pendingTrajectories.entrySet()) {
+            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            if (structure == null) {
+                LOG_NMA.warn("Could not resolve structure for trajectory, skipping");
+                continue;
+            }
+
+            String structureName = structure.getName();
+
+            // Skip if we're already processing this structure
+            if (processedStructures.contains(structureName)) {
+                LOG_NMA.info("Skipping manifest trajectory for " + structureName
+                        + " as it's already being processed from stored data");
+                continue;
+            }
+
+            try {
+                StorableNMATrajectory storableTrajectory = entry.getValue();
+                if (storableTrajectory == null) {
+                    LOG_NMA.warn("Null trajectory data for structure: " + structureName + ", skipping");
+                    continue;
+                }
+
+                // Create a promise that acquires the semaphore before processing and releases it after
+                Promise<Object> trajectoryPromise = Promises.from(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        // Acquire semaphore (wait if too many concurrent tasks)
+                        concurrencyLimiter.acquire();
+                        LOG_NMA.debug("Starting trajectory processing for " + structureName
+                                + " (active tasks: " + (maxParallelTasks - concurrencyLimiter.availablePermits())
+                                + "/" + maxParallelTasks + ")");
+
+                        return structure;
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new CompletionException(e);
+                    }
+                }))
+                        .thenCompose(struct -> processTrajectory((Structure) struct, storableTrajectory))
+                        .thenApply(v -> null)
+                        .whenComplete((r, t) -> {
+                            // Always release the semaphore
+                            concurrencyLimiter.release();
+
+                            if (t != null) {
+                                LOG_NMA.error("Error processing trajectory for " + structureName, t);
+
+                                // Update UI with error information
+                                SwingUtilities.invokeLater(() -> {
+                                    StatusDisplayer.getDefault().setStatusText(
+                                            "Error processing trajectory for " + structureName);
+                                });
+                            } else {
+                                LOG_NMA.debug("Finished trajectory processing for " + structureName
+                                        + " (active tasks: " + (maxParallelTasks - concurrencyLimiter.availablePermits())
+                                        + "/" + maxParallelTasks + ")");
+
+                                // Update UI with completion status
+                                SwingUtilities.invokeLater(() -> {
+                                    StatusDisplayer.getDefault().setStatusText(
+                                            "Completed trajectory processing for " + structureName);
+                                });
+                            }
+                        });
+
+                processedStructures.add(structureName);
+
+                trajectoryPromises.add(trajectoryPromise);
+            } catch (Exception e) {
+                LOG_NMA.error("Error setting up trajectory processing for structure: "
+                        + entry.getKey().name, e);
+                // Continue with other trajectories even if one fails
+            }
+        }
+
+        // Clear pending queue after processing
+        pendingTrajectories.clear();
+
+        LOG_NMA.info("Set up processing for " + trajectoryPromises.size() + " trajectories");
+        return trajectoryPromises;
+    }
+
+    /**
+     * Calculate optimal concurrency level based on available memory and
+     * processors
+     */
+    private int calculateOptimalConcurrency(long availableMemory, int availableProcessors) {
+        // Base concurrency on CPU cores
+        int baseConcurrency = Math.max(1, availableProcessors / 2);
+
+        // Adjust based on available memory
+        if (availableMemory < 1073741824L) { // < 1GB
+            return 1; // Single task for very limited memory
+        } else if (availableMemory < 4294967296L) { // < 4GB
+            return Math.min(2, baseConcurrency); // At most 2 concurrent tasks
+        } else if (availableMemory < 8589934592L) { // < 8GB
+            return Math.min(3, baseConcurrency); // At most 3 concurrent tasks
+        } else {
+            return Math.min(4, baseConcurrency); // At most 4 concurrent tasks
+        }
+    }
+
+    /**
+     * Queue a trajectory for processing in a non-blocking way
+     */
+    private void queueTrajectoryForProcessing(Structure structure, StorableNMATrajectory trajectory) {
+        LOG_NMA.info("Queueing trajectory for processing: " + structure.getName());
+
+        // Use a specific request processor for trajectory tasks
+        RequestProcessor.getDefault().post(() -> {
+            try {
+                // Process the trajectory
+                processTrajectory(structure, trajectory).get();
+            } catch (Exception e) {
+                LOG_NMA.error("Error processing queued trajectory for " + structure.getName(), e);
+            }
+        });
+    }
+
+    /**
+     * Status tracking class for trajectory loading prerequisites with enhanced
+     * memory management and batch processing support
+     */
+    private static class TrajectoryLoadStatus {
+        // Basic loading status
+
+        boolean structureLoaded = false;
+        boolean nmaDataLoaded = false;
+        boolean trajectoryProcessed = false;
+
+        // Enhanced memory management tracking
+        volatile boolean memoryPressureDetected = false;
+        volatile int currentBatchSize = 0;
+        volatile int totalBatches = 0;
+        volatile int completedBatches = 0;
+        volatile float progressPercentage = 0f;
+
+        // Processing details
+        volatile long processingStartTime = 0;
+        volatile boolean processingCancelled = false;
+        volatile boolean usingRecomputation = false;
+
+        // Thread-safe progress update
+        synchronized void updateProgress(int completed, int total) {
+            this.completedBatches = completed;
+            this.totalBatches = total;
+            this.progressPercentage = (total > 0) ? ((float) completed / total) * 100f : 0f;
+        }
+
+        // Start processing
+        synchronized void startProcessing(boolean useRecomputation, int initialBatchSize) {
+            this.processingStartTime = System.currentTimeMillis();
+            this.processingCancelled = false;
+            this.usingRecomputation = useRecomputation;
+            this.currentBatchSize = initialBatchSize;
+            this.completedBatches = 0;
+            this.progressPercentage = 0f;
+        }
+
+        // Check if processing can be started
+        synchronized boolean canStartProcessing() {
+            return structureLoaded && nmaDataLoaded && !trajectoryProcessed;
+        }
+
+        // Mark as completed
+        synchronized void markCompleted() {
+            this.trajectoryProcessed = true;
+            this.progressPercentage = 100f;
+        }
+
+        // Handle memory pressure event
+        synchronized void handleMemoryPressure() {
+            this.memoryPressureDetected = true;
+            this.currentBatchSize = Math.max(1, this.currentBatchSize / 2);
+        }
+
+        // Cancel processing
+        synchronized void cancelProcessing() {
+            this.processingCancelled = true;
+        }
+
+        // Check if cancelled
+        synchronized boolean isCancelled() {
+            return processingCancelled;
+        }
+
+        // Get processing duration in seconds
+        synchronized long getProcessingDurationSeconds() {
+            if (processingStartTime == 0) {
+                return 0;
+            }
+            return (System.currentTimeMillis() - processingStartTime) / 1000;
+        }
+
+        // Get detailed status information for logging
+        synchronized String getDetailedStatus() {
+            StringBuilder status = new StringBuilder();
+            status.append("Structure loaded: ").append(structureLoaded);
+            status.append(", NMA data loaded: ").append(nmaDataLoaded);
+            status.append(", Trajectory processed: ").append(trajectoryProcessed);
+            status.append(", Progress: ").append(String.format("%.1f", progressPercentage)).append("%");
+
+            if (processingStartTime > 0) {
+                status.append(", Running for: ").append(getProcessingDurationSeconds()).append("s");
+            }
+
+            if (usingRecomputation) {
+                status.append(" (recomputation mode)");
+            } else {
+                status.append(" (batch size: ").append(currentBatchSize).append(")");
+            }
+
+            if (memoryPressureDetected) {
+                status.append(" [memory pressure detected]");
+            }
+
+            return status.toString();
+        }
+    }
+
+    /**
+     * Advanced memory monitor that adapts thresholds based on structure
+     * characteristics
+     */
+    private class AdaptiveMemoryMonitor extends MemoryMonitor {
+
+        private final int atomCount;
+        private final int snapshotCount;
+        private float currentThreshold;
+
+        public AdaptiveMemoryMonitor(Structure structure, int snapshotCount) {
+            // Start with base threshold
+            super(0.8f);
+            this.atomCount = structure.getAtomCount();
+            this.snapshotCount = snapshotCount;
+
+            // Adapt threshold based on structure size
+            adjustThresholdForStructure();
+        }
+
+        private void adjustThresholdForStructure() {
+            // For very large structures, be more conservative
+            if (atomCount > 50000) {
+                currentThreshold = 0.7f;
+            } // For medium structures, use standard threshold
+            else if (atomCount > 10000) {
+                currentThreshold = 0.8f;
+            } // For small structures, can be more aggressive
+            else {
+                currentThreshold = 0.85f;
+            }
+
+            // Adjust further based on snapshot count
+            if (snapshotCount > 100) {
+                currentThreshold -= 0.05f;
+            }
+
+            LOG_NMA.debug("Adjusted memory threshold to " + (currentThreshold * 100) + "% based on structure size");
+        }
+
+        @Override
+        public boolean isMemoryLow() {
+            return getCurrentMemoryUsage() > currentThreshold;
+        }
+
+        /**
+         * Calculate appropriate batch size based on structure characteristics
+         */
+        public int calculateAdaptiveBatchSize(int currentBatch) {
+            // Get available memory (with safety margin)
+            long usableMemory = (long) (getAvailableMemory() * 0.8);
+
+            // Bytes per atom per snapshot (Vector3f = 12 bytes + overhead)
+            long bytesPerAtomPerSnapshot = 24;
+
+            // First batch is small to establish baseline
+            if (currentBatch == 0) {
+                int initialBatchSize = Math.max(1, (int) (usableMemory / (bytesPerAtomPerSnapshot * atomCount * 2)));
+                return Math.min(initialBatchSize, 50);
+            }
+
+            // Adjust subsequent batches based on memory pressure
+            int standardBatchSize = Math.max(1, (int) (usableMemory / (bytesPerAtomPerSnapshot * atomCount)));
+
+            // Increase gradually if no memory pressure detected
+            if (!isMemoryLow()) {
+                float growthFactor = Math.min(1.5f, 1.0f + (0.1f * currentBatch));
+                return Math.min((int) (standardBatchSize * growthFactor), 100);
+            } // Decrease if memory pressure detected
+            else {
+                return Math.max(1, standardBatchSize / 2);
+            }
+        }
+    }
+
+    /**
+     * Handle the case where a structure has a trajectory but no NMA data This
+     * can happen if the workspace was corrupted or partially loaded
+     */
+    private void handleOrphanedTrajectory(Structure structure, StorableNMATrajectory trajectory) {
+        LOG_NMA.warn("Structure " + structure.getName() + " has trajectory data but no NMA data");
+
+        // Get or create trajectory load status
+        TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(
+                structure.getName(), k -> new TrajectoryLoadStatus());
+
+        // Check if we can still apply the trajectory without NMA data
+        if (trajectory.persistAtomPositions) {
+
+            // Create adaptive memory monitor
+            AdaptiveMemoryMonitor memoryMonitor = new AdaptiveMemoryMonitor(
+                    structure, trajectory.snapshotCount);
+            memoryMonitor.start();
+
+            try {
+                LOG_NMA.info("Attempting to apply trajectory without NMA data");
+                // Apply optimized batched loading
+                applyTrajectoryDataBatchedOptimized(structure, trajectory, memoryMonitor, status);
+
+                // Set active mode numbers for future reference
+                if (trajectory.activeTrajectoryModes != null && !trajectory.activeTrajectoryModes.isEmpty()) {
+                    setActiveTrajectoryModes(structure, trajectory.activeTrajectoryModes);
+                }
+
+                LOG_NMA.info("Successfully applied orphaned trajectory to " + structure.getName());
+            } catch (Exception e) {
+                LOG_NMA.error("Failed to apply orphaned trajectory", e);
+            }
+        } else {
+            LOG_NMA.warn("Cannot apply orphaned trajectory without stored positions");
+
+            // Show user notification
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(null,
+                        "The trajectory for structure " + structure.getName()
+                        + " could not be loaded because the normal mode data is missing.",
+                        "Trajectory Loading Error",
+                        JOptionPane.WARNING_MESSAGE);
+            });
+        }
+    }
+
+    /**
+     * Enhanced trajectory processing method with memory management and adaptive
+     * batch sizing
+     *
+     * @param structure The structure to process trajectory for
+     * @param storableTrajectory The trajectory data to process
+     * @return A Promise that completes when trajectory processing is done
+     */
+    private Promise<Void> processTrajectory(Structure structure, StorableNMATrajectory storableTrajectory) {
+        String structureName = structure.getName();
+        LOG_NMA.info("Processing trajectory for: " + structureName);
+
+        // Get or create trajectory load status
+        TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(
+                structureName, k -> new TrajectoryLoadStatus());
+
+        // Verify trajectory data integrity
+        if (!verifyTrajectoryData(structure, storableTrajectory)) {
+            LOG_NMA.error("Trajectory data verification failed for: " + structureName);
+            return Promises.failure(new IllegalStateException("Invalid trajectory data"));
+        }
+
+        // Create a CompletableFuture to handle the asynchronous processing
+        CompletableFuture<Void> future = new CompletableFuture<>();
+
+        // Process on background thread
+        RequestProcessor.getDefault().post(() -> {
+            try {
+                structureController.lockStructureWrite(structure);
+                try {
+                    // Check for orphaned trajectory (no NMA data)
+                    Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                    if (!nmaResult.isPresent() && !storableTrajectory.persistAtomPositions) {
+                        LOG_NMA.warn("No NMA data found for trajectory that requires recomputation: " + structureName);
+                        handleOrphanedTrajectory(structure, storableTrajectory);
+                        future.complete(null);
+                        return;
+                    }
+
+                    // Decide whether to load or recompute based on memory and data
+                    boolean shouldRecompute = shouldRecomputeTrajectory(structure, storableTrajectory);
+
+                    // Update UI with processing information
+                    updateTrajectoryProcessingUI(structure, shouldRecompute);
+
+                    if (shouldRecompute) {
+                        // Recomputation pathway
+                        LOG_NMA.info("Recomputing trajectory for: " + structureName);
+                        status.startProcessing(true, 0);
+
+                        // Find active modes based on stored mode numbers
+                        List<NMA> activeModes = findActiveModesFromTrajectory(structure, storableTrajectory);
+
+                        if (activeModes.isEmpty()) {
+                            LOG_NMA.error("No active modes found for trajectory recomputation: " + structureName);
+                            future.completeExceptionally(new IllegalStateException("No active modes found"));
+                            return;
+                        }
+
+                        // Compute the trajectory
+                        boolean success = computeTrajectory(
+                                structure,
+                                activeModes,
+                                storableTrajectory.amplitude,
+                                storableTrajectory.trajRangeNegPos);
+
+                        if (success) {
+                            // Update structure properties
+                            structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
+                            structureController.updateStructure(structure);
+                            status.markCompleted();
+                            future.complete(null);
+
+                            // Update UI with success notification
+                            SwingUtilities.invokeLater(() -> {
+                                StatusDisplayer.getDefault().setStatusText(
+                                        "Trajectory computation completed for " + structureName);
+                            });
+                        } else {
+                            LOG_NMA.error("Trajectory computation failed for: " + structureName);
+                            future.completeExceptionally(new Exception("Computation failed"));
+                        }
+                    } else {
+                        // Loading pathway
+                        LOG_NMA.info("Loading trajectory data for: " + structureName);
+
+                        // Create adaptive memory monitor
+                        AdaptiveMemoryMonitor memoryMonitor = new AdaptiveMemoryMonitor(
+                                structure, storableTrajectory.snapshotCount);
+                        memoryMonitor.start();
+
+                        try {
+                            // Apply optimized batched loading
+                            applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status);
+
+                            // Update structure properties
+                            structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
+                            structureController.updateStructure(structure);
+
+                            status.markCompleted();
+                            future.complete(null);
+
+                            // Update UI with success notification
+                            SwingUtilities.invokeLater(() -> {
+                                StatusDisplayer.getDefault().setStatusText(
+                                        "Trajectory loading completed for " + structureName);
+                            });
+                        } finally {
+                            memoryMonitor.stop();
+                        }
+                    }
+                } catch (OutOfMemoryError oome) {
+                    LOG_NMA.error("Out of memory during trajectory processing for: " + structureName, oome);
+
+                    // Fall back to recomputation if we got OOM
+                    try {
+                        LOG_NMA.info("Memory error detected, falling back to recomputation");
+                        scheduleTrajectoryRecomputation(structure, storableTrajectory);
+                        future.complete(null);
+                    } catch (Exception e) {
+                        future.completeExceptionally(e);
+                    }
+                } catch (CancellationException ce) {
+                    LOG_NMA.info("Trajectory processing cancelled for: " + structureName);
+                    future.completeExceptionally(ce);
+                } catch (Exception e) {
+                    LOG_NMA.error("Error processing trajectory for: " + structureName, e);
+
+                    // Try recovery strategies based on error type
+                    if (e instanceof IOException) {
+                        LOG_NMA.info("I/O error, retrying with minimal batch size");
+                        try {
+                            status.currentBatchSize = 1; // Minimal batch size
+
+                            AdaptiveMemoryMonitor memoryMonitor = new AdaptiveMemoryMonitor(structure, storableTrajectory.snapshotCount);
+                            memoryMonitor.start();
+
+                            try {
+                                // Try again with minimal batch size
+                                applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status);
+
+                                // Update structure properties
+                                structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
+                                structureController.updateStructure(structure);
+
+                                status.markCompleted();
+                                future.complete(null);
+                            } finally {
+                                memoryMonitor.stop();
+                            }
+                        } catch (Exception retryEx) {
+                            LOG_NMA.error("Recovery attempt failed", retryEx);
+                            future.completeExceptionally(retryEx);
+                        }
+                    } else {
+                        future.completeExceptionally(e);
+                    }
+                } finally {
+                    structureController.unlockStructureWrite(structure);
+                }
+            } catch (Exception e) {
+                LOG_NMA.error("Unexpected error in trajectory processing for: " + structureName, e);
+                future.completeExceptionally(e);
+            }
+        });
+
+        // Return a Promise that wraps the CompletableFuture
+        return Promises.from(future);
+    }
+
+    /**
+     * Find active modes from a stored trajectory for recomputation
+     */
+    private List<NMA> findActiveModesFromTrajectory(Structure structure, StorableNMATrajectory trajectory) {
+        List<NMA> activeModes = new ArrayList<>();
+
+        // Skip if no active trajectory modes
+        if (trajectory.activeTrajectoryModes == null || trajectory.activeTrajectoryModes.isEmpty()) {
+            return activeModes;
+        }
+
+        // Try to find latest NMA result
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            LOG_NMA.warn("No NMA result found for trajectory recomputation for: " + structure.getName());
+            return activeModes;
+        }
+
+        // Get all modes from NMA result
+        List<NMA> allModes = nmaResult.get().getNMAs().getNMAList();
+
+        // Filter modes based on trajectory mode numbers
+        for (NMA mode : allModes) {
+            // Note: Mode numbers in UI are 1-based, but internally 0-based
+            int modeNumber = mode.getNumber() + 1;
+            if (trajectory.activeTrajectoryModes.contains(modeNumber)) {
+                activeModes.add(mode);
+            }
+        }
+
+        LOG_NMA.info("Found " + activeModes.size() + " active modes for trajectory recomputation");
+        return activeModes;
+    }
+
+    /**
+     * Handle extremely large structures that might cause OutOfMemoryError even
+     * with batched processing
+     */
+    private boolean handleExtremelyLargeStructure(Structure structure, StorableNMATrajectory trajectory) {
+        int atomCount = structure.getAtomCount();
+        int snapshotCount = trajectory.snapshotCount;
+
+        // Calculate estimated memory requirements
+        long estimatedMemoryPerSnapshot = atomCount * 20L + 1024; // 20 bytes per atom + overhead
+        long totalMemoryRequired = estimatedMemoryPerSnapshot * snapshotCount;
+
+        // Available memory
+        Runtime runtime = Runtime.getRuntime();
+        long maxMemory = runtime.maxMemory();
+
+        // If structure would require more than 80% of max heap even with batching
+        if (totalMemoryRequired > maxMemory * 0.8) {
+            LOG_NMA.warn("Structure " + structure.getName() + " is extremely large and may cause memory issues");
+            LOG_NMA.warn("Estimated memory requirement: " + formatBytes(totalMemoryRequired)
+                    + ", available: " + formatBytes(maxMemory));
+
+            // Prompt user for decision
+            AtomicBoolean proceedWithLoading = new AtomicBoolean(false);
+
+            try {
+                SwingUtilities.invokeAndWait(() -> {
+                    String message = "Structure " + structure.getName() + " has " + atomCount
+                            + " atoms and " + snapshotCount + " snapshots.\n"
+                            + "Loading this trajectory may require substantial memory ("
+                            + formatBytes(totalMemoryRequired) + ").\n\n"
+                            + "How would you like to proceed?";
+
+                    Object[] options = {"Load Trajectory", "Recompute Trajectory", "Skip"};
+
+                    int choice = JOptionPane.showOptionDialog(null, message,
+                            "Large Trajectory Warning",
+                            JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE,
+                            null, options, options[1]);
+
+                    if (choice == 0) {
+                        // User chose to load anyway
+                        proceedWithLoading.set(true);
+                    } else if (choice == 1) {
+                        // User chose to recompute
+                        scheduleTrajectoryRecomputation(structure, trajectory);
+                    }
+                    // choice == 2 or -1 (closed dialog) means skip
+                });
+            } catch (Exception e) {
+                LOG_NMA.error("Error showing large structure warning", e);
+                return false;
+            }
+
+            return proceedWithLoading.get();
+        }
+
+        // Structure is large but manageable with batching
+        return true;
+    }
+
+    /**
+     * Update UI to show trajectory processing status
+     */
+    private void updateTrajectoryProcessingUI(Structure structure, boolean isRecomputing) {
+        SwingUtilities.invokeLater(() -> {
+            // Update status bar
+            StatusDisplayer.getDefault().setStatusText(
+                    (isRecomputing ? "Recomputing" : "Loading")
+                    + " trajectory for " + structure.getName());
+
+            // Find and update NMA TopComponent
+            NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault()
+                    .findTopComponent(NMATopComponent.UNIQUE_NAME);
+
+            if (nmaTC != null) {
+                nmaTC.updateProgressBar(0,
+                        (isRecomputing ? "Recomputing" : "Loading") + " trajectory");
+            }
+        });
+    }
+
+    /**
+     * Report trajectory loading progress to the user.
+     */
+    private void reportTrajectoryProgress(Structure structure, int current, int total) {
+        final int percentage = (int) ((current / (double) total) * 100);
+        final String message = "Loading trajectory for " + structure.getName()
+                + " (" + percentage + "%)";
+
+        SwingUtilities.invokeLater(() -> {
+            // Update status bar
+            StatusDisplayer.getDefault().setStatusText(message);
+
+            // Update any progress indicator in UI
+            NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault()
+                    .findTopComponent(NMATopComponent.UNIQUE_NAME);
+            if (nmaTC != null) {
+                nmaTC.updateProgressBar(percentage, message);
+            }
+        });
+    }
+
+    /**
+     * Enhanced progress tracking with estimated time remaining.
+     */
+    private class ProgressTracker {
+
+        private final long startTimeMs;
+        private final int totalSteps;
+        private final String operationName;
+        private int currentStep = 0;
+        private long lastUpdateTimeMs = 0;
+        private static final int UPDATE_INTERVAL_MS = 500; // Limit UI updates to every 500ms
+
+        public ProgressTracker(int totalSteps, String operationName) {
+            this.startTimeMs = System.currentTimeMillis();
+            this.totalSteps = totalSteps;
+            this.operationName = operationName;
+            this.lastUpdateTimeMs = startTimeMs;
+        }
+
+        public void update(int step) {
+            this.currentStep = step;
+
+            // Limit frequency of UI updates to avoid overwhelming the EDT
+            long currentTimeMs = System.currentTimeMillis();
+            if (currentTimeMs - lastUpdateTimeMs < UPDATE_INTERVAL_MS && step < totalSteps) {
+                return;
+            }
+
+            lastUpdateTimeMs = currentTimeMs;
+
+            // Calculate percentage and estimate remaining time
+            int percentage = (int) (100.0 * step / totalSteps);
+
+            // Only estimate time if we have made some progress
+            String timeEstimate = "";
+            if (step > totalSteps / 10) {
+                long elapsedMs = currentTimeMs - startTimeMs;
+                long estimatedTotalMs = (long) ((double) elapsedMs * totalSteps / step);
+                long remainingMs = Math.max(0, estimatedTotalMs - elapsedMs);
+
+                // Format time remaining
+                if (remainingMs > 60000) {
+                    timeEstimate = String.format(" - About %d min remaining", remainingMs / 60000);
+                } else {
+                    timeEstimate = String.format(" - About %d sec remaining", remainingMs / 1000);
+                }
+            }
+
+            final String statusMessage = operationName + ": " + percentage + "%" + timeEstimate;
+
+            // Update UI on EDT
+            SwingUtilities.invokeLater(() -> {
+                StatusDisplayer.getDefault().setStatusText(statusMessage);
+
+                // Update progress bar if available
+                NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault()
+                        .findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (nmaTC != null) {
+                    nmaTC.updateProgressBar(percentage, statusMessage);
+                }
+            });
+        }
+
+        public void complete() {
+            final String statusMessage = operationName + " completed successfully";
+
+            SwingUtilities.invokeLater(() -> {
+                StatusDisplayer.getDefault().setStatusText(statusMessage);
+
+                // Complete progress bar if available
+                NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault()
+                        .findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (nmaTC != null) {
+                    nmaTC.updateProgressBar(100, statusMessage);
+                }
+            });
+        }
+    }
+
+    /**
+     * Format bytes to human-readable string.
+     */
+    private String formatBytes(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+        int exp = (int) (Math.log(bytes) / Math.log(1024));
+        String pre = "KMGTPE".charAt(exp - 1) + "";
+        return String.format("%.1f %sB", bytes / Math.pow(1024, exp), pre);
     }
 
     /**
@@ -15587,6 +17083,10 @@ public class NMAController extends AbstractVisController implements StructureLis
             StorableCorrelations storableCorrelations = entry.getValue();
             additionalDataPromises.add(processCorrelations(structure, storableCorrelations));
         }
+
+        // NEW: Process trajectories
+        List<Promise<Object>> trajectoryPromises = processTrajectories(storableData, context);
+        additionalDataPromises.addAll(trajectoryPromises);
 
         return Promises.all(additionalDataPromises)
                 .thenRun(() -> LOG_NMA.info("Additional data processing completed."));
