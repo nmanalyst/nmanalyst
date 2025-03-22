@@ -14000,9 +14000,10 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 
             // ======== Process and save trajectories ==========================
+            // ======== SAFEGUARDING ===========================================
             LOG_NMA.info("Processing trajectories for saving");
             // Skip structures without computed trajectories
-            if (!structure.isDynamic() || structure.getSnapshotCount() <= 1) {
+            if (structure.getSnapshotCount() <= 1) {
                 continue;
             }
 
@@ -14021,6 +14022,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.warn("No ModeTrajectory found for " + structure.getName() + ", skipping trajectory");
                 continue;
             }
+
+            // Make sure the dynamic trajectory is not playing at saving time
+            DynamicsController.getDefault().setStructure(structure);
+            DynamicsController.getDefault().stop();
 
             // Get base source file pattern
             String sourcePattern = "";

@@ -7,9 +7,11 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,8 +30,12 @@ public class TrajectoryPlaceholderRegistry {
     private final Set<String> placeholderPaths = Collections.synchronizedSet(new HashSet<>());
 
     private final Map<String, Float> amplitudesByStructureName = new ConcurrentHashMap<>();
-    
+
     private final Map<String, Map<String, String>> externalProperties = new ConcurrentHashMap<>();
+
+    private final Map<String, List<File>> placeholderFilesByStructureName = new ConcurrentHashMap<>();
+    private final Set<String> registeredStructureNames = Collections.synchronizedSet(new HashSet<>());
+    private final Map<String, Object> loadedStructures = new ConcurrentHashMap<>();
 
     private TrajectoryPlaceholderRegistry() {
         // Private constructor
@@ -40,6 +46,68 @@ public class TrajectoryPlaceholderRegistry {
             instance = new TrajectoryPlaceholderRegistry();
         }
         return instance;
+    }
+
+    /**
+     * Check if a structure is registered in the registry
+     */
+    public boolean hasRegisteredStructure(String structureName) {
+        return structureName != null
+                && (registeredStructureNames.contains(structureName)
+                || sourcePatternsByStructureName.containsKey(structureName));
+    }
+
+    /**
+     * Register placeholder files for a structure
+     */
+    public void registerPlaceholderFiles(String structureName, List<File> placeholderFiles) {
+        if (structureName == null || placeholderFiles == null) {
+            return;
+        }
+
+        // Store files in registry
+        placeholderFilesByStructureName.put(structureName, new ArrayList<>(placeholderFiles));
+
+        // Mark each file as a placeholder in the registry
+        for (File file : placeholderFiles) {
+            placeholderPaths.add(normalizePath(file.getAbsolutePath()));
+        }
+
+        // Mark structure as registered
+        registeredStructureNames.add(structureName);
+
+        LOG.debug("Registering " + placeholderFiles.size() + " placeholder files for " + structureName);
+    }
+
+    /**
+     * Get placeholder files for a structure
+     */
+    public List<File> getPlaceholderFiles(String structureName) {
+        List<File> files = placeholderFilesByStructureName.get(structureName);
+        if (files != null) {
+            return new ArrayList<>(files);  // Return a copy to prevent modification
+        }
+        return null;
+    }
+
+    /**
+     * Mark a structure as loaded
+     */
+    public void markStructureLoaded(String structureName, Object structure) {
+        if (structureName != null && structure != null) {
+            loadedStructures.put(structureName, structure);
+            LOG.debug("Marked structure as loaded: " + structureName);
+        }
+    }
+
+// Also extend clear() method to clear the new collections:
+    public void clear() {
+        sourcePatternsByStructureName.clear();
+        placeholderPaths.clear();
+        placeholderFilesByStructureName.clear();
+        registeredStructureNames.clear();
+        loadedStructures.clear();
+        LOG.info("Cleared trajectory placeholder registry");
     }
 
     /**
@@ -161,15 +229,6 @@ public class TrajectoryPlaceholderRegistry {
      */
     public String getSourcePattern(String structureName) {
         return sourcePatternsByStructureName.get(structureName);
-    }
-
-    /**
-     * Clear all registry data
-     */
-    public void clear() {
-        sourcePatternsByStructureName.clear();
-        placeholderPaths.clear();
-        LOG.info("Cleared trajectory placeholder registry");
     }
 
     /**

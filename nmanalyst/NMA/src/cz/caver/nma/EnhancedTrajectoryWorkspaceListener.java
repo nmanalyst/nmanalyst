@@ -647,31 +647,6 @@ public class EnhancedTrajectoryWorkspaceListener implements WorkspaceDataListene
         return properties;
     }
 
-    /**
-     * Extract the original PDB filename from a path with amplitude suffix
-     */
-    private String extractOriginalPdbName(String path) {
-        if (path == null) {
-            return null;
-        }
-
-        // Find last path separator
-        int lastSeparator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-        String filename = path.substring(lastSeparator + 1);
-
-        // Remove amplitude suffix if present
-        int dashIndex = filename.indexOf('-');
-        int underscoreIndex = filename.indexOf('_');
-
-        if (dashIndex > 0) {
-            return filename.substring(0, dashIndex);
-        } else if (underscoreIndex > 0) {
-            return filename.substring(0, underscoreIndex);
-        }
-
-        return filename;
-    }
-
     @Override
     public void onWorkspaceLoadStarted() {
         // Initialize placeholder registry at the very beginning of workspace loading
