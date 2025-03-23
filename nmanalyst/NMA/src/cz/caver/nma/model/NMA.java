@@ -172,11 +172,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             throw new IllegalArgumentException("Eigenvector matrix cannot be empty");
         }
 
-        // Log the dimensions for debugging
-        log.info("Initializing mode " + this.number + " with eigenvector matrix of size "
-                + myEigenVectorsMode.length + "x" + myEigenVectorsMode[0].length
-                + " for " + caAtomListFilter.size() + " atoms");
-
         // Check mode index is within bounds
         if (myEigenVectorsMode[0].length <= this.number) {
             throw new IllegalStateException("Mode index 'this.number'=" + this.number
@@ -220,7 +215,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             }
         }
 
-        log.info("Successfully initialized mode " + this.number + " with " + this.modeAtomMap.size() + " atom vectors");
     }
 
     public void setModeArray(List<Vector3f> array) {

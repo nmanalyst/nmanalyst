@@ -7,6 +7,7 @@ package cz.caver.nma.model;
 import com.caversoft.structure.Structure;
 import java.util.HashMap;
 import java.util.Map;
+import java.lang.ref.WeakReference;
 
 /**
  * Encapsulates the state of a single normal mode computation, ensuring thread
@@ -20,9 +21,10 @@ public class NMAComputationContext {
     private double[][] ks;
     private double[][] myEigenVectorsNOSlice;
     private double[] myEigenValuesNOSlice;
-    private final Structure structure;
+    private final WeakReference<Structure> structureRef;
     private final long creationTimestamp;
     private Map<String, Object> additionalData = new HashMap<>();
+    private final String structureName;
 
     /**
      * Creates a new computation context for the specified structure.
@@ -30,7 +32,8 @@ public class NMAComputationContext {
      * @param structure The structure being processed
      */
     public NMAComputationContext(Structure structure) {
-        this.structure = structure;
+        this.structureRef = new WeakReference<>(structure);
+        this.structureName = structure != null ? structure.getName() : "unknown";
         this.creationTimestamp = System.currentTimeMillis();
     }
 
@@ -91,10 +94,10 @@ public class NMAComputationContext {
     /**
      * Gets the structure associated with this computation context.
      *
-     * @return The structure
+     * @return The structure or null if it has been garbage collected
      */
     public Structure getStructure() {
-        return structure;
+        return structureRef.get();
     }
 
     /**
@@ -113,7 +116,9 @@ public class NMAComputationContext {
      * @param value The data value
      */
     public void putData(String key, Object value) {
-        additionalData.put(key, value);
+        if (additionalData != null) {
+            additionalData.put(key, value);
+        }
     }
 
     /**
@@ -123,7 +128,7 @@ public class NMAComputationContext {
      * @return The data value, or null if not found
      */
     public Object getData(String key) {
-        return additionalData.get(key);
+        return additionalData != null ? additionalData.get(key) : null;
     }
 
     /**
@@ -134,12 +139,15 @@ public class NMAComputationContext {
         this.ks = null;
         this.myEigenVectorsNOSlice = null;
         this.myEigenValuesNOSlice = null;
-        this.additionalData.clear();
+        if (this.additionalData != null) {
+            this.additionalData.clear();
+            this.additionalData = null;
+        }
     }
 
     @Override
     public String toString() {
-        return "NMAComputationContext{structure=" + structure.getName()
+        return "NMAComputationContext{structure=" + structureName
                 + ", created=" + creationTimestamp + "}";
     }
 }

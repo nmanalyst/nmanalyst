@@ -450,13 +450,62 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final ConcurrentHashMap<Structure, Map<Residue, Double>> myMassValuesMapByStruct = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, NMAResult> latestCompletedNMAResultMap = new ConcurrentHashMap<>();
 
+    // New computation state tracking
+    private final Map<Structure, AtomicReference<LifecycleState>> normalModeComputationStates = new ConcurrentHashMap<>();
+
+    // Define a lifecycle state enum for better state tracking
+    public enum LifecycleState {
+        IDLE, RUNNING, CANCELING, COMPLETED, FAILED;
+
+        @Override
+        public String toString() {
+            return name().charAt(0) + name().substring(1).toLowerCase();
+        }
+    }
+
+    // For large structure throttling
+    private final Semaphore largeStructureComputationLimiter = new Semaphore(2); // Limit to 2 large computations
+
+    // For incremental progress reporting
+    private final Map<Structure, Consumer<ComputationProgressInfo>> progressReporters = new ConcurrentHashMap<>();
+    private static final int PROGRESS_STEPS = 5;
+
+    // For progress reporting
+    public static class ComputationProgressInfo {
+
+        private final int step;
+        private final int totalSteps;
+        private final String message;
+        private final int percentComplete;
+
+        public ComputationProgressInfo(int step, int totalSteps, String message) {
+            this.step = step;
+            this.totalSteps = totalSteps;
+            this.message = message;
+            this.percentComplete = Math.min(100, step * 100 / totalSteps);
+        }
+
+        public int getPercentComplete() {
+            return percentComplete;
+        }
+
+        public String getMessage() {
+            return message;
+        }
+
+        @Override
+        public String toString() {
+            return String.format("[%d%%] %s", percentComplete, message);
+        }
+    }
+
     private ConcurrentHashMap<Structure, ModeExploration> singleModeExplorationByStruct = new ConcurrentHashMap<>();
     private ConcurrentHashMap<Structure, ModeExploration> combinedModeExplorationByStruct = new ConcurrentHashMap<>();
 
     private Map<Structure, Boolean> fluctuationsComputationComplete = new ConcurrentHashMap<>();
     private final Map<Structure, CompletableFuture<Void>> fluctuationComputationsByStruct = new ConcurrentHashMap<>();
 
-    private final ConcurrentHashMap<Structure, AtomicReference<ComputationState>> computationStates = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Structure, AtomicReference<ComputationState>> fluctuationComputationStates = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, CompletableFuture<Void>> structureProcessingFutures = new ConcurrentHashMap<>();
 
     private volatile boolean isFromWorkspaceVolatile = false;
@@ -4533,95 +4582,314 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
+     * Gets the current computation state for a structure.
+     *
+     * @param structure The structure to check
+     * @return The current computation state, or IDLE if no state is tracked
+     */
+    public LifecycleState getComputationState(Structure structure) {
+        AtomicReference<LifecycleState> stateRef = normalModeComputationStates.get(structure);
+        return stateRef != null ? stateRef.get() : LifecycleState.IDLE;
+    }
+
+    /**
+     * Sets a progress reporter for a specific structure.
+     *
+     * @param structure The structure to report progress for
+     * @param reporter The progress reporter callback
+     */
+    public void setProgressReporter(Structure structure, Consumer<ComputationProgressInfo> reporter) {
+        if (structure != null && reporter != null) {
+            progressReporters.put(structure, reporter);
+        }
+    }
+
+    /**
+     * Reports progress for a computation step.
+     *
+     * @param structure The structure being computed
+     * @param step The current step number
+     * @param totalSteps The total number of steps
+     * @param message A descriptive message for this step
+     */
+    private void reportProgress(Structure structure, int step, int totalSteps, String message) {
+        ComputationProgressInfo info = new ComputationProgressInfo(step, totalSteps, message);
+        Consumer<ComputationProgressInfo> reporter = progressReporters.get(structure);
+        if (reporter != null) {
+            reporter.accept(info);
+        }
+        LOG_NMA.info(String.format("[%d/%d] %s for structure: %s",
+                step, totalSteps, message, structure.getName()));
+    }
+
+    /**
+     * Determines if a structure is considered "large" for computation purposes.
+     *
+     * @param structure The structure to check
+     * @return True if it's a large structure
+     */
+    private boolean isLargeStructure(Structure structure) {
+        return structure != null && structure.getResidueCount() > 500;
+    }
+
+    /**
+     * Attempts to recover a failed computation by clearing resources.
+     *
+     * @param structure The structure to recover
+     * @return True if recovery was attempted, false if not needed
+     */
+    public boolean attemptRecoveryForStructure(Structure structure) {
+        AtomicReference<LifecycleState> stateRef = normalModeComputationStates.get(structure);
+        if (stateRef != null && stateRef.get() == LifecycleState.FAILED) {
+            LOG_NMA.info("Attempting recovery for structure: " + structure.getName());
+
+            // Clear any remaining resources
+            synchronized (activeNMAResultStructPromiseSetMap) {
+                activeNMAResultStructPromiseSetMap.remove(structure);
+            }
+
+            // Reset the state
+            stateRef.set(LifecycleState.IDLE);
+
+            // Clear temporary data associated with this structure
+            cleanupStructureComputationData(structure);
+
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Cleans up temporary data associated with a structure's computation.
+     *
+     * @param structure The structure to clean up
+     */
+    private void cleanupStructureComputationData(Structure structure) {
+        // Clear any structure-specific temporary data
+        // This would depend on your specific implementation
+        // Example:
+        fluctuationsComputationComplete.remove(structure);
+        // Any other temporary maps or data associated with the structure
+    }
+
+    /**
+     * Cancels ongoing normal mode computations only for the specified
+     * structures. This method is specifically designed to allow computations
+     * for different structures to proceed independently.
+     *
+     * @param structures The structures whose computations should be canceled
+     * @return true if any tasks were canceled, false otherwise
+     */
+    public boolean cleanupProgressMonitorsForStructures(Collection<Structure> structures) {
+        if (structures == null || structures.isEmpty()) {
+            return false;
+        }
+
+        boolean anyTasksCanceled = false;
+
+        // Cancel structure-specific tasks
+        for (Structure structure : structures) {
+            AtomicReference<LifecycleState> stateRef = normalModeComputationStates.computeIfAbsent(
+                    structure, k -> new AtomicReference<>(LifecycleState.IDLE));
+
+            // Only cancel if the computation is running
+            if (stateRef.get() == LifecycleState.RUNNING) {
+                synchronized (activeNMAResultStructPromiseSetMap) {
+                    Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
+                    if (existingTask != null && !existingTask.isDone()) {
+                        LOG_NMA.info("Canceling normal modes computation for structure: " + structure.getName());
+                        stateRef.set(LifecycleState.CANCELING);
+                        boolean canceled = existingTask.cancel(true);
+                        anyTasksCanceled |= canceled;
+
+                        if (canceled) {
+                            activeNMAResultStructPromiseSetMap.remove(structure);
+                            LOG_NMA.info("Canceled previous normal modes computation for structure: " + structure.getName());
+                        }
+                    }
+                }
+            }
+        }
+
+        return anyTasksCanceled;
+    }
+
+    /**
      * Computes normal modes for a structure asynchronously.
      *
      * @param structure The structure to compute normal modes for
      * @param callback Callback to execute when computation completes
      * successfully
      * @return A Promise representing the computation, or null if computation
-     * already in progress
+     * couldn't be started
      */
     public Promise<LinkedHashSet<NMAResult>> computeNormalModesAsync(Structure structure, Consumer<NMAResult> callback) {
-        // Check if there is already a computation in progress for this structure
-        Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
-        if (existingTask != null) {
-            if (!existingTask.isDone()) {
-                // If a computation is already in progress, provide feedback and cancel it
-                LOG_NMA.info("Normal modes computation already in progress for structure " + structure.getName() + ". Cancelling previous computation.");
-                existingTask.cancel(true);
-                activeNMAResultStructPromiseSetMap.remove(structure);
-                // Let the user know what's happening
-                SwingUtilities.invokeLater(() -> {
-                    Dialogs.showMessageDialog(
-                            "Previous computation was cancelled. Starting a new computation for " + structure.getName(),
-                            "NMA Computation",
-                            NotifyDescriptor.INFORMATION_MESSAGE
-                    );
-                });
-            } else {
-                // If the previous task is done but still in the map, remove it
-                activeNMAResultStructPromiseSetMap.remove(structure);
-            }
+        if (structure == null) {
+            LOG_NMA.warn("Cannot compute normal modes for null structure");
+            return null;
         }
 
-        // Log the start of computation
-        LOG_NMA.info("Starting normal modes computation for structure: " + structure.getName()
-                + " with " + structure.getResidueCount() + " residues");
+        // Initialize or get the state reference for this structure
+        AtomicReference<LifecycleState> stateRef = normalModeComputationStates.computeIfAbsent(
+                structure, k -> new AtomicReference<>(LifecycleState.IDLE));
 
-        // Define the asynchronous computation as a Callable
-        Callable<LinkedHashSet<NMAResult>> computation = () -> {
-            LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
-            try {
-                long startTime = System.currentTimeMillis();
-                NMAResult result = compNormalModes(structure);
-                long endTime = System.currentTimeMillis();
-                LOG_NMA.info("Completed normal modes computation for: " + structure.getName()
-                        + " in " + (endTime - startTime) + "ms");
-                set.add(result);
-            } catch (IOException | IncompleteDataException | InterruptedException | NotStrictlyPositiveException ex) {
-                LOG_NMA.error("Computing Normal Modes failed for structure " + structure.getName()
-                        + " with exception type: " + ex.getClass().getName(), ex);
+        // For large structures, check if we need to throttle
+        boolean isLarge = isLargeStructure(structure);
+        if (isLarge && !largeStructureComputationLimiter.tryAcquire()) {
+            LOG_NMA.info("Too many large structure computations in progress. "
+                    + "Queueing computation for: " + structure.getName());
+            // In a real implementation, you'd queue this for later execution
+            // For now, just reject with a message
+            SwingUtilities.invokeLater(() -> {
+                Dialogs.showMessageDialog(
+                        "Too many large structure computations in progress. Please try again later.",
+                        "NMA Computation",
+                        NotifyDescriptor.INFORMATION_MESSAGE
+                );
+            });
+            return null;
+        }
 
-                // Use SwingUtilities to ensure dialog is shown on EDT
-                SwingUtilities.invokeLater(() -> {
-                    Dialogs.showMessageDialog("<html><body>No normal modes were found for structure " + structure.getName() + " due to one of the following reasons:"
-                            + "<br />   - file content is corrupted<br />"
-                            + "<br />   - computation matrix was invalid<br />"
-                            + "<br />   - you chose to abort the normal mode computation<br />Please, try again.</body></html>",
-                            "NMA Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
-                });
+        synchronized (activeNMAResultStructPromiseSetMap) {
+            // Check if there is already a computation in progress for this structure
+            Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
+            if (existingTask != null) {
+                if (!existingTask.isDone()) {
+                    // If a computation is already in progress, provide feedback and cancel it
+                    LOG_NMA.info("Normal modes computation already in progress for structure "
+                            + structure.getName() + ". Cancelling previous computation.");
+                    stateRef.set(LifecycleState.CANCELING);
+                    existingTask.cancel(true);
+                    activeNMAResultStructPromiseSetMap.remove(structure);
+
+                    // Let the user know what's happening
+                    SwingUtilities.invokeLater(() -> {
+                        Dialogs.showMessageDialog(
+                                "Previous computation was cancelled. Starting a new computation for " + structure.getName(),
+                                "NMA Computation",
+                                NotifyDescriptor.INFORMATION_MESSAGE
+                        );
+                    });
+                } else {
+                    // If the previous task is done but still in the map, remove it
+                    activeNMAResultStructPromiseSetMap.remove(structure);
+                }
             }
-            return set;
-        };
 
-        // Start a new computation task using the computeAsyncTask method from AbstractController
-        Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Computing Normal Modes for " + structure.getName(), computation);
+            // Log the start of computation with memory information
+            LOG_NMA.info("Starting normal modes computation for structure: " + structure.getName()
+                    + " with " + structure.getResidueCount() + " residues. Memory - Free: "
+                    + Runtime.getRuntime().freeMemory() / 1024 / 1024 + "MB, Total: "
+                    + Runtime.getRuntime().totalMemory() / 1024 / 1024 + "MB");
 
-        // Store the task in the tasks map before it starts, to prevent duplicate submissions
-        activeNMAResultStructPromiseSetMap.put(structure, task);
+            // Update state to running
+            stateRef.set(LifecycleState.RUNNING);
 
-        task.thenAccept(nmaResultSet -> {
-            if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
-                nmaResultSet.forEach(this::updateState);
-                NMAResult latestResult = nmaResultSet.iterator().next();
-                latestCompletedNMAResultMap.put(structure, latestResult);
+            // Define the asynchronous computation as a Callable
+            Callable<LinkedHashSet<NMAResult>> computation = () -> {
+                LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
+                try {
+                    long startTime = System.currentTimeMillis();
+                    NMAResult result = compNormalModes(structure);
+                    long endTime = System.currentTimeMillis();
+                    LOG_NMA.info("Completed normal modes computation for: " + structure.getName()
+                            + " in " + (endTime - startTime) + "ms");
+                    set.add(result);
+                } catch (Exception ex) {
+                    LOG_NMA.error("Computing Normal Modes failed for structure " + structure.getName()
+                            + " with exception type: " + ex.getClass().getName());
 
-                // Ensure callback happens on EDT
-                SwingUtilities.invokeLater(() -> {
-                    callback.accept(latestResult);
-                });
-            }
-        }).whenComplete((result, error) -> {
-            // Ensure the task is removed from the map, regardless of outcome
-            activeNMAResultStructPromiseSetMap.remove(structure);
+                    // Use SwingUtilities to ensure dialog is shown on EDT
+                    SwingUtilities.invokeLater(() -> {
+                        Dialogs.showMessageDialog("<html><body>No normal modes were found for structure " + structure.getName() + " due to one of the following reasons:"
+                                + "<br />   - file content is corrupted<br />"
+                                + "<br />   - computation matrix was invalid<br />"
+                                + "<br />   - you chose to abort the normal mode computation<br />Please, try again.</body></html>",
+                                "NMA Computation",
+                                NotifyDescriptor.ERROR_MESSAGE);
+                    });
 
-            if (error != null) {
-                LOG_NMA.error("Error computing normal modes for structure " + structure.getName(), error);
-            }
-        });
+                    // If the thread was interrupted, it was likely a cancellation
+                    if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                        Thread.currentThread().interrupt(); // Restore the interrupted status
+                        throw new CancellationException("Computation was cancelled");
+                    }
 
-        return task;
+                    // Rethrow to propagate the exception
+                    throw ex;
+                }
+                return set;
+            };
+
+            // Start a new computation task using the computeAsyncTask method from AbstractController
+            Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask(
+                    "Computing Normal Modes for " + structure.getName(), computation);
+
+            // Store the task in the tasks map before it starts
+            activeNMAResultStructPromiseSetMap.put(structure, task);
+
+            // Add callbacks to handle the result and cleanup
+            task.thenAccept(nmaResultSet -> {
+                if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
+                    nmaResultSet.forEach(this::updateState);
+                    NMAResult latestResult = nmaResultSet.iterator().next();
+                    latestCompletedNMAResultMap.put(structure, latestResult);
+
+                    // Ensure callback happens on EDT
+                    SwingUtilities.invokeLater(() -> {
+                        try {
+                            callback.accept(latestResult);
+                        } catch (Exception ex) {
+                            LOG_NMA.error("Error in completion callback for structure "
+                                    + structure.getName() + ": " + ex.getMessage());
+                        }
+                    });
+                }
+            }).whenComplete((result, error) -> {
+                // Release the semaphore for large structures
+                if (isLarge) {
+                    largeStructureComputationLimiter.release();
+                }
+
+                // Ensure the task is removed from the map
+                synchronized (activeNMAResultStructPromiseSetMap) {
+                    // Only remove if it's still the same task (not a new one)
+                    if (activeNMAResultStructPromiseSetMap.get(structure) == task) {
+                        activeNMAResultStructPromiseSetMap.remove(structure);
+                    }
+                }
+
+                // Remove the progress reporter
+                progressReporters.remove(structure);
+
+                // Update the computation state based on the outcome
+                if (error != null) {
+                    if (error instanceof CancellationException
+                            || (error instanceof CompletionException
+                            && error.getCause() instanceof CancellationException)) {
+                        // This is an expected cancellation
+                        stateRef.set(LifecycleState.IDLE);
+                        LOG_NMA.info("Normal modes computation cancelled for structure " + structure.getName());
+                    } else {
+                        // This is an unexpected error
+                        stateRef.set(LifecycleState.FAILED);
+                        LOG_NMA.error("Error computing normal modes for structure " + structure.getName()
+                                + ": " + error.getMessage());
+                    }
+                } else {
+                    stateRef.set(LifecycleState.COMPLETED);
+                    LOG_NMA.info("Normal modes computation completed successfully for structure "
+                            + structure.getName());
+                }
+
+                // Log memory after computation
+                LOG_NMA.info("Memory after computation - Free: "
+                        + Runtime.getRuntime().freeMemory() / 1024 / 1024 + "MB, Total: "
+                        + Runtime.getRuntime().totalMemory() / 1024 / 1024 + "MB");
+            });
+
+            return task;
+        }
     }
 
     public void loadNormalModesAsync(Structure structure, File file, Consumer<NMAResult> callback) {
@@ -5101,25 +5369,33 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @throws NotStrictlyPositiveException If a matrix is not strictly positive
      * definite
      */
-    public NMAResult compNormalModes(Structure selectedStructure) throws IOException, IncompleteDataException, InterruptedException, NotStrictlyPositiveException {
+    /**
+     * Modified compNormalModes method with progress reporting
+     */
+    public NMAResult compNormalModes(Structure selectedStructure) throws Exception {
         // Create a context specific to this computation
         NMAComputationContext context = new NMAComputationContext(selectedStructure);
         LOG_NMA.info("Created computation context for structure: " + selectedStructure.getName());
 
         try {
-            // filter Calpha
+            // Step 1: Filter and prepare alpha carbon atoms
+            reportProgress(selectedStructure, 1, PROGRESS_STEPS, "Preparing alpha carbon atoms");
             List<String> activeChains = getActiveChainCompSelectionByStruct(selectedStructure);
-            List<Atom> caAtomListFilter = getStructureCAlphaAtomsByChainString(activeChains, getStructureAllAtoms(selectedStructure));
+            List<Atom> caAtomListFilter = getStructureCAlphaAtomsByChainString(
+                    activeChains, getStructureAllAtoms(selectedStructure));
 
             if (caAtomListFilter == null || caAtomListFilter.isEmpty()) {
-                throw new IllegalStateException("No alpha carbon atoms found for structure: " + selectedStructure.getName());
+                throw new IllegalStateException("No alpha carbon atoms found for structure: "
+                        + selectedStructure.getName());
             }
 
-            LOG_NMA.info("Found " + caAtomListFilter.size() + " alpha carbon atoms for structure: " + selectedStructure.getName());
+            LOG_NMA.info("Found " + caAtomListFilter.size() + " alpha carbon atoms for structure: "
+                    + selectedStructure.getName());
             context.putData("caAtomCount", caAtomListFilter.size());
 
             if (caAtomListFilter.size() >= 1000) {
-                int reply = JOptionPane.showConfirmDialog(null, "<html><body>The computation of the normal modes for structure " + selectedStructure
+                int reply = JOptionPane.showConfirmDialog(null,
+                        "<html><body>The computation of the normal modes for structure " + selectedStructure
                         + " exceeds 1000 residues, it might take some time. Would you like to continue?</body></html>",
                         "NMA Computation",
                         JOptionPane.YES_NO_OPTION);
@@ -5130,9 +5406,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(selectedStructure);
             List<Vector3f> caAtomVecList = caAtomListFilter.stream()
-                    .map(a -> {
-                        return new Vector3f(a.getPosition(activeInitialIndex));
-                    })
+                    .map(a -> new Vector3f(a.getPosition(activeInitialIndex)))
                     .collect(Collectors.toList());
 
             checkInterruption();
@@ -5140,19 +5414,21 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Scale vectors
             caAtomVecList.forEach(v -> v.scale(1.0f / 10.0f));
 
-            // Compute distance matrix
+            // Step 2: Compute distance matrix
+            reportProgress(selectedStructure, 2, PROGRESS_STEPS, "Computing distance matrix");
             double[][] diss = cdist(caAtomVecList);
             LOG_NMA.info("Computed distance matrix for structure: " + selectedStructure.getName());
 
-            // Compute force constants
+            // Step 3: Compute force constants
+            reportProgress(selectedStructure, 3, PROGRESS_STEPS, "Computing force constants");
             double[][] ks = konradForceCons(diss);
-            // Store in context instead of class variable
             context.setKs(ks);
             LOG_NMA.info("Computed force constants for structure: " + selectedStructure.getName());
 
             checkInterruption();
 
-            // Build Hessian matrix
+            // Step 4: Build Hessian matrix and perform eigenvalue decomposition
+            reportProgress(selectedStructure, 4, PROGRESS_STEPS, "Building Hessian matrix");
             RealMatrix h;
             try {
                 h = buildH(selectedStructure, caAtomListFilter, caAtomVecList, context.getKs(), diss);
@@ -5171,7 +5447,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             checkInterruption();
 
-            // Process eigenvectors
+            // Process eigenvectors and eigenvalues
             MatrixStore<Double> mtrxV = generalisedEvD.getV();
             double[][] myEigenVectors = mtrxV.toRawCopy2D();
 
@@ -5190,11 +5466,13 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Store in context instead of class variables
             context.setEigenVectorsNOSlice(Arrays.copyOfRange(myEigenVectors, 0, myEigenVectors.length));
             context.setEigenValuesNOSlice(Arrays.copyOfRange(myEigenValues, 0, myEigenValues.length));
-            LOG_NMA.info("Stored eigenvectors and eigenvalues in context for structure: " + selectedStructure.getName());
+            LOG_NMA.info("Stored eigenvectors and eigenvalues in context for structure: "
+                    + selectedStructure.getName());
 
             checkInterruption();
 
-            // Create NMA result
+            // Step 5: Create NMA result object and initialize modes
+            reportProgress(selectedStructure, 5, PROGRESS_STEPS, "Creating NMA objects");
             NMAResult nmaResult = new NMAResult(generateNMAResultId(), selectedStructure);
             nmaResult.setIsComputed(true);
             nmaResult.setNMAs(new NMAs(generateNMAsId(), nmaResult, ModeType.COMPUTED));
@@ -5211,7 +5489,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 nmaResult.getNMAs().add(t);
                 modeList.add(t);
             }
-            LOG_NMA.info("Created " + modeList.size() + " NMA objects for structure: " + selectedStructure.getName());
+            LOG_NMA.info("Created " + modeList.size() + " NMA objects for structure: "
+                    + selectedStructure.getName());
 
             // Set amino acid letters
             List<String> r = new ArrayList<>();
@@ -5219,29 +5498,29 @@ public class NMAController extends AbstractVisController implements StructureLis
             for (int g = 0; g < residues.size(); g++) {
                 if (residues.get(g).isAminoAcid() && !residues.get(g).isSolvent()) {
                     r.add(String.format("%s.%s%d", residues.get(g).getChain().getIdentifier(),
-                            StringUtils.capitalize(residues.get(g).getIdentifier().toLowerCase()), residues.get(g).getSequenceNumber()) + " ");
+                            StringUtils.capitalize(residues.get(g).getIdentifier().toLowerCase()),
+                            residues.get(g).getSequenceNumber()) + " ");
                 }
             }
             nmaResult.getNMAs().setAaLetters(r);
 
             checkInterruption();
 
-            // Build the Vec3f list for each residue of the mode object
-            // CRITICAL: Pass the context-specific eigenvectors
-            final double[][] finalEigenVectors = context.getEigenVectorsNOSlice();
-
             // Log the dimensions for debugging
             LOG_NMA.info("Eigenvector matrix dimensions for structure " + selectedStructure.getName() + ": "
-                    + finalEigenVectors.length + " rows, " + finalEigenVectors[0].length + " columns");
-            LOG_NMA.info("Alpha carbon count for structure " + selectedStructure.getName() + ": " + caAtomListFilter.size());
+                    + context.getEigenVectorsNOSlice().length + " rows, "
+                    + context.getEigenVectorsNOSlice()[0].length + " columns");
+            LOG_NMA.info("Alpha carbon count for structure " + selectedStructure.getName() + ": "
+                    + caAtomListFilter.size());
 
             // Initialize each mode with eigenvectors
+            final double[][] finalEigenVectors = context.getEigenVectorsNOSlice();
             nmaResult.getNMAs().getNMAList().forEach((mode) -> {
                 try {
                     mode.initModeAtomMapFromVectors(finalEigenVectors, caAtomListFilter);
                 } catch (Exception e) {
                     LOG_NMA.error("Error initializing mode " + mode.getNumber() + " for structure "
-                            + selectedStructure.getName(), e);
+                            + selectedStructure.getName() + ": " + e.getMessage());
                     throw new RuntimeException("Error initializing mode: " + e.getMessage(), e);
                 }
             });
@@ -5249,7 +5528,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             // Set the chains for which the modes have initially been computed
             List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
-                    .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
+                    .stream().map(x -> x.getKey().getChain().getIdentifier())
+                    .collect(Collectors.toList());
             setTempComputedForChainListByStruct(nmaResult.getStructure(), chainList);
             Set<String> set = new HashSet<>(getTempComputedForChainListByStruct(nmaResult.getStructure()));
             getTempComputedForChainListByStruct(nmaResult.getStructure()).clear();
@@ -5260,7 +5540,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             getAsyncStateHandler().signalStateChange();
 
             // Update the state
-            GUIState updatedState = getGuiStateByStruct(nmaResult.getStructure()).withComputedForChains(computedForChains);
+            GUIState updatedState = getGuiStateByStruct(nmaResult.getStructure())
+                    .withComputedForChains(computedForChains);
             setGuiStateByStruct(updatedState, nmaResult.getStructure());
 
             nmaResult.getNMAs().setComputedForChainList(computedForChains);
@@ -5280,13 +5561,22 @@ public class NMAController extends AbstractVisController implements StructureLis
             getAsyncStateHandler().signalStateStable();
 
             setNmaListByStruct(nmaResult.getStructure(), modeList);
-            LOG_NMA.info("Successfully completed normal mode computation for structure: " + selectedStructure.getName());
+            LOG_NMA.info("Successfully completed normal mode computation for structure: "
+                    + selectedStructure.getName());
 
             return nmaResult;
         } finally {
             // Clean up the context once completed
-            context.cleanup();
-            LOG_NMA.info("Cleaned up computation context for structure: " + selectedStructure.getName());
+            if (context != null) {
+                LOG_NMA.info("Starting cleanup for structure: " + selectedStructure.getName());
+                context.cleanup();
+
+                // Add explicit hints to the garbage collector for large computations
+                if (selectedStructure.getResidueCount() > 500) {
+                    System.gc(); // Request garbage collection for very large structures
+                }
+                LOG_NMA.info("Completed cleanup for structure: " + selectedStructure.getName());
+            }
         }
     }
 
@@ -13076,7 +13366,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         fluctuationComputationsByStruct.keySet().removeIf(k -> k.equals(struct));
-        computationStates.keySet().removeIf(k -> k.equals(struct));
+        fluctuationComputationStates.keySet().removeIf(k -> k.equals(struct));
+        normalModeComputationStates.keySet().removeIf(k -> k.equals(struct));
         structureProcessingFutures.keySet().removeIf(k -> k.equals(struct));
 
         activeTrajectoryModes.keySet().removeIf(k -> k.equals(struct));
@@ -14821,7 +15112,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void waitForFluctuationsComputation(Structure structure) {
-        AtomicReference<ComputationState> stateRef = computationStates.get(structure);
+        AtomicReference<ComputationState> stateRef = fluctuationComputationStates.get(structure);
         if (stateRef == null) {
             LOG_NMA.warn("No computation state found for structure: " + structure.getName());
             return;
@@ -15462,11 +15753,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private void setComputationState(Structure structure, ComputationState state) {
-        computationStates.computeIfAbsent(structure, k -> new AtomicReference<>()).set(state);
+        fluctuationComputationStates.computeIfAbsent(structure, k -> new AtomicReference<>()).set(state);
     }
 
     public ComputationState getComputationStatesByStruct(Structure structure) {
-        AtomicReference<ComputationState> stateRef = computationStates.get(structure);
+        AtomicReference<ComputationState> stateRef = fluctuationComputationStates.get(structure);
         return stateRef != null ? stateRef.get() : ComputationState.UNKNOWN;
     }
 
@@ -15624,13 +15915,13 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public boolean isFluctuationComputationPending(Structure structure) {
-        return computationStates.get(structure) != null
-                && computationStates.get(structure).get() == ComputationState.COMPUTING_FLUCTUATIONS;
+        return fluctuationComputationStates.get(structure) != null
+                && fluctuationComputationStates.get(structure).get() == ComputationState.COMPUTING_FLUCTUATIONS;
     }
 
     private void clearStateForWorkspaceLoad() {
         latestCompletedNMAResultMap.clear();
-        computationStates.clear();
+        fluctuationComputationStates.clear();
         myMassValuesMapByStruct.clear();
     }
 

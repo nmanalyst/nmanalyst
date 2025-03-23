@@ -104,7 +104,10 @@ public class MouseSelectionController extends AbstractInteractionController {
     @Override
     public boolean mousePressed(MouseEvent e) {
         // set type and start mouse position
-        type = SelectionTypeAction.getInstance().getType();
+        try {
+            type = SelectionTypeAction.getInstance().getType();
+        } catch (NullPointerException ex) {
+        }
         startMousePosition = e.getPoint();
 
         return doContinue();
