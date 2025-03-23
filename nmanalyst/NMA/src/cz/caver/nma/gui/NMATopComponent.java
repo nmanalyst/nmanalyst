@@ -76,9 +76,11 @@ import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.swing.DefaultComboBoxModel;
@@ -204,6 +206,74 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private final Map<Structure, Long> lastUIUpdateTime = new ConcurrentHashMap<>();
     private static final long UI_UPDATE_THRESHOLD_MS = 250; // Minimum time between UI updates
+
+    /**
+     * Structure Computation Manager - ensures only one computation per
+     * structure at a time
+     */
+    private static class StructureComputationManager {
+
+        private final ConcurrentMap<Structure, Object> locks = new ConcurrentHashMap<>();
+        private final ConcurrentMap<Structure, Boolean> activeComputations = new ConcurrentHashMap<>();
+        private final ConcurrentMap<Structure, Long> lastComputationTime = new ConcurrentHashMap<>();
+        private static final long DEBOUNCE_DELAY_MS = 500; // Prevent clicking more than twice per second
+
+        /**
+         * Tries to acquire the computation lock for a structure
+         *
+         * @param structure The structure to lock for computation
+         * @return true if the lock was acquired, false otherwise
+         */
+        public boolean tryStartComputation(Structure structure) {
+            if (structure == null) {
+                return false;
+            }
+
+            // Get or create lock object for this structure
+            Object lock = locks.computeIfAbsent(structure, k -> new Object());
+
+            // Check debounce time first (outside the lock for efficiency)
+            long now = System.currentTimeMillis();
+            Long lastTime = lastComputationTime.get(structure);
+            if (lastTime != null && now - lastTime < DEBOUNCE_DELAY_MS) {
+                return false;
+            }
+
+            // Try to acquire the lock
+            synchronized (lock) {
+                // Double-check if computation is already active
+                if (Boolean.TRUE.equals(activeComputations.get(structure))) {
+                    return false;
+                }
+
+                // Mark computation as active and update timestamp
+                activeComputations.put(structure, Boolean.TRUE);
+                lastComputationTime.put(structure, now);
+                return true;
+            }
+        }
+
+        /**
+         * Releases the computation lock for a structure
+         *
+         * @param structure The structure to release the lock for
+         */
+        public void endComputation(Structure structure) {
+            if (structure == null) {
+                return;
+            }
+
+            Object lock = locks.get(structure);
+            if (lock != null) {
+                synchronized (lock) {
+                    activeComputations.put(structure, Boolean.FALSE);
+                }
+            }
+        }
+    }
+
+// Create a singleton instance
+    private static final StructureComputationManager computationManager = new StructureComputationManager();
 
     /**
      * O(n) complexity, consider refactoring for large set of Modes
@@ -2987,7 +3057,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_modeWizardButtonActionPerformed
 
     private void computeModesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeModesActionPerformed
-        // Disable all GUI components
+        // Disable all GUI components immediately 
         setGUIEnabled(false, false, false);
 
         HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
@@ -3003,9 +3073,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         int totalStructures = selectedStructures.size();
         final AtomicInteger completedStructures = new AtomicInteger(0);
 
-        // Map to track debouncing status per structure
-        final Map<Structure, AtomicBoolean> structureComputationInProgress = new ConcurrentHashMap<>();
-
         // Show progress if multiple structures are selected
         final ProgressHandle progressHandle = totalStructures > 1
                 ? ProgressHandleFactory.createHandle("Computing Normal Modes") : null;
@@ -3017,137 +3084,146 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Use a map to track completion status per structure
         final Map<Structure, Boolean> computationCompleted = new ConcurrentHashMap<>();
 
-        for (Structure selectedStructure : selectedStructures) {
-            // Initialize completion tracking
-            computationCompleted.put(selectedStructure, false);
+        // Pre-populate completion map
+        for (Structure structure : selectedStructures) {
+            computationCompleted.put(structure, false);
+        }
 
-            // DEBOUNCING: Check if computation is already in progress for this structure
-            AtomicBoolean inProgress = structureComputationInProgress.computeIfAbsent(
-                    selectedStructure, s -> new AtomicBoolean(false));
+        // Process structures - filter to only allow structures that aren't already computing
+        final List<Structure> allowedStructures = new ArrayList<>();
+        for (Structure structure : selectedStructures) {
+            if (computationManager.tryStartComputation(structure)) {
+                allowedStructures.add(structure);
+            } else {
+                log.info("Computation already in progress or recently requested for structure: "
+                        + structure.getName() + " - ignoring request");
 
-            // If computation is already in progress for this structure, skip starting a new one
-            if (inProgress.getAndSet(true)) {
-                log.info("Computation already in progress for structure: " + selectedStructure.getName()
-                        + " - ignoring duplicate request");
-
-                // Consider this structure "completed" for progress tracking
+                // Update progress tracking
+                computationCompleted.put(structure, true);
                 if (progressHandle != null) {
                     progressHandle.progress(completedStructures.incrementAndGet());
                     if (completedStructures.get() >= totalStructures) {
                         progressHandle.finish();
                     }
                 }
-                continue;
             }
+        }
 
-            // Use structure-specific cleanup instead of global
-            // This cancels only computations for this specific structure
-            nmaController.cleanupProgressMonitorsForStructures(Collections.singleton(selectedStructure));
+        // Proceed with allowed structures
+        for (Structure selectedStructure : allowedStructures) {
+            try {
+                // Cancel any existing computation for this structure
+                nmaController.cleanupProgressMonitorsForStructures(
+                        Collections.singleton(selectedStructure));
 
-            // Invoke the computation
-            Promise<LinkedHashSet<NMAResult>> promisedComputation = nmaController.computeNormalModesAsync(
-                    selectedStructure,
-                    result -> {
-                        try {
-                            // Update progress if needed
-                            if (progressHandle != null) {
-                                progressHandle.progress(completedStructures.incrementAndGet());
-                                if (completedStructures.get() >= totalStructures) {
-                                    progressHandle.finish();
-                                }
-                            }
-
-                            // Store completion status
-                            computationCompleted.put(selectedStructure, true);
-
-                            // Process UI updates on EDT
-                            SwingUtilities.invokeLater(() -> {
-                                try {
-                                    // This critical section ensures UI updates are applied correctly
-                                    // for the current structure without interference
-                                    synchronized (NMATopComponent.this) {
-                                        log.info("Processing computation result for structure: " + selectedStructure.getName());
-
-                                        // Temporarily store the current structure for UI operations
-                                        Structure currentStructure = nmaController.getSelectedStructure();
-                                        boolean isCurrentStructure = (currentStructure != null
-                                                && currentStructure.equals(selectedStructure));
-
-                                        // Always update the controller state for the completed structure
-                                        withListenerDisabled(() -> {
-                                            setNmaListSelWholeRangeAsync(selectedStructure,
-                                                    getModeRangeSliderValueLower(),
-                                                    getModeRangeSliderValueUpper()
-                                            );
-                                        });
-
-                                        // Ensure the activeNmaListSelMapByStruct is properly updated
-                                        // with the current nmaListSel content
-                                        List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                                        if (!nmaListSelContent.isEmpty() && isCurrentStructure) {
-                                            // Only update the controller if this is the active structure
-                                            nmaController.setActiveNmaListSelMapByStruct(
-                                                    selectedStructure, nmaListSelContent, true);
-                                            log.info("Updated nmaListSel content for current structure: "
-                                                    + selectedStructure.getName() + " with " + nmaListSelContent.size() + " modes");
-                                        } else if (!isCurrentStructure) {
-                                            // If this isn't the active structure, ensure we don't lose its state
-                                            List<NMA> newModeList = nmaController.loadModesFromSliderRange(
-                                                    selectedStructure,
-                                                    getModeRangeSliderValueLower() - 1,
-                                                    getModeRangeSliderValueUpper());
-
-                                            nmaController.setActiveNmaListSelMapByStruct(
-                                                    selectedStructure, newModeList, true);
-                                            log.info("Preserved mode list for non-active structure: "
-                                                    + selectedStructure.getName() + " with " + newModeList.size() + " modes");
-                                        }
-
-                                        // If all structures are done computing and we're viewing the initial structure,
-                                        // make sure to refresh its UI state
-                                        if (allComputationsComplete(computationCompleted)
-                                                && initialActiveStructure != null
-                                                && initialActiveStructure.equals(currentStructure)) {
-
-                                            log.info("All computations complete, refreshing UI for initial structure: "
-                                                    + initialActiveStructure.getName());
-                                            // Force a refresh of the initial structure's UI
-                                            updateNmaListSel(initialActiveStructure, true);
-                                        }
-                                    }
-                                } catch (Exception ex) {
-                                    log.error("Error updating UI after computation for "
-                                            + selectedStructure.getName());
-                                }
-                            });
-
-                            // re-enable all GUI components
-                            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                setGUIEnabled(true, false, false);
-                            });
-                        } finally {
-                            // IMPORTANT: Reset the in-progress flag when computation is complete
-                            structureComputationInProgress.get(selectedStructure).set(false);
-                        }
-                    }
-            );
-
-            if (promisedComputation != null) {
-                final Structure capturedStructure = selectedStructure;
-
-                promisedComputation.handle((result, error) -> {
+                // Create completion handler to ensure lock is released
+                final Consumer<NMAResult> wrappedCallback = result -> {
                     try {
-                        // Handle errors
-                        if (error != null) {
-                            // Distinguish between cancellation and other errors
+                        // Update progress if needed
+                        if (progressHandle != null) {
+                            progressHandle.progress(completedStructures.incrementAndGet());
+                            if (completedStructures.get() >= totalStructures) {
+                                progressHandle.finish();
+                            }
+                        }
+
+                        // Mark as completed
+                        computationCompleted.put(selectedStructure, true);
+
+                        // Process UI updates on EDT
+                        SwingUtilities.invokeLater(() -> {
+                            try {
+                                // Critical section for UI updates
+                                synchronized (NMATopComponent.this) {
+                                    log.info("Processing computation result for structure: "
+                                            + selectedStructure.getName());
+
+                                    Structure currentStructure = nmaController.getSelectedStructure();
+                                    boolean isCurrentStructure = (currentStructure != null
+                                            && currentStructure.equals(selectedStructure));
+
+                                    // Update controller state
+                                    withListenerDisabled(() -> {
+                                        setNmaListSelWholeRangeAsync(selectedStructure,
+                                                getModeRangeSliderValueLower(),
+                                                getModeRangeSliderValueUpper()
+                                        );
+                                    });
+
+                                    // UI state updates
+                                    List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
+                                    if (!nmaListSelContent.isEmpty() && isCurrentStructure) {
+                                        nmaController.setActiveNmaListSelMapByStruct(
+                                                selectedStructure, nmaListSelContent, true);
+                                        log.info("Updated nmaListSel content for current structure: "
+                                                + selectedStructure.getName() + " with "
+                                                + nmaListSelContent.size() + " modes");
+                                    } else if (!isCurrentStructure) {
+                                        List<NMA> newModeList = nmaController.loadModesFromSliderRange(
+                                                selectedStructure,
+                                                getModeRangeSliderValueLower() - 1,
+                                                getModeRangeSliderValueUpper());
+
+                                        nmaController.setActiveNmaListSelMapByStruct(
+                                                selectedStructure, newModeList, true);
+                                        log.info("Preserved mode list for non-active structure: "
+                                                + selectedStructure.getName() + " with "
+                                                + newModeList.size() + " modes");
+                                    }
+
+                                    // Refresh UI if all done
+                                    if (allComputationsComplete(computationCompleted)
+                                            && initialActiveStructure != null
+                                            && initialActiveStructure.equals(currentStructure)) {
+
+                                        log.info("All computations complete, refreshing UI for "
+                                                + "initial structure: " + initialActiveStructure.getName());
+                                        updateNmaListSel(initialActiveStructure, true);
+                                    }
+                                }
+                            } catch (Exception ex) {
+                                log.error("Error updating UI after computation for "
+                                        + selectedStructure.getName());
+                            } finally {
+                                // Re-enable GUI components
+                                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                    setGUIEnabled(true, false, false);
+                                });
+                            }
+                        });
+                    } finally {
+                        // IMPORTANT: Release the structure lock regardless of any exceptions
+                        computationManager.endComputation(selectedStructure);
+                        log.info("Released computation lock for structure: " + selectedStructure.getName());
+                    }
+                };
+
+                // Start the computation
+                final Promise<LinkedHashSet<NMAResult>> promisedComputation
+                        = nmaController.computeNormalModesAsync(
+                                selectedStructure,
+                                wrappedCallback
+                        );
+
+                if (promisedComputation != null) {
+                    // We need final references for the callback
+                    final Structure capturedStructure = selectedStructure;
+
+                    // Add completion handler for cleanup on error
+                    promisedComputation.exceptionally(error -> {
+                        try {
+                            // Handle cancellation specially
                             if (error instanceof CancellationException
-                                    || (error instanceof CompletionException && error.getCause() instanceof CancellationException)) {
-                                log.info("Normal mode computation canceled for " + capturedStructure.getName());
+                                    || (error instanceof CompletionException
+                                    && error.getCause() instanceof CancellationException)) {
+                                log.info("Normal mode computation canceled for "
+                                        + capturedStructure.getName());
                             } else {
-                                log.error("Error in normal mode computation for " + capturedStructure.getName(), error);
+                                log.error("Error in normal mode computation for "
+                                        + capturedStructure.getName(), error);
                             }
 
-                            // Mark as completed even if it failed
+                            // Mark as completed
                             computationCompleted.put(capturedStructure, true);
 
                             // Update progress even on error
@@ -3157,25 +3233,51 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     progressHandle.finish();
                                 }
                             }
+
+                            // Re-enable GUI components
+                            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                setGUIEnabled(true, false, false);
+                            });
+                        } finally {
+                            // IMPORTANT: Release the structure lock on error
+                            computationManager.endComputation(capturedStructure);
+                            log.info("Released computation lock due to error for structure: "
+                                    + capturedStructure.getName());
                         }
 
-                        // re-enable GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            setGUIEnabled(true, false, false);
-                        });
-                    } finally {
-                        // IMPORTANT: Reset the in-progress flag when computation errors out
-                        structureComputationInProgress.get(capturedStructure).set(false);
+                        return null;
+                    });
+                } else {
+                    // If computation couldn't be started, clean up
+                    log.warn("Failed to start computation for structure: "
+                            + selectedStructure.getName());
+
+                    // Update progress
+                    computationCompleted.put(selectedStructure, true);
+                    if (progressHandle != null) {
+                        progressHandle.progress(completedStructures.incrementAndGet());
+                        if (completedStructures.get() >= totalStructures) {
+                            progressHandle.finish();
+                        }
                     }
 
-                    return result;
-                });
-            } else {
-                // If computation couldn't be started, mark as completed and reset in-progress flag
-                computationCompleted.put(selectedStructure, true);
-                structureComputationInProgress.get(selectedStructure).set(false);
+                    // Release the structure lock
+                    computationManager.endComputation(selectedStructure);
+                    log.info("Released computation lock due to startup failure for structure: "
+                            + selectedStructure.getName());
+
+                    // Re-enable GUI
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        setGUIEnabled(true, false, false);
+                    });
+                }
+            } catch (Exception ex) {
+                // Handle any unexpected exceptions during setup
+                log.error("Error setting up computation for structure: "
+                        + selectedStructure.getName());
 
                 // Update progress
+                computationCompleted.put(selectedStructure, true);
                 if (progressHandle != null) {
                     progressHandle.progress(completedStructures.incrementAndGet());
                     if (completedStructures.get() >= totalStructures) {
@@ -3183,11 +3285,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 }
 
-                // re-enable GUI for this failure case
+                // Release the structure lock
+                computationManager.endComputation(selectedStructure);
+                log.info("Released computation lock due to exception for structure: "
+                        + selectedStructure.getName());
+
+                // Re-enable GUI
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                     setGUIEnabled(true, false, false);
                 });
             }
+        }
+
+        // Always re-enable UI if no computations were allowed
+        if (allowedStructures.isEmpty()) {
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                setGUIEnabled(true, false, false);
+            });
         }
     }//GEN-LAST:event_computeModesActionPerformed
 
