@@ -584,8 +584,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         if (!tempCurrSnapList.isEmpty()) {
             tempCurrSnapList.remove(currSnapList.size() - 1);
         }
-        Iterable<Map<Atom, Vector3f>> reverseCurrSnapTransMap = new IteratorIterable(new ReverseListIterator(tempCurrSnapList));
-
+        
         coeffListDouble.remove(coeffListDouble.size() - 1);
 
         Iterable<Double> reverseCoeffIterable = new IteratorIterable(new ReverseListIterator(coeffListDouble));

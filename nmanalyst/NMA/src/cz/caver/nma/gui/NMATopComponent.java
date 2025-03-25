@@ -77,6 +77,10 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -115,7 +119,6 @@ import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
-import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
@@ -206,6 +209,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private final Map<Structure, Long> lastUIUpdateTime = new ConcurrentHashMap<>();
     private static final long UI_UPDATE_THRESHOLD_MS = 250; // Minimum time between UI updates
+    private ScheduledExecutorService debounceExecutor;
+    private ScheduledFuture<?> pendingTrajectoryTask;
+    private final long DEBOUNCE_DELAY_MS = 300; // Delay before executing the last actio
 
     /**
      * Structure Computation Manager - ensures only one computation per
@@ -405,6 +411,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         initializeGUIFromData();
     }
 
+    @Override
+    public void componentClosed() {
+        if (debounceExecutor != null) {
+            debounceExecutor.shutdownNow();
+            debounceExecutor = null;
+        }
+    }
+
     private void initializeGUIFromData() {
         SwingUtilities.invokeLater(() -> {
             isTopComponentInit.getAndSet(true);
@@ -587,6 +601,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         discontinuousFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
         discontinuousFeedbackLabel.setVisible(false); // hidden by default
 
+        debounceExecutor = Executors.newSingleThreadScheduledExecutor();
+
         //initialize the chain selection component
         initializeChainSelectionComponent();
     }
@@ -632,6 +648,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void initComponents() {
         java.awt.GridBagConstraints gridBagConstraints;
 
+        computeTrajButton = new javax.swing.JButton();
         jScrollPane4 = new javax.swing.JScrollPane();
         nmaComputationPanel = new javax.swing.JPanel();
         nmaGetPanel = new javax.swing.JPanel();
@@ -656,7 +673,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         comparativeFeedbackLabel = new javax.swing.JLabel();
         nmaTrajectoryPanel = new javax.swing.JPanel();
         jPanel8 = new javax.swing.JPanel();
-        computeTrajButton = new javax.swing.JButton();
         jPanel6 = new javax.swing.JPanel();
         jButton1 = new javax.swing.JButton();
         trajToAllTunnelsCheckBox = new javax.swing.JCheckBox();
@@ -670,6 +686,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaSlider = new javax.swing.JSlider();
         jLabel6 = new javax.swing.JLabel();
         modeInfoLabel = new javax.swing.JLabel();
+        jButton2 = new javax.swing.JButton();
         nmaSelectionPanel = new javax.swing.JPanel();
         jScrollPane3 = new javax.swing.JScrollPane();
         nmaListSel = new javax.swing.JList<>();
@@ -720,6 +737,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         testListSelSelectionPanel = new javax.swing.JPanel();
         jScrollPane7 = new javax.swing.JScrollPane();
         testListSel = new javax.swing.JList<>();
+
+        computeTrajButton.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
+        org.openide.awt.Mnemonics.setLocalizedText(computeTrajButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computeTrajButton.text")); // NOI18N
+        computeTrajButton.setPreferredSize(new java.awt.Dimension(200, 23));
+        computeTrajButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                computeTrajButtonActionPerformed(evt);
+            }
+        });
 
         setMinimumSize(new java.awt.Dimension(450, 0));
         setPreferredSize(new java.awt.Dimension(460, 846));
@@ -815,13 +841,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(38, 38, 38)))
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addComponent(maxModeSlider1)
-                        .addGap(0, 0, Short.MAX_VALUE))
+                    .addComponent(maxModeSlider1)
                     .addGroup(jPanel3Layout.createSequentialGroup()
                         .addGap(24, 24, 24)
                         .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap())
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel3Layout.setVerticalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -943,7 +967,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaGetPanel.setLayout(nmaGetPanelLayout);
         nmaGetPanelLayout.setHorizontalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 740, Short.MAX_VALUE)
+            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 902, Short.MAX_VALUE)
             .addGroup(nmaGetPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(advancedSettingsCheckBox)
@@ -966,15 +990,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaTrajectoryPanel.setPreferredSize(new java.awt.Dimension(458, 205));
 
         jPanel8.setBorder(new javax.swing.border.SoftBevelBorder(javax.swing.border.BevelBorder.RAISED));
-
-        computeTrajButton.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
-        org.openide.awt.Mnemonics.setLocalizedText(computeTrajButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computeTrajButton.text")); // NOI18N
-        computeTrajButton.setPreferredSize(new java.awt.Dimension(200, 23));
-        computeTrajButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                computeTrajButtonActionPerformed(evt);
-            }
-        });
 
         jPanel6.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel6.border.title"))); // NOI18N
 
@@ -1074,6 +1089,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         org.openide.awt.Mnemonics.setLocalizedText(modeInfoLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.text")); // NOI18N
         modeInfoLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.toolTipText")); // NOI18N
 
+        org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jButton2.text")); // NOI18N
+        jButton2.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton2ActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout jPanel8Layout = new javax.swing.GroupLayout(jPanel8);
         jPanel8.setLayout(jPanel8Layout);
         jPanel8Layout.setHorizontalGroup(
@@ -1082,10 +1104,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGap(6, 6, 6)
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                     .addGroup(jPanel8Layout.createSequentialGroup()
-                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(computeTrajButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(isTrajMinimized))
-                        .addGap(26, 26, 26)
+                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                            .addComponent(isTrajMinimized, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                            .addComponent(jButton2, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addGap(47, 47, 47)
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addGroup(jPanel8Layout.createSequentialGroup()
                                 .addComponent(jLabel5, javax.swing.GroupLayout.PREFERRED_SIZE, 8, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -1093,7 +1115,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE))
                             .addGroup(jPanel8Layout.createSequentialGroup()
                                 .addComponent(amplitudeLabel)
-                                .addGap(6, 6, 6)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                                 .addComponent(amplitude)
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                                 .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
@@ -1103,7 +1125,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap(498, Short.MAX_VALUE))
         );
         jPanel8Layout.setVerticalGroup(
             jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1113,9 +1135,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addGroup(jPanel8Layout.createSequentialGroup()
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel8Layout.createSequentialGroup()
-                                .addGap(5, 5, 5)
-                                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                .addGap(1, 1, 1)
+                                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                                     .addComponent(amplitudeLabel)
+                                    .addComponent(jButton2)
                                     .addComponent(amplitude)))
                             .addComponent(modeInfoLabel, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
@@ -1126,8 +1149,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             .addComponent(jLabel5)
                             .addComponent(jLabel6)))
                     .addGroup(jPanel8Layout.createSequentialGroup()
-                        .addComponent(computeTrajButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGap(25, 25, 25)
                         .addComponent(isTrajMinimized)))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
@@ -1671,17 +1693,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaComputationPanelLayout.setHorizontalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 752, Short.MAX_VALUE)
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 914, Short.MAX_VALUE)
                 .addGap(2, 2, 2))
-            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 754, Short.MAX_VALUE)
+            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 916, Short.MAX_VALUE)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
                 .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
                 .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 285, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(0, 0, Short.MAX_VALUE))
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 392, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
+                    .addComponent(jPanel1, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, 744, Short.MAX_VALUE)
                     .addGroup(nmaComputationPanelLayout.createSequentialGroup()
                         .addContainerGap()
                         .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 734, javax.swing.GroupLayout.PREFERRED_SIZE)))
@@ -1698,10 +1720,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(23, 23, 23)
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 134, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, 18)
                 .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap(329, Short.MAX_VALUE))
         );
 
         jScrollPane4.setViewportView(nmaComputationPanel);
@@ -3497,6 +3519,43 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }//GEN-LAST:event_jToggleCorrButton1ActionPerformed
 
+    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
+        log.info("Trajectory button clicked");
+
+        final Structure struct = nmaController.getSelectedStructure();
+        if (struct == null) {
+            log.warn("Cannot compute trajectory: No structure selected");
+            return;
+        }
+
+        // Cancel any pending trajectory task
+        if (pendingTrajectoryTask != null) {
+            pendingTrajectoryTask.cancel(false);
+        }
+
+        // Update UI to indicate something is happening
+        setGUIEnabled(false, false, false);
+        final AtomicBoolean actionExecuted = new AtomicBoolean(false);
+
+        // Schedule the trajectory computation after a short delay
+        pendingTrajectoryTask = debounceExecutor.schedule(() -> {
+            if (actionExecuted.compareAndSet(false, true)) {
+                log.info("Executing debounced trajectory computation");
+
+                // This will run on a background thread, so we need to get back to EDT
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        // Execute the actual trajectory computation
+                        performTrajectoryComputation(struct);
+                    } catch (Exception ex) {
+                        log.error("Error in debounced trajectory computation", ex);
+                        setGUIEnabled(true, false, false); // Re-enable UI in case of error
+                    }
+                });
+            }
+        }, DEBOUNCE_DELAY_MS, TimeUnit.MILLISECONDS);
+    }//GEN-LAST:event_jButton2ActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton ClearVoronoiButton;
     private javax.swing.JButton VoronoiButton;
@@ -3526,6 +3585,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JCheckBox isTrajMinimized;
     private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JButton jButton1;
+    private javax.swing.JButton jButton2;
     private javax.swing.JLabel jLabel12;
     private javax.swing.JLabel jLabel13;
     private javax.swing.JLabel jLabel14;
@@ -3587,6 +3647,61 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
+
+    // Actual trajectory computation implementation
+    private void performTrajectoryComputation(Structure struct) {
+        log.info("Starting trajectory computation for " + struct.getName());
+
+        // stops the animation playback if played
+        if (struct.isDynamic()) {
+            DynamicsController.getDefault().setStructure(struct);
+            DynamicsController.getDefault().stop();
+        }
+
+        // Gather modeTrajectory object state
+        this.testModeTrajectory();
+
+        // Check for tunnel conflicts
+        if ((nmaController.getActiveTunnelByStruct(struct) != null
+                && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
+                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+
+            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
+                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() >= 1) {
+
+                int reply = JOptionPane.showConfirmDialog(null,
+                        "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
+                        + "<br />   - It is not going to be in sync with the calculating structure deformation <br />"
+                        + "<br />Your tunnel trajectory is going to be recomputed from the available snapshot(s). Would you like to continue?<br />"
+                        + "</body></html>", "NMA Trajectory Computation for structure " + struct.getName(), JOptionPane.YES_NO_OPTION);
+
+                if (reply == JOptionPane.NO_OPTION) {
+                    setGUIEnabled(true, false, false); // Re-enable UI if user cancels
+                    return;
+                }
+            }
+        }
+
+        // Now run the actual computation
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+
+                // Wait for the future to be completed        
+                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                    if (nmaListSelModel.isEmpty() && nmaResult.isPresent()) {
+                        List<NMA> wholeNMAList = nmaController.loadModesFromSliderRange(
+                                struct, getModeRangeSliderValueLower() - 1, getModeRangeSliderValueUpper());
+                        nmaController.addModeInActiveCombinationOrCreate(struct, wholeNMAList);
+                    }
+                });
+
+                structureController.lockStructureWrite(getSelectedStructure());
+                computeTrajetory(); // Call our optimized method
+            }
+        });
+    }
 
     /**
      * Utility method that checks if a structure already has correlation data in
@@ -4178,28 +4293,140 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void computeTrajetory() {
+        log.info("computeTrajetory called in NMATopComponent");
+
+        final Structure selectedStructure = getSelectedStructure();
+        if (selectedStructure == null) {
+            log.warn("Cannot compute trajectory: No structure selected");
+            setGUIEnabled(true, false, false);
+            return;
+        }
+
+        log.info("Structure for trajectory: " + selectedStructure.getName());
+
+        // Debouncing - store last request time
+        final long requestTime = System.currentTimeMillis();
+        if (lastTrajectoryRequestTime != null
+                && (requestTime - lastTrajectoryRequestTime) < 500) {
+            log.info("Ignoring rapid trajectory request (debouncing)");
+            return;
+        }
+        lastTrajectoryRequestTime = requestTime;
+
+        // Cancel any existing computations
+        log.info("Canceling all running computations");
+        nmaController.cancelRunningComputations();
+
+        // Add a timeout to ensure cleanup happens if something hangs
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        final AtomicBoolean cleanupDone = new AtomicBoolean(false);
+
+        // Schedule cleanup after shorter timeout (8 seconds)
+        ScheduledFuture<?> timeoutFuture = executor.schedule(() -> {
+            if (cleanupDone.compareAndSet(false, true)) {
+                log.warn("Timeout triggered for trajectory computation - forcing cleanup");
+                WindowManager.getDefault().invokeWhenUIReady(() -> performCleanup(selectedStructure));
+            }
+        }, 8, TimeUnit.SECONDS);
+
         try {
-            nmaController.computeTraj(getSelectedStructure())
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                        TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
-                        if (!dtc.isOpened()) {
-                            dtc.open();
+            // Run the computation with shorter worker thread timeout
+            Promise<Void> promise = nmaController.computeTraj(selectedStructure);
+
+            // Add proper completion handling
+            promise.whenComplete((r, t) -> {
+                try {
+                    log.info("Promise completion handler called");
+                    if (t != null) {
+                        if (t instanceof CancellationException) {
+                            log.info("Trajectory computation was canceled for "
+                                    + selectedStructure.getName());
+                        } else {
+                            log.error("Error computing trajectory for "
+                                    + selectedStructure.getName(), t);
                         }
-                        dtc.requestActive();
-                        DynamicsController.getDefault().play();
-                    });
+                    } else {
+                        log.info("Trajectory computation completed successfully for "
+                                + selectedStructure.getName());
+                    }
+                } finally {
+                    // Cancel the timeout
+                    timeoutFuture.cancel(false);
+                    executor.shutdownNow();
+
+                    // Always cleanup on EDT
+                    if (cleanupDone.compareAndSet(false, true)) {
+                        WindowManager.getDefault().invokeWhenUIReady(() -> performCleanup(selectedStructure));
+                    }
+                }
+            });
         } catch (Exception ex) {
-            Exceptions.printStackTrace(ex);
-        } finally {
-            structureController.unlockStructureWrite(getSelectedStructure());
-            // re-enable structure removing
+            log.error("Failed to start trajectory computation", ex);
+
+            // Cancel the timeout
+            timeoutFuture.cancel(false);
+            executor.shutdownNow();
+
+            // Cleanup on error
+            if (cleanupDone.compareAndSet(false, true)) {
+                WindowManager.getDefault().invokeWhenUIReady(() -> performCleanup(selectedStructure));
+            }
+        }
+    }
+
+// Add this at the class level
+    private Long lastTrajectoryRequestTime = null;
+
+// Helper method for cleanup
+    private void performCleanup(Structure structure) {
+        try {
+            log.info("Performing cleanup for " + structure.getName());
+
+            // Unlock the structure
+            log.info("Unlocking structure");
+            structureController.unlockStructureWrite(structure);
+
+            // Re-enable structure removing
             StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
                     .findTopComponent(StructureTopComponent.UNIQUE_ID);
             if (stc != null) {
-                stc.getStructurePanel(getSelectedStructure()).setCloseEnabled(true);
+                stc.getStructurePanel(structure).setCloseEnabled(true);
             }
+
+            // Re-enable all GUI components
+            log.info("Re-enabling GUI components");
+            setGUIEnabled(true, false, false);
+
+            // Open dynamics component and try to play
+            try {
+                TopComponent dtc = WindowManager.getDefault().findTopComponent("DynamicsTopComponent");
+                if (dtc != null && !dtc.isOpened()) {
+                    dtc.open();
+                }
+                if (dtc != null) {
+                    dtc.requestActive();
+                }
+
+                log.info("Calling DynamicsController.play()");
+                DynamicsController.getDefault().play();
+                log.info("DynamicsController.play() completed");
+            } catch (Exception ex) {
+                log.error("Error activating dynamics controller", ex);
+
+                // Try again after a short delay
+                ScheduledExecutorService retryExecutor = Executors.newSingleThreadScheduledExecutor();
+                retryExecutor.schedule(() -> {
+                    try {
+                        log.info("Retrying DynamicsController.play()");
+                        DynamicsController.getDefault().play();
+                    } catch (Exception e) {
+                        log.error("Error in retry of DynamicsController.play()", e);
+                    }
+                    retryExecutor.shutdownNow();
+                }, 1, TimeUnit.SECONDS);
+            }
+        } catch (Exception ex) {
+            log.error("Error during cleanup", ex);
         }
     }
 

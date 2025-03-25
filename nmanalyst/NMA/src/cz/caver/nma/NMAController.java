@@ -238,9 +238,11 @@ import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
@@ -979,100 +981,276 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .thenApply(r -> null);
     }
 
-    /* Compute NMA trajectory from selected NMA in the nmaComboBoxModel in NMATopComponent */
+    /**
+     * Handles token-based tracking of trajectory computations
+     */
+    public static class TrajectoryToken {
+
+        private static final Map<Structure, TrajectoryToken> activeTokens = new ConcurrentHashMap<>();
+        private final UUID id;
+        private final AtomicBoolean canceled = new AtomicBoolean(false);
+        private final AtomicBoolean completed = new AtomicBoolean(false);
+
+        private TrajectoryToken() {
+            this.id = UUID.randomUUID();
+        }
+
+        /**
+         * Creates a new active token for the structure
+         */
+        public static TrajectoryToken create(Structure structure) {
+            TrajectoryToken token = new TrajectoryToken();
+
+            // Cancel any existing token first
+            TrajectoryToken oldToken = activeTokens.put(structure, token);
+            if (oldToken != null) {
+                oldToken.cancel();
+            }
+
+            return token;
+        }
+
+        /**
+         * Checks if this token is still the active token for the structure
+         */
+        public boolean isActiveFor(Structure structure) {
+            TrajectoryToken active = activeTokens.get(structure);
+            return active != null && active.id.equals(this.id);
+        }
+
+        /**
+         * Marks this token as canceled
+         */
+        public void cancel() {
+            canceled.set(true);
+        }
+
+        /**
+         * Marks this token as completed
+         */
+        public void complete() {
+            completed.set(true);
+        }
+
+        /**
+         * Checks if this token is canceled
+         */
+        public boolean isCanceled() {
+            return canceled.get();
+        }
+
+        /**
+         * Checks if this token is completed
+         */
+        public boolean isCompleted() {
+            return completed.get();
+        }
+
+        /**
+         * Removes this token if it's the active one
+         */
+        public void remove(Structure structure) {
+            if (isActiveFor(structure)) {
+                activeTokens.remove(structure);
+            }
+        }
+
+        /**
+         * Gets the token's UUID
+         */
+        public UUID getId() {
+            return id;
+        }
+    }
+
+    /**
+     * Computes a trajectory for the given structure based on the active normal
+     * modes.
+     *
+     * @param structure The structure to compute the trajectory for
+     * @param token The computation token
+     * @return A promise representing the asynchronous computation
+     * @throws IllegalArgumentException If the structure is null
+     * @throws Exception If an error occurs during computation setup
+     */
     public Promise<Void> computeTraj(Structure struct) throws IllegalArgumentException, Exception {
-        int workunits = 1;
-        ListenableRunnable runnable;
+        LOG_NMA.info("NMAController.computeTraj called for " + (struct != null ? struct.getName() : "null"));
 
         if (struct == null) {
+            LOG_NMA.warn("Cannot compute trajectory: structure is null");
             return null;
+        }
+
+        // Log active modes/combinations
+        NMACombination activeCombination = getActiveCombinationByStruct(struct);
+        NMA activeNma = getActiveModeByStruct(struct);
+
+        // Check for the active tunnel before starting
+        Tunnel activeTunnel = getActiveTunnelByStruct(struct);
+        if (activeTunnel != null) {
+            LOG_NMA.info("Active tunnel found: " + activeTunnel.getName());
+        } else {
+            LOG_NMA.info("No active tunnel found for structure");
         }
 
         ModeTrajectory modeTraj = getTopCompModeTrajectory(struct);
-        runnable = new ListenableRunnable(workunits) {
+        LOG_NMA.info("ModeTrajectory created: " + modeTraj);
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                boolean isTrajectoryAborted = false;
-                // TODO Change 27082018: add NMAResult tr to the list corresponding to the Structure
+                try {
+                    LOG_NMA.info("Starting trajectory computation runnable for " + struct.getName());
 
-                NMACombination activeCombination = getActiveCombinationByStruct(struct);
-                NMA activeNma = getActiveModeByStruct(struct);
+                    boolean isTrajectoryAborted = false;
 
-                if (activeCombination != null
-                        || activeNma != null/*&& getActiveCombination().getNmaSet().size() == 1*/) {
-
-                    if (getActiveTunnelByStruct(struct) != null) {
-                        saveCurrentMidTunnelSnapshot(struct);
+                    // Check for interruption
+                    if (Thread.currentThread().isInterrupted()) {
+                        LOG_NMA.info("Thread interrupted at start of computation");
+                        throw new InterruptedException("Computation interrupted");
                     }
-                    if (activeNma != null /*getActiveNmaListSel().size() == 1*/) {
-                        try {
-                            isTrajectoryAborted = computeSingle(modeTraj, activeNma, this::progress);
-                            setActiveTrajectoryModes(struct, Arrays.asList(activeNma.getNumber() + 1));
-                        } catch (IOException | InterruptedException | IncompleteDataException ex) {
-                            Exceptions.printStackTrace(ex);
+
+                    if (activeCombination != null || activeNma != null) {
+                        // Save tunnel snapshot if there's an active tunnel
+                        if (activeTunnel != null) {
+                            LOG_NMA.info("Saving current mid tunnel snapshot");
+                            saveCurrentMidTunnelSnapshot(struct);
                         }
-                    } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
-                        try {
+
+                        // Check for interruption
+                        if (Thread.currentThread().isInterrupted()) {
+                            LOG_NMA.info("Thread interrupted after saving tunnel snapshot");
+                            throw new InterruptedException("Computation interrupted");
+                        }
+
+                        // Compute single mode or combined modes
+                        if (activeNma != null) {
+                            LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
+                            isTrajectoryAborted = computeSingle(modeTraj, activeNma, this::progress);
+                            LOG_NMA.info("Single mode trajectory computation result: "
+                                    + (isTrajectoryAborted ? "aborted" : "completed"));
+                            setActiveTrajectoryModes(struct, Arrays.asList(activeNma.getNumber() + 1));
+                        } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
+                            LOG_NMA.info("Computing trajectory for combined modes");
                             isTrajectoryAborted = computeCombine(modeTraj, this::progress);
+                            LOG_NMA.info("Combined modes trajectory computation result: "
+                                    + (isTrajectoryAborted ? "aborted" : "completed"));
                             List<Integer> listActiveModeNumbers = activeCombination.getNmaSet().stream()
                                     .map(m -> m.getNumber() + 1).collect(Collectors.toList());
                             setActiveTrajectoryModes(struct, listActiveModeNumbers);
-                        } catch (InterruptedException | IOException | IncompleteDataException ex) {
-                            Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                    "NMA Trajectory Computation",
-                                    NotifyDescriptor.ERROR_MESSAGE);
-                            LOG_NMA.error("NMA Trajectory Computation error");
-                            Exceptions.printStackTrace(ex);
-                            return;
+                            LOG_NMA.info("Active trajectory modes set");
                         }
+
+                        // Check for interruption
+                        if (Thread.currentThread().isInterrupted()) {
+                            LOG_NMA.info("Thread interrupted after trajectory computation");
+                            throw new InterruptedException("Computation interrupted");
+                        }
+
+                        // Handle tunnel snapshot ONLY if there's an active tunnel and trajectory wasn't aborted
+                        if (!isTrajectoryAborted && activeTunnel != null) {
+                            LOG_NMA.info("Fixing tunnel snapshot on trajectory");
+                            // Set a timeout for this operation
+                            ExecutorService tunnelExecutor = Executors.newSingleThreadExecutor();
+                            Future<Void> tunnelTask = tunnelExecutor.submit(() -> {
+                                fixTunnelSnapshotOnTrajectory(modeTraj, struct, false);
+                                return null;
+                            });
+
+                            try {
+                                // Short timeout to prevent hanging
+                                tunnelTask.get(2, TimeUnit.SECONDS);
+                                LOG_NMA.info("Tunnel snapshot fixing completed in time");
+                            } catch (TimeoutException e) {
+                                LOG_NMA.warn("Tunnel snapshot fixing timed out, continuing without it");
+                                tunnelTask.cancel(true);
+                            } catch (Exception e) {
+                                LOG_NMA.error("Error fixing tunnel snapshots", e);
+                            } finally {
+                                tunnelExecutor.shutdownNow();
+                            }
+                        } else if (activeTunnel == null) {
+                            LOG_NMA.info("No active tunnel, skipping tunnel snapshot fixing");
+                        }
+                    } else {
+                        LOG_NMA.warn("No active mode or combination found - cannot compute trajectory");
                     }
 
-                    /**
-                     * =========================================================
-                     * Tunnel(s) dynamical trajectory after newest mode
-                     * trajectory
-                     * =========================================================
-                     */
-                    if (!isTrajectoryAborted) {
-                        fixTunnelSnapshotOnTrajectory(modeTraj, struct, false);
-                    }
-
+                    LOG_NMA.info("Requesting rendering refresh");
+                    RenderingRefresher.requestRefresh();
+                    LOG_NMA.info("Trajectory computation completed successfully");
+                } catch (InterruptedException ex) {
+                    LOG_NMA.error("Trajectory computation was interrupted");
+                    throw ex;
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error in trajectory computation", ex);
+                    throw ex;
+                } finally {
+                    LOG_NMA.info("Runnable execution finished");
                 }
-                // Would be on a second for loop for all the snapshots of the trajectory
-                RenderingRefresher.requestRefresh();
             }
         };
 
-        // disable structure removal when a computation is being performed.
-        StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
-        if (stp != null) {
-            stp.getStructurePanel(struct).setCloseEnabled(false);
+        // Run the computation and return a promise
+        LOG_NMA.info("Starting async task for trajectory computation");
+        return trajControler.runAsyncTask("run trajetory", runnable).thenApply(r -> null);
+    }
+
+    /**
+     * Checks if the current thread has been interrupted and throws an
+     * InterruptedException if so.
+     *
+     * @throws InterruptedException if the thread has been interrupted
+     */
+    private void checkInterruption() throws InterruptedException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Trajectory computation interrupted");
+        }
+    }
+
+    /**
+     * Checks if the current thread has been interrupted or if a token has been
+     * canceled.
+     *
+     * @param token The token to check
+     * @throws InterruptedException if the thread is interrupted or token is
+     * canceled
+     */
+    private void checkInterruption(TrajectoryToken token) throws InterruptedException {
+        if (Thread.currentThread().isInterrupted() || token.isCanceled()) {
+            throw new InterruptedException("Trajectory computation interrupted");
+        }
+    }
+
+    /**
+     * Ensures the structure is in a consistent state for trajectory
+     * computation.
+     *
+     * @param structure The structure to check
+     * @return True if the structure is in a consistent state, false otherwise
+     */
+    private boolean ensureStructureConsistency(Structure structure) {
+        if (structure == null) {
+            return false;
         }
 
-        // TODO replace with runAsyncTask or change result type
-        // Support for cancel
-        if (trajControler.isAsyncTaskPending()) {
-            trajControler.cancelAsyncTask();
+        // Verify the structure has atoms
+        if (structure.getAtoms().isEmpty()) {
+            LOG_NMA.warn("Structure has no atoms: " + structure.getName());
+            return false;
         }
-        return trajControler.runComputation(runnable).thenApply(r -> {
-            /*// This is executed after the computation task completes.
-            // Schedule the cleanup operations to be run on the EDT.
-            WindowManager.getDefault().invokeWhenUIReady(() -> {
-            structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
-            tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
-            structureController.updateStructure(struct);
-            
-            // Re-enable structure removal or any other UI components that were disabled during computation.
-            if (stp != null) {
-            stp.getStructurePanel(struct).setCloseEnabled(true);
-            }
-            
-            // Optionally, refresh the UI or notify the user that the computation and cleanup have completed.
-            StatusDisplayer.getDefault().setStatusText("Trajectory computation and cleanup completed for " + struct.getName() + ".");
-            });*/
 
-            return null;
-        });
+        // Check that atoms have bonds (prevent ATOM_NO_BONDS_FAIL)
+        boolean hasAtomWithNoBonds = structure.getAtoms().stream()
+                .anyMatch(atom -> atom.getBonds().isEmpty() && !atom.isHydrogen());
+
+        if (hasAtomWithNoBonds) {
+            LOG_NMA.warn("Structure contains non-hydrogen atoms without bonds: " + structure.getName());
+            // We might want to attempt to fix this or return false
+            // For now, log a warning but continue
+        }
+
+        return true;
     }
 
     public void setActiveTrajectoryModes(Structure structure, List<Integer> modeNumbers) {
@@ -1216,10 +1394,47 @@ public class NMAController extends AbstractVisController implements StructureLis
     private ModeController modeControler = new ModeController() {
     };
 
+    /**
+     * Controller for asynchronous trajectory computations
+     */
     private class TrajectoryController extends AbstractController {
 
-        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
-            return computeAsyncTask("Computing Normal Mode trajectory.", runnable);
+        public Promise<List<Void>> runAsyncTask(String message, ListenableRunnable runnable) {
+            LOG_NMA.info("TrajectoryController.runAsyncTask: " + message);
+
+            // Add timeout protection to the runnable with shorter timeout (5 seconds)
+            ScheduledExecutorService timeoutExecutor = Executors.newSingleThreadScheduledExecutor();
+            final AtomicBoolean completed = new AtomicBoolean(false);
+            final AtomicReference<Thread> workerThread = new AtomicReference<>();
+
+            ListenableRunnable wrappedRunnable = new ListenableRunnable(1) {
+                @Override
+                public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
+                    // Store the current thread for potential interruption
+                    workerThread.set(Thread.currentThread());
+
+                    // Schedule a timeout that will interrupt if the computation takes too long
+                    ScheduledFuture<?> future = timeoutExecutor.schedule(() -> {
+                        if (!completed.get() && workerThread.get() != null) {
+                            LOG_NMA.warn("Computation taking too long, interrupting thread");
+                            workerThread.get().interrupt();
+                        }
+                    }, 5, TimeUnit.SECONDS);
+
+                    try {
+                        runnable.run();
+                    } finally {
+                        // Mark as completed and cancel the timeout
+                        completed.set(true);
+                        future.cancel(false);
+                        timeoutExecutor.shutdownNow();
+                        LOG_NMA.info("Wrapped runnable completed");
+                    }
+                }
+
+            };
+
+            return super.computeAsyncTask(message, wrappedRunnable);
         }
     }
 
@@ -1244,10 +1459,22 @@ public class NMAController extends AbstractVisController implements StructureLis
     public CorrelationController correlationController = new CorrelationController() {
     };
 
-    public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, Boolean isTunnelLoaded) {
+    public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, boolean isTunnelLoaded) {
+        LOG_NMA.info("fixTunnelSnapshotOnTrajectory started for " + struct.getName());
+
+        // Immediate return conditions
+        Tunnel activeTunnel = getActiveTunnelByStruct(struct);
+        if (activeTunnel == null) {
+            LOG_NMA.info("No active tunnel found, returning immediately");
+            return;
+        }
+
+        if (Thread.currentThread().isInterrupted()) {
+            LOG_NMA.info("Thread interrupted, returning immediately");
+            return;
+        }
         tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
         structureController.updateStructure(struct);
-        Tunnel activeTunnel = getActiveTunnelByStruct(struct);
         int initialActiveTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         if (activeTunnel != null || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(struct).isEmpty())) {
             // detecting if the tunnels have been computed normally on a NMA trajectory
@@ -1703,8 +1930,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public boolean computeCombine(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
+        LOG_NMA.info("computeCombine called for " + modeTraj.getStructure().getName());
+
         // Support for cancellation
         if (Thread.interrupted()) {
+            LOG_NMA.info("Thread interrupted at start of computeCombine");
             throw new InterruptedException();
         }
 
@@ -1714,35 +1944,98 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         Structure structure = getSelectedStructure();
         if (structure == null) {
+            LOG_NMA.warn("Selected structure is null in computeCombine");
+            return true;
+        }
+
+        LOG_NMA.info("Getting active combination for " + structure.getName());
+        NMACombination activeCombination = getActiveCombinationByStruct(structure);
+
+        if (activeCombination == null) {
+            LOG_NMA.warn("No active combination found for " + structure.getName());
             return true;
         }
 
         boolean isTrajectoryAborted = false;
 
-        if (getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().getResidueMassHashMap().isEmpty()) {
-            getActiveCombinationByStruct(getSelectedStructure()).getNmaSet().iterator().next().getNmas().loadMassesDataFromFile();
-        }
-        if (!getActiveCombinationByStruct(getSelectedStructure()).getPhases().isEmpty()) {
-            getActiveCombinationByStruct(getSelectedStructure()).setPhases(new ArrayList<Float>());
-        }
-        // Perform Traj computation
-
-        structureController.lockStructureWrite(structure);
         try {
-            isTrajectoryAborted = modeTraj.compTrajectoryUnified(getActiveCombinationByStruct(getSelectedStructure()).getNmaSet());
-        } catch (IndexOutOfBoundsException ex) {
-            throw new IncompleteDataException(ex.getMessage());
-        } catch (Exception e) {
-            throw new IncompleteDataException(e.getMessage());
-        } finally {
-            structureController.unlockStructureWrite(structureController.getFirstActiveStructure());
-            // Would be on a second for loop for all the snapshots of the trajectory
-            tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-            structureController.updateStructure(structure);
-        }
+            LOG_NMA.info("Loading masses data if needed");
+            NMA firstMode = activeCombination.getNmaSet().iterator().next();
+            if (firstMode.getNmas().getResidueMassHashMap().isEmpty()) {
+                LOG_NMA.info("Loading masses data from file for mode " + firstMode.getName());
+                firstMode.getNmas().loadMassesDataFromFile();
+            }
 
-        RenderingRefresher.requestRefresh();
-        return isTrajectoryAborted;
+            LOG_NMA.info("Clearing phases if needed");
+            if (!activeCombination.getPhases().isEmpty()) {
+                activeCombination.setPhases(new ArrayList<Float>());
+            }
+
+            // Perform Traj computation - this doesn't touch the UI, so it can be done on the worker thread
+            LOG_NMA.info("About to call compTrajectoryUnified");
+            try {
+                isTrajectoryAborted = modeTraj.compTrajectoryUnified(activeCombination.getNmaSet());
+                LOG_NMA.info("compTrajectoryUnified returned: " + isTrajectoryAborted);
+            } catch (Exception e) {
+                LOG_NMA.error("Error in compTrajectoryUnified", e);
+                throw new IncompleteDataException(e.getMessage());
+            }
+
+            // Move structure update to EDT to avoid concurrent modification
+            CompletableFuture<Void> updateFuture = new CompletableFuture<>();
+
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                try {
+                    LOG_NMA.info("Setting params and updating structure on EDT");
+                    tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
+
+                    // Do the update directly on the EDT to avoid concurrency issues
+                    LOG_NMA.info("Calling updateStructure on EDT");
+                    structureController.updateStructure(structure);
+                    LOG_NMA.info("updateStructure completed on EDT");
+
+                    LOG_NMA.info("Structure updated, snapshot count: " + structure.getSnapshotCount());
+                    updateFuture.complete(null);
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error during structure update on EDT", ex);
+                    updateFuture.completeExceptionally(ex);
+                }
+            });
+
+            // Wait for the update to complete with timeout
+            try {
+                LOG_NMA.info("Waiting for structure update to complete");
+                updateFuture.get(10, TimeUnit.SECONDS);
+                LOG_NMA.info("Structure update completed");
+            } catch (TimeoutException e) {
+                LOG_NMA.warn("Timed out waiting for structure update, continuing anyway");
+            } catch (Exception e) {
+                LOG_NMA.error("Error waiting for structure update", e);
+            }
+
+            LOG_NMA.info("Requesting rendering refresh");
+            RenderingRefresher.requestRefresh();
+            LOG_NMA.info("computeCombine completed successfully");
+            return isTrajectoryAborted;
+        } catch (Exception ex) {
+            LOG_NMA.error("Error in computeCombine", ex);
+            throw ex;
+        } finally {
+            LOG_NMA.info("computeCombine finalization");
+        }
+    }
+
+    /**
+     * Cancels any running computations
+     */
+    public void cancelRunningComputations() {
+        LOG_NMA.info("Canceling all running computations");
+
+        // Cancel any running async tasks
+        if (trajControler.isAsyncTaskPending()) {
+            LOG_NMA.info("Canceling pending trajectory task");
+            trajControler.cancelAsyncTask();
+        }
     }
 
     private boolean computeSingle(ModeTrajectory modeTraj, NMA nma, Consumer<Integer> progress) throws InterruptedException, IncompleteDataException, IOException {
@@ -5577,18 +5870,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 LOG_NMA.info("Completed cleanup for structure: " + selectedStructure.getName());
             }
-        }
-    }
-
-    /**
-     * Checks if the current thread has been interrupted and throws an
-     * InterruptedException if so.
-     *
-     * @throws InterruptedException if the thread has been interrupted
-     */
-    private void checkInterruption() throws InterruptedException {
-        if (Thread.currentThread().isInterrupted()) {
-            throw new InterruptedException("Thread was interrupted, exiting gracefully...");
         }
     }
 
