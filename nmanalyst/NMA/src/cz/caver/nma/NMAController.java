@@ -4229,6 +4229,68 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    /**
+     * Cancels correlation computation for a specific structure using
+     * non-blocking approach to prevent UI freezes.
+     *
+     * @param structure The structure to cancel computation for
+     * @return true if cancellation was requested, false otherwise
+     */
+    public boolean cancelCorrelationComputationForStructure(Structure structure) {
+        if (correlationManager == null || structure == null) {
+            return false;
+        }
+
+        LOG_NMA.info("Requesting cancellation of correlation computation for structure: "
+                + structure.getName());
+
+        // Use CompletableFuture to handle cancellation asynchronously 
+        // This prevents UI freezing by moving the work off EDT
+        CompletableFuture.runAsync(() -> {
+            try {
+                boolean cancelled = correlationManager.cancelExistingTask(structure);
+                LOG_NMA.info("Cancellation result for " + structure.getName() + ": "
+                        + (cancelled ? "successful" : "not needed/already completed"));
+            } catch (Exception ex) {
+                LOG_NMA.error("Error during cancellation for " + structure.getName(), ex);
+            }
+        });
+
+        // Return immediately to prevent UI freezing
+        return true;
+    }
+
+    /**
+     * Cancels all correlation computations using non-blocking approach
+     */
+    public void cancelCorrelationComputation() {
+        if (correlationManager == null) {
+            return;
+        }
+
+        LOG_NMA.debug("Cancelling all correlation computations");
+
+        // Make cancellation non-blocking
+        CompletableFuture.runAsync(() -> {
+            try {
+                correlationManager.cancelAllComputations();
+            } catch (Exception ex) {
+                LOG_NMA.error("Error during batch cancellation", ex);
+            }
+        });
+    }
+
+    /**
+     * Checks if correlation computation is active for the given structure.
+     *
+     * @param structure The structure to check
+     * @return true if a correlation computation is in progress for this
+     * structure
+     */
+    public boolean isCorrelationComputationActive(Structure structure) {
+        return correlationManager != null && correlationManager.isComputationActive(structure);
+    }
+
     private boolean isResidueOutOfRange(Residue residue) {
         int numProcessedResidues = this.getNatomsFromModes(residue.getStructure());
 
@@ -4251,14 +4313,6 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param onCompleteAll Callback to run when all computations are complete
      * @return A Promise that resolves with the computation results
      */
-    /**
-     * Computes correlations for a set of structures asynchronously, with
-     * support for per-structure cancellation and concurrent calculations.
-     *
-     * @param structures The structures to compute correlations for
-     * @param onCompleteAll Callback to run when all computations are complete
-     * @return A Promise that resolves with the computation results
-     */
     public Promise<List<Pair<Structure, CorrelationDataset>>> computeCorrelations(
             Set<Structure> structures, Runnable onCompleteAll) {
 
@@ -4267,34 +4321,56 @@ public class NMAController extends AbstractVisController implements StructureLis
             return Promises.success(Collections.emptyList());
         }
 
+        LOG_NMA.info("Initial request to compute correlations for " + structures.size()
+                + " structures: " + structures.stream().map(Structure::getName)
+                        .collect(Collectors.joining(", ")));
+
         CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture = new CompletableFuture<>();
         List<Pair<Structure, CorrelationDataset>> results = Collections.synchronizedList(new ArrayList<>());
 
-        // Create an overall progress monitor for the batch
+        // Create an overall progress monitor for the batch - WITH PROPER WORK UNITS
         final String batchMessage = "Computing correlations for " + structures.size() + " structures";
         final ProgressHandle batchProgress = ProgressHandleFactory.createHandle(
                 batchMessage,
                 new Cancellable() {
             @Override
             public boolean cancel() {
-                correlationManager.cancelAllComputations();
+                cancelCorrelationComputation();
                 return true; // Indicate cancellation was successful
             }
         }
         );
+
+        // Start with proper work units to prevent IllegalArgumentException
         batchProgress.start(structures.size());
         batchProgress.progress(batchMessage, 0);
 
-        // Filter to only allow structures that aren't already computing
+        // Filter to only allow structures that aren't already computing or already computed
         final List<Structure> allowedStructures = new ArrayList<>();
         for (Structure structure : structures) {
+            // Skip if already computed
+            if (getCorrMapByStruct(structure) != null && !getCorrMapByStruct(structure).isEmpty()) {
+                LOG_NMA.info("Structure " + structure.getName() + " already has correlation data - skipping computation");
+                continue;
+            }
+
+            // Skip if already computing
+            if (correlationManager.isComputationActive(structure)) {
+                LOG_NMA.info("Structure " + structure.getName() + " already has active computation - skipping duplicate request");
+                continue;
+            }
+
             if (correlationManager.tryStartComputation(structure)) {
                 allowedStructures.add(structure);
-                LOG_NMA.debug("Structure " + structure.getName() + " allowed for correlation computation");
+                LOG_NMA.info("Structure " + structure.getName() + " approved for correlation computation");
             } else {
-                LOG_NMA.debug("Structure " + structure.getName() + " skipped - already computing or debounced");
+                LOG_NMA.info("Structure " + structure.getName() + " rejected for correlation computation (debounced or locked)");
             }
         }
+
+        LOG_NMA.info("After filtering, computing correlations for " + allowedStructures.size()
+                + " structures: " + allowedStructures.stream().map(Structure::getName)
+                        .collect(Collectors.joining(", ")));
 
         if (allowedStructures.isEmpty()) {
             LOG_NMA.debug("No allowed structures for correlation computation");
@@ -4322,7 +4398,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Processes correlation computation for a single structure.
+     * Processes correlation computation for a single structure with enhanced
+     * error handling and progress tracking.
      */
     private void processStructureCorrelation(
             Structure structure,
@@ -4380,10 +4457,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             return;
         }
 
-        // Create structure-specific progress handle
+        // Create structure-specific progress handle with proper initialization
         ProgressHandle structureProgress = correlationManager.createProgressHandle(structure);
-        structureProgress.start();
-        structureProgress.switchToIndeterminate();
 
         // Create a task for this structure's computation
         final NMAResult currentNMAResult = nmaResult.get();
@@ -4402,7 +4477,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 // Log computation details
                 long elapsedTime = System.currentTimeMillis() - startTime;
-                LOG_NMA.debug("Completed correlation computation for structure: " + structure.getName()
+                LOG_NMA.info("Completed correlation computation for structure: " + structure.getName()
                         + " in " + elapsedTime + "ms");
 
                 return dataset.isEmpty() ? null : Pair.of(structure, dataset);
@@ -4460,8 +4535,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Completes the batch computation, delivering results and executing the
-     * callback.
+     * Completes the batch computation with proper cleanup
      */
     private void completeComputation(
             List<Pair<Structure, CorrelationDataset>> results,
@@ -4470,7 +4544,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             Runnable onCompleteAll) {
 
         // Finish the batch progress
-        batchProgress.finish();
+        try {
+            batchProgress.finish();
+        } catch (Exception ex) {
+            LOG_NMA.warn("Error finishing batch progress: " + ex.getMessage());
+        }
 
         // Complete the future with the results
         batchFuture.complete(new ArrayList<>(results));
@@ -4478,24 +4556,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Execute the callback on the EDT
         WindowManager.getDefault().invokeWhenUIReady(() -> {
             if (onCompleteAll != null) {
-                onCompleteAll.run();
+                try {
+                    onCompleteAll.run();
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error in onCompleteAll callback", ex);
+                }
             }
         });
     }
 
     /**
-     * Cancels all correlation computations
-     */
-    public void cancelCorrelationComputation() {
-        LOG_NMA.debug("Cancelling all correlation computations");
-        correlationManager.cancelAllComputations();
-    }
-
-    /**
-     * Checks if the system has sufficient memory for the computation.
-     *
-     * @param structure The structure to compute correlations for
-     * @return true if sufficient memory is available, false otherwise
+     * Enhanced memory check for correlation computation
      */
     private boolean hasEnoughMemoryForComputation(Structure structure) {
         // Get residue count as a proxy for computation size
@@ -4505,6 +4576,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         // For correlation matrix: residueCount × residueCount × 8 bytes (double precision)
         // Plus overhead for data structures
         long estimatedMemoryNeeded = (long) residueCount * residueCount * 16; // Conservative estimate
+
+        // Add overhead for data structures (20% buffer)
+        estimatedMemoryNeeded = (long) (estimatedMemoryNeeded * 1.2);
 
         // Check available memory
         Runtime runtime = Runtime.getRuntime();
@@ -4516,10 +4590,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Need enough free memory with some safety margin
         boolean sufficient = availableMemory > estimatedMemoryNeeded * 1.5;
 
-        if (!sufficient) {
-            LOG_NMA.warn("Insufficient memory for correlation computation of structure "
-                    + structure.getName() + ". Needed: " + (estimatedMemoryNeeded / (1024 * 1024))
-                    + "MB, Available: " + (availableMemory / (1024 * 1024)) + "MB");
+        LOG_NMA.info("Memory check for structure " + structure.getName()
+                + " (" + residueCount + " residues): "
+                + "Need ~" + (estimatedMemoryNeeded / (1024 * 1024)) + "MB, "
+                + "Available: " + (availableMemory / (1024 * 1024)) + "MB, "
+                + "Sufficient: " + sufficient);
+
+        // If memory is tight but computation is still possible, suggest garbage collection
+        if (sufficient && availableMemory < estimatedMemoryNeeded * 3) {
+            LOG_NMA.info("Memory is sufficient but limited - suggesting garbage collection");
+            System.gc();
         }
 
         return sufficient;
@@ -4555,20 +4635,59 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Shuts down all executors and cancels all active computations.
      */
     public void shutdownExecutors() {
-        correlationManager.cancelAllComputations();
-        computationExecutor.shutdownNow();
+        // Log the shutdown request
+        LOG_NMA.info("Shutting down correlation computation executors");
+
+        if (correlationManager != null) {
+            try {
+                correlationManager.cancelAllComputations();
+                correlationManager.shutdown();
+            } catch (Exception ex) {
+                LOG_NMA.error("Error during correlation manager shutdown", ex);
+            }
+        }
+
+        // Shutdown executor with timeout
+        if (computationExecutor != null) {
+            try {
+                // Try graceful shutdown first
+                computationExecutor.shutdown();
+                if (!computationExecutor.awaitTermination(3, TimeUnit.SECONDS)) {
+                    // Force shutdown if graceful shutdown takes too long
+                    LOG_NMA.warn("Forcing executor shutdown after timeout");
+                    computationExecutor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                LOG_NMA.warn("Interrupted during executor shutdown");
+                computationExecutor.shutdownNow();
+            }
+        }
 
         // For backward compatibility
-        scheduler.shutdownNow();
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
+
+        LOG_NMA.info("Correlation computation resources cleaned up");
     }
 
     public CorrelationComputationManager getCorrelationManager() {
         return correlationManager;
     }
 
+    /**
+     * Process a correlation computation result for a structure
+     */
     public void processComputationResult(CorrelationDataset correlationDataset, Structure structure) {
+        if (correlationDataset == null || structure == null) {
+            LOG_NMA.warn("Null correlation dataset or structure provided");
+            return;
+        }
+
         Optional<NMAResult> maybeNmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (!maybeNmaResult.isPresent()) {
+            LOG_NMA.warn("No NMA result available for structure: " + structure.getName());
             return;
         }
 
@@ -4589,11 +4708,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                         structure,
                         NMARenderingType.NMA_CORRELATION
                 );
+                LOG_NMA.info("Activated correlation rendering for structure: " + structure.getName());
             }
         }
 
         // Turn correlation "on" for this structure
         setCorrelationStickStateForStructure(structure, true);
+
+        // Notify listeners that the computation is complete
+        notifyListeners(getNMAsCorrelationChartResult(maybeNmaResult.get().getNMAs(), structure), structure);
     }
 
     public void shutdown() {
@@ -4621,6 +4744,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 .collect(Collectors.toList());
 
         return chainListResidues;
+
     }
 
     /**
@@ -5005,7 +5129,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
-        getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
+        getSpecificListeners(NMACorrelationListener.class
+        ).forEach(listener -> {
             // Listener notification logic
             listener.onCorrelationsComputed(struct);
         });
@@ -7413,6 +7538,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
         });
+
     }
 
     class MyDijkstraNode implements Comparable<MyDijkstraNode> {
@@ -7793,7 +7919,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         DijkstraTunnelComputation tc = new DijkstraTunnelComputation();
         Caver3 c3 = new Caver3();
         // nastaveni vypoctu - pro VD dulezite approximation radius
-        Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
+        Configuration configuration = Lookup.getDefault().lookup(Configuration.class
+        );
         File caver3Dir = new File((String) configuration.getParameter("CAVER_HOME_DIR"), Caver3.CAVER_3_DIR);
         File configFile = new File(caver3Dir.getAbsoluteFile(), Caver3.CONFIG_FILE);
         CalculationSettings cs = Caver3CalculationSettingsBuilder.initCalculationSettings(caver3Dir, caver3Dir, configFile);
@@ -10682,7 +10809,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
                         // Notify listeners
-                        getSpecificListeners(NMAFluctuationListener.class).forEach(listener -> {
+                        getSpecificListeners(NMAFluctuationListener.class
+                        ).forEach(listener -> {
                             listener.onStructuresAlignmentComputed();
                         });
                     }
@@ -12502,7 +12630,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void fireActiveNMACombinationsChangedEvent(Structure struct, NMACombination nmaComb, boolean isFromWorkspace) {
         NMACombinationEvent event = new NMACombinationEvent(this, struct, nmaComb, isFromWorkspace);
-        getSpecificListeners(NMACombinationListener.class).forEach(listener -> {
+        getSpecificListeners(NMACombinationListener.class
+        ).forEach(listener -> {
             listener.activeNMACombinationsChanged(event);
         });
         changedRenderManager(struct);
@@ -14473,7 +14602,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                         }
                     }
 
-                    Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+                    Configuration cfg = Lookup.getDefault().lookup(Configuration.class
+                    );
                     File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
 
                     String outDirName = "out_" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()) + "_" + structureName;
@@ -14517,7 +14647,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         // TODO return the map somehow?
         fileAlignmentResultMap.put(mustangWrapperStructEntry.getKey(), alignmentFiles);
 
-        Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+        Configuration cfg = Lookup.getDefault().lookup(Configuration.class
+        );
         File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
 
         // Create a unique directory name with timestamp
@@ -14630,7 +14761,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
 
-            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+            Configuration cfg = Lookup.getDefault().lookup(Configuration.class
+            );
             File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
 
             File tmpOutDir = returnedFileMap.get(structure).getValue();
@@ -14759,7 +14891,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         // ========= Fluctuations ==============================================
         storableNMAResultsAndActiveModes.fluctuations = new HashMap<>();
         for (Structure structure : structureController.getStructures()) {
-            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
+            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class
+            );
 
             if (!nmaFluctuationResults.isEmpty() && nmaFluctuationResults.stream().anyMatch(n -> n.getStructure().equals(structure))) {
                 StorableFluctuations storableFluctuations = new StorableFluctuations();
@@ -14779,7 +14912,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         storableNMAResultsAndActiveModes.structureListIndices = new HashMap<>();
         List<Structure> structureList = structureController.getStructures();
         for (Structure structure : structureList) {
-            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
+            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class
+            );
             storableNMAResultsAndActiveModes.structureListIndices.put(structureList.indexOf(structure), storableStructure);
         }
 
@@ -14795,7 +14929,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         for (Map.Entry<Structure, NMAResult> structureNMAResults : getAllLatestCompletedNMAResults().entrySet()) {
             // get storable structure previously saved by LoaderController
             Structure structure = structureNMAResults.getKey();
-            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
+            StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class
+            );
 
             NMAResult nr = structureNMAResults.getValue();
 
@@ -14880,7 +15015,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             Tunnel activeTunnel = getActiveTunnelByStruct(structure);
 
             // Get the currently active tunnel as a StorableTunnel.
-            StorableTunnel storableActiveTunnel = context.getStorable(activeTunnel, StorableTunnel.class);
+            StorableTunnel storableActiveTunnel = context.getStorable(activeTunnel, StorableTunnel.class
+            );
 
             //-------------------------------------------------------------------------
             if (activeTunnel != null) {
@@ -14900,7 +15036,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 tunnelPrecomputedDatasets.keySet().forEach((tunnelChartResult) -> {
 
                     //========== StorableDataset ===============================
-                    StorableTunnel storableTunnel = context.getStorable(tunnelChartResult.getTunnel(), StorableTunnel.class);
+                    StorableTunnel storableTunnel = context.getStorable(tunnelChartResult.getTunnel(), StorableTunnel.class
+                    );
 
                     NMADataset nmaDataset = tunnelPrecomputedDatasets.get(tunnelChartResult);
 
@@ -14962,7 +15099,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 combinationPrecomputedDatasets.keySet().forEach((tunnelChartResult) -> {
 
                     //========== StorableDataset ===============================
-                    StorableTunnel storableTunnel = context.getStorable(tunnelChartResult.getTunnel(), StorableTunnel.class);
+                    StorableTunnel storableTunnel = context.getStorable(tunnelChartResult.getTunnel(), StorableTunnel.class
+                    );
 
                     NMADataset nmaDataset = combinationPrecomputedDatasets.get(tunnelChartResult);
 
@@ -16467,7 +16605,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     // Add this method to trigger the listener
     public void fireFluctuationsComputed(List<Structure> structureList) {
-        for (NMAFluctuationListener listener : getSpecificListeners(NMAFluctuationListener.class)) {
+        for (NMAFluctuationListener listener : getSpecificListeners(NMAFluctuationListener.class
+        )) {
             listener.onFluctuationsComputed(structureList);
         }
     }
@@ -16655,13 +16794,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (storableNMAResultsAndActiveModes.structureListIndices != null
                 && !storableNMAResultsAndActiveModes.structureListIndices.isEmpty()) {
             for (Map.Entry<Integer, StorableStructure> structureEntry : storableNMAResultsAndActiveModes.structureListIndices.entrySet()) {
-                Structure structure = context.getObject(structureEntry.getValue(), Structure.class);
+                Structure structure = context.getObject(structureEntry.getValue(), Structure.class
+                );
                 getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
             }
         }
 
         for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            Structure structure = context.getObject(entry.getKey(), Structure.class
+            );
 
             // Track structure as loaded for trajectories
             String structureName = structure.getName();
@@ -16752,7 +16893,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     // Helper method to find structure by name
     public Structure findStructureByName(String name) {
-        StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
+        StructureController structureController = Lookup.getDefault().lookup(StructureController.class
+        );
         for (Structure s : structureController.getStructures()) {
             if (s.getName().equals(name)) {
                 return s;
@@ -16817,8 +16959,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                     = new ArrayList<>(storableData.nmaTrajectories.entrySet());
 
             sortedTrajectories.sort((e1, e2) -> {
-                Structure s1 = context.getObject(e1.getKey(), Structure.class);
-                Structure s2 = context.getObject(e2.getKey(), Structure.class);
+                Structure s1 = context.getObject(e1.getKey(), Structure.class
+                );
+                Structure s2 = context.getObject(e2.getKey(), Structure.class
+                );
                 return Integer.compare(
                         s1 != null ? s1.getAtomCount() : Integer.MAX_VALUE,
                         s2 != null ? s2.getAtomCount() : Integer.MAX_VALUE);
@@ -16827,7 +16971,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Process each trajectory
             for (Map.Entry<StorableStructure, StorableNMATrajectory> entry : sortedTrajectories) {
                 try {
-                    Structure structure = context.getObject(entry.getKey(), Structure.class);
+                    Structure structure = context.getObject(entry.getKey(), Structure.class
+                    );
                     if (structure == null) {
                         LOG_NMA.warn("Could not resolve structure for trajectory, skipping");
                         continue;
@@ -16901,7 +17046,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Process pending trajectories from manifests that aren't already being processed
         for (Map.Entry<StorableStructure, StorableNMATrajectory> entry : pendingTrajectories.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            Structure structure = context.getObject(entry.getKey(), Structure.class
+            );
             if (structure == null) {
                 LOG_NMA.warn("Could not resolve structure for trajectory, skipping");
                 continue;
@@ -17017,6 +17163,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.error("Error processing queued trajectory for " + structure.getName(), e);
             }
         });
+
     }
 
     /**
@@ -17547,6 +17694,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 nmaTC.updateProgressBar(percentage, message);
             }
         });
+
     }
 
     /**
@@ -18052,14 +18200,16 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Process NMA charts
         for (Map.Entry<StorableStructure, StorableNMAChart> entry : storableData.nmaCharts.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            Structure structure = context.getObject(entry.getKey(), Structure.class
+            );
             StorableNMAChart storableNMAChart = entry.getValue();
             additionalDataPromises.add(processNMAChart(structure, storableNMAChart));
         }
 
         // Process Combine NMA charts
         for (Map.Entry<StorableStructure, StorableCombineNMAChart> entry : storableData.combineNmaCharts.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            Structure structure = context.getObject(entry.getKey(), Structure.class
+            );
             StorableCombineNMAChart storableCombineNMAChart = entry.getValue();
             additionalDataPromises.add(processCombineNMAChart(structure, storableCombineNMAChart));
         }
@@ -18079,7 +18229,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Process correlations
         for (Map.Entry<StorableStructure, StorableCorrelations> entry : storableData.correlations.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            Structure structure = context.getObject(entry.getKey(), Structure.class
+            );
             StorableCorrelations storableCorrelations = entry.getValue();
             additionalDataPromises.add(processCorrelations(structure, storableCorrelations));
         }
@@ -18407,7 +18558,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 populateTunnelDataMaps(structure, storedActiveTunnel, modeExpl, selectionController, posInitTunnelMapByTunnel);
 
                 NMACombinationDataset nmaDatasetLoaded = CombineNMAChartExport.loadCombineNMAChart(file.getAbsolutePath(),
-                        structure, amplitude, Lookup.getDefault().lookup(NMAController.class));
+                        structure, amplitude, Lookup.getDefault().lookup(NMAController.class
+                        ));
 
                 if (nmaDatasetLoaded == null || nmaDatasetLoaded.isEmpty()) {
                     throw new RuntimeException(String.format("Failed to load valid Combine NMA Chart for structure: %s", structure.getName()));
@@ -18483,7 +18635,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 setBoolSR(true);
 
                 NMADataset nmaDatasetLoaded = SingleNMAChartExport.loadSingleNMAChart(file.getAbsolutePath(),
-                        structure, amplitude, Lookup.getDefault().lookup(NMAController.class));
+                        structure, amplitude, Lookup.getDefault().lookup(NMAController.class
+                        ));
 
                 if (nmaDatasetLoaded == null || nmaDatasetLoaded.isEmpty()) {
                     throw new RuntimeException(String.format("Failed to load valid Single NMA Chart for structure: %s", structure.getName()));

@@ -130,42 +130,100 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
      *
      * @param gl OpenGl gl
      */
+    /**
+     * Modified render method for CorrelationStrategy with better error handling
+     */
     @Override
     public void render(GL2GL3 gl) {
-        gl.glDisable(GL.GL_CULL_FACE);
+        try {
+            gl.glDisable(GL.GL_CULL_FACE);
 
-        // Get the set of structures that need to be rendered
-        Set<Structure> structuresToRender = getStructuresToRender(false);
-
-        // Get the RenderManager instance
-        RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
-
-        for (Structure struct : structuresToRender) {
-            // Get the corresponding RenderableStructure
-            RenderableStructure rs = renderManager.getRenderableStructure(struct);
-
-            // Prepare rendering for this specific struct
-            prepareRenderingForStructure(gl, struct, rs);
-
-            // Get or create the StructureCorrelationData
-            StructureCorrelationData data = structureDataMap.computeIfAbsent(struct, StructureCorrelationData::new);
-
-            // Check if batches need updating
-            if (data.tubeBatchesPos.isEmpty() || data.tubeBatchesNeg.isEmpty() || struct.getCurrentFrame() != data.frame) {
-                updateBatches(struct);
+            // Get the set of structures that need to be rendered
+            Set<Structure> structuresToRender = getStructuresToRender(false);
+            if (structuresToRender == null || structuresToRender.isEmpty()) {
+                return;
             }
 
-            // Render positive correlation sticks
-            for (StickBatch stickBatch : data.tubeBatchesPos) {
-                stickBatch.renderBatch(gl);
+            // Get the RenderManager instance
+            RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
+            if (renderManager == null) {
+                return;
             }
 
-            // Render negative correlation sticks
-            for (StickBatch stickBatch : data.tubeBatchesNeg) {
-                stickBatch.renderBatch(gl);
+            for (Structure struct : structuresToRender) {
+                // Skip structures with active correlation computation
+                if (controller.isCorrelationComputationActive(struct)) {
+                    continue;
+                }
+
+                // Get the corresponding RenderableStructure
+                RenderableStructure rs = renderManager.getRenderableStructure(struct);
+                if (rs == null) {
+                    continue;
+                }
+
+                try {
+                    // Prepare rendering for this specific struct
+                    prepareRenderingForStructure(gl, struct, rs);
+
+                    // Get or create the StructureCorrelationData
+                    StructureCorrelationData data = structureDataMap.computeIfAbsent(struct, StructureCorrelationData::new);
+                    if (data == null) {
+                        continue;
+                    }
+
+                    // Check if batches need updating
+                    if (data.tubeBatchesPos.isEmpty() || data.tubeBatchesNeg.isEmpty() || struct.getCurrentFrame() != data.frame) {
+                        try {
+                            updateBatches(struct);
+                        } catch (Exception e) {
+                            System.err.println("Error updating batches for structure " + struct.getName() + ": " + e.getMessage());
+                            continue;
+                        }
+                    }
+
+                    // Safety check - ensure buffers exist
+                    if (geomBuffer == null) {
+                        continue;
+                    }
+
+                    // Render positive correlation sticks with safety checks
+                    for (StickBatch stickBatch : data.tubeBatchesPos) {
+                        if (stickBatch != null) {
+                            try {
+                                stickBatch.renderBatch(gl);
+                            } catch (Exception e) {
+                                System.err.println("Error rendering positive batch: " + e.getMessage());
+                            }
+                        }
+                    }
+
+                    // Render negative correlation sticks with safety checks
+                    for (StickBatch stickBatch : data.tubeBatchesNeg) {
+                        if (stickBatch != null) {
+                            try {
+                                stickBatch.renderBatch(gl);
+                            } catch (Exception e) {
+                                System.err.println("Error rendering negative batch: " + e.getMessage());
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    System.err.println("Error rendering correlation for structure " + struct.getName() + ": " + e.getMessage());
+                }
             }
+
+            // Final safety check for unbinding
+            if (geomBuffer != null) {
+                try {
+                    geomBuffer.unbind();
+                } catch (Exception e) {
+                    System.err.println("Error unbinding geometry buffer: " + e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Unexpected error in correlation rendering: " + e.getMessage());
         }
-        geomBuffer.unbind();
     }
 
     private Color interpolateColors(Color color1, Color color2, float t) {

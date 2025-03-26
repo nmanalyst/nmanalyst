@@ -22,6 +22,7 @@ import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.CorrelationComputationManager;
+import cz.caver.nma.CorrelationToggleSyncManager;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -604,6 +605,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         discontinuousFeedbackLabel.setVisible(false); // hidden by default
 
         debounceExecutor = Executors.newSingleThreadScheduledExecutor();
+
+        // Register the toggle button with the sync manager
+        CorrelationToggleSyncManager.getInstance().registerToggleButton(jToggleCorrButton1);
+
+        // Add a listener to handle toggle state changes from other controls
+        CorrelationToggleSyncManager.getInstance().addToggleListener((isSelected, affectedStructures) -> {
+            // Only update if the current state differs to avoid infinite loops
+            if (jToggleCorrButton1.isSelected() != isSelected) {
+                jToggleCorrButton1.setSelected(isSelected);
+            }
+        });
 
         //initialize the chain selection component
         initializeChainSelectionComponent();
@@ -2723,26 +2735,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    /**
-     * If none of the structures have correlation data, turn toggle off;
-     * otherwise, if ANY structure is set to "on," we keep the toggle selected.
-     * Adjust if prefer a strictly "all on" approach
-     */
     private void updateCorrrelationToggleButtonState(Set<Structure> selectedStructures) {
-        // Only consider structures that have correlation data
-        Set<Structure> computedStructures = selectedStructures.stream()
-                .filter(this::hasCorrelationData)
-                .collect(Collectors.toSet());
-
-        if (computedStructures.isEmpty()) {
-            jToggleCorrButton1.setSelected(false);
-        } else {
-            // If at least one structure is "on," we show the toggle as selected
-            boolean anyStructureOn = computedStructures.stream()
-                    .anyMatch(s -> nmaController.getCorrelationStickBooleanStructMap()
-                    .getOrDefault(s, false));
-            jToggleCorrButton1.setSelected(anyStructureOn);
-        }
+        // Use the sync manager to update all toggle states consistently
+        CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
+                selectedStructures, nmaController);
     }
 
     private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
@@ -3567,6 +3563,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             RenderingRefresher.requestRefresh();
             updateCorrrelationToggleButtonState(selectedStructures);
         }
+
+        // After updating correlations, update toggle state through sync manager
+        updateCorrrelationToggleButtonState(selectedStructures);
     }//GEN-LAST:event_jToggleCorrButton1ActionPerformed
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
@@ -5988,7 +5987,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 }
 
-                updateCorrelationStrategyButtonState();
+                // Update toggle state whenever structures change
+                updateCorrrelationToggleButtonState(getSelectedStructuresFromFirst());
                 refresh(false);
             }
         });
@@ -6054,6 +6054,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // No structures left, not in comparative mode
                 refreshComboBoxes(null, true);
             }
+
+            // Update toggle state whenever structures change
+            updateCorrrelationToggleButtonState(getSelectedStructuresFromFirst());
         });
     }
 

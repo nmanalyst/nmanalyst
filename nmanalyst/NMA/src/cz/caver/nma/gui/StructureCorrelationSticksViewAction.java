@@ -5,6 +5,7 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.CorrelationComputationManager;
+import cz.caver.nma.CorrelationToggleSyncManager;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
@@ -19,12 +20,16 @@ import cz.caver.visualization.dataset.IDataset;
 import cz.visitlab.renderer.events.IStructureRenderingListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionEvent;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Timer;
+import java.util.TimerTask;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import javax.swing.Action;
@@ -42,6 +47,11 @@ import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
 import org.openide.windows.WindowManager;
 
+/**
+ * Action that toggles the correlation sticks visualization for protein
+ * structures. Controls computation, display, and cancellation of structural
+ * correlations.
+ */
 @ActionID(category = "View", id = "cz.caver.nma.gui.StructureCorrelationSticksViewAction")
 @ActionRegistration(displayName = "Correlation Sticks", lazy = false)
 @ActionReferences({
@@ -55,6 +65,10 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     private final StructureController structureController;
     private final NMAController nmaController;
     private static final Log log = new Log(Functions.class);
+
+    // For debouncing UI updates
+    private Timer debounceTimer;
+    private static final long DEBOUNCE_DELAY_MS = 150;
 
     public StructureCorrelationSticksViewAction() {
         structureController = Lookup.getDefault().lookup(StructureController.class);
@@ -73,6 +87,18 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         rm.registerListener(this);
         nmaController.registerListener(this);
         structureController.addStructureActivityListener(this);
+
+        // Register with the toggle sync manager
+        CorrelationToggleSyncManager.getInstance().registerMenuBarAction(this);
+
+        // Add listener to update button when notified from other controls
+        CorrelationToggleSyncManager.getInstance().addToggleListener((isSelected, affectedStructures) -> {
+            // Only update if the state differs
+            if (getBooleanState() != isSelected) {
+                setBooleanState(isSelected);
+                RenderingRefresher.requestRefresh();
+            }
+        });
     }
 
     private HashSet<Structure> getSelectedStructuresFromFirst() {
@@ -101,8 +127,9 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     }
 
     /**
-     * Called when the user clicks the menu/toolbar button. We'll either turn
-     * correlation "on" (and compute if needed) or turn it "off."
+     * Called when the user clicks the menu/toolbar button. Handles toggling
+     * correlation computation on/off with improved thread safety, progress
+     * tracking, and UI state management.
      */
     @Override
     public void actionPerformed(ActionEvent e) {
@@ -114,9 +141,13 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         // The user wants to toggle correlation on/off
         boolean toggleOn = !getBooleanState();
 
+        log.info("Correlation toggle action: " + (toggleOn ? "ON" : "OFF")
+                + " for structures: " + selectedStructures.stream()
+                        .map(Structure::getName).collect(Collectors.joining(", ")));
+
         if (toggleOn) {
-            // --- Toggle ON: compute correlation for structures that need it, enable correlation for all that have it ---
-            // Partition the selected structures into [already have correlation data] vs. [need data]
+            // --- Toggle ON: compute correlation for structures that need it ---
+            // Partition selected structures into those with data vs. those needing computation
             Map<Boolean, Set<Structure>> structuresByCorrState = selectedStructures.stream()
                     .filter(structure -> nmaController.getLatestCompletedNMAResultByStructure(structure)
                     .isPresent())
@@ -131,20 +162,25 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
             // 1) Immediately enable correlation for structures that already have data
             if (!structuresWithCorrelation.isEmpty()) {
-                structuresWithCorrelation.forEach(structure -> {
+                for (Structure structure : structuresWithCorrelation) {
                     try {
                         nmaController.setCorrelationStickStateForStructure(structure, true);
                     } catch (Exception ex) {
                         log.error("Error applying cached correlation to structure: "
                                 + structure.getName(), ex);
                     }
-                });
+                }
                 RenderingRefresher.requestRefresh();
             }
 
-            // 2) Compute correlation for those that need it
+            // 2) Filter out structures that already have computations in progress
+            structuresNeedingComputation = structuresNeedingComputation.stream()
+                    .filter(structure -> !nmaController.isCorrelationComputationActive(structure))
+                    .collect(Collectors.toSet());
+
+            // 3) Compute correlation for those that need it
             if (!structuresNeedingComputation.isEmpty()) {
-                // Create progress handle for the batch computation
+                // Create progress handle with defined work units
                 final ProgressHandle batchProgress = ProgressHandleFactory.createHandle(
                         "Computing correlations for " + structuresNeedingComputation.size() + " structures",
                         new Cancellable() {
@@ -155,14 +191,30 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                     }
                 }
                 );
-                batchProgress.start();
-                batchProgress.switchToIndeterminate();
+                batchProgress.start(structuresNeedingComputation.size());
+
+                final int structureSize = structuresNeedingComputation.size() - 1;
 
                 // Add a progress listener for detailed updates
                 CorrelationComputationManager.ProgressListener progressListener
                         = (structure, percentage, message) -> {
+                            // Update UI on EDT to prevent UI freezes
                             SwingUtilities.invokeLater(() -> {
-                                batchProgress.progress(structure.getName() + ": " + message, percentage);
+                                try {
+                                    if (batchProgress != null) {
+                                        // Update both progress handle and button state
+                                        batchProgress.progress(structure.getName() + ": " + message,
+                                                Math.min(structureSize,
+                                                        percentage / 100));
+                                    }
+
+                                    // Update button state as computation progresses
+                                    if (percentage >= 100) {
+                                        updateCorrelationStrategyButtonState();
+                                    }
+                                } catch (Exception ex) {
+                                    log.error("Error updating progress UI: " + ex.getMessage());
+                                }
                             });
                         };
 
@@ -174,8 +226,14 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                         structuresNeedingComputation,
                         () -> {
                             // Cleanup progress
-                            nmaController.getCorrelationManager().removeProgressListener(progressListener);
-                            batchProgress.finish();
+                            try {
+                                nmaController.getCorrelationManager().removeProgressListener(progressListener);
+                                if (batchProgress != null) {
+                                    batchProgress.finish();
+                                }
+                            } catch (Exception ex) {
+                                log.error("Error during progress cleanup: " + ex.getMessage());
+                            }
 
                             // Update UI
                             RenderingRefresher.requestRefresh();
@@ -184,23 +242,23 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                 ).whenComplete((r, t) -> {
                     try {
                         if (t == null) {
-                            for (Pair<Structure, CorrelationDataset> resultCorrelationDataset : r) {
-                                if (resultCorrelationDataset != null
-                                        && resultCorrelationDataset.getKey() != null
-                                        && resultCorrelationDataset.getValue() != null) {
+                            // Process valid results
+                            List<Pair<Structure, CorrelationDataset>> validResults = r.stream()
+                                    .filter(pair -> pair != null && pair.getKey() != null && pair.getValue() != null)
+                                    .collect(Collectors.toList());
 
-                                    final Structure structure = resultCorrelationDataset.getKey();
-                                    final CorrelationDataset dataset = resultCorrelationDataset.getValue();
+                            for (Pair<Structure, CorrelationDataset> resultPair : validResults) {
+                                final Structure structure = resultPair.getKey();
+                                final CorrelationDataset dataset = resultPair.getValue();
 
-                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                        try {
-                                            nmaController.processComputationResult(dataset, structure);
-                                        } catch (Exception ex) {
-                                            log.error("Error processing result for structure: "
-                                                    + structure.getName(), ex);
-                                        }
-                                    });
-                                }
+                                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                    try {
+                                        nmaController.processComputationResult(dataset, structure);
+                                    } catch (Exception ex) {
+                                        log.error("Error processing correlation result for structure: "
+                                                + structure.getName(), ex);
+                                    }
+                                });
                             }
                         } else {
                             // Handle error cases with more robust error reporting
@@ -219,22 +277,92 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                     } finally {
                         // Always ensure progress indicators are cleaned up
                         WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            nmaController.getCorrelationManager().removeProgressListener(progressListener);
-                            batchProgress.finish();
-                            updateCorrelationStrategyButtonState();
+                            try {
+                                nmaController.getCorrelationManager().removeProgressListener(progressListener);
+                                if (batchProgress != null) {
+                                    batchProgress.finish();
+                                }
+                                updateCorrelationStrategyButtonState();
+                            } catch (Exception ex) {
+                                log.error("Error during final cleanup: " + ex.getMessage());
+                            }
                         });
                     }
                 });
             }
         } else {
-            // --- Toggle OFF: disable correlation for all selected structures that currently have correlation data ---
-            selectedStructures.forEach(structure -> {
-                if (hasCorrelationData(structure)) {
-                    nmaController.setCorrelationStickStateForStructure(structure, false);
+            // --- Toggle OFF: Use non-blocking cancellation ---
+            // First, check if any selected structures have active computations
+            Set<Structure> computingStructures = selectedStructures.stream()
+                    .filter(nmaController::isCorrelationComputationActive)
+                    .collect(Collectors.toSet());
+
+            // Create a separate CompletableFuture for cancellation to avoid blocking the EDT
+            final CompletableFuture<Void> cancellationTask = new CompletableFuture<>();
+
+            if (!computingStructures.isEmpty()) {
+                log.info("Cancelling active computations for " + computingStructures.size() + " structures");
+
+                // Create a progress dialog for cancellation
+                final ProgressHandle cancelProgress = ProgressHandleFactory.createHandle(
+                        "Stopping correlation computations...",
+                        (Cancellable) null // Explicitly cast null to Cancellable
+                );
+                cancelProgress.start();
+                cancelProgress.switchToIndeterminate();
+
+                // Handle cancellation in a background thread
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        // Cancel each computation individually with small delays to avoid deadlocks
+                        for (Structure structure : computingStructures) {
+                            try {
+                                log.info("Cancelling computation for: " + structure.getName());
+                                nmaController.cancelCorrelationComputationForStructure(structure);
+                                // Short delay helps avoid deadlocks
+                                Thread.sleep(50);
+                            } catch (Exception ex) {
+                                log.error("Error cancelling computation for structure: "
+                                        + structure.getName(), ex);
+                            }
+                        }
+
+                        // Complete the cancellation task
+                        cancellationTask.complete(null);
+                    } catch (Exception ex) {
+                        log.error("Error during batch cancellation: " + ex.getMessage());
+                        cancellationTask.completeExceptionally(ex);
+                    } finally {
+                        // Always cleanup the progress dialog on EDT
+                        SwingUtilities.invokeLater(() -> {
+                            try {
+                                cancelProgress.finish();
+                            } catch (Exception ex) {
+                                log.error("Error finishing cancel progress", ex);
+                            }
+                        });
+                    }
+                });
+            } else {
+                // No active computations
+                cancellationTask.complete(null);
+            }
+
+            // Run this part after cancellation is done
+            cancellationTask.thenRunAsync(() -> {
+                // Turn off correlations for all structures with data
+                for (Structure structure : selectedStructures) {
+                    if (hasCorrelationData(structure)) {
+                        nmaController.setCorrelationStickStateForStructure(structure, false);
+                    }
                 }
+
+                // Update UI on EDT
+                SwingUtilities.invokeLater(() -> {
+                    RenderingRefresher.requestRefresh();
+                    updateCorrelationStrategyButtonState();
+                });
             });
-            RenderingRefresher.requestRefresh();
-            updateCorrelationStrategyButtonState();
         }
     }
 
@@ -248,31 +376,125 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     }
 
     /**
-     * Updates the boolean state of this action to "on" if ANY selected
-     * structure has correlation turned on. This ensures consistency with your
-     * "any-on => toggle-on" approach.
+     * Updates the toggle button state with debounce protection to avoid UI
+     * flicker during rapid updates.
      */
     private void updateCorrelationStrategyButtonState() {
-        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
-        if (selectedStructures == null || selectedStructures.isEmpty()) {
-            setBooleanState(false);
-            return;
+        // Avoid rapid UI updates using debounce
+        if (debounceTimer != null) {
+            debounceTimer.cancel();
+            debounceTimer.purge();
         }
 
-        // If any structure has correlation turned on => the toggle is on
-        boolean anyOn = selectedStructures.stream()
-                .anyMatch(s -> nmaController.getCorrelationStickBooleanStructMap()
-                .getOrDefault(s, false));
-
-        setBooleanState(anyOn);
-
-        RenderingRefresher.requestRefresh();
+        // Create new timer task with delay to prevent UI flicker
+        debounceTimer = new Timer();
+        debounceTimer.schedule(new TimerTask() {
+            @Override
+            public void run() {
+                // This runs off EDT, so dispatch to EDT
+                SwingUtilities.invokeLater(() -> {
+                    updateCorrelationStrategyButtonStateNow();
+                });
+            }
+        }, DEBOUNCE_DELAY_MS);
     }
 
     /**
-     * Optionally refine if you want to enable/disable this action only when
-     * correlation is truly feasible. For example, at least one structure can
-     * have correlation.
+     * Updates the toggle button state to more accurately reflect currently
+     * selected structures and computation status.
+     */
+    private void updateCorrelationStrategyButtonStateNow() {
+        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+        if (selectedStructures == null || selectedStructures.isEmpty()) {
+            // Force state to be off when no structures selected
+            boolean oldState = getBooleanState();
+            setBooleanState(false);
+            setEnabled(false);
+            updateTooltip(null);
+
+            // Force a UI refresh if state changed
+            if (oldState) {
+                RenderingRefresher.requestRefresh();
+            }
+
+            // Update all toggle controls through the sync manager
+            CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
+                    Collections.emptySet(), nmaController);
+            return;
+        }
+
+        // Always enable the button if there are selected structures with NMA results
+        boolean hasStructuresWithNMA = selectedStructures.stream()
+                .anyMatch(s -> nmaController.getLatestCompletedNMAResultByStructure(s).isPresent());
+        setEnabled(hasStructuresWithNMA);
+
+        // Enhanced status display
+        StringBuilder tooltip = new StringBuilder("Correlation computation: ");
+        List<String> activeStructures = new ArrayList<>();
+        List<String> completeStructures = new ArrayList<>();
+        List<String> pendingStructures = new ArrayList<>();
+
+        // Strict check for CURRENTLY SELECTED structures only
+        for (Structure structure : selectedStructures) {
+            String name = structure.getName();
+
+            if (nmaController.isCorrelationComputationActive(structure)) {
+                activeStructures.add(name);
+            } else if (hasCorrelationData(structure)
+                    && nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false)) {
+                completeStructures.add(name);
+            } else if (nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+                pendingStructures.add(name);
+            }
+        }
+
+        // Determine toggle state with enhanced logic - only focused on CURRENTLY selected structures
+        boolean shouldBeOn = !activeStructures.isEmpty() || !completeStructures.isEmpty();
+
+        // Save previous state to detect changes
+        boolean oldState = getBooleanState();
+
+        // Build detailed tooltip
+        if (!activeStructures.isEmpty()) {
+            tooltip.append("\nActive: ").append(String.join(", ", activeStructures));
+        }
+        if (!completeStructures.isEmpty()) {
+            tooltip.append("\nComplete: ").append(String.join(", ", completeStructures));
+        }
+        if (!pendingStructures.isEmpty()) {
+            tooltip.append("\nPending: ").append(String.join(", ", pendingStructures));
+        }
+
+        // Update button state and tooltip
+        setBooleanState(shouldBeOn);
+        updateTooltip(tooltip.toString());
+
+        // Update all toggle controls through the sync manager
+        CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
+                selectedStructures, nmaController);
+
+        // Force a UI refresh if state changed
+        if (oldState != shouldBeOn) {
+            RenderingRefresher.requestRefresh();
+        }
+
+        // Log detailed state for debugging
+        log.debug("Button state updated - selected: " + selectedStructures.size()
+                + ", active: " + activeStructures.size()
+                + ", complete: " + completeStructures.size()
+                + ", pending: " + pendingStructures.size()
+                + ", toggle: " + shouldBeOn);
+    }
+
+    /**
+     * Update the button tooltip with detailed status
+     */
+    private void updateTooltip(String text) {
+        putValue(Action.SHORT_DESCRIPTION, text != null ? text : "Correlation Sticks");
+    }
+
+    /**
+     * Verifies if the action should be enabled based on selected structures.
      */
     private Boolean verifyEnabled() {
         // Same logic or refined:
@@ -339,6 +561,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
             if (canEnable != null) {
                 setEnabled(canEnable);
             }
+            updateCorrelationStrategyButtonState();
         });
     }
 
@@ -351,22 +574,54 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
         SwingUtilities.invokeLater(() -> {
+            log.debug("Active structures added: "
+                    + structures.stream().map(Structure::getName).collect(Collectors.joining(", ")));
+
+            // Force immediate button state update with newly selected structures
+            // Cancel any pending debounce update
+            if (debounceTimer != null) {
+                debounceTimer.cancel();
+                debounceTimer.purge();
+                debounceTimer = null;
+            }
+
             Boolean canEnable = verifyEnabled();
             if (canEnable != null) {
                 setEnabled(canEnable);
             }
-            updateCorrelationStrategyButtonState();
+
+            // Update without debounce when structure selection changes
+            updateCorrelationStrategyButtonStateNow();
+
+            // Force UI refresh
+            RenderingRefresher.requestRefresh();
         });
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
         SwingUtilities.invokeLater(() -> {
+            log.debug("Active structures removed: "
+                    + structures.stream().map(Structure::getName).collect(Collectors.joining(", ")));
+
+            // Force immediate button state update when structures are removed
+            // Cancel any pending debounce update
+            if (debounceTimer != null) {
+                debounceTimer.cancel();
+                debounceTimer.purge();
+                debounceTimer = null;
+            }
+
             Boolean canEnable = verifyEnabled();
             if (canEnable != null) {
                 setEnabled(canEnable);
             }
-            updateCorrelationStrategyButtonState();
+
+            // Update without debounce when structure selection changes
+            updateCorrelationStrategyButtonStateNow();
+
+            // Force UI refresh
+            RenderingRefresher.requestRefresh();
         });
     }
 
