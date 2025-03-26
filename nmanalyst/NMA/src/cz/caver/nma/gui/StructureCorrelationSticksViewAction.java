@@ -1,10 +1,10 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.log.Log;
-import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.CorrelationComputationManager;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
@@ -24,15 +24,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import javax.swing.Action;
 import javax.swing.SwingUtilities;
 import org.apache.commons.lang3.tuple.Pair;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
 import org.openide.awt.ActionRegistration;
+import org.openide.util.Cancellable;
 import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
@@ -140,34 +144,85 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
             // 2) Compute correlation for those that need it
             if (!structuresNeedingComputation.isEmpty()) {
+                // Create progress handle for the batch computation
+                final ProgressHandle batchProgress = ProgressHandleFactory.createHandle(
+                        "Computing correlations for " + structuresNeedingComputation.size() + " structures",
+                        new Cancellable() {
+                    @Override
+                    public boolean cancel() {
+                        nmaController.cancelCorrelationComputation();
+                        return true;
+                    }
+                }
+                );
+                batchProgress.start();
+                batchProgress.switchToIndeterminate();
+
+                // Add a progress listener for detailed updates
+                CorrelationComputationManager.ProgressListener progressListener
+                        = (structure, percentage, message) -> {
+                            SwingUtilities.invokeLater(() -> {
+                                batchProgress.progress(structure.getName() + ": " + message, percentage);
+                            });
+                        };
+
+                // Register the progress listener
+                nmaController.getCorrelationManager().addProgressListener(progressListener);
+
+                // Start computation
                 nmaController.computeCorrelations(
                         structuresNeedingComputation,
                         () -> {
+                            // Cleanup progress
+                            nmaController.getCorrelationManager().removeProgressListener(progressListener);
+                            batchProgress.finish();
+
+                            // Update UI
                             RenderingRefresher.requestRefresh();
                             updateCorrelationStrategyButtonState();
                         }
                 ).whenComplete((r, t) -> {
-                    if (t == null) {
-                        for (Pair<Structure, CorrelationDataset> resultCorelationDataset : r) {
+                    try {
+                        if (t == null) {
+                            for (Pair<Structure, CorrelationDataset> resultCorrelationDataset : r) {
+                                if (resultCorrelationDataset != null
+                                        && resultCorrelationDataset.getKey() != null
+                                        && resultCorrelationDataset.getValue() != null) {
 
-                            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                try {
-                                    nmaController.processComputationResult(resultCorelationDataset.getValue(), resultCorelationDataset.getKey());
-                                } catch (Exception excep) {
-                                    log.error("Error processing result for structure: " + resultCorelationDataset.getKey().getName(), excep);
+                                    final Structure structure = resultCorrelationDataset.getKey();
+                                    final CorrelationDataset dataset = resultCorrelationDataset.getValue();
+
+                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                        try {
+                                            nmaController.processComputationResult(dataset, structure);
+                                        } catch (Exception ex) {
+                                            log.error("Error processing result for structure: "
+                                                    + structure.getName(), ex);
+                                        }
+                                    });
                                 }
-                            });
-                        }
-                    } else {
-                        Throwable rootCause = t;
-                        while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-                            rootCause = rootCause.getCause();
-                        }
-                        if (rootCause instanceof InterruptedException) {
-                            log.log(SeverityLevel.WARN, "Operation was interrupted.");
+                            }
                         } else {
-                            log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                            // Handle error cases with more robust error reporting
+                            Throwable rootCause = t;
+                            while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
+                                rootCause = rootCause.getCause();
+                            }
+
+                            if (rootCause instanceof InterruptedException
+                                    || rootCause instanceof CancellationException) {
+                                log.warn("Correlation computation was interrupted or cancelled.");
+                            } else {
+                                log.error("Error during correlation computation: " + t.getMessage());
+                            }
                         }
+                    } finally {
+                        // Always ensure progress indicators are cleaned up
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            nmaController.getCorrelationManager().removeProgressListener(progressListener);
+                            batchProgress.finish();
+                            updateCorrelationStrategyButtonState();
+                        });
                     }
                 });
             }

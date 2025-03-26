@@ -124,7 +124,6 @@ import cz.caver.workspace.annotation.WorkspaceMember;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.core.controller.progress.ListenableRunnable;
-import cz.visitlab.core.controller.progress.ProgressMonitor;
 import cz.visitlab.gui.molecule.structure.StructurePanel;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.visitlab.gui.molecule.tunnel.TunnelResultPanel;
@@ -248,6 +247,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.util.Cancellable;
 
 enum ComputationState {
     NOT_STARTED,
@@ -451,6 +453,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final Map<Structure, Promise<LinkedHashSet<NMAResult>>> activeNMAResultStructPromiseSetMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, Map<Residue, Double>> myMassValuesMapByStruct = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, NMAResult> latestCompletedNMAResultMap = new ConcurrentHashMap<>();
+
+    private final CorrelationComputationManager correlationManager = new CorrelationComputationManager();
+    private final ExecutorService computationExecutor = CorrelationComputationManager.createOptimizedExecutor();
 
     // New computation state tracking
     private final Map<Structure, AtomicReference<LifecycleState>> normalModeComputationStates = new ConcurrentHashMap<>();
@@ -4203,25 +4208,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return correlationStickBooleanStructMap.values().stream().anyMatch(Boolean::booleanValue);
     }
 
-    public Promise<CorrelationDataset> computeCorrelationsOld(@NonNull NMAResult nmaRes, List<String> chains) {
-        final AtomicReference<CorrelationDataset> corrDataRef = new AtomicReference<>();
-        ListenableRunnable runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
-                CorrelationDataset corrData = compCorrs(nmaRes, chains);
-                corrDataRef.set(corrData);
-            }
-        };
-
-        // Cancel the async task if pending
-        if (correlationController.isAsyncTaskPending()) {
-            correlationController.cancelAsyncTask();
-        }
-
-        // Execute the computation and return the result when it's done
-        return correlationController.runComputation(runnable).thenApply(r -> corrDataRef.get());
-    }
-
     public CorrelationDataset setCorrelationDataset(CorrelationDataset dataset) {
         setDataset(NMADataType.CORRELATION, dataset);
         return dataset;
@@ -4256,83 +4242,328 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
-    private final ExecutorService computationExecutor = Executors.newCachedThreadPool();
-    private final AtomicReference<Future<?>> latestTask = new AtomicReference<>(null);
 
-    public Promise<List<Pair<Structure, CorrelationDataset>>> computeCorrelations(Set<Structure> structures, Runnable onCompleteAll) {
-        CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture = new CompletableFuture<>();
+    /**
+     * Computes correlations for a set of structures asynchronously, with
+     * support for per-structure cancellation and concurrent calculations.
+     *
+     * @param structures The structures to compute correlations for
+     * @param onCompleteAll Callback to run when all computations are complete
+     * @return A Promise that resolves with the computation results
+     */
+    /**
+     * Computes correlations for a set of structures asynchronously, with
+     * support for per-structure cancellation and concurrent calculations.
+     *
+     * @param structures The structures to compute correlations for
+     * @param onCompleteAll Callback to run when all computations are complete
+     * @return A Promise that resolves with the computation results
+     */
+    public Promise<List<Pair<Structure, CorrelationDataset>>> computeCorrelations(
+            Set<Structure> structures, Runnable onCompleteAll) {
 
-        // Cancel any existing batch computation
-        Future<?> previousTask = latestTask.getAndSet(null);
-        if (previousTask != null) {
-            LOG_NMA.debug("Cancelling previous computation batch");
-            previousTask.cancel(true);
+        if (structures == null || structures.isEmpty()) {
+            LOG_NMA.debug("No structures provided for correlation computation");
+            return Promises.success(Collections.emptyList());
         }
 
-        // Schedule new batch computation with debounce delay
-        Future<?> newBatchTask = scheduler.schedule(() -> {
-            List<Callable<Pair<Structure, CorrelationDataset>>> computationTasks = structures.stream()
-                    .map(structure -> {
-                        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                        if (!nmaResult.isPresent()) {
-                            return (Callable<Pair<Structure, CorrelationDataset>>) () -> null;
-                        }
-                        final NMAResult currentNMAResult = nmaResult.get();
+        CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture = new CompletableFuture<>();
+        List<Pair<Structure, CorrelationDataset>> results = Collections.synchronizedList(new ArrayList<>());
 
-                        return (Callable<Pair<Structure, CorrelationDataset>>) ()
-                                -> Pair.of(structure, compCorrs(currentNMAResult, getTempComputedForChainListByStruct(structure)));
-                    })
-                    .collect(Collectors.toList());
-
-            // Create progress monitor for all tasks
-            ProgressMonitor pm = new ProgressMonitor(
-                    "Computing Correlations",
-                    computationTasks,
-                    correlationController::cancelAsyncTask
-            );
-
-            try {
-                // Submit all computation tasks in parallel
-                List<Future<Pair<Structure, CorrelationDataset>>> futures = new ArrayList<>();
-                for (Callable<Pair<Structure, CorrelationDataset>> task : computationTasks) {
-                    futures.add(computationExecutor.submit(task));
-                }
-                latestTask.set(futures.get(0)); // Store first future for cancellation reference
-
-                // Collect results as they complete
-                List<Pair<Structure, CorrelationDataset>> results = new ArrayList<>();
-                for (int i = 0; i < futures.size(); i++) {
-                    try {
-                        Pair<Structure, CorrelationDataset> result = futures.get(i).get();
-                        if (result != null && result.getKey() != null && !result.getValue().isEmpty()) {
-                            results.add(result);
-                            LOG_NMA.debug("Successfully computed correlations for structure: "
-                                    + structures.stream().collect(Collectors.toList()).get(i).getName());
-                        }
-                    } catch (Exception e) {
-                        LOG_NMA.error("Error computing correlation for structure index " + i, e);
-                    }
-                }
-
-                batchFuture.complete(results);
-
-                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    if (onCompleteAll != null) {
-                        onCompleteAll.run();
-                    }
-                });
-
-            } catch (Exception e) {
-                LOG_NMA.error("Error during batch correlation computation", e);
-                batchFuture.completeExceptionally(e);
-            } finally {
-                pm.finish();
+        // Create an overall progress monitor for the batch
+        final String batchMessage = "Computing correlations for " + structures.size() + " structures";
+        final ProgressHandle batchProgress = ProgressHandleFactory.createHandle(
+                batchMessage,
+                new Cancellable() {
+            @Override
+            public boolean cancel() {
+                correlationManager.cancelAllComputations();
+                return true; // Indicate cancellation was successful
             }
+        }
+        );
+        batchProgress.start(structures.size());
+        batchProgress.progress(batchMessage, 0);
 
-        }, 200, TimeUnit.MILLISECONDS);
+        // Filter to only allow structures that aren't already computing
+        final List<Structure> allowedStructures = new ArrayList<>();
+        for (Structure structure : structures) {
+            if (correlationManager.tryStartComputation(structure)) {
+                allowedStructures.add(structure);
+                LOG_NMA.debug("Structure " + structure.getName() + " allowed for correlation computation");
+            } else {
+                LOG_NMA.debug("Structure " + structure.getName() + " skipped - already computing or debounced");
+            }
+        }
 
-        latestTask.set(newBatchTask);
+        if (allowedStructures.isEmpty()) {
+            LOG_NMA.debug("No allowed structures for correlation computation");
+            // Clean up progress
+            batchProgress.finish();
+
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                if (onCompleteAll != null) {
+                    onCompleteAll.run();
+                }
+            });
+            return Promises.success(Collections.emptyList());
+        }
+
+        // Track completion status
+        final AtomicInteger completedTasks = new AtomicInteger(0);
+
+        // Process each structure independently
+        for (Structure structure : allowedStructures) {
+            processStructureCorrelation(structure, results, completedTasks, batchProgress,
+                    batchFuture, onCompleteAll, allowedStructures.size());
+        }
+
         return Promises.from(batchFuture);
+    }
+
+    /**
+     * Processes correlation computation for a single structure.
+     */
+    private void processStructureCorrelation(
+            Structure structure,
+            List<Pair<Structure, CorrelationDataset>> results,
+            AtomicInteger completedTasks,
+            ProgressHandle batchProgress,
+            CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture,
+            Runnable onCompleteAll,
+            int totalStructures) {
+
+        // Check if structure is still valid
+        if (!isStructureValid(structure)) {
+            LOG_NMA.debug("Structure " + structure.getName() + " is no longer valid, abandoning computation");
+            correlationManager.endComputation(structure);
+
+            // Update batch progress
+            int completed = completedTasks.incrementAndGet();
+            batchProgress.progress(structure.getName() + " - skipped (invalid)", completed);
+
+            if (completed >= totalStructures) {
+                completeComputation(results, batchProgress, batchFuture, onCompleteAll);
+            }
+            return;
+        }
+
+        // Check for NMA result
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            LOG_NMA.debug("No NMA result available for structure: " + structure.getName());
+            correlationManager.endComputation(structure);
+
+            // Update batch progress
+            int completed = completedTasks.incrementAndGet();
+            batchProgress.progress(structure.getName() + " - skipped (no NMA result)", completed);
+
+            if (completed >= totalStructures) {
+                completeComputation(results, batchProgress, batchFuture, onCompleteAll);
+            }
+            return;
+        }
+
+        // Check memory availability
+        if (!hasEnoughMemoryForComputation(structure)) {
+            LOG_NMA.warn("Skipping correlation computation for structure " + structure.getName()
+                    + " due to insufficient memory");
+            correlationManager.endComputation(structure);
+
+            // Update batch progress
+            int completed = completedTasks.incrementAndGet();
+            batchProgress.progress(structure.getName() + " - skipped (insufficient memory)", completed);
+
+            if (completed >= totalStructures) {
+                completeComputation(results, batchProgress, batchFuture, onCompleteAll);
+            }
+            return;
+        }
+
+        // Create structure-specific progress handle
+        ProgressHandle structureProgress = correlationManager.createProgressHandle(structure);
+        structureProgress.start();
+        structureProgress.switchToIndeterminate();
+
+        // Create a task for this structure's computation
+        final NMAResult currentNMAResult = nmaResult.get();
+        Callable<Pair<Structure, CorrelationDataset>> task = () -> {
+            try {
+                LOG_NMA.debug("Starting correlation computation for structure: " + structure.getName());
+                long startTime = System.currentTimeMillis();
+
+                // Set up a progress handler to relay progress messages
+                CorrelationProgressReporter reporter = new CorrelationProgressReporter(
+                        structure, structureProgress, correlationManager);
+
+                // Compute correlations with progress reporting
+                CorrelationDataset dataset = compCorrs(currentNMAResult,
+                        getTempComputedForChainListByStruct(structure), reporter);
+
+                // Log computation details
+                long elapsedTime = System.currentTimeMillis() - startTime;
+                LOG_NMA.debug("Completed correlation computation for structure: " + structure.getName()
+                        + " in " + elapsedTime + "ms");
+
+                return dataset.isEmpty() ? null : Pair.of(structure, dataset);
+            } catch (Exception e) {
+                if (e instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                    LOG_NMA.debug("Correlation computation cancelled for structure: " + structure.getName());
+                    Thread.currentThread().interrupt();
+                } else {
+                    LOG_NMA.error("Error computing correlations for structure: " + structure.getName(), e);
+                }
+                return null;
+            }
+        };
+
+        // Submit the task and register it
+        Future<Pair<Structure, CorrelationDataset>> future = computationExecutor.submit(task);
+        correlationManager.registerTask(structure, future);
+
+        // Add completion handling
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return future.get();
+            } catch (InterruptedException e) {
+                LOG_NMA.debug("Correlation computation interrupted for structure: " + structure.getName());
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (ExecutionException e) {
+                LOG_NMA.error("Error during correlation computation for structure: " + structure.getName(), e.getCause());
+                return null;
+            } catch (CancellationException e) {
+                LOG_NMA.debug("Correlation computation cancelled for structure: " + structure.getName());
+                return null;
+            }
+        }, computationExecutor).thenAccept(result -> {
+            try {
+                // Process the result if valid
+                if (result != null && result.getKey() != null && result.getValue() != null) {
+                    LOG_NMA.debug("Successfully computed correlations for structure: " + structure.getName());
+                    results.add(result);
+                }
+            } finally {
+                // Always clean up resources and check batch completion
+                correlationManager.endComputation(structure);
+
+                // Update batch progress
+                int completed = completedTasks.incrementAndGet();
+                String message = structure.getName() + " - " + (result != null ? "completed" : "failed");
+                batchProgress.progress(message, completed);
+
+                if (completed >= totalStructures) {
+                    completeComputation(results, batchProgress, batchFuture, onCompleteAll);
+                }
+            }
+        });
+    }
+
+    /**
+     * Completes the batch computation, delivering results and executing the
+     * callback.
+     */
+    private void completeComputation(
+            List<Pair<Structure, CorrelationDataset>> results,
+            ProgressHandle batchProgress,
+            CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture,
+            Runnable onCompleteAll) {
+
+        // Finish the batch progress
+        batchProgress.finish();
+
+        // Complete the future with the results
+        batchFuture.complete(new ArrayList<>(results));
+
+        // Execute the callback on the EDT
+        WindowManager.getDefault().invokeWhenUIReady(() -> {
+            if (onCompleteAll != null) {
+                onCompleteAll.run();
+            }
+        });
+    }
+
+    /**
+     * Cancels all correlation computations
+     */
+    public void cancelCorrelationComputation() {
+        LOG_NMA.debug("Cancelling all correlation computations");
+        correlationManager.cancelAllComputations();
+    }
+
+    /**
+     * Checks if the system has sufficient memory for the computation.
+     *
+     * @param structure The structure to compute correlations for
+     * @return true if sufficient memory is available, false otherwise
+     */
+    private boolean hasEnoughMemoryForComputation(Structure structure) {
+        // Get residue count as a proxy for computation size
+        int residueCount = structure.getResidueCount();
+
+        // Simple heuristic: memory needed is roughly proportional to residue count squared
+        // For correlation matrix: residueCount × residueCount × 8 bytes (double precision)
+        // Plus overhead for data structures
+        long estimatedMemoryNeeded = (long) residueCount * residueCount * 16; // Conservative estimate
+
+        // Check available memory
+        Runtime runtime = Runtime.getRuntime();
+        long maxMemory = runtime.maxMemory();
+        long allocatedMemory = runtime.totalMemory();
+        long freeMemory = runtime.freeMemory();
+        long availableMemory = maxMemory - allocatedMemory + freeMemory;
+
+        // Need enough free memory with some safety margin
+        boolean sufficient = availableMemory > estimatedMemoryNeeded * 1.5;
+
+        if (!sufficient) {
+            LOG_NMA.warn("Insufficient memory for correlation computation of structure "
+                    + structure.getName() + ". Needed: " + (estimatedMemoryNeeded / (1024 * 1024))
+                    + "MB, Available: " + (availableMemory / (1024 * 1024)) + "MB");
+        }
+
+        return sufficient;
+    }
+
+    /**
+     * Checks if a structure is still valid and active in the application.
+     *
+     * @param structure The structure to check
+     * @return true if the structure is still valid, false otherwise
+     */
+    private boolean isStructureValid(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        // Check if structure is still registered in the global list
+        if (!getSelectedStructuresFromFirst().contains(structure)) {
+            LOG_NMA.debug("Structure " + structure.getName() + " is no longer in the active structure list");
+            return false;
+        }
+
+        // Check if structure is closed or disposed
+        if (structure.isMarkedAsRemoved()) {
+            LOG_NMA.debug("Structure " + structure.getName() + " is closed");
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Shuts down all executors and cancels all active computations.
+     */
+    public void shutdownExecutors() {
+        correlationManager.cancelAllComputations();
+        computationExecutor.shutdownNow();
+
+        // For backward compatibility
+        scheduler.shutdownNow();
+    }
+
+    public CorrelationComputationManager getCorrelationManager() {
+        return correlationManager;
     }
 
     public void processComputationResult(CorrelationDataset correlationDataset, Structure structure) {
@@ -4392,180 +4623,385 @@ public class NMAController extends AbstractVisController implements StructureLis
         return chainListResidues;
     }
 
-    public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains) throws IOException, InterruptedException {
+    /**
+     * Progress reporter for correlation computations
+     */
+    private static class CorrelationProgressReporter {
+
+        private final Structure structure;
+        private final ProgressHandle progressHandle;
+        private final CorrelationComputationManager manager;
+
+        public CorrelationProgressReporter(Structure structure, ProgressHandle progressHandle,
+                CorrelationComputationManager manager) {
+            this.structure = structure;
+            this.progressHandle = progressHandle;
+            this.manager = manager;
+        }
+
+        public void updateProgress(int percentage, String message) {
+            if (percentage < 0) {
+                progressHandle.switchToIndeterminate();
+            } else {
+                progressHandle.progress(message, percentage);
+            }
+            manager.updateProgress(structure, percentage, message);
+        }
+    }
+
+    /**
+     * Computes correlations with progress reporting
+     */
+    public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains,
+            CorrelationProgressReporter reporter)
+            throws IOException, InterruptedException {
+        // Early interruption check
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Thread was interrupted, exiting gracefully...");
         }
 
+        // Track start time for performance monitoring
+        long startTime = System.currentTimeMillis();
+
         // Local, thread-confined map
         Map<Residue, ResidueDataItem> localResidueItems = new IdentityHashMap<>();
-
-        // Process each mode and ensure vibrational state
-        for (NMA mode : nmaRes.getNMAs().getNMAList()) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw new InterruptedException("Thread was interrupted, exiting gracefully...");
-            }
-
-            if (!mode.getIsVibrational()) {
-                if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
-                    nmaRes.getNMAs().loadMassesDataFromFile();
-                }
-                mode.rawModeToVibrational();
-            }
-        }
-
         Structure struct = nmaRes.getStructure();
-        CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
-        List<Residue> chainListResidues = getChainListResidues(struct);
+        LOG_NMA.debug("Starting correlation computation for structure: " + struct.getName());
+        reporter.updateProgress(0, "Starting correlation computation");
 
-        int natomsFromChains = chainListResidues.size();
+        try {
+            // Process each mode and ensure vibrational state
+            reporter.updateProgress(5, "Preparing vibrational modes");
+            int modeCount = nmaRes.getNMAs().getNMAList().size();
+            int modeCounter = 0;
 
-        //---- Begining of Mode Correlations computation ---- 
-        NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct);
-        if (nmasCorrelationChartResult == null) {
-            return mergedCorrelationDataset;
-        }
+            for (NMA mode : nmaRes.getNMAs().getNMAList()) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+                }
 
-        if (!precomputedCorrelationDatasetByStruct.containsKey(nmasCorrelationChartResult)) {
-            double[][] corr = _expected_inner_product(nmaRes);
-            double[][] correlations = _standardize(corr, natomsFromChains);
+                if (!mode.getIsVibrational()) {
+                    if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
+                        nmaRes.getNMAs().loadMassesDataFromFile();
+                    }
+                    mode.rawModeToVibrational();
+                }
 
-            // convert Matrix to Map
-            HashSet<CorrelationDataItem> items = new HashSet<>();
-            HashSet<Residue> malformedResiudes = new HashSet<>();
-
-            if (corrMapByStruct.get(nmasCorrelationChartResult) == null) {
-                Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
-                corrMapByStruct.put(nmasCorrelationChartResult, tempCorrMap);
+                // Progress updates for mode preparation
+                if (++modeCounter % 10 == 0 || modeCounter == modeCount) {
+                    int percentage = 5 + (modeCounter * 15 / modeCount);
+                    reporter.updateProgress(percentage,
+                            "Preparing modes: " + modeCounter + "/" + modeCount);
+                }
             }
 
-            int i = 0;
+            CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
+
+            List<Residue> chainListResidues = getChainListResidues(struct);
+            if (chainListResidues.isEmpty()) {
+                LOG_NMA.debug("No residues found for correlation computation for structure: " + struct.getName());
+                reporter.updateProgress(100, "No residues found for correlation computation");
+                return mergedCorrelationDataset;
+            }
+
+            int natomsFromChains = chainListResidues.size();
+            reporter.updateProgress(20, "Analyzing " + natomsFromChains + " residues");
+            LOG_NMA.debug("Processing " + natomsFromChains + " residues for correlation computation");
+
+            //---- Beginning of Mode Correlations computation ---- 
+            NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct);
+            if (nmasCorrelationChartResult == null) {
+                LOG_NMA.debug("No correlation chart result available for structure: " + struct.getName());
+                reporter.updateProgress(100, "No correlation chart result available");
+                return mergedCorrelationDataset;
+            }
+
+            // Check if precomputed dataset exists
+            if (precomputedCorrelationDatasetByStruct.containsKey(nmasCorrelationChartResult)) {
+                LOG_NMA.debug("Using precomputed correlation dataset for structure: " + struct.getName());
+                reporter.updateProgress(100, "Using precomputed correlation dataset");
+
+                synchronized (precomputedCorrelationDatasetByStruct) {
+                    CorrelationDataset precomputedDataset = precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult);
+                    if (precomputedDataset != null && !precomputedDataset.isEmpty()) {
+                        mergedCorrelationDataset.addDataItems(precomputedDataset.getDataItems());
+                        return mergedCorrelationDataset;
+                    }
+                }
+            }
+
+            // Compute correlations
+            reporter.updateProgress(30, "Computing correlation matrix");
+            LOG_NMA.debug("Computing correlation matrix for structure: " + struct.getName());
+            double[][] corr = _expected_inner_product(nmaRes);
+
+            // Interruption check
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException("Thread was interrupted after computing inner product");
+            }
+
+            reporter.updateProgress(50, "Standardizing correlation data");
+            double[][] correlations = _standardize(corr, natomsFromChains);
+            LOG_NMA.debug("Standardized correlation matrix for structure: " + struct.getName());
+
+            // Initialize correlation map if needed
+            synchronized (corrMapByStruct) {
+                if (corrMapByStruct.get(nmasCorrelationChartResult) == null) {
+                    Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
+                    corrMapByStruct.put(nmasCorrelationChartResult, tempCorrMap);
+                }
+            }
+
+            // Process correlation matrix
+            reporter.updateProgress(60, "Processing correlation values");
+            HashSet<CorrelationDataItem> items = new HashSet<>();
             List<Float> subListCorrValuesPos = new ArrayList<>();
             List<Float> subListCorrValuesNeg = new ArrayList<>();
-            for (Residue r1 : chainListResidues) {
-                int j = 0;
-                for (Residue r2 : chainListResidues) {
-                    double corrValue = correlations[i][j];
-                    float coorValueFloat = (float) corrValue;
 
-                    if (Thread.currentThread().isInterrupted()) {
-                        cleanupCorrelationData(nmasCorrelationChartResult);
-                        throw new InterruptedException("Operation was cancelled.");
+            LOG_NMA.debug("Processing correlation values for structure: " + struct.getName());
+
+            // For large structures, process in batches
+            if (chainListResidues.size() > 1000) {
+                reporter.updateProgress(65, "Processing large structure in batches");
+                processCorrelationMatrixInBatches(
+                        correlations,
+                        chainListResidues,
+                        nmasCorrelationChartResult,
+                        struct,
+                        items,
+                        localResidueItems,
+                        reporter
+                );
+            } else {
+                // Standard processing for smaller structures
+                int totalResidues = chainListResidues.size();
+                for (int i = 0; i < totalResidues; i++) {
+                    // Progress updates
+                    if (i % 20 == 0 || i == totalResidues - 1) {
+                        int percentage = 60 + (i * 30 / totalResidues);
+                        reporter.updateProgress(percentage,
+                                "Processing residue " + (i + 1) + "/" + totalResidues);
                     }
 
-                    if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
-                        CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
-                        if (VecmathUtils.distance(
-                                r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct)),
-                                r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct))) > 8) {
-                            if (corrValue > 0) {
-                                subListCorrValuesPos.add(coorValueFloat);
-                                corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
-                            } else if (corrValue < 0) {
-                                subListCorrValuesNeg.add(coorValueFloat);
-                                corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                    // Check for interruption regularly
+                    if (i % 100 == 0 && Thread.currentThread().isInterrupted()) {
+                        cleanupCorrelationData(nmasCorrelationChartResult);
+                        throw new InterruptedException("Operation was cancelled during correlation processing");
+                    }
+
+                    Residue r1 = chainListResidues.get(i);
+                    for (int j = 0; j < totalResidues; j++) {
+                        Residue r2 = chainListResidues.get(j);
+                        double corrValue = correlations[i][j];
+                        float corrValueFloat = (float) corrValue;
+
+                        if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
+                            synchronized (corrMapByStruct.get(nmasCorrelationChartResult)) {
+                                CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
+                            }
+
+                            if (VecmathUtils.distance(
+                                    r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct)),
+                                    r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(struct))) > 8) {
+                                if (corrValue > 0) {
+                                    subListCorrValuesPos.add(corrValueFloat);
+                                } else if (corrValue < 0) {
+                                    subListCorrValuesNeg.add(corrValueFloat);
+                                }
+                            }
+
+                            ResidueDataItem r1Item = getOrCreateResidueItem(r1, localResidueItems);
+                            ResidueDataItem r2Item = getOrCreateResidueItem(r2, localResidueItems);
+                            if (r1Item != null && r2Item != null) {
+                                CorrelationDataItem item = new CorrelationDataItem(r1Item, r2Item, corrValueFloat);
+                                items.add(item);
+                            }
+                        } else {
+                            // Handle missing alpha carbon
+                            corrValue = 0.0;
+                            synchronized (corrMapByStruct.get(nmasCorrelationChartResult)) {
+                                CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
+                            }
+
+                            ResidueDataItem r1Item = getOrCreateResidueItem(r1, localResidueItems);
+                            ResidueDataItem r2Item = getOrCreateResidueItem(r2, localResidueItems);
+                            if (r1Item != null && r2Item != null) {
+                                items.add(new CorrelationDataItem(r1Item, r2Item, 0.0f));
                             }
                         }
-                        ResidueDataItem r1Item = getOrCreateResidueItem(r1, localResidueItems);
-                        ResidueDataItem r2Item = getOrCreateResidueItem(r2, localResidueItems);
-                        if (r1Item != null && r2Item != null) {
-                            CorrelationDataItem item = new CorrelationDataItem(r1Item, r2Item, (float) corrValue);
-                            items.add(item);
-                        } else {
-                            LOG_NMA.error("TEST NULL RESIDUE");
-                        }
-                    } else {
-                        corrValue = 0.0;
-                        CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
-                        ResidueDataItem r1Item = getOrCreateResidueItem(r1, localResidueItems);
-                        ResidueDataItem r2Item = getOrCreateResidueItem(r2, localResidueItems);
-                        if (r1Item != null && r2Item != null) {
-                            CorrelationDataItem item = new CorrelationDataItem(r1Item, r2Item, (float) corrValue);
-                            items.add(item);
-                        }
-                        if (r1.getAlphaCarbon() == null) {
-                            malformedResiudes.add(r1);
-                        }
-                        if (r2.getAlphaCarbon() == null) {
-                            malformedResiudes.add(r2);
-                        }
                     }
-                    j += 1;
                 }
-                i += 1;
             }
 
-            corrListPosMapByStruct.get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
-            corrListNegMapByStruct.get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+            // Update global lists with thread safety
+            reporter.updateProgress(90, "Finalizing correlation data");
+            synchronized (corrListPosMapByStruct) {
+                corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
+                subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
+            }
 
-            // Define ExecutorService for asynchronous task execution
-            ExecutorService executor = Executors.newSingleThreadExecutor();
-            Future<?> addDataItemsFuture = null;
+            synchronized (corrListNegMapByStruct) {
+                corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
+            }
 
-            try {
-                if (!corrListPosMapByStruct.isEmpty()) {
-                    setIsCorrelationStickEnabledStructMap(struct, true);
-                    setCorrelationStickBooleanStructMap(struct, true);
+            // Final interruption check before adding items
+            if (Thread.currentThread().isInterrupted()) {
+                cleanupCorrelationData(nmasCorrelationChartResult);
+                throw new InterruptedException("Thread interrupted before adding data items");
+            }
 
-                    // Prepare the asynchronous task for adding data items
-                    Callable<Void> addDataItemsTask = () -> {
-                        mergedCorrelationDataset.addDataItems(items);
-                        return null;
-                    };
+            // Add items to dataset in a single batch
+            reporter.updateProgress(95, "Adding " + items.size() + " correlation items");
+            LOG_NMA.debug("Adding " + items.size() + " correlation items for structure: " + struct.getName());
+            mergedCorrelationDataset.addDataItems(items);
 
-                    // Execute the task asynchronously
-                    addDataItemsFuture = executor.submit(addDataItemsTask);
-
-                    while (!addDataItemsFuture.isDone()) {
-                        if (Thread.currentThread().isInterrupted()) {
-                            addDataItemsFuture.cancel(true);
-                            cleanupCorrelationData(nmasCorrelationChartResult);
-                            mergedCorrelationDataset.removeDataItems();
-                            throw new InterruptedException("Operation was cancelled during addDataItems execution.");
-                        }
-
-                        try {
-                            Thread.sleep(50);
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            cleanupCorrelationData(nmasCorrelationChartResult);
-                            mergedCorrelationDataset.removeDataItems();
-                            throw e;
-                        }
-                    }
-
+            // Update state and cache the dataset
+            if (!items.isEmpty()) {
+                synchronized (precomputedCorrelationDatasetByStruct) {
                     precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, mergedCorrelationDataset);
-                    notifyListeners(nmasCorrelationChartResult, struct);
                 }
 
-                if (Thread.currentThread().isInterrupted()) {
-                    cleanupCorrelationData(nmasCorrelationChartResult);
-                    mergedCorrelationDataset.removeDataItems();
-                    throw new InterruptedException("Thread was interrupted after addDataItems completion.");
-                }
-
-                return mergedCorrelationDataset;
-
-            } finally {
-                executor.shutdownNow();
+                setIsCorrelationStickEnabledStructMap(struct, true);
+                setCorrelationStickBooleanStructMap(struct, true);
             }
-        } else {
-            mergedCorrelationDataset.addDataItems(
-                    precomputedCorrelationDatasetByStruct.get(nmasCorrelationChartResult).getDataItems()
-            );
-        }
 
-        return mergedCorrelationDataset;
+            // Complete progress
+            reporter.updateProgress(100, "Correlation computation complete");
+
+            // Log completion time
+            long processingTime = System.currentTimeMillis() - startTime;
+            LOG_NMA.info("Completed correlation computation for structure " + struct.getName()
+                    + " in " + processingTime + "ms");
+
+            return mergedCorrelationDataset;
+
+        } catch (InterruptedException e) {
+            LOG_NMA.debug("Correlation computation interrupted: " + e.getMessage());
+            reporter.updateProgress(100, "Computation interrupted");
+            Thread.currentThread().interrupt();  // Preserve interrupted status
+            throw e;
+        } catch (Exception e) {
+            LOG_NMA.error("Error during correlation computation for " + struct.getName(), e);
+            reporter.updateProgress(100, "Computation failed: " + e.getMessage());
+            throw e;
+        }
     }
 
-    public void shutdownExecutors() {
-        scheduler.shutdownNow();
-        computationExecutor.shutdownNow();
-        Future<?> lastTask = latestTask.getAndSet(null);
-        if (lastTask != null) {
-            lastTask.cancel(true);
+    /**
+     * Processes a large correlation matrix in batches to reduce memory
+     * pressure.
+     */
+    private void processCorrelationMatrixInBatches(double[][] correlations, List<Residue> residues,
+            NMAsCorrelationChartResult chartResult, Structure structure,
+            HashSet<CorrelationDataItem> items, Map<Residue, ResidueDataItem> residueItems,
+            CorrelationProgressReporter reporter)
+            throws InterruptedException {
+
+        final int BATCH_SIZE = 100; // Process 100 residues at a time
+        final int totalResidues = residues.size();
+
+        List<Float> positiveValues = new ArrayList<>();
+        List<Float> negativeValues = new ArrayList<>();
+
+        // Process correlation matrix in batches
+        for (int batchStart = 0; batchStart < totalResidues; batchStart += BATCH_SIZE) {
+            // Check for interruption at each batch
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException("Interrupted during batch processing");
+            }
+
+            int batchEnd = Math.min(batchStart + BATCH_SIZE, totalResidues);
+            LOG_NMA.debug("Processing correlation batch " + batchStart + "-" + batchEnd
+                    + " of " + totalResidues + " for structure " + structure.getName());
+
+            // Update progress
+            int percentage = 65 + (batchStart * 25 / totalResidues);
+            reporter.updateProgress(percentage,
+                    "Processing batch " + (batchStart / BATCH_SIZE + 1) + " of " + ((totalResidues + BATCH_SIZE - 1) / BATCH_SIZE));
+
+            // Process this batch
+            for (int i = batchStart; i < batchEnd; i++) {
+                Residue r1 = residues.get(i);
+
+                for (int j = 0; j < totalResidues; j++) {
+                    Residue r2 = residues.get(j);
+                    double corrValue = correlations[i][j];
+
+                    // Skip processing if either residue doesn't have an alpha carbon
+                    if (r1.getAlphaCarbon() == null || r2.getAlphaCarbon() == null) {
+                        continue;
+                    }
+
+                    // Add to positive/negative lists for distant residues
+                    if (VecmathUtils.distance(
+                            r1.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(structure)),
+                            r2.getAlphaCarbon().getPosition(getActiveInitialStructureSnapshotIdByStruct(structure))) > 8) {
+                        if (corrValue > 0) {
+                            positiveValues.add((float) corrValue);
+                        } else if (corrValue < 0) {
+                            negativeValues.add((float) corrValue);
+                        }
+                    }
+
+                    // Create correlation item
+                    ResidueDataItem r1Item = getOrCreateResidueItem(r1, residueItems);
+                    ResidueDataItem r2Item = getOrCreateResidueItem(r2, residueItems);
+                    if (r1Item != null && r2Item != null) {
+                        items.add(new CorrelationDataItem(r1Item, r2Item, (float) corrValue));
+                    }
+                }
+            }
+
+            // Trigger garbage collection if memory pressure is high
+            if (Runtime.getRuntime().freeMemory() < Runtime.getRuntime().totalMemory() * 0.2) {
+                LOG_NMA.debug("Memory pressure detected during correlation computation, suggesting GC");
+                System.gc();
+            }
         }
+
+        // Update global collections
+        synchronized (corrListPosMapByStruct) {
+            positiveValues.sort(Comparator.comparingDouble(Math::abs));
+            corrListPosMapByStruct.put(chartResult, positiveValues);
+        }
+
+        synchronized (corrListNegMapByStruct) {
+            negativeValues.sort(Comparator.comparingDouble(Math::abs));
+            corrListNegMapByStruct.put(chartResult, negativeValues);
+        }
+    }
+
+    /**
+     * Safely cleans up correlation data when a computation is interrupted or
+     * fails.
+     */
+    public void cleanupCorrelationData(NMAsCorrelationChartResult nmasCorrelationChartResult) {
+        if (nmasCorrelationChartResult == null) {
+            return;
+        }
+
+        LOG_NMA.debug("Cleaning up correlation data for chart result ID: " + nmasCorrelationChartResult.getInternalId());
+
+        synchronized (corrMapByStruct) {
+            corrMapByStruct.remove(nmasCorrelationChartResult);
+        }
+
+        synchronized (corrListPosMapByStruct) {
+            corrListPosMapByStruct.remove(nmasCorrelationChartResult);
+        }
+
+        synchronized (corrListNegMapByStruct) {
+            corrListNegMapByStruct.remove(nmasCorrelationChartResult);
+        }
+
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            precomputedCorrelationDatasetByStruct.remove(nmasCorrelationChartResult);
+        }
+
+        // Clean up any data in the chart result itself
+        nmasCorrelationChartResult.getOut().clear();
     }
 
     public void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
@@ -4573,19 +5009,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Listener notification logic
             listener.onCorrelationsComputed(struct);
         });
-    }
-
-    public void cleanupCorrelationData(NMAsCorrelationChartResult nmasCorrelationChartResult) {
-        // Check if the corrMapByStruct contains the key for the current computation
-        if (corrMapByStruct.containsKey(nmasCorrelationChartResult)) {
-            // Remove the entry for the current computation to reset its state
-            corrMapByStruct.remove(nmasCorrelationChartResult);
-        }
-
-        // Additionally, consider if you need to reset or clear any associated data in NMAsCorrelationChartResult itself
-        nmasCorrelationChartResult.getOut().clear();
-        // Log or notify that cleanup has occurred
-        System.out.println("Cleanup completed for NMAsCorrelationChartResult with ID: " + nmasCorrelationChartResult.getInternalId());
     }
 
     /**

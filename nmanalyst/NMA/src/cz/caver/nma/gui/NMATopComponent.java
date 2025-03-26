@@ -21,6 +21,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.CorrelationComputationManager;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -119,6 +120,7 @@ import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
+import org.openide.util.Cancellable;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
@@ -3442,7 +3444,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         if (jToggleCorrButton1.isSelected()) {
-            // 1) Separate structures into "needs correlation" vs. "already has correlation"
+            // Group structures by correlation state
             Map<Boolean, Set<Structure>> structuresByCorrState = selectedStructures.stream()
                     .filter(structure -> nmaController.getLatestCompletedNMAResultByStructure(structure)
                     .isPresent())
@@ -3455,7 +3457,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             Set<Structure> structuresNeedingComputation
                     = structuresByCorrState.getOrDefault(false, Collections.emptySet());
 
-            // 2) Enable correlation for structures that already have data
+            // Enable correlation for structures that already have data
             if (!structuresWithCorrelation.isEmpty()) {
                 for (Structure structure : structuresWithCorrelation) {
                     try {
@@ -3471,40 +3473,88 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Update toggle button state for structures with existing correlations
             updateCorrrelationToggleButtonState(selectedStructures);
 
-            // 3) Compute correlations in parallel for structures that need them
+            // Only proceed with computation if there are structures that need it
             if (!structuresNeedingComputation.isEmpty()) {
+                // Disable UI elements during computation
                 setGUIEnabled(false, false, false);
 
+                // Add a progress listener for status bar updates
+                final ProgressHandle statusProgress = ProgressHandleFactory.createHandle(
+                        "Correlation computation progress",
+                        new Cancellable() {
+                    @Override
+                    public boolean cancel() {
+                        nmaController.cancelCorrelationComputation();
+                        return true;
+                    }
+                }
+                );
+                statusProgress.start();
+                statusProgress.switchToIndeterminate();
+
+                // Create and register progress listener
+                CorrelationComputationManager.ProgressListener progressListener
+                        = (structure, percentage, message) -> {
+                            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                statusProgress.progress(structure.getName() + ": " + message, percentage);
+                            });
+                        };
+                nmaController.getCorrelationManager().addProgressListener(progressListener);
+
+                // Start computation
                 nmaController.computeCorrelations(
                         structuresNeedingComputation,
                         () -> {
+                            // Cleanup
+                            nmaController.getCorrelationManager().removeProgressListener(progressListener);
+                            statusProgress.finish();
+
+                            // Update UI
                             RenderingRefresher.requestRefresh();
                             updateCorrrelationToggleButtonState(selectedStructures);
                             setGUIEnabled(true, true, true);
                         }
                 ).whenComplete((r, t) -> {
                     if (t == null) {
-                        for (Pair<Structure, CorrelationDataset> resultCorelationDataset : r) {
+                        for (Pair<Structure, CorrelationDataset> resultCorrelationDataset : r) {
+                            if (resultCorrelationDataset != null
+                                    && resultCorrelationDataset.getKey() != null
+                                    && resultCorrelationDataset.getValue() != null) {
 
-                            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                try {
-                                    nmaController.processComputationResult(resultCorelationDataset.getValue(), resultCorelationDataset.getKey());
-                                } catch (Exception e) {
-                                    log.error("Error processing result for structure: " + resultCorelationDataset.getKey().getName(), e);
-                                }
-                            });
+                                final Structure structure = resultCorrelationDataset.getKey();
+                                final CorrelationDataset dataset = resultCorrelationDataset.getValue();
+
+                                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                    try {
+                                        nmaController.processComputationResult(dataset, structure);
+                                    } catch (Exception e) {
+                                        log.error("Error processing result for structure: "
+                                                + structure.getName(), e);
+                                    }
+                                });
+                            }
                         }
                     } else {
+                        // Handle error cases
                         Throwable rootCause = t;
                         while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
                             rootCause = rootCause.getCause();
                         }
-                        if (rootCause instanceof InterruptedException) {
-                            log.log(SeverityLevel.WARN, "Operation was interrupted.");
+
+                        if (rootCause instanceof InterruptedException
+                                || rootCause instanceof CancellationException) {
+                            log.log(SeverityLevel.WARN, "Operation was interrupted or cancelled.");
                         } else {
-                            log.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                            log.error("An error occurred: " + t.getMessage());
                         }
                     }
+
+                    // Always cleanup progress listeners and UI state
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        nmaController.getCorrelationManager().removeProgressListener(progressListener);
+                        statusProgress.finish();
+                        setGUIEnabled(true, true, true);
+                    });
                 });
             }
         } else {
