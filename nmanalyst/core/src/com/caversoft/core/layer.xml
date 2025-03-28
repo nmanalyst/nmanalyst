@@ -37,4 +37,35 @@
             </file>
         </folder>
     </folder>
+        <!-- Add these entries to your existing layer.xml file -->
+    <folder name="Services">
+        <folder name="PathManagement">
+            <file name="cz-caver-nma-util-CrossPlatformPathResolver.instance">
+                <attr name="instanceCreate" methodvalue="cz.caver.nma.util.PathResolverFactory.getInstance"/>
+                <attr name="instanceOf" stringvalue="cz.caver.nma.util.PathResolver"/>
+                <attr name="position" intvalue="100"/>
+            </file>
+            <file name="cz-caver-nma-util-DefaultPathConfigurationProvider.instance">
+                <attr name="instanceClass" stringvalue="cz.caver.nma.util.DefaultPathConfigurationProvider"/>
+                <attr name="instanceOf" stringvalue="cz.caver.nma.util.PathConfigurationProvider"/>
+                <attr name="position" intvalue="100"/>
+            </file>
+        </folder>
+    </folder>
+    
+    <!-- Register factories for Lookup -->
+    <folder name="Factories">
+        <folder name="cz">
+            <folder name="caver">
+                <folder name="nma">
+                    <folder name="util">
+                        <file name="PathResolver.instance">
+                            <attr name="instanceCreate" methodvalue="cz.caver.nma.util.PathResolverFactory.getInstance"/>
+                            <attr name="instanceOf" stringvalue="cz.caver.nma.util.PathResolver"/>
+                        </file>
+                    </folder>
+                </folder>
+            </folder>
+        </folder>
+    </folder>
 </filesystem>
