@@ -24,7 +24,7 @@ public class PathSanitizer {
     private static final Pattern UNSAFE_CHARS = Pattern.compile("[\\\\/:*?\"<>|]");
 
     /**
-     * Sanitizes a file path to handle platform-specific issues.
+     * Sanitizes a file path to ensure proper cross-platform compatibility.
      *
      * @param path The path to sanitize
      * @return The sanitized path
@@ -35,24 +35,60 @@ public class PathSanitizer {
         }
 
         try {
+            // Remove any concatenated paths (handles issue #1)
+            if (path.contains(":\\") && path.contains("/")) {
+                // If we have a mixed Windows/Unix path, extract just the Windows part
+                int windowsStart = path.indexOf(":\\") - 1;
+                if (windowsStart >= 0) {
+                    path = path.substring(windowsStart);
+                }
+            }
+
             // Normalize Unicode characters
             String normalized = Normalizer.normalize(path, Normalizer.Form.NFC);
 
-            // Handle long paths on Windows (prefixing with \\?\)
-            if (isWindowsOS() && normalized.length() > 250 && !normalized.startsWith("\\\\?\\")) {
-                if (normalized.startsWith("\\\\")) {
-                    // UNC path \\server\share -> \\?\UNC\server\share
-                    normalized = "\\\\?\\UNC\\" + normalized.substring(2);
-                } else {
-                    normalized = "\\\\?\\" + normalized;
-                }
+            // Convert to platform-specific separator
+            if (isWindowsOS()) {
+                // Convert forward slashes to backslashes on Windows
+                normalized = normalized.replace('/', '\\');
+            } else {
+                // Convert backslashes to forward slashes on macOS/Unix
+                normalized = normalized.replace('\\', '/');
             }
 
             return normalized;
         } catch (Exception e) {
-            LOG.warn("Error sanitizing path: " + e.getMessage());
+            LOG.warn("Error sanitizing path: " + e.getMessage(), e);
             return path;
         }
+    }
+
+    /**
+     * Sanitizes a filename to ensure it doesn't contain path separators.
+     *
+     * @param filename The filename to sanitize
+     * @return The sanitized filename
+     */
+    public static String sanitizeFilename(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return filename;
+        }
+
+        try {
+            // Replace any path separators in the filename with underscores
+            filename = filename.replace('\\', '_').replace('/', '_');
+            return filename;
+        } catch (Exception e) {
+            LOG.warn("Error sanitizing filename: " + e.getMessage(), e);
+            return filename;
+        }
+    }
+
+    /**
+     * Checks if the current OS is Windows.
+     */
+    public static boolean isWindowsOS() {
+        return System.getProperty("os.name").toLowerCase().contains("win");
     }
 
     /**
@@ -111,10 +147,4 @@ public class PathSanitizer {
         }
     }
 
-    /**
-     * Checks if the current OS is Windows.
-     */
-    private static boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
-    }
 }

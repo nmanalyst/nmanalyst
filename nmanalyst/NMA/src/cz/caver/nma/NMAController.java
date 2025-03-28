@@ -237,8 +237,11 @@ import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
+import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 
@@ -14710,81 +14713,91 @@ public class NMAController extends AbstractVisController implements StructureLis
             File outDir = result.getComputationDirectory();
 
             if (outDir == null) {
-                outDir = new File(tmpNMADataDir, structureName);
+                // Create a sanitized directory name with proper separators
+                outDir = new File(tmpNMADataDir, PathSanitizer.sanitizeFilename(structureName));
                 outDir.mkdirs();
 
                 File outTempFile = null;
                 try {
                     if (result instanceof NMAResult) {
+                        // Create sanitized filename
                         outTempFile = new File(outDir, structureName + "_nma.dat");
                         NMAExport.exportNMAResult((NMAResult) result, outTempFile);
                     } else if (result instanceof NMACorrelationResult) {
                         outTempFile = new File(outDir, structureName + "_corr.dat");
-
-                        /*NMACorrelationResult nmaCorreationResult = (NMACorrelationResult) result;
-                        double[][] matrix = nmaCorreationResult.toMatrix();
-                        CorrelationsExport.exportCrossCorrelationMatrix(matrix, outTempFile.getAbsolutePath(), "Cross-correlation matrix of normal modes.");*/
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
-                            CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(), getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
+                            CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(),
+                                    getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
                         }
                     } else if (result instanceof SingleNMAChartResult) {
                         outTempFile = new File(outDir, structureName + "_single-nma.dat");
-
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
-                            // Get the ModeExploration from the TopComponent settings
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
                             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-
-                            SingleNMAChartExport.saveSingleNMAChart(outTempFile.getAbsolutePath(), getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl),
-                                    ""/*, context*/);
-                            //SingleNMAChartsExport.saveSingleNMAChartData(structure, outTempFile.getAbsolutePath(), , this);
+                            SingleNMAChartExport.saveSingleNMAChart(outTempFile.getAbsolutePath(),
+                                    getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl), "");
                         }
                     } else if (result instanceof CombineNMAChartResult) {
                         outTempFile = new File(outDir, structureName + "_combine-nma.dat");
-
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
-                            // Be careful here: isCombine is true in getTopCompExploration
-                            // Get the ModeExploration from the TopComponent settings
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
                             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-
-                            CombineNMAChartExport.saveCombineNMAChart(outTempFile.getAbsolutePath(), getCombinationPrecomputedDataset(tunnelChartResultFromModeExpl),
-                                    ""/*, context*/);
-                            // CombineNMAChartsExport.saveCombineNMAChartData(structure, outTempFile.getAbsolutePath(), , this);
+                            CombineNMAChartExport.saveCombineNMAChart(outTempFile.getAbsolutePath(),
+                                    getCombinationPrecomputedDataset(tunnelChartResultFromModeExpl), "");
                         }
                     }
-                    System.out.println("Export successful. Data written to " + outTempFile.getAbsolutePath());
+                    LOG_NMA.info("Export successful. Data written to "
+                            + (outTempFile != null ? outTempFile.getAbsolutePath() : "null"));
                 } catch (IOException e) {
-                    System.err.println("Failed to write to file: " + e.getMessage());
+                    LOG_NMA.error("Failed to write to file: " + e.getMessage());
                     continue;
                 }
             }
 
-            Configuration cfg = Lookup.getDefault().lookup(Configuration.class
-            );
+            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
             File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
 
-            File tmpOutDir = returnedFileMap.get(structure).getValue();
+            // Create a properly sanitized output directory name
+            // Fix issue #3: Prevent duplicate file creation
+            String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
+            String dirName = "out_" + timestamp + "_" + structureName;
+
+            File tmpOutDir = new File(returnedFileMap.get(structure).getValue(), dirName);
+            tmpOutDir.mkdirs();
+
             try {
-                FileUtils.copyDirectory(outDir, tmpOutDir);
-                System.out.println("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
+                // Instead of copying whole directory, copy only the needed files
+                // This prevents duplicate files with problematic names
+                if (outDir.exists() && outDir.isDirectory()) {
+                    for (String fileType : new String[]{"nma", "corr", "single-nma", "combine-nma"}) {
+                        File sourceFile = new File(outDir, structureName + "_" + fileType + ".dat");
+                        if (sourceFile.exists()) {
+                            File targetFile = new File(tmpOutDir, structureName + "_" + fileType + ".dat");
+                            Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
+                }
+                LOG_NMA.info("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
             } catch (IOException ex) {
                 LOG_NMA.error("Failed to save results for " + structure.getName() + " in structure " + structureName, ex);
             }
 
-            resultOutDirs.put(result, new File(caver3Dir, returnedFileMap.get(structure).getKey()));
+            // Create a properly sanitized result path
+            String outPath = PathSanitizer.sanitizePath(caver3Dir.getPath() + File.separator
+                    + returnedFileMap.get(structure).getKey() + File.separator + dirName);
+            resultOutDirs.put(result, new File(outPath));
         }
 
         if (!results.isEmpty()) {
             // ZIP temp CAVER 3 output dir if there were some data copied
             try {
                 ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
-                System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+                LOG_NMA.info("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
             } catch (IOException e) {
-                System.err.println("Failed to zip folder: " + e.getMessage());
+                LOG_NMA.error("Failed to zip folder: " + e.getMessage(), e);
             }
         }
 
@@ -16910,13 +16923,33 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.info("Starting processing for structure: " + structure.getName());
             setComputationState(structure, ComputationState.LOADING_NMA);
 
-            // Resolve the NMA file using the cross-platform workspace manager
+            // Try to resolve the NMA file using the cross-platform workspace manager
             Optional<File> resolvedFile = workspaceManager.resolveFilePath(structure, snmar, "nma");
 
+            // If resolution fails, try recovery
             if (!resolvedFile.isPresent()) {
-                LOG_NMA.error("Failed to resolve NMA file for structure: " + structure.getName());
-                setComputationState(structure, ComputationState.FAILED);
-                return Promises.failure(new IOException("Failed to resolve NMA file for structure: " + structure.getName()));
+                LOG_NMA.warn("Failed to resolve NMA file, attempting recovery for: " + structure.getName());
+                File recoveredFile = FileRecoveryManager.recoverFile(structure.getName(), "nma");
+
+                if (recoveredFile != null && recoveredFile.exists()) {
+                    LOG_NMA.info("Successfully recovered NMA file: " + recoveredFile.getAbsolutePath());
+                    resolvedFile = Optional.of(recoveredFile);
+                } else {
+                    LOG_NMA.error("Failed to resolve or recover NMA file for structure: " + structure.getName());
+                    setComputationState(structure, ComputationState.FAILED);
+
+                    // Show dialog on EDT to inform user
+                    SwingUtilities.invokeLater(() -> {
+                        JOptionPane.showMessageDialog(null,
+                                "Could not find NMA data for structure: " + structure.getName() + "\n"
+                                + "Please check the recovery directory at:\n"
+                                + System.getProperty("user.home") + "/nmanalyst_recovery/" + structure.getName(),
+                                "NMA Data Not Found",
+                                JOptionPane.ERROR_MESSAGE);
+                    });
+
+                    return Promises.failure(new IOException("Failed to resolve NMA file for structure: " + structure.getName()));
+                }
             }
 
             File nmaFile = resolvedFile.get();
@@ -16929,8 +16962,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                             setComputationState(structure, ComputationState.FAILED);
                             return Promises.failure(new RuntimeException("NMA result is null for structure: " + structure.getName()));
                         }
-                        // The computation state is updated to NMA_LOADED inside loadNormalModeFileFromFile
 
+                        // Fix issue #3: Update computation directory to point to the correct location
+                        if (nmaResult.getComputationDirectory() == null || !nmaResult.getComputationDirectory().exists()) {
+                            nmaResult.setComputationDirectory(nmaFile.getParentFile());
+                        }
+
+                        // The computation state is updated to NMA_LOADED inside loadNormalModeFileFromFile
                         return Promises.success(null)
                                 .thenCompose(v -> {
                                     try {

@@ -3,6 +3,7 @@ package cz.caver.nma;
 import cz.caver.nma.util.PathResolver;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.util.PathSanitizer;
 import cz.caver.workspace.annotation.WorkspaceType;
 import org.openide.util.Lookup;
 
@@ -96,14 +97,31 @@ public class StorableNMAResult {
      * @return The resolved computation directory
      */
     public File getResolvedComputationDirectory(String structureName) {
-        // Use PathResolver to handle cross-platform paths
-        PathResolver pathResolver = Lookup.getDefault().lookup(PathResolver.class);
-        if (pathResolver != null) {
-            return pathResolver.resolveComputationDirectory(computationDirectory, relativeComputationPath, structureName)
-                    .orElse(computationDirectory);
+        // Skip resolution if no directory is set
+        if (computationDirectory == null) {
+            return null;
         }
 
-        return computationDirectory;
+        // Sanitize the directory path first
+        String sanitizedPath = PathSanitizer.sanitizePath(computationDirectory.getAbsolutePath());
+        File sanitizedDir = new File(sanitizedPath);
+
+        // If the sanitized path exists directly, use it
+        if (sanitizedDir.exists()) {
+            return sanitizedDir;
+        }
+
+        // Use PathResolver for more advanced resolution
+        PathResolver pathResolver = Lookup.getDefault().lookup(PathResolver.class);
+        if (pathResolver != null) {
+            return pathResolver.resolveComputationDirectory(
+                    computationDirectory,
+                    relativeComputationPath,
+                    structureName
+            ).orElse(sanitizedDir); // Fall back to sanitized path if resolution fails
+        }
+
+        return sanitizedDir;
     }
 
     /**
@@ -114,10 +132,30 @@ public class StorableNMAResult {
      * @return The resolved file, or null if not found
      */
     public File getFileByType(String fileType, String structureName) {
+        // Sanitize the structure name and file type
+        String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
+        String cleanFileType = PathSanitizer.sanitizeFilename(fileType);
+
+        // Create expected filename
+        String expectedFilename = cleanStructureName + "_" + cleanFileType + ".dat";
+
+        // Get resolved computation directory
+        File resolvedDir = getResolvedComputationDirectory(structureName);
+        if (resolvedDir == null) {
+            return null;
+        }
+
+        // Check if file exists directly in the resolved directory
+        File expectedFile = new File(resolvedDir, expectedFilename);
+        if (expectedFile.exists()) {
+            return expectedFile;
+        }
+
+        // Use PathResolver for more advanced resolution
         PathResolver pathResolver = Lookup.getDefault().lookup(PathResolver.class);
         if (pathResolver != null) {
             return pathResolver.resolveFilePath(
-                    new File(computationDirectory, structureName + "_" + fileType + ".dat"),
+                    new File(resolvedDir, expectedFilename),
                     relativeComputationPath,
                     fileType,
                     structureName
