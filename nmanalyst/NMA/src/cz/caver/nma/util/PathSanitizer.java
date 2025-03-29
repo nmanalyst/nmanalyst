@@ -9,7 +9,6 @@ import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * Utility class for handling path sanitization and normalization. This handles
@@ -19,9 +18,6 @@ import java.util.regex.Pattern;
 public class PathSanitizer {
 
     private static final Log LOG = new Log(Functions.class);
-
-    private static final Pattern NON_ASCII = Pattern.compile("[^\\p{ASCII}]");
-    private static final Pattern UNSAFE_CHARS = Pattern.compile("[\\\\/:*?\"<>|]");
 
     /**
      * Sanitizes a file path to ensure proper cross-platform compatibility.
@@ -35,30 +31,42 @@ public class PathSanitizer {
         }
 
         try {
-            // Remove any concatenated paths (handles issue #1)
+            // Check for concatenated paths (Windows + macOS)
             if (path.contains(":\\") && path.contains("/")) {
-                // If we have a mixed Windows/Unix path, extract just the Windows part
-                int windowsStart = path.indexOf(":\\") - 1;
-                if (windowsStart >= 0) {
-                    path = path.substring(windowsStart);
+                LOG.warn("Detected concatenated path: " + path);
+
+                // The path could be in several formats:
+                // 1. /some/unix/path/C:\windows\path
+                // 2. C:\windows\path/some/unix/addition
+                if (path.matches(".*[A-Za-z]:\\\\.*")) {
+                    // Extract the Windows part (assumes it starts with drive letter)
+                    int driveLetterIndex = path.indexOf(":\\");
+                    if (driveLetterIndex >= 1) {
+                        // Look for the start of the Windows path (drive letter)
+                        int windowsPathStart = driveLetterIndex - 1;
+
+                        // Ensure it's a valid drive letter
+                        char driveLetter = path.charAt(windowsPathStart);
+                        if (Character.isLetter(driveLetter)) {
+                            // Use just the Windows path part
+                            path = path.substring(windowsPathStart);
+                            LOG.info("Extracted Windows path: " + path);
+                        }
+                    }
                 }
             }
 
-            // Normalize Unicode characters
-            String normalized = Normalizer.normalize(path, Normalizer.Form.NFC);
-
-            // Convert to platform-specific separator
-            if (isWindowsOS()) {
-                // Convert forward slashes to backslashes on Windows
-                normalized = normalized.replace('/', '\\');
+            // Use platform-specific path separators
+            boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+            if (isWindows) {
+                path = path.replace('/', '\\');
             } else {
-                // Convert backslashes to forward slashes on macOS/Unix
-                normalized = normalized.replace('\\', '/');
+                path = path.replace('\\', '/');
             }
 
-            return normalized;
+            return path;
         } catch (Exception e) {
-            LOG.warn("Error sanitizing path: " + e.getMessage(), e);
+            LOG.warn("Error sanitizing path: " + e.getMessage());
             return path;
         }
     }

@@ -240,8 +240,12 @@ import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 
@@ -14712,19 +14716,21 @@ public class NMAController extends AbstractVisController implements StructureLis
             String structureName = structure.getName();
             File outDir = result.getComputationDirectory();
 
+            // Clean structure name to prevent path separator issues
+            String cleanStructureName = structureName.replace('\\', '_').replace('/', '_');
+
             if (outDir == null) {
-                // Create a sanitized directory name with proper separators
-                outDir = new File(tmpNMADataDir, PathSanitizer.sanitizeFilename(structureName));
+                // Create a clean temporary directory
+                outDir = new File(tmpNMADataDir, cleanStructureName);
                 outDir.mkdirs();
 
                 File outTempFile = null;
                 try {
                     if (result instanceof NMAResult) {
-                        // Create sanitized filename
-                        outTempFile = new File(outDir, structureName + "_nma.dat");
+                        outTempFile = new File(outDir, cleanStructureName + "_nma.dat");
                         NMAExport.exportNMAResult((NMAResult) result, outTempFile);
                     } else if (result instanceof NMACorrelationResult) {
-                        outTempFile = new File(outDir, structureName + "_corr.dat");
+                        outTempFile = new File(outDir, cleanStructureName + "_corr.dat");
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
                             CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(),
@@ -14752,7 +14758,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Export successful. Data written to "
                             + (outTempFile != null ? outTempFile.getAbsolutePath() : "null"));
                 } catch (IOException e) {
-                    LOG_NMA.error("Failed to write to file: " + e.getMessage());
+                    LOG_NMA.error("Failed to write to file: " + e.getMessage(), e);
                     continue;
                 }
             }
@@ -14760,35 +14766,43 @@ public class NMAController extends AbstractVisController implements StructureLis
             Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
             File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
 
-            // Create a properly sanitized output directory name
-            // Fix issue #3: Prevent duplicate file creation
-            String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
-            String dirName = "out_" + timestamp + "_" + structureName;
+            // Create a single timestamp for consistency
+            String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
 
+            // Use clean structure name in directory name
+            String dirName = "out_" + timestamp + "_" + cleanStructureName;
+
+            // Make sure we're using a single directory structure, not nested directories
             File tmpOutDir = new File(returnedFileMap.get(structure).getValue(), dirName);
-            tmpOutDir.mkdirs();
+            if (!tmpOutDir.exists()) {
+                tmpOutDir.mkdirs();
+            }
 
             try {
-                // Instead of copying whole directory, copy only the needed files
-                // This prevents duplicate files with problematic names
+                // Only copy necessary files, not entire directories
                 if (outDir.exists() && outDir.isDirectory()) {
                     for (String fileType : new String[]{"nma", "corr", "single-nma", "combine-nma"}) {
-                        File sourceFile = new File(outDir, structureName + "_" + fileType + ".dat");
+                        File sourceFile = new File(outDir, cleanStructureName + "_" + fileType + ".dat");
                         if (sourceFile.exists()) {
-                            File targetFile = new File(tmpOutDir, structureName + "_" + fileType + ".dat");
+                            File targetFile = new File(tmpOutDir, cleanStructureName + "_" + fileType + ".dat");
                             Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                            LOG.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
                         }
                     }
                 }
-                LOG_NMA.info("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
+                LOG_NMA.info("Files copied to: " + tmpOutDir.getAbsolutePath());
             } catch (IOException ex) {
                 LOG_NMA.error("Failed to save results for " + structure.getName() + " in structure " + structureName, ex);
             }
 
-            // Create a properly sanitized result path
+            // Create a properly sanitized result path - THIS IS CRITICAL LINE
             String outPath = PathSanitizer.sanitizePath(caver3Dir.getPath() + File.separator
                     + returnedFileMap.get(structure).getKey() + File.separator + dirName);
-            resultOutDirs.put(result, new File(outPath));
+            File finalOutDir = new File(outPath);
+
+            // Store the sanitized path in the result map
+            resultOutDirs.put(result, finalOutDir);
+            LOG_NMA.info("Set final output directory: " + finalOutDir.getAbsolutePath());
         }
 
         if (!results.isEmpty()) {
@@ -16923,33 +16937,43 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.info("Starting processing for structure: " + structure.getName());
             setComputationState(structure, ComputationState.LOADING_NMA);
 
+            File nmanalystDir = new File(System.getProperty("user.home"), "nmanalyst/caver3");
+            //workspaceManager.cleanupDuplicateFiles(nmanalystDir, structure.getName());
+
             // Try to resolve the NMA file using the cross-platform workspace manager
             Optional<File> resolvedFile = workspaceManager.resolveFilePath(structure, snmar, "nma");
 
-            // If resolution fails, try recovery
             if (!resolvedFile.isPresent()) {
-                LOG_NMA.warn("Failed to resolve NMA file, attempting recovery for: " + structure.getName());
-                File recoveredFile = FileRecoveryManager.recoverFile(structure.getName(), "nma");
+                LOG_NMA.warn("Standard resolution failed, attempting direct search for: " + structure.getName());
 
-                if (recoveredFile != null && recoveredFile.exists()) {
-                    LOG_NMA.info("Successfully recovered NMA file: " + recoveredFile.getAbsolutePath());
-                    resolvedFile = Optional.of(recoveredFile);
-                } else {
-                    LOG_NMA.error("Failed to resolve or recover NMA file for structure: " + structure.getName());
-                    setComputationState(structure, ComputationState.FAILED);
-
-                    // Show dialog on EDT to inform user
-                    SwingUtilities.invokeLater(() -> {
-                        JOptionPane.showMessageDialog(null,
-                                "Could not find NMA data for structure: " + structure.getName() + "\n"
-                                + "Please check the recovery directory at:\n"
-                                + System.getProperty("user.home") + "/nmanalyst_recovery/" + structure.getName(),
-                                "NMA Data Not Found",
-                                JOptionPane.ERROR_MESSAGE);
-                    });
-
-                    return Promises.failure(new IOException("Failed to resolve NMA file for structure: " + structure.getName()));
+                // Direct search as a fallback
+                File[] potentialFiles = findPotentialFiles(nmanalystDir, structure.getName(), "nma");
+                if (potentialFiles.length > 0) {
+                    // Use the most recently modified file
+                    Arrays.sort(potentialFiles, Comparator.comparingLong(File::lastModified).reversed());
+                    resolvedFile = Optional.of(potentialFiles[0]);
+                    LOG_NMA.info("Found file through direct search: " + potentialFiles[0].getAbsolutePath());
                 }
+            }
+
+            if (!resolvedFile.isPresent()) {
+                LOG_NMA.error("Failed to resolve NMA file for structure: " + structure.getName());
+                setComputationState(structure, ComputationState.FAILED);
+
+                // Show a more helpful error message that identifies potential files
+                String availableFiles = findAvailableFileInfo(nmanalystDir, structure.getName());
+
+                SwingUtilities.invokeLater(() -> {
+                    JOptionPane.showMessageDialog(null,
+                            "Could not find NMA data file for structure: " + structure.getName() + "\n\n"
+                            + "Please check your nmanalyst directory at:\n"
+                            + nmanalystDir.getAbsolutePath() + "\n\n"
+                            + availableFiles,
+                            "File Not Found",
+                            JOptionPane.ERROR_MESSAGE);
+                });
+
+                return Promises.failure(new IOException("Failed to resolve NMA file for structure: " + structure.getName()));
             }
 
             File nmaFile = resolvedFile.get();
@@ -17045,6 +17069,68 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             return result;
         });
+    }
+
+    /**
+     * Finds all potential files that could match the structure and file type
+     *
+     * .
+     */
+    private File[] findPotentialFiles(File baseDir, String structureName, String fileType) {
+        List<File> foundFiles = new ArrayList<>();
+
+        // Clean names for consistent matching
+        String cleanStructureName = structureName.replace('\\', '_').replace('/', '_');
+
+        try {
+            Files.walkFileTree(baseDir.toPath(), new SimpleFileVisitor<Path>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                    String filename = file.getFileName().toString();
+                    if (filename.contains(cleanStructureName) && filename.contains(fileType)) {
+                        foundFiles.add(file.toFile());
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            LOG_NMA.error("Error searching for files: " + e.getMessage(), e);
+        }
+
+        return foundFiles.toArray(new File[0]);
+    }
+
+    /**
+     * Generates a summary of available files for error messages.
+     */
+    private String findAvailableFileInfo(File baseDir, String structureName) {
+        StringBuilder sb = new StringBuilder("Available files:\n");
+
+        try {
+            List<File> allFiles = new ArrayList<>();
+            Files.walkFileTree(baseDir.toPath(), new SimpleFileVisitor<Path>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                    String filename = file.getFileName().toString();
+                    if (filename.contains(structureName)) {
+                        allFiles.add(file.toFile());
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+
+            if (allFiles.isEmpty()) {
+                sb.append("No files found containing '").append(structureName).append("'\n");
+            } else {
+                for (File file : allFiles) {
+                    sb.append("- ").append(file.getAbsolutePath()).append("\n");
+                }
+            }
+        } catch (IOException e) {
+            sb.append("Error scanning for files: ").append(e.getMessage());
+        }
+
+        return sb.toString();
     }
 
     /**

@@ -25,7 +25,7 @@ import java.util.zip.InflaterOutputStream;
  * Enhanced version of StorableNMAResult with embedded data support.
  * This class can optionally store the actual file data within the workspace file.
  */
-@WorkspaceType(uuid = "7b7d6c85-d338-4a92-b41d-990c26014299",
+@WorkspaceType(uuid = "b46a99e8-7af1-443e-9ac7-315939bcfbf1",
         fieldOrder = {"id", "name", "type", "storableNmas",
             "computationDirectory", "relativeComputationPath", "originatingOS",
             "embeddedData", "embeddedDataEnabled",
