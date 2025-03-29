@@ -237,6 +237,8 @@ import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
+import cz.caver.nma.util.CrossPlatformPathResolver;
+import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
@@ -14696,12 +14698,13 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     /**
      * Processes NMA and NMACorrelation results, exports them, and handles
-     * directory operations.
+     * directory operations with improved cross-platform compatibility.
      *
      * @param results The collection of NMAResultBase objects.
      * @param tmpNMADataDir The temporary NMA data directory.
-     * @param workspaceController The workspace controller with a method to get
-     * the temporary data folder.
+     * @param returnedFileMap The map containing file mapping information.
+     * @param workspaceController The workspace controller.
+     * @param context The save context.
      * @return A map containing the results and their corresponding output
      * directories.
      */
@@ -14711,13 +14714,16 @@ public class NMAController extends AbstractVisController implements StructureLis
             SaveContext context) {
         Map<T, File> resultOutDirs = new HashMap<>();
 
+        // Create a single timestamp for consistency
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+
         for (T result : results) {
             Structure structure = result.getStructure();
             String structureName = structure.getName();
             File outDir = result.getComputationDirectory();
 
             // Clean structure name to prevent path separator issues
-            String cleanStructureName = structureName.replace('\\', '_').replace('/', '_');
+            String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
 
             if (outDir == null) {
                 // Create a clean temporary directory
@@ -14737,7 +14743,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
                         }
                     } else if (result instanceof SingleNMAChartResult) {
-                        outTempFile = new File(outDir, structureName + "_single-nma.dat");
+                        outTempFile = new File(outDir, cleanStructureName + "_single-nma.dat");
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
@@ -14746,7 +14752,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl), "");
                         }
                     } else if (result instanceof CombineNMAChartResult) {
-                        outTempFile = new File(outDir, structureName + "_combine-nma.dat");
+                        outTempFile = new File(outDir, cleanStructureName + "_combine-nma.dat");
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
@@ -14766,14 +14772,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
             File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
 
-            // Create a single timestamp for consistency
-            String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+            // Create a simple, flat directory structure
+            File tmpOutDir = PathSanitizer.createCleanOutputPath(
+                    returnedFileMap.get(structure).getValue(),
+                    cleanStructureName,
+                    timestamp);
 
-            // Use clean structure name in directory name
-            String dirName = "out_" + timestamp + "_" + cleanStructureName;
-
-            // Make sure we're using a single directory structure, not nested directories
-            File tmpOutDir = new File(returnedFileMap.get(structure).getValue(), dirName);
             if (!tmpOutDir.exists()) {
                 tmpOutDir.mkdirs();
             }
@@ -14789,15 +14793,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                             LOG.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
                         }
                     }
+                    LOG_NMA.info("Files copied to: " + tmpOutDir.getAbsolutePath());
                 }
-                LOG_NMA.info("Files copied to: " + tmpOutDir.getAbsolutePath());
             } catch (IOException ex) {
                 LOG_NMA.error("Failed to save results for " + structure.getName() + " in structure " + structureName, ex);
             }
 
-            // Create a properly sanitized result path - THIS IS CRITICAL LINE
-            String outPath = PathSanitizer.sanitizePath(caver3Dir.getPath() + File.separator
-                    + returnedFileMap.get(structure).getKey() + File.separator + dirName);
+            // Create a properly sanitized result path
+            String relativePath = returnedFileMap.get(structure).getKey() + File.separator + tmpOutDir.getName();
+            String outPath = PathSanitizer.sanitizePath(caver3Dir.getPath() + File.separator + relativePath);
             File finalOutDir = new File(outPath);
 
             // Store the sanitized path in the result map
@@ -16928,7 +16932,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Enhanced version of processStructure that uses cross-platform components.
+     * Enhanced version of processStructure that uses cross-platform components
+     * with improved error handling and path resolution.
      */
     private Promise<Object> processStructureEnhanced(Structure structure, StorableNMAResult snmar,
             Set<Structure> structuresWithFluctuations, CrossPlatformWorkspaceManager workspaceManager) {
@@ -16937,22 +16942,41 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.info("Starting processing for structure: " + structure.getName());
             setComputationState(structure, ComputationState.LOADING_NMA);
 
-            File nmanalystDir = new File(System.getProperty("user.home"), "nmanalyst/caver3");
-            //workspaceManager.cleanupDuplicateFiles(nmanalystDir, structure.getName());
-
             // Try to resolve the NMA file using the cross-platform workspace manager
             Optional<File> resolvedFile = workspaceManager.resolveFilePath(structure, snmar, "nma");
 
             if (!resolvedFile.isPresent()) {
-                LOG_NMA.warn("Standard resolution failed, attempting direct search for: " + structure.getName());
+                LOG_NMA.warn("Standard resolution failed, attempting comprehensive search for: " + structure.getName());
 
-                // Direct search as a fallback
-                File[] potentialFiles = findPotentialFiles(nmanalystDir, structure.getName(), "nma");
-                if (potentialFiles.length > 0) {
-                    // Use the most recently modified file
-                    Arrays.sort(potentialFiles, Comparator.comparingLong(File::lastModified).reversed());
-                    resolvedFile = Optional.of(potentialFiles[0]);
-                    LOG_NMA.info("Found file through direct search: " + potentialFiles[0].getAbsolutePath());
+                // Get the PathResolver from the factory
+                PathResolver pathResolver = PathResolverFactory.getInstance();
+
+                // Get potential base directories
+                List<File> baseDirectories = new ArrayList<>();
+                baseDirectories.add(new File(System.getProperty("user.home"), "nmanalyst/caver3"));
+
+                // Add other potential locations
+                if (PathSanitizer.isWindowsOS()) {
+                    baseDirectories.add(new File("C:\\nmanalyst\\caver3"));
+                } else {
+                    baseDirectories.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst/caver3"));
+                }
+
+                // Search all base directories
+                for (File baseDir : baseDirectories) {
+                    if (!baseDir.exists() || !baseDir.isDirectory()) {
+                        continue;
+                    }
+
+                    // Use a more robust search method
+                    Optional<File> foundFile = ((CrossPlatformPathResolver) pathResolver)
+                            .deepSearchForFile(structure.getName(), "nma");
+
+                    if (foundFile.isPresent()) {
+                        resolvedFile = foundFile;
+                        LOG_NMA.info("Found file through comprehensive search: " + resolvedFile.get().getAbsolutePath());
+                        break;
+                    }
                 }
             }
 
@@ -16960,24 +16984,20 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.error("Failed to resolve NMA file for structure: " + structure.getName());
                 setComputationState(structure, ComputationState.FAILED);
 
-                // Show a more helpful error message that identifies potential files
-                String availableFiles = findAvailableFileInfo(nmanalystDir, structure.getName());
-
-                SwingUtilities.invokeLater(() -> {
-                    JOptionPane.showMessageDialog(null,
-                            "Could not find NMA data file for structure: " + structure.getName() + "\n\n"
-                            + "Please check your nmanalyst directory at:\n"
-                            + nmanalystDir.getAbsolutePath() + "\n\n"
-                            + availableFiles,
-                            "File Not Found",
-                            JOptionPane.ERROR_MESSAGE);
-                });
-
+                // Show a more helpful error message
+                showFileNotFoundDialog(structure.getName());
                 return Promises.failure(new IOException("Failed to resolve NMA file for structure: " + structure.getName()));
             }
 
             File nmaFile = resolvedFile.get();
             LOG_NMA.info("Resolved NMA file: " + nmaFile.getAbsolutePath());
+
+            // Verify the file is valid before attempting to load
+            if (!verifyFileValidity(nmaFile)) {
+                LOG_NMA.error("Invalid NMA file: " + nmaFile.getAbsolutePath());
+                setComputationState(structure, ComputationState.FAILED);
+                return Promises.failure(new IOException("Invalid NMA file: " + nmaFile.getAbsolutePath()));
+            }
 
             return loadNormalModeFileFromFile(nmaFile, structure)
                     .thenCompose(nmaResult -> {
@@ -16987,72 +17007,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                             return Promises.failure(new RuntimeException("NMA result is null for structure: " + structure.getName()));
                         }
 
-                        // Fix issue #3: Update computation directory to point to the correct location
+                        // Update computation directory to point to the correct location
                         if (nmaResult.getComputationDirectory() == null || !nmaResult.getComputationDirectory().exists()) {
                             nmaResult.setComputationDirectory(nmaFile.getParentFile());
+                            LOG_NMA.info("Updated computation directory to: " + nmaFile.getParentFile().getAbsolutePath());
                         }
 
-                        // The computation state is updated to NMA_LOADED inside loadNormalModeFileFromFile
-                        return Promises.success(null)
-                                .thenCompose(v -> {
-                                    try {
-                                        waitForMassDataLoaded(structure);
-                                        LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
-                                        // The computation state is updated to MASS_DATA_LOADED inside waitForMassDataLoaded
+                        // Complete the loading process
+                        return completeNormalModeLoading(structure, nmaResult, structuresWithFluctuations);
 
-                                        // Set activeChainListByStruct
-                                        List<String> tempComputedChains = getTempComputedForChainListByStruct(structure);
-                                        if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
-                                            List<Chain> structChains = structure.getChains().stream()
-                                                    .filter(c -> tempComputedChains.contains(c.getIdentifier()))
-                                                    .collect(Collectors.toList());
-                                            setActiveChainListByStruct(structure, structChains);
-                                        }
-
-                                        return Promises.success(null);
-                                    } catch (Exception e) {
-                                        LOG_NMA.error("Failed to load mass data for structure: " + structure.getName(), e);
-                                        setComputationState(structure, ComputationState.FAILED);
-                                        return Promises.failure(e);
-                                    }
-                                })
-                                .handle((result, ex) -> {
-                                    if (ex != null) {
-                                        LOG_NMA.error("Failed to waitForMassDataLoaded for structure: " + structure.getName(), ex);
-                                        return Promises.failure(ex);
-                                    }
-                                    return Promises.success(result);
-                                })
-                                .thenCompose(v -> {
-                                    try {
-                                        waitForActiveChainList(structure);
-                                        return Promises.success(null);
-                                    } catch (Exception e) {
-                                        LOG_NMA.error("Failed to load active chain list for structure: " + structure.getName(), e);
-                                        return Promises.failure(e);
-                                    }
-                                })
-                                .handle((result, ex) -> {
-                                    if (ex != null) {
-                                        LOG_NMA.error("Failed to waitForActiveChainList for structure: " + structure.getName(), ex);
-                                        return Promises.failure(ex);
-                                    }
-                                    return Promises.success(result);
-                                })
-                                .thenCompose(v -> {
-                                    if (structuresWithFluctuations.contains(structure)) {
-                                        return computeFluctuationsAsync(structure);
-                                    } else {
-                                        return Promises.success(null);
-                                    }
-                                })
-                                .handle((result, ex) -> {
-                                    if (ex != null) {
-                                        LOG_NMA.error("Failed to computeFluctuationsAsync for structure: " + structure.getName(), ex);
-                                        return Promises.failure(ex);
-                                    }
-                                    return Promises.success(result);
-                                });
                     })
                     .handle((result, ex) -> {
                         if (ex != null) {
@@ -17069,6 +17032,105 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
             return result;
         });
+    }
+
+    /**
+     * Verify that a file is a valid NMA file before attempting to load it.
+     */
+    private boolean verifyFileValidity(File file) {
+        if (file == null || !file.exists() || !file.isFile()) {
+            return false;
+        }
+
+        // Check basic file properties
+        if (file.length() < 100) {  // Too small to be valid
+            return false;
+        }
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            // Read first line which should be a specific header
+            String firstLine = reader.readLine();
+            if (firstLine == null || !firstLine.contains("Normal modes text file")) {
+                return false;
+            }
+
+            // Read a few more lines to verify format
+            for (int i = 0; i < 4; i++) {
+                if (reader.readLine() == null) {
+                    return false;
+                }
+            }
+
+            return true;
+        } catch (IOException e) {
+            LOG_NMA.error("Error validating NMA file: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Show a detailed error dialog when a file is not found.
+     */
+    private void showFileNotFoundDialog(String structureName) {
+        SwingUtilities.invokeLater(() -> {
+            File nmanalystDir = new File(System.getProperty("user.home"), "nmanalyst/caver3");
+
+            // Build a helpful message with available options
+            StringBuilder message = new StringBuilder();
+            message.append("Could not find NMA data file for structure: ").append(structureName).append("\n\n");
+            message.append("Please check your nmanalyst directory at:\n");
+            message.append(nmanalystDir.getAbsolutePath()).append("\n\n");
+
+            // Add recommendations
+            message.append("Recommendations:\n");
+            message.append("1. Verify that the workspace was saved correctly\n");
+            message.append("2. Check that the structure name matches exactly\n");
+            message.append("3. Try re-computing the normal modes\n\n");
+
+            // Add available files information
+            message.append(findAvailableFileInfo(nmanalystDir, structureName));
+
+            JOptionPane.showMessageDialog(null,
+                    message.toString(),
+                    "File Not Found",
+                    JOptionPane.ERROR_MESSAGE);
+        });
+    }
+
+    /**
+     * Helper method to complete the normal mode loading process.
+     */
+    private Promise<Object> completeNormalModeLoading(Structure structure, NMAResult nmaResult,
+            Set<Structure> structuresWithFluctuations) {
+        try {
+            // Wait for mass data to be loaded
+            waitForMassDataLoaded(structure);
+            LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
+
+            // Set active chain list
+            List<String> tempComputedChains = getTempComputedForChainListByStruct(structure);
+            if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
+                List<Chain> structChains = structure.getChains().stream()
+                        .filter(c -> tempComputedChains.contains(c.getIdentifier()))
+                        .collect(Collectors.toList());
+                setActiveChainListByStruct(structure, structChains);
+            }
+
+            // Wait for active chain list to be set
+            waitForActiveChainList(structure);
+
+            // Compute fluctuations if needed
+            if (structuresWithFluctuations.contains(structure)) {
+                // Fix: Convert Promise<Void> to Promise<Object> 
+                return computeFluctuationsAsync(structure)
+                        .thenApply(v -> (Object) null); // Convert Void to Object
+            } else {
+                return Promises.success(null);
+            }
+        } catch (Exception e) {
+            LOG_NMA.error("Error completing normal mode loading: " + e.getMessage(), e);
+            return Promises.failure(e);
+        }
     }
 
     /**

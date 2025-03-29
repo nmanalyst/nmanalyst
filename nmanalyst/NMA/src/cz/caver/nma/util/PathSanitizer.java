@@ -5,19 +5,16 @@ import cz.caver.gui.functions.Functions;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.text.Normalizer;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
+import java.nio.file.Paths;
 
 /**
- * Utility class for handling path sanitization and normalization. This handles
- * edge cases where paths may contain special characters, different
- * normalization forms, or other platform-specific issues.
+ * Utility class for path and filename sanitization to ensure cross-platform
+ * compatibility.
  */
 public class PathSanitizer {
 
     private static final Log LOG = new Log(Functions.class);
+    private static final String SAFE_REPLACEMENT = "_";
 
     /**
      * Sanitizes a file path to ensure proper cross-platform compatibility.
@@ -31,40 +28,22 @@ public class PathSanitizer {
         }
 
         try {
-            // Check for concatenated paths (Windows + macOS)
-            if (path.contains(":\\") && path.contains("/")) {
-                LOG.warn("Detected concatenated path: " + path);
-
-                // The path could be in several formats:
-                // 1. /some/unix/path/C:\windows\path
-                // 2. C:\windows\path/some/unix/addition
-                if (path.matches(".*[A-Za-z]:\\\\.*")) {
-                    // Extract the Windows part (assumes it starts with drive letter)
-                    int driveLetterIndex = path.indexOf(":\\");
-                    if (driveLetterIndex >= 1) {
-                        // Look for the start of the Windows path (drive letter)
-                        int windowsPathStart = driveLetterIndex - 1;
-
-                        // Ensure it's a valid drive letter
-                        char driveLetter = path.charAt(windowsPathStart);
-                        if (Character.isLetter(driveLetter)) {
-                            // Use just the Windows path part
-                            path = path.substring(windowsPathStart);
-                            LOG.info("Extracted Windows path: " + path);
-                        }
-                    }
-                }
+            // Fix concatenated paths (e.g., "/Users/name/C:\path")
+            if (containsConcatenatedPaths(path)) {
+                path = extractDominantPath(path);
             }
 
-            // Use platform-specific path separators
-            boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+            // Ensure platform-appropriate separators
+            boolean isWindows = isWindowsOS();
             if (isWindows) {
                 path = path.replace('/', '\\');
             } else {
                 path = path.replace('\\', '/');
             }
 
-            return path;
+            // Normalize the path
+            Path normalized = Paths.get(path).normalize();
+            return normalized.toString();
         } catch (Exception e) {
             LOG.warn("Error sanitizing path: " + e.getMessage());
             return path;
@@ -72,7 +51,54 @@ public class PathSanitizer {
     }
 
     /**
-     * Sanitizes a filename to ensure it doesn't contain path separators.
+     * Checks if a path contains concatenated Windows and Unix paths
+     */
+    private static boolean containsConcatenatedPaths(String path) {
+        // Look for patterns like "/path/to/C:" or "/path/to/C:\"
+        return path.matches(".*[/][^/]*[A-Za-z]:\\\\.*")
+                || path.matches(".*[/][^/]*[A-Za-z]:[\\\\/].*");
+    }
+
+    /**
+     * Extracts the dominant path from a concatenated path
+     */
+    public static String extractDominantPath(String path) {
+        LOG.warn("Detected concatenated path: " + path);
+
+        // Try to find Windows drive letter pattern
+        int driveIndex = path.indexOf(":\\");
+        if (driveIndex < 0) {
+            driveIndex = path.indexOf(":/");
+        }
+
+        if (driveIndex >= 1) {
+            // Check if it's a valid drive letter
+            char driveLetter = path.charAt(driveIndex - 1);
+            if (Character.isLetter(driveLetter)) {
+                // Extract just the Windows part
+                String windowsPath = path.substring(driveIndex - 1);
+                LOG.info("Extracted Windows path component: " + windowsPath);
+                return windowsPath;
+            }
+        }
+
+        // If not a Windows path, see if it's a Unix path
+        if (path.startsWith("/")) {
+            // Look for end of Unix path (where Windows path might start)
+            int windowsStart = path.indexOf(":\\");
+            if (windowsStart > 0) {
+                String unixPath = path.substring(0, windowsStart - 1);
+                LOG.info("Extracted Unix path component: " + unixPath);
+                return unixPath;
+            }
+        }
+
+        return path;
+    }
+
+    /**
+     * Sanitizes a filename to ensure it doesn't contain path separators or
+     * other problematic characters.
      *
      * @param filename The filename to sanitize
      * @return The sanitized filename
@@ -83,12 +109,64 @@ public class PathSanitizer {
         }
 
         try {
-            // Replace any path separators in the filename with underscores
-            filename = filename.replace('\\', '_').replace('/', '_');
-            return filename;
+            // Replace all path separators and other problematic characters
+            String sanitized = filename
+                    .replace('\\', SAFE_REPLACEMENT.charAt(0))
+                    .replace('/', SAFE_REPLACEMENT.charAt(0))
+                    .replace(':', SAFE_REPLACEMENT.charAt(0))
+                    .replace('*', SAFE_REPLACEMENT.charAt(0))
+                    .replace('?', SAFE_REPLACEMENT.charAt(0))
+                    .replace('"', SAFE_REPLACEMENT.charAt(0))
+                    .replace('<', SAFE_REPLACEMENT.charAt(0))
+                    .replace('>', SAFE_REPLACEMENT.charAt(0))
+                    .replace('|', SAFE_REPLACEMENT.charAt(0));
+
+            // Ensure we don't create overly long filenames
+            if (sanitized.length() > 200) {
+                sanitized = sanitized.substring(0, 200);
+            }
+
+            return sanitized;
         } catch (Exception e) {
             LOG.warn("Error sanitizing filename: " + e.getMessage(), e);
             return filename;
+        }
+    }
+
+    /**
+     * Creates a clean, properly formatted output path for saving workspace
+     * data.
+     *
+     * @param baseDir The base directory
+     * @param structureName The structure name
+     * @param timestamp The timestamp string
+     * @return A clean output path
+     */
+    public static File createCleanOutputPath(File baseDir, String structureName, String timestamp) {
+        // Sanitize structure name
+        String cleanStructureName = sanitizeFilename(structureName);
+
+        // Create a simple, flat directory structure
+        String dirName = "nmanalyst_" + timestamp + "_" + cleanStructureName;
+
+        // Combine with base directory using proper platform separators
+        File outputDir = new File(baseDir, dirName);
+        return outputDir;
+    }
+
+    /**
+     * Normalizes and simplifies complex paths.
+     *
+     * @param path The complex path to simplify
+     * @return A simplified path
+     */
+    public static String simplifyPath(String path) {
+        try {
+            Path normalized = Paths.get(path).normalize();
+            return normalized.toString();
+        } catch (Exception e) {
+            LOG.warn("Could not simplify path: " + path, e);
+            return path;
         }
     }
 
@@ -100,59 +178,18 @@ public class PathSanitizer {
     }
 
     /**
-     * Normalizes a file path for cross-platform compatibility.
+     * Checks if a path contains concatenated Windows and Unix paths
      *
-     * @param file The file to normalize
-     * @return The normalized file
+     * @param path The path to check
+     * @return true if the path appears to contain concatenated paths
      */
-    public static File normalizePath(File file) {
-        if (file == null) {
-            return null;
+    public static boolean containsConcatenatedPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return false;
         }
 
-        try {
-            Path path = file.toPath().normalize();
-            return path.toFile();
-        } catch (Exception e) {
-            LOG.warn("Error normalizing path: " + e.getMessage());
-            return file;
-        }
+        // Look for patterns like "/path/to/C:" or "/path/to/C:\"
+        return path.matches(".*[/][^/]*[A-Za-z]:\\\\.*")
+                || path.matches(".*[/][^/]*[A-Za-z]:[\\\\/].*");
     }
-
-    /**
-     * Generates alternative path variations to try if the original path fails.
-     *
-     * @param originalPath The original path
-     * @return List of alternative paths to try
-     */
-    public static List<File> generateAlternativePaths(File originalPath) {
-        if (originalPath == null) {
-            return Collections.EMPTY_LIST;
-        }
-
-        String pathStr = originalPath.getAbsolutePath();
-
-        try {
-            // Create variants with different normalization forms
-            String nfcNormalized = Normalizer.normalize(pathStr, Normalizer.Form.NFC);
-            String nfdNormalized = Normalizer.normalize(pathStr, Normalizer.Form.NFD);
-
-            // Try with/without trailing slash
-            String withTrailingSlash = pathStr + (isWindowsOS() ? "\\" : "/");
-            String withoutTrailingSlash = pathStr.endsWith(isWindowsOS() ? "\\" : "/")
-                    ? pathStr.substring(0, pathStr.length() - 1) : pathStr;
-
-            // Build list of alternatives
-            return Arrays.asList(
-                    new File(nfcNormalized),
-                    new File(nfdNormalized),
-                    new File(withTrailingSlash),
-                    new File(withoutTrailingSlash)
-            );
-        } catch (Exception e) {
-            LOG.warn("Error generating alternative paths: " + e.getMessage());
-            return Arrays.asList(originalPath);
-        }
-    }
-
 }

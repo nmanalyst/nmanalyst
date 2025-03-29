@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -44,6 +45,16 @@ public class CrossPlatformPathResolver implements PathResolver {
         this.configProvider = configProvider;
     }
 
+    /**
+     * Resolves a file path across platforms with improved handling of malformed
+     * paths.
+     *
+     * @param originalPath The original file path
+     * @param relativePath The relative path for fallback
+     * @param fileType The type of file being resolved
+     * @param structureName The name of the structure
+     * @return The resolved file if successful, empty otherwise
+     */
     @Override
     public Optional<File> resolveFilePath(File originalPath, String relativePath, String fileType, String structureName) {
         LOG.info("Resolving file path for: "
@@ -51,227 +62,395 @@ public class CrossPlatformPathResolver implements PathResolver {
                 + ", fileType: " + fileType
                 + ", structureName: " + structureName);
 
-        // Check for concatenated paths and clean them up first
+        // Check for invalid or concatenated paths and clean them up
         if (originalPath != null) {
-            String cleanPath = PathSanitizer.sanitizePath(originalPath.getAbsolutePath());
-            originalPath = new File(cleanPath);
-            LOG.info("Cleaned original path: " + originalPath.getAbsolutePath());
+            String pathStr = originalPath.getAbsolutePath();
+
+            // Detect concatenated paths
+            if (PathSanitizer.containsConcatenatedPath(pathStr)) {
+                String cleanPath = PathSanitizer.extractDominantPath(pathStr);
+                originalPath = new File(cleanPath);
+                LOG.info("Processed concatenated path to: " + originalPath.getAbsolutePath());
+            }
+
+            // Check if the file exists directly
+            if (originalPath.exists()) {
+                LOG.info("Found file at original path: " + originalPath.getAbsolutePath());
+                return Optional.of(originalPath);
+            }
+
+            // Check if the filename contains backslashes or other path separators
+            String filename = originalPath.getName();
+            if (filename.contains("\\") || filename.contains("/")) {
+                LOG.warn("Filename contains path separators: " + filename);
+
+                // Try to find the file in the parent directory
+                File parentDir = originalPath.getParentFile();
+                if (parentDir != null && parentDir.exists()) {
+                    // Try to locate the actual file by searching
+                    Optional<File> foundFile = findFileWithSimilarName(parentDir, fileType, structureName);
+                    if (foundFile.isPresent()) {
+                        LOG.info("Found file with similar name: " + foundFile.get().getAbsolutePath());
+                        return foundFile;
+                    }
+                }
+            }
         }
 
         // Clean structure name and file type
         String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
         String cleanFileType = PathSanitizer.sanitizeFilename(fileType);
 
-        // Strategy 1: Direct path resolution if original path exists
-        if (originalPath != null && originalPath.exists()) {
-            LOG.info("Found file at original path: " + originalPath.getAbsolutePath());
-            return Optional.of(originalPath);
+        // Search in standard locations with comprehensive fallback
+        Optional<File> result = findFileInStandardLocations(cleanStructureName, cleanFileType);
+        if (result.isPresent()) {
+            return result;
         }
 
-        // Strategy 2: Try with relative path if available
+        // Try cross-platform path conversion if we have an original path
+        if (originalPath != null) {
+            Optional<File> convertedPath = convertPathBetweenPlatforms(originalPath, structureName);
+            if (convertedPath.isPresent()) {
+                return convertedPath;
+            }
+        }
+
+        // Try with relative path as a fallback
         if (relativePath != null && !relativePath.isEmpty()) {
-            // Try with nmanalyst directory
-            File nmanalystDir = new File(System.getProperty("user.home"), "nmanalyst");
-            if (nmanalystDir.exists()) {
-                String sanitizedRelativePath = PathSanitizer.sanitizePath(relativePath);
-                File resolvedDir = new File(nmanalystDir, sanitizedRelativePath);
-
-                // Try direct file
-                File resolvedFile = new File(resolvedDir, cleanStructureName + "_" + cleanFileType + ".dat");
-                if (resolvedFile.exists()) {
-                    LOG.info("Found file using relative path with nmanalyst dir: " + resolvedFile.getAbsolutePath());
-                    return Optional.of(resolvedFile);
-                }
-
-                // If the directory exists, check for files with various patterns
-                if (resolvedDir.exists() && resolvedDir.isDirectory()) {
-                    File[] files = resolvedDir.listFiles();
-                    if (files != null) {
-                        for (File file : files) {
-                            if (file.isFile() && file.getName().contains(cleanStructureName)
-                                    && file.getName().contains(cleanFileType)) {
-                                LOG.info("Found file in relative directory: " + file.getAbsolutePath());
-                                return Optional.of(file);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Try with CAVER_HOME directory
-            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
-            if (cfg != null) {
-                File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR),
-                        Caver3.CAVER_3_DIR);
-                if (caver3Dir.exists()) {
-                    String sanitizedRelativePath = PathSanitizer.sanitizePath(relativePath);
-                    File resolvedDir = new File(caver3Dir, sanitizedRelativePath);
-
-                    // Try direct file
-                    File resolvedFile = new File(resolvedDir, cleanStructureName + "_" + cleanFileType + ".dat");
-                    if (resolvedFile.exists()) {
-                        LOG.info("Found file using relative path with CAVER_HOME: " + resolvedFile.getAbsolutePath());
-                        return Optional.of(resolvedFile);
-                    }
-
-                    // If the directory exists, check for files with various patterns
-                    if (resolvedDir.exists() && resolvedDir.isDirectory()) {
-                        File[] files = resolvedDir.listFiles();
-                        if (files != null) {
-                            for (File file : files) {
-                                if (file.isFile() && file.getName().contains(cleanStructureName)
-                                        && file.getName().contains(cleanFileType)) {
-                                    LOG.info("Found file in relative directory: " + file.getAbsolutePath());
-                                    return Optional.of(file);
-                                }
-                            }
-                        }
-                    }
-                }
+            Optional<File> resolvedRelative = resolveFromRelativePath(relativePath, fileType, structureName);
+            if (resolvedRelative.isPresent()) {
+                return resolvedRelative;
             }
         }
 
-        // Strategy 3: Search in standard directories by structure name and file type
-        // Start with the most specific paths
-        File nmanalystDir = new File(System.getProperty("user.home"), "nmanalyst/caver3");
-        if (nmanalystDir.exists() && nmanalystDir.isDirectory()) {
-            // Pattern 1: Look in structure-named directory
-            File structureDir = new File(nmanalystDir, cleanStructureName);
-            if (structureDir.exists() && structureDir.isDirectory()) {
-                File dataFile = new File(structureDir, cleanStructureName + "_" + cleanFileType + ".dat");
-                if (dataFile.exists()) {
-                    LOG.info("Found file in structure directory: " + dataFile.getAbsolutePath());
-                    return Optional.of(dataFile);
-                }
-            }
-
-            // Pattern 2: Look for timestamp directories with structure name
-            File[] dirs = nmanalystDir.listFiles(File::isDirectory);
-            if (dirs != null) {
-                for (File dir : dirs) {
-                    if (dir.getName().contains(cleanStructureName)
-                            || (dir.getName().startsWith("out_") && dir.getName().endsWith("_" + cleanStructureName))) {
-
-                        // Try direct file
-                        File dataFile = new File(dir, cleanStructureName + "_" + cleanFileType + ".dat");
-                        if (dataFile.exists()) {
-                            LOG.info("Found file in timestamp directory: " + dataFile.getAbsolutePath());
-                            return Optional.of(dataFile);
-                        }
-
-                        // Look in subdirectories 
-                        File[] subdirs = dir.listFiles(File::isDirectory);
-                        if (subdirs != null) {
-                            for (File subdir : subdirs) {
-                                File subDataFile = new File(subdir, cleanStructureName + "_" + cleanFileType + ".dat");
-                                if (subDataFile.exists()) {
-                                    LOG.info("Found file in nested directory: " + subDataFile.getAbsolutePath());
-                                    return Optional.of(subDataFile);
-                                }
-                            }
-                        }
-
-                        // Look for files with backslashes in names (corrupted paths)
-                        File[] files = dir.listFiles(File::isFile);
-                        if (files != null) {
-                            for (File file : files) {
-                                if (file.getName().contains(cleanStructureName)
-                                        && file.getName().contains(cleanFileType)) {
-                                    LOG.info("Found file with matching name: " + file.getAbsolutePath());
-                                    return Optional.of(file);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Comprehensive recursive search as a last resort
-            try {
-                List<File> matchingFiles = new ArrayList<>();
-                Files.walkFileTree(nmanalystDir.toPath(), new SimpleFileVisitor<Path>() {
-                    @Override
-                    public FileVisitResult visitFile(Path path, BasicFileAttributes attrs) {
-                        String filename = path.getFileName().toString();
-                        if (filename.contains(cleanStructureName) && filename.contains(cleanFileType)) {
-                            matchingFiles.add(path.toFile());
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
-
-                if (!matchingFiles.isEmpty()) {
-                    // Sort by modification time, newest first
-                    matchingFiles.sort(Comparator.comparing(File::lastModified).reversed());
-                    LOG.info("Found file through recursive search: " + matchingFiles.get(0).getAbsolutePath());
-                    return Optional.of(matchingFiles.get(0));
-                }
-            } catch (IOException e) {
-                LOG.warn("Error during recursive search: " + e.getMessage());
-            }
-        }
-
-        LOG.warn("Failed to resolve file path for: " + cleanStructureName + ", type: " + cleanFileType);
-        return Optional.empty();
+        // Last resort: comprehensive recursive search
+        return deepSearchForFile(structureName, fileType);
     }
 
     /**
-     * Converts a Windows path to a macOS equivalent path.
+     * Finds a file with a similar name in a directory, handling cases where the
+     * filename contains path separators.
      */
-    private String convertWindowsToMacPath(String windowsPath, String structureName) {
-        // Basic conversion from C:\Users\Username\... to /Users/macusername/...
-        if (windowsPath.startsWith("C:\\Users\\")) {
-            String afterUsers = windowsPath.substring("C:\\Users\\".length());
-            int backslashIndex = afterUsers.indexOf('\\');
-
-            if (backslashIndex >= 0) {
-                String windowsUsername = afterUsers.substring(0, backslashIndex);
-                String remainingPath = afterUsers.substring(backslashIndex);
-
-                // Convert backslashes to forward slashes
-                remainingPath = remainingPath.replace('\\', '/');
-
-                // Use the current macOS username
-                String macOSUsername = System.getProperty("user.name");
-
-                return "/Users/" + macOSUsername + remainingPath;
-            }
-        }
-
-        // Try to search for the structureName as a fallback
-        return null;
-    }
-
-    /**
-     * Recursively searches for a file in a directory.
-     */
-    private Optional<File> searchRecursively(File directory, String filename) {
+    private Optional<File> findFileWithSimilarName(File directory, String fileType, String structureName) {
         if (!directory.exists() || !directory.isDirectory()) {
             return Optional.empty();
         }
 
-        File[] files = directory.listFiles();
-        if (files == null) {
-            return Optional.empty();
+        String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
+
+        // Look for files with matching structure name and file type
+        File[] matchingFiles = directory.listFiles((dir, name) -> {
+            return name.contains(cleanStructureName) && name.contains(fileType) && name.endsWith(".dat");
+        });
+
+        if (matchingFiles != null && matchingFiles.length > 0) {
+            // Sort by last modified time, newest first
+            Arrays.sort(matchingFiles, Comparator.comparing(File::lastModified).reversed());
+            return Optional.of(matchingFiles[0]);
         }
 
-        // First check direct matches
-        for (File file : files) {
-            if (file.isFile() && file.getName().equals(filename)) {
-                return Optional.of(file);
-            }
-        }
-
-        // Then check subdirectories
-        for (File file : files) {
-            if (file.isDirectory()) {
-                Optional<File> found = searchRecursively(file, filename);
+        // If we couldn't find a match, look in subdirectories
+        File[] subdirs = directory.listFiles(File::isDirectory);
+        if (subdirs != null) {
+            for (File subdir : subdirs) {
+                Optional<File> found = findFileWithSimilarName(subdir, fileType, structureName);
                 if (found.isPresent()) {
                     return found;
                 }
             }
         }
 
+        return Optional.empty();
+    }
+
+    /**
+     * Performs a deep search across standard locations to find a matching file.
+     */
+    public Optional<File> deepSearchForFile(String structureName, String fileType) {
+        List<File> searchDirectories = getStandardBaseDirectories();
+
+        // Add built-in locations to search
+        File userHome = new File(System.getProperty("user.home"));
+        searchDirectories.add(new File(userHome, "nmanalyst"));
+        searchDirectories.add(new File(userHome, "nmanalyst/caver3"));
+
+        // On macOS, also look in common alternate locations
+        if (!isWindowsOS()) {
+            searchDirectories.add(new File(userHome, "Documents/nmanalyst"));
+            searchDirectories.add(new File(userHome, "Library/Application Support/nmanalyst"));
+        }
+
+        String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
+
+        // Search for matching files in all locations
+        for (File baseDir : searchDirectories) {
+            if (!baseDir.exists() || !baseDir.isDirectory()) {
+                continue;
+            }
+
+            // Use Files.walkFileTree for comprehensive search
+            try {
+                final List<File> matchingFiles = new ArrayList<>();
+                Files.walkFileTree(baseDir.toPath(), new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                        String filename = file.getFileName().toString();
+                        // Match files with structure name and file type
+                        if (filename.contains(cleanStructureName)
+                                && filename.contains(fileType)
+                                && filename.endsWith(".dat")) {
+                            matchingFiles.add(file.toFile());
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                        // Skip files/directories we can't access
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+
+                if (!matchingFiles.isEmpty()) {
+                    // Sort by last modified, newest first
+                    matchingFiles.sort(Comparator.comparing(File::lastModified).reversed());
+                    LOG.info("Found file through deep search: " + matchingFiles.get(0).getAbsolutePath());
+                    return Optional.of(matchingFiles.get(0));
+                }
+            } catch (IOException e) {
+                LOG.warn("Error during deep file search: " + e.getMessage());
+            }
+        }
+
+        return Optional.empty();
+    }
+
+    /**
+     * Converts a path from one platform format to another.
+     */
+    private Optional<File> convertPathBetweenPlatforms(File originalPath, String structureName) {
+        if (originalPath == null) {
+            return Optional.empty();
+        }
+
+        String originalPathStr = originalPath.getAbsolutePath();
+        boolean isCurrentlyWindows = isWindowsOS();
+        boolean isWindowsPath = originalPathStr.matches("^[A-Za-z]:\\\\.*");
+
+        // Convert Windows to macOS
+        if (isWindowsPath && !isCurrentlyWindows) {
+            // Extract drive letter and path
+            String driveLetter = originalPathStr.substring(0, 1).toLowerCase();
+            String pathPart = originalPathStr.substring(2).replace('\\', '/');
+
+            // Try mapping based on standard patterns
+            String username = System.getProperty("user.name");
+
+            // Check for common paths
+            if (pathPart.startsWith("Users")) {
+                // Extract Windows username
+                int nextSep = pathPart.indexOf('\\', "Users\\".length());
+                if (nextSep > 0) {
+                    String winUsername = pathPart.substring("Users\\".length(), nextSep);
+                    String restOfPath = pathPart.substring(nextSep);
+
+                    // Replace with macOS username
+                    String macPath = "/Users/" + username + restOfPath.replace('\\', '/');
+                    File macFile = new File(macPath);
+                    if (macFile.exists()) {
+                        LOG.info("Converted Windows path to macOS: " + originalPathStr + " -> " + macPath);
+                        return Optional.of(macFile);
+                    }
+                }
+            }
+
+            // Try standard locations with just the filename
+            String filename = originalPath.getName();
+            if (!filename.isEmpty()) {
+                File userHomeDir = new File(System.getProperty("user.home"));
+                File nmanalystDir = new File(userHomeDir, "nmanalyst/caver3");
+
+                // Look for similar files in nmanalyst directory
+                if (nmanalystDir.exists()) {
+                    Optional<File> foundFile = findFileWithSimilarName(nmanalystDir,
+                            filename.substring(filename.lastIndexOf('_') + 1,
+                                    filename.lastIndexOf('.')),
+                            structureName);
+                    if (foundFile.isPresent()) {
+                        return foundFile;
+                    }
+                }
+            }
+        } // Convert macOS to Windows
+        else if (!isWindowsPath && isCurrentlyWindows) {
+            // Handle macOS path conversion
+            if (originalPathStr.startsWith("/Users/")) {
+                // Extract macOS username and path
+                int nextSep = originalPathStr.indexOf('/', "/Users/".length());
+                if (nextSep > 0) {
+                    String macUsername = originalPathStr.substring("/Users/".length(), nextSep);
+                    String restOfPath = originalPathStr.substring(nextSep);
+
+                    // Replace with Windows username and format
+                    String winPath = "C:\\Users\\" + System.getProperty("user.name")
+                            + restOfPath.replace('/', '\\');
+                    File winFile = new File(winPath);
+                    if (winFile.exists()) {
+                        LOG.info("Converted macOS path to Windows: " + originalPathStr + " -> " + winPath);
+                        return Optional.of(winFile);
+                    }
+                }
+            }
+        }
+
+        return Optional.empty();
+    }
+
+    /**
+     * Finds a file in standard locations based on structure name and file type.
+     *
+     * @param structureName The structure name to search for
+     * @param fileType The file type to search for
+     * @return The found file if successful, empty otherwise
+     */
+    private Optional<File> findFileInStandardLocations(String structureName, String fileType) {
+        List<File> standardDirs = getStandardBaseDirectories();
+
+        // Add other common locations
+        File userHome = new File(System.getProperty("user.home"));
+        standardDirs.add(new File(userHome, "nmanalyst"));
+        standardDirs.add(new File(userHome, "nmanalyst/caver3"));
+
+        if (isWindowsOS()) {
+            standardDirs.add(new File("C:\\nmanalyst"));
+            standardDirs.add(new File("C:\\nmanalyst\\caver3"));
+        } else {
+            standardDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            standardDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Library/Application Support/nmanalyst"));
+        }
+
+        // Look for matching files in each directory
+        for (File dir : standardDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            // Try with direct filename first
+            File directFile = new File(dir, structureName + "_" + fileType + ".dat");
+            if (directFile.exists() && directFile.isFile()) {
+                LOG.info("Found file in standard location: " + directFile.getAbsolutePath());
+                return Optional.of(directFile);
+            }
+
+            // Look in subdirectories with timestamps
+            File[] subdirs = dir.listFiles(File::isDirectory);
+            if (subdirs != null) {
+                for (File subdir : subdirs) {
+                    // Check if directory name contains structure name
+                    if (subdir.getName().contains(structureName)) {
+                        File subFile = new File(subdir, structureName + "_" + fileType + ".dat");
+                        if (subFile.exists() && subFile.isFile()) {
+                            LOG.info("Found file in subdirectory: " + subFile.getAbsolutePath());
+                            return Optional.of(subFile);
+                        }
+                    }
+
+                    // Look for directories with "out_" prefix (timestamp directories)
+                    if (subdir.getName().startsWith("out_")) {
+                        // Check deeper subdirectories
+                        File[] timestampDirs = subdir.listFiles(File::isDirectory);
+                        if (timestampDirs != null) {
+                            for (File timestampDir : timestampDirs) {
+                                File tsFile = new File(timestampDir, structureName + "_" + fileType + ".dat");
+                                if (tsFile.exists() && tsFile.isFile()) {
+                                    LOG.info("Found file in timestamp directory: " + tsFile.getAbsolutePath());
+                                    return Optional.of(tsFile);
+                                }
+                            }
+                        }
+
+                        // Also check at this level
+                        File dirFile = new File(subdir, structureName + "_" + fileType + ".dat");
+                        if (dirFile.exists() && dirFile.isFile()) {
+                            LOG.info("Found file in timestamp directory: " + dirFile.getAbsolutePath());
+                            return Optional.of(dirFile);
+                        }
+                    }
+                }
+            }
+        }
+
+        LOG.info("No file found in standard locations for " + structureName + ", type: " + fileType);
+        return Optional.empty();
+    }
+
+    /**
+     * Resolves a path from a relative path string.
+     *
+     * @param relativePath The relative path
+     * @param fileType The file type
+     * @param structureName The structure name
+     * @return The resolved file if successful, empty otherwise
+     */
+    private Optional<File> resolveFromRelativePath(String relativePath, String fileType, String structureName) {
+        if (relativePath == null || relativePath.isEmpty()) {
+            return Optional.empty();
+        }
+
+        LOG.info("Attempting to resolve from relative path: " + relativePath + " for " + structureName);
+
+        // Sanitize the path separators for the current platform
+        String sanitizedRelativePath = isWindowsOS()
+                ? relativePath.replace('/', '\\')
+                : relativePath.replace('\\', '/');
+
+        List<File> baseDirs = new ArrayList<>();
+
+        // Add standard base directories to check
+        baseDirs.addAll(getStandardBaseDirectories());
+
+        // Add default locations
+        File userHome = new File(System.getProperty("user.home"));
+        baseDirs.add(userHome);
+        baseDirs.add(new File(userHome, "nmanalyst"));
+
+        // Get CAVER_HOME from configuration if available
+        Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+        if (cfg != null) {
+            File caverHomeDir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR));
+            if (caverHomeDir.exists()) {
+                baseDirs.add(caverHomeDir);
+                baseDirs.add(new File(caverHomeDir, Caver3.CAVER_3_DIR));
+            }
+        }
+
+        // Try each base directory
+        for (File baseDir : baseDirs) {
+            if (!baseDir.exists() || !baseDir.isDirectory()) {
+                continue;
+            }
+
+            // Try to resolve relative to this base directory
+            File resolvedDir = new File(baseDir, sanitizedRelativePath);
+
+            // Check if the directory exists
+            if (resolvedDir.exists()) {
+                // If looking for a specific file, check if it exists
+                if (fileType != null) {
+                    File resolvedFile = new File(resolvedDir, structureName + "_" + fileType + ".dat");
+                    if (resolvedFile.exists() && resolvedFile.isFile()) {
+                        LOG.info("Resolved file from relative path: " + resolvedFile.getAbsolutePath());
+                        return Optional.of(resolvedFile);
+                    }
+                } else {
+                    // Just looking for the directory
+                    LOG.info("Resolved directory from relative path: " + resolvedDir.getAbsolutePath());
+                    return Optional.of(resolvedDir);
+                }
+            }
+        }
+
+        LOG.info("Failed to resolve from relative path: " + relativePath);
         return Optional.empty();
     }
 

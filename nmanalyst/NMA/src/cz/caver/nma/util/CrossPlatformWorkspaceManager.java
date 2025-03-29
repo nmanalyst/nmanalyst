@@ -165,6 +165,7 @@ public class CrossPlatformWorkspaceManager {
         Optional<File> resolvedFile;
         File originalFile = null;
 
+        // Prepare the original file path
         if (storableResult.computationDirectory != null) {
             originalFile = new File(storableResult.computationDirectory, structureName + "_" + fileType + ".dat");
         }
