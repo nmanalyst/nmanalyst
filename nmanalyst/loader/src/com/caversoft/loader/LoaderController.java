@@ -868,20 +868,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     }
 
     /**
-     * Create a directory structure for placeholders
-     */
-    private File createPlaceholderDirectory(String structureName) throws IOException {
-        // Create a unique temp directory for this structure's placeholders
-        File baseDir = new File(System.getProperty("java.io.tmpdir"), "nmanalyst_placeholders");
-        baseDir.mkdirs();
-
-        File structDir = new File(baseDir, structureName + "_placeholders");
-        structDir.mkdirs();
-
-        return structDir;
-    }
-
-    /**
      * Create placeholder files based on source patterns
      */
     private List<File> createPlaceholderFiles(File directory, String structureName, List<File> sourcePatterns)
@@ -1270,130 +1256,98 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
      * @param sources The list of source files
      * @return True if the structure was loaded successfully using placeholders
      */
-    private boolean handleTrajectoryPlaceholders(StorableStructure ss, List<File> sources) throws StructureLoaderException {
-        // Check inputs
-        if (ss == null || sources == null || sources.isEmpty()) {
+    private boolean handleTrajectoryPlaceholders(StorableStructure ss, List<File> sources) {
+        if (ss == null || ss.name == null || sources == null || sources.isEmpty()) {
             return false;
         }
 
-        // Get the first source (expected to be the placeholder file)
-        File file = sources.get(0);
+        String structureName = ss.name;
+        TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
 
-        // Skip if not a placeholder
-        if (!isTrajectoryPlaceholder(file)) {
-            return false;
-        }
+        // Don't rely on hasRegisteredStructure - check if sources look like placeholders
+        boolean hasPlaceholderSources = sources.stream()
+                .anyMatch(src -> src.getName().contains(structureName + ".pdb-")
+                || src.getName().contains(structureName + ".pdb_"));
 
-        log.info("Detected trajectory placeholders for " + ss.name);
+        if (hasPlaceholderSources) {
+            log.info("Detected placeholder sources for structure: " + structureName);
 
-        // Create temporary directory for placeholder files
-        File tempDir = createTempDirectory(ss.name);
-        if (tempDir == null) {
-            log.warn("Failed to create temporary directory for " + ss.name);
-            return false;
-        }
+            // Try to find the original PDB file
+            File pdbFile = null;
 
-        // Find the original PDB file
-        File originalPdbFile = findOriginalPdbFile(file, ss.name);
+            // First check standard locations
+            pdbFile = findOriginalPdbFile(sources.get(0), structureName);
 
-        if (originalPdbFile != null && originalPdbFile.exists()) {
-            log.info("Found original PDB file: " + originalPdbFile.getAbsolutePath());
+            // If not found, create a new one
+            if (pdbFile == null || !pdbFile.exists()) {
+                try {
+                    // Create a temporary directory
+                    File tempDir = createPlaceholderDirectory(structureName);
+                    log.info("Created temporary directory for " + structureName + ": " + tempDir.getAbsolutePath());
 
-            // Load structure from original PDB file
-            List<Structure> structures = loadStructureSync(originalPdbFile);
+                    // Create a valid PDB file
+                    pdbFile = new File(tempDir, structureName + ".pdb");
+                    createMinimalValidPdbFile(pdbFile, structureName);
 
-            if (!structures.isEmpty()) {
-                Structure structure = structures.get(0);
+                    // Register with the registry
+                    registry.registerPdbFile(structureName, pdbFile);
 
-                // Create placeholder files
-                List<File> placeholderFiles = new ArrayList<>();
-                for (int i = 0; i < sources.size(); i++) {
-                    File placeholder = new File(tempDir, ss.name + "_" + i + "_"
-                            + sources.get(i).getAbsolutePath().replace(':', '_')
-                                    .replace('\\', '_')
-                                    .replace('/', '_'));
-                    placeholderFiles.add(placeholder);
+                    // Register source pattern (get from first source)
+                    if (!sources.isEmpty()) {
+                        String sourcePath = sources.get(0).getAbsolutePath();
+                        registry.registerSourcePattern(structureName, sourcePath);
+                    }
 
-                    // Mark as placeholder to ensure isTrajectoryPlaceholder returns true
-                    TrajectoryPlaceholderRegistry.getInstance().markAsPlaceholder(placeholder);
+                    // Create placeholder files
+                    List<File> placeholderFiles = createPlaceholderFiles(tempDir, structureName, sources);
+
+                    // Register placeholder files
+                    registry.registerPlaceholderFiles(structureName, placeholderFiles);
+                } catch (IOException e) {
+                    log.error("Error creating placeholder files: " + e.getMessage(), e);
+                    return false;
                 }
-
-                // Set placeholder files as sources
-                structure.setSources(sources);
-
-                // Register with placeholder registry
-                TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
-                registry.registerPlaceholderFiles(ss.name, placeholderFiles);
-                registry.registerPdbFile(ss.name, originalPdbFile);
-
-                // Get source pattern from first placeholder
-                String sourcePattern = extractSourcePatternFromPlaceholder(sources.get(0));
-                if (sourcePattern != null) {
-                    registry.registerSourcePattern(ss.name, sourcePattern);
-                }
-
-                // Mark as loaded
-                registry.markStructureLoaded(ss.name, structure);
-
-                log.info("Successfully loaded structure from trajectory placeholders: " + ss.name);
-                return true;
             }
-        } else {
-            log.warn("Could not find original PDB file for " + ss.name + ", asking user");
 
-            // Create a placeholder file for the dialog
-            File missingPdb = new File(tempDir, ss.name + ".pdb");
-            Set<File> missingFiles = new HashSet<>();
-            missingFiles.add(missingPdb);
-
-            // Use the WorkspaceFileNotFoundDialog
-            MutableObject<File> selectedFile = new MutableObject<>();
-
+            // Try to load the structure
             try {
-                EventQueueUtils.invokeAndWait(() -> {
-                    WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(ss.name, missingFiles);
-                    dlg.setVisible(true);
+                if (pdbFile != null && pdbFile.exists()) {
+                    // Load structure
+                    List<Structure> structures = loadStructureSync(pdbFile);
 
-                    if (dlg.getReturnStatus() == AbstractDialog.RET_OK) {
-                        File[] files = dlg.getFiles();
-                        if (files != null && files.length > 0) {
-                            selectedFile.setValue(files[0]);
+                    if (structures != null && !structures.isEmpty()) {
+                        Structure structure = structures.get(0);
+
+                        // Set name
+                        EventQueueUtils.invokeAndWait(() -> {
+                            structureController.renameStructure(structure, structureName);
+                        });
+
+                        // Get or create placeholder files
+                        List<File> placeholderFiles = registry.getPlaceholderFiles(structureName);
+                        if (placeholderFiles == null || placeholderFiles.isEmpty()) {
+                            // If not in registry, register the sources directly
+                            registry.registerPlaceholderFiles(structureName, sources);
+                            placeholderFiles = sources;
                         }
+
+                        // Set sources
+                        structure.setSources(placeholderFiles);
+
+                        // Add to active structures if needed
+                        if (ss.active) {
+                            structureController.addActiveStructure(structure);
+                        }
+
+                        // Mark as loaded
+                        registry.markStructureLoaded(structureName, structure);
+
+                        log.info("Successfully loaded structure " + structureName + " using placeholder");
+                        return true;
                     }
-                });
-            } catch (Exception e) {
-                log.error("Error showing file dialog: " + e.getMessage());
-                return false;
-            }
-
-            if (selectedFile.getValue() != null) {
-                // Load structure from user-selected PDB file
-                List<Structure> structures = loadStructureSync(selectedFile.getValue());
-
-                if (!structures.isEmpty()) {
-                    Structure structure = structures.get(0);
-
-                    // Set placeholder files as sources
-                    structure.setSources(sources);
-
-                    // Register with placeholder registry
-                    TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
-                    registry.registerPdbFile(ss.name, selectedFile.getValue());
-
-                    // Register parameters
-                    String sourcePattern = extractSourcePatternFromPlaceholder(sources.get(0));
-                    if (sourcePattern != null) {
-                        registry.registerSourcePattern(ss.name, sourcePattern);
-                    }
-
-                    // Mark as loaded
-                    registry.markStructureLoaded(ss.name, structure);
-
-                    log.info("Structure loaded from user-selected PDB for trajectory reconstruction: " + structure.getName());
-                    return true;
                 }
-            } else {
-                log.warn("User canceled PDB selection, skipping trajectory structure: " + ss.name);
+            } catch (Exception e) {
+                log.error("Error loading structure: " + e.getMessage(), e);
             }
         }
 
@@ -1403,7 +1357,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     /**
      * Creates a temporary directory for placeholder files
      */
-    private File createTempDirectory(String structureName) {
+    private File createPlaceholderDirectory(String structureName) {
         try {
             String tempDirPath = System.getProperty("java.io.tmpdir");
             File baseDir = new File(tempDirPath, "nmanalyst_placeholders");
