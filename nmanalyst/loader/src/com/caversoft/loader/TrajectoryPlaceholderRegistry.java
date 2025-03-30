@@ -1,5 +1,8 @@
 package com.caversoft.loader;
 
+import com.caversoft.loader.util.CrossPlatformPathResolver;
+import com.caversoft.loader.util.PathResolverFactory;
+import com.caversoft.loader.util.PathSanitizer;
 import com.caversoft.log.Log;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -17,7 +20,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Registry for tracking trajectory placeholder files and source patterns
+ * Registry for tracking trajectory placeholder files and source patterns with
+ * cross-platform support
  */
 public class TrajectoryPlaceholderRegistry {
 
@@ -36,6 +40,9 @@ public class TrajectoryPlaceholderRegistry {
     private final Map<String, List<File>> placeholderFilesByStructureName = new ConcurrentHashMap<>();
     private final Set<String> registeredStructureNames = Collections.synchronizedSet(new HashSet<>());
     private final Map<String, Object> loadedStructures = new ConcurrentHashMap<>();
+
+    // New fields for cross-platform support
+    private final Map<String, String> platformIndependentSourcePatterns = new ConcurrentHashMap<>();
 
     private TrajectoryPlaceholderRegistry() {
         // Private constructor
@@ -70,7 +77,9 @@ public class TrajectoryPlaceholderRegistry {
 
         // Mark each file as a placeholder in the registry
         for (File file : placeholderFiles) {
-            placeholderPaths.add(normalizePath(file.getAbsolutePath()));
+            String normalizedPath = normalizePath(file.getAbsolutePath());
+            placeholderPaths.add(normalizedPath);
+            LOG.debug("Registering placeholder file: " + normalizedPath);
         }
 
         // Mark structure as registered
@@ -100,22 +109,38 @@ public class TrajectoryPlaceholderRegistry {
         }
     }
 
-// Also extend clear() method to clear the new collections:
+    /**
+     * Clear the registry
+     */
     public void clear() {
         sourcePatternsByStructureName.clear();
         placeholderPaths.clear();
         placeholderFilesByStructureName.clear();
         registeredStructureNames.clear();
         loadedStructures.clear();
+        platformIndependentSourcePatterns.clear();
         LOG.info("Cleared trajectory placeholder registry");
     }
 
     /**
-     * Register a source pattern for a structure's trajectory
+     * Register a source pattern for a structure's trajectory with
+     * cross-platform support
      */
     public void registerSourcePattern(String structureName, String sourcePattern) {
+        if (sourcePattern == null) {
+            return;
+        }
+
         LOG.debug("Registering source pattern for " + structureName + ": " + sourcePattern);
+
+        // Store the original pattern
         sourcePatternsByStructureName.put(structureName, sourcePattern);
+
+        // Also store a platform-independent version
+        String normalized = normalizePath(sourcePattern);
+        platformIndependentSourcePatterns.put(structureName, normalized);
+
+        LOG.debug("Normalized source pattern: " + normalized);
     }
 
     /**
@@ -127,20 +152,23 @@ public class TrajectoryPlaceholderRegistry {
             LOG.debug("Registering original PDB file for " + structureName + ": " + pdbPath);
 
             // Store this as a special type of source pattern
-            Map<String, String> properties = new HashMap<>();
-            properties.put("ORIGINAL_PDB_PATH", pdbPath);
+            Map<String, String> properties = externalProperties.computeIfAbsent(
+                    structureName, k -> new HashMap<>());
 
-            // Store in main registry
-            externalProperties.put(structureName, properties);
+            // Store both original and normalized path
+            properties.put("ORIGINAL_PDB_PATH", pdbPath);
+            properties.put("NORMALIZED_PDB_PATH", normalizePath(pdbPath));
         }
     }
 
     /**
-     * Get the original PDB file for a structure
+     * Get the original PDB file for a structure with cross-platform support
      */
     public File getOriginalPdbFile(String structureName) {
+        // Try getting from properties first
         Map<String, String> properties = externalProperties.get(structureName);
         if (properties != null) {
+            // Try current platform path first
             String path = properties.get("ORIGINAL_PDB_PATH");
             if (path != null && !path.isEmpty()) {
                 File file = new File(path);
@@ -148,17 +176,14 @@ public class TrajectoryPlaceholderRegistry {
                     return file;
                 }
             }
-        }
 
-        // Try to derive from source pattern
-        String sourcePattern = getSourcePattern(structureName);
-        if (sourcePattern != null && !sourcePattern.isEmpty()) {
-            // Try to extract base PDB path
-            int suffixIndex = sourcePattern.lastIndexOf("-");
-            if (suffixIndex > 0) {
-                String basePath = sourcePattern.substring(0, suffixIndex);
-                if (basePath.endsWith(".pdb")) {
-                    File file = new File(basePath);
+            // Try normalized path next
+            String normalizedPath = properties.get("NORMALIZED_PDB_PATH");
+            if (normalizedPath != null && !normalizedPath.isEmpty()) {
+                // Try to convert to current platform path
+                String platformPath = convertToPlatformPath(normalizedPath);
+                if (platformPath != null) {
+                    File file = new File(platformPath);
                     if (file.exists()) {
                         return file;
                     }
@@ -166,7 +191,112 @@ public class TrajectoryPlaceholderRegistry {
             }
         }
 
+        // Try to derive from source pattern
+        File file = findPdbFromSourcePattern(structureName);
+        if (file != null && file.exists()) {
+            return file;
+        }
+
+        // Use CrossPlatformPathResolver as a last resort
+        try {
+            String baseFileName = structureName + ".pdb";
+            CrossPlatformPathResolver resolver
+                    = (CrossPlatformPathResolver) PathResolverFactory.getInstance();
+
+            return resolver.findFileByName(baseFileName, structureName)
+                    .orElse(null);
+        } catch (Exception e) {
+            LOG.warn("Error using CrossPlatformPathResolver: " + e.getMessage());
+        }
+
         return null;
+    }
+
+    /**
+     * Attempts to find a PDB file based on the source pattern
+     */
+    private File findPdbFromSourcePattern(String structureName) {
+        // Try both original and normalized patterns
+        List<String> patterns = new ArrayList<>();
+
+        String sourcePattern = getSourcePattern(structureName);
+        if (sourcePattern != null && !sourcePattern.isEmpty()) {
+            patterns.add(sourcePattern);
+        }
+
+        String normalizedPattern = platformIndependentSourcePatterns.get(structureName);
+        if (normalizedPattern != null && !normalizedPattern.isEmpty()
+                && !normalizedPattern.equals(sourcePattern)) {
+            patterns.add(normalizedPattern);
+        }
+
+        for (String pattern : patterns) {
+            // Handle concatenated paths
+            if (PathSanitizer.containsConcatenatedPath(pattern)) {
+                pattern = PathSanitizer.extractDominantPath(pattern);
+            }
+
+            // Try to extract base PDB path
+            int suffixIndex = pattern.lastIndexOf("-");
+            if (suffixIndex > 0) {
+                String basePath = pattern.substring(0, suffixIndex);
+
+                // Check if this seems to be a PDB path
+                if (basePath.toLowerCase().endsWith(".pdb")) {
+                    // Try with this path
+                    File file = new File(basePath);
+                    if (file.exists()) {
+                        return file;
+                    }
+
+                    // Try with converted path
+                    String convertedPath = convertToPlatformPath(basePath);
+                    if (convertedPath != null && !convertedPath.equals(basePath)) {
+                        file = new File(convertedPath);
+                        if (file.exists()) {
+                            return file;
+                        }
+                    }
+
+                    // Try just the filename in standard locations
+                    String fileName = new File(basePath).getName();
+                    List<File> standardDirs = getStandardSearchDirectories();
+                    for (File dir : standardDirs) {
+                        if (dir.exists() && dir.isDirectory()) {
+                            file = new File(dir, fileName);
+                            if (file.exists()) {
+                                return file;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Get standard directories to search for files
+     */
+    private List<File> getStandardSearchDirectories() {
+        List<File> dirs = new ArrayList<>();
+
+        // User home and nmanalyst directories
+        File userHome = new File(System.getProperty("user.home"));
+        dirs.add(userHome);
+        dirs.add(new File(userHome, "nmanalyst"));
+        dirs.add(new File(userHome, "nmanalyst/caver3"));
+
+        // Platform-specific directories
+        if (PathSanitizer.isWindowsOS()) {
+            dirs.add(new File("C:\\nmanalyst"));
+            dirs.add(new File("C:\\nmanalyst\\caver3"));
+        } else {
+            dirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+        }
+
+        return dirs;
     }
 
     /**
@@ -197,8 +327,13 @@ public class TrajectoryPlaceholderRegistry {
      * Check if a file is a trajectory placeholder
      */
     public boolean isPlaceholder(File file) {
+        if (file == null) {
+            return false;
+        }
+
         // Check registry first (faster)
-        if (placeholderPaths.contains(normalizePath(file.getAbsolutePath()))) {
+        String normalizedPath = normalizePath(file.getAbsolutePath());
+        if (placeholderPaths.contains(normalizedPath)) {
             return true;
         }
 
@@ -211,7 +346,7 @@ public class TrajectoryPlaceholderRegistry {
 
                     // Add to registry if it is a placeholder but wasn't registered
                     if (isPlaceholder) {
-                        placeholderPaths.add(normalizePath(file.getAbsolutePath()));
+                        placeholderPaths.add(normalizedPath);
                     }
 
                     return isPlaceholder;
@@ -239,8 +374,30 @@ public class TrajectoryPlaceholderRegistry {
             return null;
         }
 
-        // Convert backslashes to forward slashes for consistency
+        // Handle concatenated paths
+        if (PathSanitizer.containsConcatenatedPath(path)) {
+            path = PathSanitizer.extractDominantPath(path);
+        }
+
+        // Convert backslashes to forward slashes for platform-independent storage
         return path.replace('\\', '/');
+    }
+
+    /**
+     * Convert a normalized path to the current platform's path format
+     */
+    private String convertToPlatformPath(String normalizedPath) {
+        if (normalizedPath == null || normalizedPath.isEmpty()) {
+            return normalizedPath;
+        }
+
+        // If we're on Windows, convert forward slashes to backslashes
+        if (PathSanitizer.isWindowsOS()) {
+            return normalizedPath.replace('/', '\\');
+        }
+
+        // For macOS/Unix, the normalized path (with forward slashes) is already correct
+        return normalizedPath;
     }
 
     /**

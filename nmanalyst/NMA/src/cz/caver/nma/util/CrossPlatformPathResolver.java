@@ -455,6 +455,107 @@ public class CrossPlatformPathResolver implements PathResolver {
     }
 
     /**
+     * Finds a file by name across standard directories.
+     *
+     * @param filename The filename to find
+     * @param structureName The structure name for context (may be used for
+     * matching subdirectories)
+     * @return The found file if successful, empty otherwise
+     */
+    public Optional<File> findFileByName(String filename, String structureName) {
+        LOG.info("Searching for file: " + filename + " for structure: " + structureName);
+
+        List<File> standardDirs = getStandardBaseDirectories();
+
+        // Add other common locations
+        File userHome = new File(System.getProperty("user.home"));
+        standardDirs.add(userHome);
+        standardDirs.add(new File(userHome, "nmanalyst"));
+        standardDirs.add(new File(userHome, "nmanalyst/caver3"));
+
+        if (isWindowsOS()) {
+            standardDirs.add(new File("C:\\nmanalyst"));
+            standardDirs.add(new File("C:\\nmanalyst\\caver3"));
+        } else {
+            standardDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            standardDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Library/Application Support/nmanalyst"));
+        }
+
+        // Look for exact filename match first
+        for (File dir : standardDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            // Try direct file
+            File directFile = new File(dir, filename);
+            if (directFile.exists() && directFile.isFile()) {
+                LOG.info("Found file directly: " + directFile.getAbsolutePath());
+                return Optional.of(directFile);
+            }
+
+            // Try in structure-named subdirectory
+            File structureDir = new File(dir, structureName);
+            if (structureDir.exists() && structureDir.isDirectory()) {
+                File structureFile = new File(structureDir, filename);
+                if (structureFile.exists() && structureFile.isFile()) {
+                    LOG.info("Found file in structure directory: " + structureFile.getAbsolutePath());
+                    return Optional.of(structureFile);
+                }
+            }
+        }
+
+        // Search recursively in common directories for toughest cases
+        for (File dir : standardDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            try {
+                final List<File> matchingFiles = new ArrayList<>();
+                final String fileNameToFind = filename; // Final copy for lambda
+
+                Files.walkFileTree(dir.toPath(), new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult visitFile(Path path, BasicFileAttributes attrs) throws IOException {
+                        if (path.getFileName().toString().equals(fileNameToFind)) {
+                            matchingFiles.add(path.toFile());
+                            return FileVisitResult.TERMINATE; // Stop once we find a match
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                        // Prioritize directories that contain the structure name
+                        if (dir.getFileName().toString().contains(structureName)) {
+                            return FileVisitResult.CONTINUE;
+                        }
+                        // Still search other directories but with lower priority
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+                        // Skip files we can't access
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+
+                if (!matchingFiles.isEmpty()) {
+                    LOG.info("Found file by recursive search: " + matchingFiles.get(0).getAbsolutePath());
+                    return Optional.of(matchingFiles.get(0));
+                }
+            } catch (IOException e) {
+                LOG.warn("Error during recursive search in " + dir + ": " + e.getMessage());
+            }
+        }
+
+        LOG.info("Could not find file: " + filename + " for structure: " + structureName);
+        return Optional.empty();
+    }
+
+    /**
      * Public method with caching layer for computation directory resolution
      */
     @Override
