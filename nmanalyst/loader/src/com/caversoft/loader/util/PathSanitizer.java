@@ -3,6 +3,7 @@ package com.caversoft.loader.util;
 import com.caversoft.log.Log;
 
 import java.io.File;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -28,25 +29,59 @@ public class PathSanitizer {
 
         try {
             // Fix concatenated paths (e.g., "/Users/name/C:\path")
-            if (containsConcatenatedPaths(path)) {
+            if (containsConcatenatedPath(path)) {
                 path = extractDominantPath(path);
+                LOG.info("Processed concatenated path to: " + path);
             }
 
-            // Ensure platform-appropriate separators
+            // Normalize based on current OS
             boolean isWindows = isWindowsOS();
             if (isWindows) {
+                // For Windows, ensure backslashes
                 path = path.replace('/', '\\');
             } else {
+                // For macOS/Unix, ensure forward slashes
                 path = path.replace('\\', '/');
             }
 
-            // Normalize the path
-            Path normalized = Paths.get(path).normalize();
-            return normalized.toString();
+            // Normalize the path (removes redundant separators, resolves ".." etc.)
+            try {
+                Path normalized = Paths.get(path).normalize();
+                return normalized.toString();
+            } catch (InvalidPathException e) {
+                // Path might contain invalid characters - sanitize manually
+                LOG.warn("Could not normalize path: " + path + ". Using sanitized version.");
+                return cleanPathManually(path);
+            }
         } catch (Exception e) {
             LOG.warn("Error sanitizing path: " + e.getMessage());
             return path;
         }
+    }
+
+    private static String cleanPathManually(String path) {
+        // Replace invalid characters with underscores
+        String cleaned = path.replaceAll("[\\*\\?\\\"<>\\|]", "_");
+
+        // Remove redundant separators
+        char separator = isWindowsOS() ? '\\' : '/';
+        StringBuilder sb = new StringBuilder();
+        boolean lastWasSeparator = false;
+
+        for (int i = 0; i < cleaned.length(); i++) {
+            char c = cleaned.charAt(i);
+            if (c == '\\' || c == '/') {
+                if (!lastWasSeparator) {
+                    sb.append(separator);
+                    lastWasSeparator = true;
+                }
+            } else {
+                sb.append(c);
+                lastWasSeparator = false;
+            }
+        }
+
+        return sb.toString();
     }
 
     /**

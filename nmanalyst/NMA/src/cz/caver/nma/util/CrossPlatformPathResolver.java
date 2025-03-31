@@ -3,10 +3,7 @@ package cz.caver.nma.util;
 import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
-import com.caversoft.structure.Structure;
 import cz.caver.gui.functions.Functions;
-import cz.caver.nma.StorableNMAResult;
-import cz.caver.nma.StorableNMAResultWithEmbeddedData;
 import org.openide.util.Lookup;
 
 import java.io.File;
@@ -19,13 +16,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 /**
  * Implementation of PathResolver that handles cross-platform path resolution.
@@ -85,6 +78,14 @@ public class CrossPlatformPathResolver implements PathResolver {
             return Optional.of(originalPath);
         }
 
+        // PRIORITIZE: First try relative path resolution if available
+        if (relativePath != null && !relativePath.isEmpty()) {
+            Optional<File> resolvedRelative = resolveFromRelativePath(relativePath, fileType, structureName);
+            if (resolvedRelative.isPresent()) {
+                return resolvedRelative;
+            }
+        }
+
         // Try standard locations with comprehensive fallback
         Optional<File> result = findFileInStandardLocations(structureName, fileType);
         if (result.isPresent()) {
@@ -95,14 +96,6 @@ public class CrossPlatformPathResolver implements PathResolver {
         Optional<File> convertedPath = convertPathBetweenPlatforms(originalPath, structureName);
         if (convertedPath.isPresent()) {
             return convertedPath;
-        }
-
-        // Try with relative path as a fallback
-        if (relativePath != null && !relativePath.isEmpty()) {
-            Optional<File> resolvedRelative = resolveFromRelativePath(relativePath, fileType, structureName);
-            if (resolvedRelative.isPresent()) {
-                return resolvedRelative;
-            }
         }
 
         // Last resort: comprehensive recursive search

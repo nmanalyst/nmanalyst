@@ -25,7 +25,6 @@ import com.caversoft.core.utilities.CodeUtils;
 import com.caversoft.core.utilities.file.ZipUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
-import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.AtomType;
 import com.caversoft.structure.chemistry.Chemistry;
@@ -14712,62 +14711,83 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Enhanced version of processNMAResultsGeneric with improved directory
      * structure and proper path handling.
      */
-    public <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(Collection<T> results,
-            File tmpNMADataDir, Map<Structure, Map.Entry<String, File>> returnedFileMap,
+    public <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(
+            Collection<T> results,
+            File tmpNMADataDir,
+            Map<Structure, Map.Entry<String, File>> returnedFileMap,
             WorkspaceController workspaceController,
-            SaveContext context) {
-        Map<T, File> resultOutDirs = new HashMap<>();
+            SaveContext context,
+            String sharedTimestamp) {
 
-        // Create a single timestamp for consistency across all files
-        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+        Map<T, File> resultOutDirs = new HashMap<>();
+        String timestamp = sharedTimestamp;
+
+        // Track files to be included in the final zip
+        Set<File> filesToInclude = new HashSet<>();
 
         for (T result : results) {
             Structure structure = result.getStructure();
             String structureName = structure.getName();
-            File outDir = result.getComputationDirectory();
 
-            // Properly sanitize structure name for file operations
+            // Always use a clean, sanitized name for filesystem operations
             String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
 
+            // Create a temporary directory for this result
+            File outDir = result.getComputationDirectory();
             if (outDir == null) {
-                // Create a properly named temporary directory
+                // Create a flat directory structure with the cleaned structure name
                 outDir = new File(tmpNMADataDir, cleanStructureName);
-                outDir.mkdirs();
+                if (!outDir.exists()) {
+                    outDir.mkdirs();
+                }
 
-                File outTempFile = null;
+                // Export the data to the appropriate file
+                File dataFile = null;
                 try {
-                    // Create data files with consistent naming
                     if (result instanceof NMAResult) {
-                        outTempFile = new File(outDir, cleanStructureName + "_nma.dat");
-                        NMAExport.exportNMAResult((NMAResult) result, outTempFile);
+                        dataFile = new File(outDir, cleanStructureName + "_nma.dat");
+                        NMAExport.exportNMAResult((NMAResult) result, dataFile);
                     } else if (result instanceof NMACorrelationResult) {
-                        outTempFile = new File(outDir, cleanStructureName + "_corr.dat");
+                        dataFile = new File(outDir, cleanStructureName + "_corr.dat");
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
-                            CorrelationsExport.saveCorrelationData(structure, outTempFile.getAbsolutePath(),
-                                    getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure), this);
+                            CorrelationsExport.saveCorrelationData(
+                                    structure,
+                                    dataFile.getAbsolutePath(),
+                                    getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure),
+                                    this
+                            );
                         }
                     } else if (result instanceof SingleNMAChartResult) {
-                        outTempFile = new File(outDir, cleanStructureName + "_single-nma.dat");
+                        dataFile = new File(outDir, cleanStructureName + "_single-nma.dat");
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
                             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-                            SingleNMAChartExport.saveSingleNMAChart(outTempFile.getAbsolutePath(),
-                                    getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl), "");
+                            SingleNMAChartExport.saveSingleNMAChart(
+                                    dataFile.getAbsolutePath(),
+                                    getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl),
+                                    ""
+                            );
                         }
                     } else if (result instanceof CombineNMAChartResult) {
-                        outTempFile = new File(outDir, cleanStructureName + "_combine-nma.dat");
+                        dataFile = new File(outDir, cleanStructureName + "_combine-nma.dat");
                         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
                         if (nmaResult.isPresent()) {
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
                             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-                            CombineNMAChartExport.saveCombineNMAChart(outTempFile.getAbsolutePath(),
-                                    getCombinationPrecomputedDataset(tunnelChartResultFromModeExpl), "");
+                            CombineNMAChartExport.saveCombineNMAChart(
+                                    dataFile.getAbsolutePath(),
+                                    getCombinationPrecomputedDataset(tunnelChartResultFromModeExpl),
+                                    ""
+                            );
                         }
                     }
-                    LOG_NMA.info("Export successful. Data written to "
-                            + (outTempFile != null ? outTempFile.getAbsolutePath() : "null"));
+
+                    if (dataFile != null && dataFile.exists()) {
+                        LOG_NMA.info("Export successful. Data written to " + dataFile.getAbsolutePath());
+                        filesToInclude.add(dataFile);
+                    }
                 } catch (IOException e) {
                     LOG_NMA.error("Failed to write to file: " + e.getMessage(), e);
                     continue;
@@ -14779,53 +14799,48 @@ public class NMAController extends AbstractVisController implements StructureLis
             String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
             File caver3Dir = new File(caverHomeStr, Caver3.CAVER_3_DIR);
 
-            // Create a clean, properly structured output directory
-            // Format: structureName_timestamp instead of nested directories
-            File tmpOutDir = new File(
-                    returnedFileMap.get(structure).getValue(),
-                    cleanStructureName + "_" + timestamp);
-
-            if (!tmpOutDir.exists()) {
-                tmpOutDir.mkdirs();
+            // Create a simplified final output directory structure
+            // Format: structureName_timestamp 
+            File finalOutDir = new File(caver3Dir, cleanStructureName + "_" + timestamp);
+            if (!finalOutDir.exists()) {
+                finalOutDir.mkdirs();
             }
 
+            // Copy data files to the final output directory
             try {
-                // Copy only necessary files with proper naming
-                if (outDir.exists() && outDir.isDirectory()) {
-                    for (String fileType : new String[]{"nma", "corr", "single-nma", "combine-nma"}) {
-                        File sourceFile = new File(outDir, cleanStructureName + "_" + fileType + ".dat");
-                        if (sourceFile.exists()) {
-                            // Use the clean structure name for the target file
-                            File targetFile = new File(tmpOutDir, cleanStructureName + "_" + fileType + ".dat");
-                            Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                            LOG.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
-                        }
+                // Copy only data files with proper naming
+                for (String fileType : new String[]{"nma", "corr", "single-nma", "combine-nma"}) {
+                    File sourceFile = new File(outDir, cleanStructureName + "_" + fileType + ".dat");
+                    if (sourceFile.exists()) {
+                        File targetFile = new File(finalOutDir, cleanStructureName + "_" + fileType + ".dat");
+                        Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        LOG.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
+
+                        // Add this target file to our tracking for documentation
+                        filesToInclude.add(targetFile);
                     }
-                    LOG_NMA.info("Files copied to: " + tmpOutDir.getAbsolutePath());
                 }
-            } catch (IOException ex) {
-                LOG_NMA.error("Failed to save results for " + structure.getName(), ex);
+            } catch (IOException e) {
+                LOG_NMA.error("Failed to copy files for " + structure.getName() + ": " + e.getMessage(), e);
             }
 
-            // Create a properly sanitized relative path
-            String relativePath = returnedFileMap.get(structure).getKey() + File.separator + tmpOutDir.getName();
-
-            // Sanitize path to ensure consistency
-            String outPath = PathSanitizer.sanitizePath(caver3Dir.getPath() + File.separator + relativePath);
-            File finalOutDir = new File(outPath);
-
-            // Store the sanitized path in the result map
+            // Store the output directory for this result
             resultOutDirs.put(result, finalOutDir);
             LOG_NMA.info("Set final output directory: " + finalOutDir.getAbsolutePath());
         }
 
-        if (!results.isEmpty()) {
-            // ZIP temp data dir if there were some data copied
+        // Only zip temp data dir if there were actual files created
+        if (!filesToInclude.isEmpty()) {
             try {
-                ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
-                LOG_NMA.info("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
+                // Create a single zip file for the workspace data
+                File zipFile = new File(workspaceController.getTempDataFolder(), "nma_data_" + timestamp + ".zip");
+
+                // Use a targeted approach to zip only necessary files
+                ZipUtils.zipFiles(zipFile, tmpNMADataDir.getParentFile(), filesToInclude);
+
+                LOG_NMA.info("Files successfully zipped to: " + zipFile.getAbsolutePath());
             } catch (IOException e) {
-                LOG_NMA.error("Failed to zip folder: " + e.getMessage(), e);
+                LOG_NMA.error("Failed to zip workspace data: " + e.getMessage(), e);
             }
         }
 
@@ -14847,6 +14862,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     public Object save(SaveContext context) throws Exception {
         // Initialize the cross-platform workspace manager
         CrossPlatformWorkspaceManager workspaceManager = CrossPlatformWorkspaceManager.getInstance();
+
+        // Generate a single timestamp for all processing
+        String sharedTimestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
 
         // NMAs
         StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = new StorableNMAResultsAndActiveModes();
@@ -14924,10 +14942,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             storableNMAResultsAndActiveModes.structureAlignmentComputationDirectory = alignmentResultsDir;
         }
 
-        Map<NMAResult, File> nmaResultOutDirs = processNMAResultsGeneric(nmaResults, tmpNMADataDir, returnedFileMap, workspaceController, context);
-        Map<NMACorrelationResult, File> nmaCorrelationResultOutDirs = processNMAResultsGeneric(nmaCorrelationResults, tmpNMADataDir, returnedFileMap, workspaceController, context);
-        Map<SingleNMAChartResult, File> singleNMAChartResultOutDirs = processNMAResultsGeneric(singleNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context);
-        Map<CombineNMAChartResult, File> combineNMAChartResultOutDirs = processNMAResultsGeneric(combineNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context);
+        // Pass the shared timestamp to all calls
+        Map<NMAResult, File> nmaResultOutDirs = processNMAResultsGeneric(nmaResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
+        Map<NMACorrelationResult, File> nmaCorrelationResultOutDirs = processNMAResultsGeneric(nmaCorrelationResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
+        Map<SingleNMAChartResult, File> singleNMAChartResultOutDirs = processNMAResultsGeneric(singleNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
+        Map<CombineNMAChartResult, File> combineNMAChartResultOutDirs = processNMAResultsGeneric(combineNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
 
         // ========= Fluctuations ==============================================
         storableNMAResultsAndActiveModes.fluctuations = new HashMap<>();
@@ -18603,6 +18622,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 setMatrixSelectionFilterJButtonState(storableCorrelation.matrixSelectionFilterJButtonState);
             });
 
+            // Additional Logging
+            LOG.info("Searching for correlation file for structure: " + structure.getName());
+            LOG.info("Correlation directory from StorableCorrelations.computationDirectory: "
+                    + (storableCorrelation.computationDirectory != null
+                            ? storableCorrelation.computationDirectory.getAbsolutePath() : "null"));
+
             // Proceed with non-UI related code
             if (storableCorrelation.computationDirectory != null) {
                 try {
@@ -19072,10 +19097,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 if (rootCause instanceof InterruptedException) {
                     // Specific handling for InterruptedException
-                    LOG_NMA.log(SeverityLevel.WARN, "Operation was interrupted.");
+                    LOG_NMA.warn("Operation was interrupted.");
                 } else {
                     // General error handling
-                    LOG_NMA.log(SeverityLevel.ERROR, "An error occurred: " + t.getMessage());
+                    LOG_NMA.error("An error occurred: " + t.getMessage());
                 }
             }
         })

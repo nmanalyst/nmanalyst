@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.prefs.Preferences;
 import java.util.stream.Stream;
+import org.openide.util.Lookup;
 
 /**
  * Central manager for cross-platform workspace functionality. This class
@@ -43,6 +44,8 @@ public class CrossPlatformWorkspaceManager {
 
     // Resolution statistics
     private final Map<String, ResolutionStats> resolutionStats = new HashMap<>();
+
+    private final PathConfigurationProvider configProvider = Lookup.getDefault().lookup(PathConfigurationProvider.class);
 
     // Singleton access
     public static synchronized CrossPlatformWorkspaceManager getInstance() {
@@ -139,28 +142,33 @@ public class CrossPlatformWorkspaceManager {
         ResolutionStats stats = resolutionStats.computeIfAbsent(structureName, k -> new ResolutionStats());
         stats.totalResolutionAttempts++;
 
-        // 1. First, check for embedded data and extract if available
-        if (storableResult instanceof StorableNMAResultWithEmbeddedData) {
-            StorableNMAResultWithEmbeddedData resultWithData = (StorableNMAResultWithEmbeddedData) storableResult;
-            if (resultWithData.hasEmbeddedDataType(fileType)) {
-                try {
-                    // Create a temporary directory for extraction with meaningful name
-                    File tempDir = createTempDirectory(structureName + "_" + fileType);
+        // PRIORITIZE: First try relative path resolution if available
+        if (storableResult.relativeComputationPath != null && !storableResult.relativeComputationPath.isEmpty()) {
+            try {
+                // Get base directories
+                List<File> baseDirs = getStandardBaseDirectories();
 
-                    // Extract the embedded data
-                    if (resultWithData.extractEmbeddedData(tempDir, structureName)) {
-                        // Look for the extracted file
-                        File extractedFile = new File(tempDir, structureName + "_" + fileType + ".dat");
-                        if (extractedFile.exists()) {
-                            LOG.info("Successfully extracted embedded " + fileType + " data for " + structureName);
-                            stats.successfulResolutions++;
-                            stats.embeddedDataUsed = true;
-                            return Optional.of(extractedFile);
-                        }
+                // Try to resolve from relative path
+                for (File baseDir : baseDirs) {
+                    if (!baseDir.exists()) {
+                        continue;
                     }
-                } catch (Exception e) {
-                    LOG.error("Error extracting embedded data: " + e.getMessage());
+
+                    // Convert relative path to current OS format
+                    String osPath = PathSanitizer.isWindowsOS()
+                            ? storableResult.relativeComputationPath.replace('/', '\\')
+                            : storableResult.relativeComputationPath.replace('\\', '/');
+
+                    File resolvedDir = new File(baseDir, osPath);
+                    File dataFile = new File(resolvedDir, structureName + "_" + fileType + ".dat");
+
+                    if (dataFile.exists()) {
+                        LOG.info("Successfully resolved file via relative path: " + dataFile.getAbsolutePath());
+                        return Optional.of(dataFile);
+                    }
                 }
+            } catch (Exception e) {
+                LOG.error("Error extracting embedded data: " + e.getMessage());
             }
         }
 
@@ -234,6 +242,35 @@ public class CrossPlatformWorkspaceManager {
         }
 
         return Optional.empty();
+    }
+
+    /**
+     * Returns standard base directories for path resolution.
+     */
+    private List<File> getStandardBaseDirectories() {
+        List<File> baseDirs = new ArrayList<>();
+
+        // Add primary directories from configuration
+        if (configProvider != null) {
+            baseDirs.addAll(configProvider.getStandardBaseDirectories());
+        }
+
+        // Add default fallback directories
+        if (PathSanitizer.isWindowsOS()) {
+            // Windows standard directories
+            for (String drive : new String[]{"C:", "D:"}) {
+                baseDirs.add(new File(drive + "\\Users\\" + System.getProperty("user.name")));
+                baseDirs.add(new File(drive + "\\Users\\" + System.getProperty("user.name") + "\\nmanalyst"));
+                baseDirs.add(new File(drive + "\\nmanalyst"));
+            }
+        } else {
+            // macOS standard directories
+            baseDirs.add(new File("/Users/" + System.getProperty("user.name")));
+            baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/nmanalyst"));
+            baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+        }
+
+        return baseDirs;
     }
 
     /**
