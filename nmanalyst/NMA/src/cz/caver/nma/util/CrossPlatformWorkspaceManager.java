@@ -13,12 +13,17 @@ import cz.caver.nma.model.NMAResult;
 import javax.swing.*;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.prefs.Preferences;
+import java.util.stream.Stream;
 
 /**
  * Central manager for cross-platform workspace functionality. This class
@@ -45,6 +50,22 @@ public class CrossPlatformWorkspaceManager {
             instance = new CrossPlatformWorkspaceManager();
         }
         return instance;
+    }
+
+    /**
+     * Class for tracking path resolution statistics.
+     */
+    private static class ResolutionStats {
+
+        int totalResolutionAttempts = 0;
+        int successfulResolutions = 0;
+        int failedResolutions = 0;
+        boolean embeddedDataUsed = false;
+        boolean resourceStorageUsed = false;
+        boolean recoveryDirUsed = false;
+        boolean interactiveResolutionUsed = false;
+        boolean recalculationUsed = false;
+        boolean deepSearchUsed = false;
     }
 
     private CrossPlatformWorkspaceManager() {
@@ -118,13 +139,13 @@ public class CrossPlatformWorkspaceManager {
         ResolutionStats stats = resolutionStats.computeIfAbsent(structureName, k -> new ResolutionStats());
         stats.totalResolutionAttempts++;
 
-        // Special handling for embedded data
+        // 1. First, check for embedded data and extract if available
         if (storableResult instanceof StorableNMAResultWithEmbeddedData) {
             StorableNMAResultWithEmbeddedData resultWithData = (StorableNMAResultWithEmbeddedData) storableResult;
             if (resultWithData.hasEmbeddedDataType(fileType)) {
                 try {
-                    // Create a temporary directory for extraction
-                    File tempDir = createTempDirectory(structureName);
+                    // Create a temporary directory for extraction with meaningful name
+                    File tempDir = createTempDirectory(structureName + "_" + fileType);
 
                     // Extract the embedded data
                     if (resultWithData.extractEmbeddedData(tempDir, structureName)) {
@@ -143,48 +164,177 @@ public class CrossPlatformWorkspaceManager {
             }
         }
 
-        // Get the PathResolver
-        PathResolver pathResolver = PathResolverFactory.getInstance();
-        if (pathResolver == null) {
-            LOG.warn("PathResolver not available, using direct file access");
+        // 2. Try to resolve the computation directory
+        File computationDir = null;
+        if (storableResult.computationDirectory != null) {
+            // Use the enhanced getResolvedComputationDirectory method
+            computationDir = storableResult.getResolvedComputationDirectory(structureName);
 
-            // Attempt direct access to computationDirectory
-            if (storableResult.computationDirectory != null) {
-                File directFile = new File(storableResult.computationDirectory, structureName + "_" + fileType + ".dat");
-                if (directFile.exists()) {
+            if (computationDir != null && computationDir.exists()) {
+                // Look for the data file in the computation directory
+                File dataFile = new File(computationDir, structureName + "_" + fileType + ".dat");
+                if (dataFile.exists()) {
+                    LOG.info("Found file in resolved computation directory: " + dataFile.getAbsolutePath());
                     stats.successfulResolutions++;
-                    return Optional.of(directFile);
+                    return Optional.of(dataFile);
                 }
             }
+        }
 
-            // Handle interactive resolution or failure
+        // 3. Try the PathResolver for platform-specific resolution
+        PathResolver pathResolver = PathResolverFactory.getInstance();
+        if (pathResolver == null) {
+            LOG.warn("PathResolver not available");
+        } else {
+            File originalFile = computationDir != null
+                    ? new File(computationDir, structureName + "_" + fileType + ".dat")
+                    : null;
+
+            Optional<File> resolvedFile = pathResolver.resolveFilePath(
+                    originalFile,
+                    storableResult.relativeComputationPath,
+                    fileType,
+                    structureName
+            );
+
+            if (resolvedFile.isPresent()) {
+                LOG.info("Successfully resolved " + fileType + " file path using PathResolver");
+                stats.successfulResolutions++;
+                return resolvedFile;
+            }
+        }
+
+        // 4. Try ResourceManager as fallback
+        Optional<File> resourceFile = ResourceManager.findResourceByType(structureName, fileType);
+        if (resourceFile.isPresent()) {
+            LOG.info("Found resource in platform-agnostic storage for " + structureName);
+            stats.resourceStorageUsed = true;
+            return resourceFile;
+        }
+
+        // 5. Finally, try a fast, prioritized deep search with timeout
+        try {
+            Optional<File> foundFile = findDataFileWithTimeout(structureName, fileType, 15); // 15 second timeout
+            if (foundFile.isPresent()) {
+                LOG.info("Found file through deep search: " + foundFile.get().getAbsolutePath());
+                stats.deepSearchUsed = true;
+                return foundFile;
+            }
+        } catch (Exception e) {
+            LOG.warn("Deep search error: " + e.getMessage());
+        }
+
+        // Resolution failed
+        stats.failedResolutions++;
+        LOG.warn("Failed to resolve " + fileType + " file for " + structureName);
+
+        // Check if the file is essential and handle interactive resolution if needed
+        if (enableInteractiveResolution) {
             return handleResolutionFailure(structure, storableResult, fileType);
         }
 
-        // Use PathResolver for resolution
-        Optional<File> resolvedFile;
-        File originalFile = null;
+        return Optional.empty();
+    }
 
-        // Prepare the original file path
-        if (storableResult.computationDirectory != null) {
-            originalFile = new File(storableResult.computationDirectory, structureName + "_" + fileType + ".dat");
+    /**
+     * Creates a temporary directory for file operations.
+     *
+     * @param prefix The directory name prefix
+     * @return The created temporary directory
+     * @throws IOException If the directory could not be created
+     */
+    private File createTempDirectory(String prefix) throws IOException {
+        File tempDir = new File(System.getProperty("java.io.tmpdir"));
+        Path dirPath = tempDir.toPath();
+
+        // Ensure the directory exists
+        Files.createDirectories(dirPath);
+
+        // Create the temporary directory with the given prefix
+        return Files.createTempDirectory(dirPath, prefix).toFile();
+    }
+
+    /**
+     * Performs a prioritized deep search with timeout.
+     */
+    private Optional<File> findDataFileWithTimeout(String structureName, String fileType, int timeoutSeconds) {
+        // Sanitize structure name for safe searching
+        String cleanName = PathSanitizer.sanitizeFilename(structureName);
+
+        // Prioritized search locations
+        List<File> searchDirectories = new ArrayList<>();
+
+        // 1. First check nmanalyst/caver3 directory - most likely location
+        File userHome = new File(System.getProperty("user.home"));
+        File caver3Dir = new File(userHome, "nmanalyst/caver3");
+        searchDirectories.add(caver3Dir);
+
+        // 2. Then check platform-specific common locations
+        if (PathSanitizer.isWindowsOS()) {
+            searchDirectories.add(new File("C:\\nmanalyst\\caver3"));
+        } else {
+            searchDirectories.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
         }
 
-        resolvedFile = pathResolver.resolveFilePath(
-                originalFile,
-                storableResult.relativeComputationPath,
-                fileType,
-                structureName
-        );
+        // 3. Add other potential locations
+        searchDirectories.add(new File(userHome, "nmanalyst"));
+        searchDirectories.add(new File(userHome, "Documents/nmanalyst"));
 
-        if (resolvedFile.isPresent()) {
-            LOG.info("Successfully resolved " + fileType + " file path for " + structureName);
-            stats.successfulResolutions++;
-            return resolvedFile;
+        // Set up a timeout for the search
+        final long endTime = System.currentTimeMillis() + (timeoutSeconds * 1000L);
+
+        // Try each directory in order of priority
+        for (File dir : searchDirectories) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            try {
+                // Use more efficient search with proper timeout
+                AtomicBoolean timeoutReached = new AtomicBoolean(false);
+
+                // First try to find in direct subdirectories (faster)
+                Optional<File> found = Files.list(dir.toPath())
+                        .filter(p -> p.toFile().isDirectory()
+                        && (p.getFileName().toString().contains(cleanName)
+                        || p.getFileName().toString().contains("out_")))
+                        .flatMap(p -> {
+                            // Check for timeout
+                            if (System.currentTimeMillis() > endTime) {
+                                timeoutReached.set(true);
+                                return Stream.empty();
+                            }
+
+                            // Look for the target file
+                            File targetFile = new File(p.toFile(), cleanName + "_" + fileType + ".dat");
+                            if (targetFile.exists()) {
+                                return Stream.of(targetFile);
+                            }
+
+                            // Also check one level deeper for timestamp directories
+                            try {
+                                return Files.list(p)
+                                        .filter(sp -> sp.toFile().isDirectory())
+                                        .map(sp -> new File(sp.toFile(), cleanName + "_" + fileType + ".dat"))
+                                        .filter(File::exists)
+                                        .findFirst()
+                                        .map(Stream::of)
+                                        .orElse(Stream.empty());
+                            } catch (IOException e) {
+                                return Stream.empty();
+                            }
+                        })
+                        .findFirst();
+
+                if (found.isPresent() || timeoutReached.get()) {
+                    return found;
+                }
+            } catch (IOException e) {
+                LOG.warn("Error searching directory " + dir.getAbsolutePath() + ": " + e.getMessage());
+            }
         }
 
-        // Resolution failed, handle accordingly
-        return handleResolutionFailure(structure, storableResult, fileType);
+        return Optional.empty();
     }
 
     /**
@@ -311,24 +461,6 @@ public class CrossPlatformWorkspaceManager {
         }
 
         return Optional.empty();
-    }
-
-    /**
-     * Creates a temporary directory for file operations.
-     *
-     * @param prefix The directory name prefix
-     * @return The created temporary directory
-     * @throws IOException If the directory could not be created
-     */
-    private File createTempDirectory(String prefix) throws IOException {
-        File tempDir = File.createTempFile(prefix + "_", "_temp");
-        if (!tempDir.delete()) {
-            throw new IOException("Could not delete temp file: " + tempDir.getAbsolutePath());
-        }
-        if (!tempDir.mkdir()) {
-            throw new IOException("Could not create temp directory: " + tempDir.getAbsolutePath());
-        }
-        return tempDir;
     }
 
     /**
@@ -524,20 +656,5 @@ public class CrossPlatformWorkspaceManager {
         prefs.putBoolean("enableInteractiveResolution", enableInteractiveResolution);
         prefs.putBoolean("enableAutomaticRecalculation", enableAutomaticRecalculation);
         prefs.putBoolean("collectDiagnosticData", collectDiagnosticData);
-    }
-
-    /**
-     * Class for tracking path resolution statistics.
-     */
-    private static class ResolutionStats {
-
-        int totalResolutionAttempts = 0;
-        int successfulResolutions = 0;
-        int failedResolutions = 0;
-        boolean embeddedDataUsed = false;
-        boolean resourceStorageUsed = false;
-        boolean recoveryDirUsed = false;
-        boolean interactiveResolutionUsed = false;
-        boolean recalculationUsed = false;
     }
 }

@@ -14708,13 +14708,17 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @return A map containing the results and their corresponding output
      * directories.
      */
+    /**
+     * Enhanced version of processNMAResultsGeneric with improved directory
+     * structure and proper path handling.
+     */
     public <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(Collection<T> results,
             File tmpNMADataDir, Map<Structure, Map.Entry<String, File>> returnedFileMap,
             WorkspaceController workspaceController,
             SaveContext context) {
         Map<T, File> resultOutDirs = new HashMap<>();
 
-        // Create a single timestamp for consistency
+        // Create a single timestamp for consistency across all files
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
 
         for (T result : results) {
@@ -14722,16 +14726,17 @@ public class NMAController extends AbstractVisController implements StructureLis
             String structureName = structure.getName();
             File outDir = result.getComputationDirectory();
 
-            // Clean structure name to prevent path separator issues
-            String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
+            // Properly sanitize structure name for file operations
+            String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
 
             if (outDir == null) {
-                // Create a clean temporary directory
+                // Create a properly named temporary directory
                 outDir = new File(tmpNMADataDir, cleanStructureName);
                 outDir.mkdirs();
 
                 File outTempFile = null;
                 try {
+                    // Create data files with consistent naming
                     if (result instanceof NMAResult) {
                         outTempFile = new File(outDir, cleanStructureName + "_nma.dat");
                         NMAExport.exportNMAResult((NMAResult) result, outTempFile);
@@ -14769,25 +14774,28 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
 
+            // Get caver3 directory path properly
             Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
-            File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
+            String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+            File caver3Dir = new File(caverHomeStr, Caver3.CAVER_3_DIR);
 
-            // Create a simple, flat directory structure
-            File tmpOutDir = PathSanitizer.createCleanOutputPath(
+            // Create a clean, properly structured output directory
+            // Format: structureName_timestamp instead of nested directories
+            File tmpOutDir = new File(
                     returnedFileMap.get(structure).getValue(),
-                    cleanStructureName,
-                    timestamp);
+                    cleanStructureName + "_" + timestamp);
 
             if (!tmpOutDir.exists()) {
                 tmpOutDir.mkdirs();
             }
 
             try {
-                // Only copy necessary files, not entire directories
+                // Copy only necessary files with proper naming
                 if (outDir.exists() && outDir.isDirectory()) {
                     for (String fileType : new String[]{"nma", "corr", "single-nma", "combine-nma"}) {
                         File sourceFile = new File(outDir, cleanStructureName + "_" + fileType + ".dat");
                         if (sourceFile.exists()) {
+                            // Use the clean structure name for the target file
                             File targetFile = new File(tmpOutDir, cleanStructureName + "_" + fileType + ".dat");
                             Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
                             LOG.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
@@ -14796,11 +14804,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Files copied to: " + tmpOutDir.getAbsolutePath());
                 }
             } catch (IOException ex) {
-                LOG_NMA.error("Failed to save results for " + structure.getName() + " in structure " + structureName, ex);
+                LOG_NMA.error("Failed to save results for " + structure.getName(), ex);
             }
 
-            // Create a properly sanitized result path
+            // Create a properly sanitized relative path
             String relativePath = returnedFileMap.get(structure).getKey() + File.separator + tmpOutDir.getName();
+
+            // Sanitize path to ensure consistency
             String outPath = PathSanitizer.sanitizePath(caver3Dir.getPath() + File.separator + relativePath);
             File finalOutDir = new File(outPath);
 
@@ -14810,7 +14820,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         if (!results.isEmpty()) {
-            // ZIP temp CAVER 3 output dir if there were some data copied
+            // ZIP temp data dir if there were some data copied
             try {
                 ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
                 LOG_NMA.info("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
@@ -14966,6 +14976,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             // update the computation directory if not already set
             if (nr.getComputationDirectory() == null) {
                 snr.computationDirectory = nmaResultOutDirs.get(nr);
+
+                // Also create a relative path for better cross-platform support
+                if (snr.computationDirectory != null) {
+                    // Use the enhanced createRelativePath method
+                    snr.createRelativePath(snr.computationDirectory);
+                }
             }
 
             // Slider NMA range

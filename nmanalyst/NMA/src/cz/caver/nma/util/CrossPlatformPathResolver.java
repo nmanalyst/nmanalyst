@@ -3,7 +3,10 @@ package cz.caver.nma.util;
 import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
+import com.caversoft.structure.Structure;
 import cz.caver.gui.functions.Functions;
+import cz.caver.nma.StorableNMAResult;
+import cz.caver.nma.StorableNMAResultWithEmbeddedData;
 import org.openide.util.Lookup;
 
 import java.io.File;
@@ -16,9 +19,13 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Implementation of PathResolver that handles cross-platform path resolution.
@@ -57,62 +64,37 @@ public class CrossPlatformPathResolver implements PathResolver {
      */
     @Override
     public Optional<File> resolveFilePath(File originalPath, String relativePath, String fileType, String structureName) {
-        LOG.info("Resolving file path for: "
-                + (originalPath != null ? originalPath.getAbsolutePath() : "null")
-                + ", fileType: " + fileType
-                + ", structureName: " + structureName);
-
-        // Check for invalid or concatenated paths and clean them up
-        if (originalPath != null) {
-            String pathStr = originalPath.getAbsolutePath();
-
-            // Detect concatenated paths
-            if (PathSanitizer.containsConcatenatedPath(pathStr)) {
-                String cleanPath = PathSanitizer.extractDominantPath(pathStr);
-                originalPath = new File(cleanPath);
-                LOG.info("Processed concatenated path to: " + originalPath.getAbsolutePath());
-            }
-
-            // Check if the file exists directly
-            if (originalPath.exists()) {
-                LOG.info("Found file at original path: " + originalPath.getAbsolutePath());
-                return Optional.of(originalPath);
-            }
-
-            // Check if the filename contains backslashes or other path separators
-            String filename = originalPath.getName();
-            if (filename.contains("\\") || filename.contains("/")) {
-                LOG.warn("Filename contains path separators: " + filename);
-
-                // Try to find the file in the parent directory
-                File parentDir = originalPath.getParentFile();
-                if (parentDir != null && parentDir.exists()) {
-                    // Try to locate the actual file by searching
-                    Optional<File> foundFile = findFileWithSimilarName(parentDir, fileType, structureName);
-                    if (foundFile.isPresent()) {
-                        LOG.info("Found file with similar name: " + foundFile.get().getAbsolutePath());
-                        return foundFile;
-                    }
-                }
-            }
+        if (originalPath == null) {
+            return Optional.empty();
         }
 
-        // Clean structure name and file type
-        String cleanStructureName = PathSanitizer.sanitizeFilename(structureName);
-        String cleanFileType = PathSanitizer.sanitizeFilename(fileType);
+        LOG.info("Resolving file path for: " + originalPath.getAbsolutePath()
+                + ", fileType: " + fileType + ", structureName: " + structureName);
 
-        // Search in standard locations with comprehensive fallback
-        Optional<File> result = findFileInStandardLocations(cleanStructureName, cleanFileType);
+        // Check for invalid or concatenated paths and clean them up
+        String pathStr = originalPath.getAbsolutePath();
+        if (PathSanitizer.containsConcatenatedPath(pathStr)) {
+            String cleanPath = PathSanitizer.extractDominantPath(pathStr);
+            originalPath = new File(cleanPath);
+            LOG.info("Processed concatenated path to: " + originalPath.getAbsolutePath());
+        }
+
+        // Check if the file exists directly
+        if (originalPath.exists()) {
+            LOG.info("Found file at original path: " + originalPath.getAbsolutePath());
+            return Optional.of(originalPath);
+        }
+
+        // Try standard locations with comprehensive fallback
+        Optional<File> result = findFileInStandardLocations(structureName, fileType);
         if (result.isPresent()) {
             return result;
         }
 
-        // Try cross-platform path conversion if we have an original path
-        if (originalPath != null) {
-            Optional<File> convertedPath = convertPathBetweenPlatforms(originalPath, structureName);
-            if (convertedPath.isPresent()) {
-                return convertedPath;
-            }
+        // Try cross-platform path conversion
+        Optional<File> convertedPath = convertPathBetweenPlatforms(originalPath, structureName);
+        if (convertedPath.isPresent()) {
+            return convertedPath;
         }
 
         // Try with relative path as a fallback

@@ -36,8 +36,7 @@ import com.caversoft.loader.pqr.PQRStructureFileFilter;
 import com.caversoft.loader.pqr.PQRStructureLoader;
 import com.caversoft.loader.sdf.SDFStructureFileFilter;
 import com.caversoft.loader.sdf.SDFStructureLoader;
-import com.caversoft.loader.util.CrossPlatformPathResolver;
-import com.caversoft.loader.util.PathResolverFactory;
+import com.caversoft.loader.util.PathSanitizer;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.color.StructureColorController;
@@ -62,6 +61,7 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -920,133 +920,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     }
 
     /**
-     * Find the original PDB file based on trajectory placeholder information
-     * with enhanced cross-platform support
-     *
-     * @param placeholderFile The placeholder file
-     * @param structureName The structure name
-     * @return The original PDB file or null if not found
-     */
-    private File findOriginalPdbFile(File placeholderFile, String structureName) {
-        log.info("Finding original PDB file for " + structureName + " from placeholder: "
-                + (placeholderFile != null ? placeholderFile.getAbsolutePath() : "null"));
-
-        // First check if sourcePattern contains a concatenated path
-        String sourcePath = TrajectoryPlaceholderRegistry.getInstance().getSourcePattern(structureName);
-        if (sourcePath != null) {
-            log.info("Found source pattern: " + sourcePath);
-
-            // Clean up concatenated paths
-            if (sourcePath.contains(":\\") && sourcePath.contains("/")) {
-                log.warn("Source pattern contains mixed path separators: " + sourcePath);
-
-                // Extract the Windows or Unix path based on which appears to be dominant
-                if (isWindowsOS()) {
-                    // On Windows, extract Windows path
-                    int driveIndex = sourcePath.indexOf(":\\");
-                    if (driveIndex >= 1 && Character.isLetter(sourcePath.charAt(driveIndex - 1))) {
-                        String windowsPath = sourcePath.substring(driveIndex - 1);
-                        log.info("Extracted Windows path: " + windowsPath);
-
-                        File sourceFile = new File(windowsPath);
-                        if (sourceFile.exists()) {
-                            return sourceFile;
-                        }
-                    }
-                } else {
-                    // On macOS, extract Unix path or convert Windows path
-                    if (sourcePath.startsWith("/")) {
-                        // Extract Unix path (everything before Windows path)
-                        int windowsIndex = sourcePath.indexOf(":\\");
-                        if (windowsIndex > 0) {
-                            String unixPath = sourcePath.substring(0, windowsIndex - 1);
-                            log.info("Extracted Unix path: " + unixPath);
-
-                            File sourceFile = new File(unixPath);
-                            if (sourceFile.exists()) {
-                                return sourceFile;
-                            }
-                        } else {
-                            // Try the entire path as Unix
-                            File sourceFile = new File(sourcePath);
-                            if (sourceFile.exists()) {
-                                return sourceFile;
-                            }
-                        }
-                    } else if (sourcePath.indexOf(":\\") >= 1) {
-                        // Convert Windows path to macOS path
-                        String macPath = convertWindowsPathToMacOS(sourcePath);
-                        if (macPath != null) {
-                            log.info("Converted Windows path to macOS: " + macPath);
-
-                            File sourceFile = new File(macPath);
-                            if (sourceFile.exists()) {
-                                return sourceFile;
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Regular path, try it directly
-                File sourceFile = new File(sourcePath);
-                if (sourceFile.exists()) {
-                    return sourceFile;
-                }
-            }
-        }
-
-        // Strategy 2: Try TrajectoryPlaceholderRegistry's enhanced getOriginalPdbFile
-        File pdbFile = TrajectoryPlaceholderRegistry.getInstance().getOriginalPdbFile(structureName);
-        if (pdbFile != null && pdbFile.exists()) {
-            log.info("Found original PDB file via registry: " + pdbFile.getAbsolutePath());
-            return pdbFile;
-        }
-
-        // Strategy 3: Try to find the base PDB in the same directory as placeholders
-        if (placeholderFile != null) {
-            File parentDir = placeholderFile.getParentFile();
-            if (parentDir != null && parentDir.exists()) {
-                // Look for structureName.pdb
-                File candidateFile = new File(parentDir, structureName + ".pdb");
-                if (candidateFile.exists()) {
-                    log.info("Found PDB in placeholder directory: " + candidateFile.getAbsolutePath());
-                    return candidateFile;
-                }
-            }
-        }
-
-        // Strategy 4: Try standard directories with structure name
-        List<File> standardDirs = getStandardSearchDirectories();
-        for (File dir : standardDirs) {
-            if (dir.exists() && dir.isDirectory()) {
-                File candidate = new File(dir, structureName + ".pdb");
-                if (candidate.exists()) {
-                    log.info("Found PDB in standard directory: " + candidate.getAbsolutePath());
-                    return candidate;
-                }
-            }
-        }
-
-        // Strategy 5: Use CrossPlatformPathResolver as a last resort
-        try {
-            CrossPlatformPathResolver resolver
-                    = (CrossPlatformPathResolver) PathResolverFactory.getInstance();
-
-            Optional<File> resolved = resolver.findFileByName(structureName + ".pdb", structureName);
-            if (resolved.isPresent()) {
-                log.info("Found PDB using CrossPlatformPathResolver: " + resolved.get().getAbsolutePath());
-                return resolved.get();
-            }
-        } catch (Exception e) {
-            log.warn("Error using CrossPlatformPathResolver: " + e.getMessage());
-        }
-
-        // Not found
-        log.warn("Could not find original PDB file for " + structureName);
-        return null;
-    }
-
-    /**
      * Get standard directories to search for PDB files
      */
     private List<File> getStandardSearchDirectories() {
@@ -1189,11 +1062,28 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     /**
      * Register trajectory parameters with the TrajectoryPlaceholderRegistry
      */
+    /**
+     * Enhanced method to register trajectory parameters for proper
+     * cross-platform reconstruction
+     */
     private void registerTrajectoryParameters(File placeholderFile, String structureName) {
         TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
 
-        // Register source pattern
-        registry.registerSourcePattern(structureName, placeholderFile.getAbsolutePath());
+        // Extract real path information from concatenated paths if needed
+        String sourcePattern = placeholderFile.getAbsolutePath();
+        if (PathSanitizer.containsConcatenatedPath(sourcePattern)) {
+            sourcePattern = PathSanitizer.extractDominantPath(sourcePattern);
+        }
+
+        // Register clean, sanitized source pattern
+        registry.registerSourcePattern(structureName, PathSanitizer.sanitizePath(sourcePattern));
+
+        // Register the original PDB file explicitly
+        File originalPdbFile = findOriginalPdbFile(placeholderFile, structureName);
+        if (originalPdbFile != null && originalPdbFile.exists()) {
+            registry.registerPdbFile(structureName, originalPdbFile);
+            log.info("Registered original PDB file for trajectory reconstruction: " + originalPdbFile.getAbsolutePath());
+        }
 
         // Extract amplitude if possible
         String fileName = placeholderFile.getName();
@@ -1209,6 +1099,89 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                 log.debug("Could not extract amplitude from filename: " + fileName);
             }
         }
+    }
+
+    /**
+     * Enhanced method to find the original PDB file with better cross-platform
+     * support
+     */
+    private File findOriginalPdbFile(File placeholderFile, String structureName) {
+        log.info("Finding original PDB file for " + structureName + " from placeholder: "
+                + (placeholderFile != null ? placeholderFile.getAbsolutePath() : "null"));
+
+        // First check if we have an embedded PDB in the workspace data
+        File extraDataDir = new File(workspaceController.getTempDataFolder(), "extra");
+        if (extraDataDir.exists()) {
+            // Look for LoaderController directory
+            File loaderDir = new File(extraDataDir, "LoaderController");
+            if (loaderDir.exists()) {
+                // Search through indexed directories
+                File[] indexedDirs = loaderDir.listFiles(File::isDirectory);
+                if (indexedDirs != null) {
+                    for (File indexedDir : indexedDirs) {
+                        // Look for PDB file matching the structure name
+                        File pdbFile = new File(indexedDir, structureName + ".pdb");
+                        if (pdbFile.exists()) {
+                            log.info("Found embedded PDB file: " + pdbFile.getAbsolutePath());
+                            return pdbFile;
+                        }
+
+                        // Also look in subdirectories
+                        File[] subDirs = indexedDir.listFiles(File::isDirectory);
+                        if (subDirs != null) {
+                            for (File subDir : subDirs) {
+                                pdbFile = new File(subDir, structureName + ".pdb");
+                                if (pdbFile.exists()) {
+                                    log.info("Found embedded PDB file in subdirectory: " + pdbFile.getAbsolutePath());
+                                    return pdbFile;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check registry for previously registered PDB file
+        File registryFile = TrajectoryPlaceholderRegistry.getInstance().getOriginalPdbFile(structureName);
+        if (registryFile != null && registryFile.exists()) {
+            log.info("Found original PDB file via registry: " + registryFile.getAbsolutePath());
+            return registryFile;
+        }
+
+        // Look in standard locations with optimized search
+        List<File> standardDirs = getStandardSearchDirectories();
+        String pdbFileName = structureName + ".pdb";
+
+        for (File dir : standardDirs) {
+            if (!dir.exists()) {
+                continue;
+            }
+
+            // Look for direct match first
+            File directMatch = new File(dir, pdbFileName);
+            if (directMatch.exists()) {
+                return directMatch;
+            }
+
+            // Then look in subdirectories with a reasonable depth limit
+            try {
+                Optional<File> found = Files.walk(dir.toPath(), 3)
+                        .map(Path::toFile)
+                        .filter(f -> f.getName().equals(pdbFileName))
+                        .findFirst();
+
+                if (found.isPresent()) {
+                    log.info("Found PDB file in standard directory: " + found.get().getAbsolutePath());
+                    return found.get();
+                }
+            } catch (IOException e) {
+                log.warn("Error searching directory: " + e.getMessage());
+            }
+        }
+
+        log.warn("Could not find original PDB file for " + structureName);
+        return null;
     }
 
     @Override

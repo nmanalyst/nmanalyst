@@ -4,6 +4,7 @@ import com.caversoft.log.Log;
 import cz.caver.gui.functions.Functions;
 
 import java.io.File;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -22,6 +23,10 @@ public class PathSanitizer {
      * @param path The path to sanitize
      * @return The sanitized path
      */
+    /**
+     * Enhanced version of sanitizePath with better handling of concatenated
+     * paths and cross-platform compatibility.
+     */
     public static String sanitizePath(String path) {
         if (path == null || path.isEmpty()) {
             return path;
@@ -29,8 +34,10 @@ public class PathSanitizer {
 
         try {
             // Fix concatenated paths (e.g., "/Users/name/C:\path")
-            if (containsConcatenatedPaths(path)) {
+            if (containsConcatenatedPath(path)) {
+                // Extract dominant path based on current OS
                 path = extractDominantPath(path);
+                LOG.info("Processed concatenated path to: " + path);
             }
 
             // Ensure platform-appropriate separators
@@ -41,13 +48,98 @@ public class PathSanitizer {
                 path = path.replace('\\', '/');
             }
 
-            // Normalize the path
-            Path normalized = Paths.get(path).normalize();
-            return normalized.toString();
+            // Normalize the path (removes redundant separators, resolves ".." etc.)
+            try {
+                Path normalized = Paths.get(path).normalize();
+                return normalized.toString();
+            } catch (InvalidPathException e) {
+                // Path might contain characters invalid for the current OS
+                // Just return sanitized path without normalization
+                LOG.warn("Could not normalize path: " + path + ". Using sanitized version.");
+                return path;
+            }
         } catch (Exception e) {
             LOG.warn("Error sanitizing path: " + e.getMessage());
             return path;
         }
+    }
+
+    /**
+     * Improved extraction of dominant path that considers the current OS
+     */
+    public static String extractDominantPath(String path) {
+        LOG.warn("Detected concatenated path: " + path);
+
+        boolean isWindows = isWindowsOS();
+
+        // Look for Windows path pattern
+        int driveIndex = path.indexOf(":\\");
+        if (driveIndex >= 1) {
+            // Check if it's a valid drive letter
+            char driveLetter = path.charAt(driveIndex - 1);
+            if (Character.isLetter(driveLetter)) {
+                // Extract just the Windows part
+                String windowsPath = path.substring(driveIndex - 1);
+                LOG.info("Extracted Windows path component: " + windowsPath);
+
+                // If we're on Windows, prefer Windows path
+                if (isWindows) {
+                    return windowsPath;
+                }
+
+                // On non-Windows, only return Windows path if no Unix path exists
+                if (!path.startsWith("/")) {
+                    return windowsPath;
+                }
+            }
+        }
+
+        // If it's a Unix path, or we're on Unix-like OS
+        if (path.startsWith("/")) {
+            // Look for end of Unix path (where Windows path might start)
+            int windowsStart = path.indexOf(":\\");
+            if (windowsStart > 0) {
+                String unixPath = path.substring(0, windowsStart - 1);
+                LOG.info("Extracted Unix path component: " + unixPath);
+                return unixPath;
+            } else {
+                // No Windows path found, use the entire path
+                return path;
+            }
+        }
+
+        // Default: return the original path if no pattern is matched
+        return path;
+    }
+
+    /**
+     * Creates a workspace-friendly filename that removes path components and
+     * ensures cross-platform compatibility.
+     *
+     * @param filename The filename to sanitize
+     * @return Sanitized filename safe for workspace storage
+     */
+    public static String sanitizeWorkspaceFilename(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return filename;
+        }
+
+        // First extract just the filename part if it contains path separators
+        if (filename.contains("/") || filename.contains("\\")) {
+            try {
+                Path path = Paths.get(filename);
+                filename = path.getFileName().toString();
+            } catch (InvalidPathException e) {
+                // If we can't parse it as a path, try to extract the last part manually
+                int lastSeparator = Math.max(filename.lastIndexOf('/'), filename.lastIndexOf('\\'));
+                if (lastSeparator >= 0 && lastSeparator < filename.length() - 1) {
+                    filename = filename.substring(lastSeparator + 1);
+                }
+            }
+        }
+
+        // Now sanitize the filename itself
+        return sanitizeFilename(filename);
     }
 
     /**
@@ -57,43 +149,6 @@ public class PathSanitizer {
         // Look for patterns like "/path/to/C:" or "/path/to/C:\"
         return path.matches(".*[/][^/]*[A-Za-z]:\\\\.*")
                 || path.matches(".*[/][^/]*[A-Za-z]:[\\\\/].*");
-    }
-
-    /**
-     * Extracts the dominant path from a concatenated path
-     */
-    public static String extractDominantPath(String path) {
-        LOG.warn("Detected concatenated path: " + path);
-
-        // Try to find Windows drive letter pattern
-        int driveIndex = path.indexOf(":\\");
-        if (driveIndex < 0) {
-            driveIndex = path.indexOf(":/");
-        }
-
-        if (driveIndex >= 1) {
-            // Check if it's a valid drive letter
-            char driveLetter = path.charAt(driveIndex - 1);
-            if (Character.isLetter(driveLetter)) {
-                // Extract just the Windows part
-                String windowsPath = path.substring(driveIndex - 1);
-                LOG.info("Extracted Windows path component: " + windowsPath);
-                return windowsPath;
-            }
-        }
-
-        // If not a Windows path, see if it's a Unix path
-        if (path.startsWith("/")) {
-            // Look for end of Unix path (where Windows path might start)
-            int windowsStart = path.indexOf(":\\");
-            if (windowsStart > 0) {
-                String unixPath = path.substring(0, windowsStart - 1);
-                LOG.info("Extracted Unix path component: " + unixPath);
-                return unixPath;
-            }
-        }
-
-        return path;
     }
 
     /**
