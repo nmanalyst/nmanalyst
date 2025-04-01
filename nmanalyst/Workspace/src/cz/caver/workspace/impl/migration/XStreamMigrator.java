@@ -43,28 +43,28 @@ import org.apache.commons.io.IOUtils;
 
 /**
  * Migrator for data that were serialized using XStream in binary XML form.
- * 
+ *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class XStreamMigrator extends AbstractXStreamMigrator implements ExtendedMigrationContext {
-    
+
     /**
      * Log.
      */
     private Log log = new Log(XStreamMigrator.class);
-    
+
     private Date timestamp;
     private Map<UUID, TypeInfo> types = new HashMap<>();
     private Set<UUID> deadTypes;
     private List<MigrationInfo> migrations;
-    
+
     private WorkspaceMeta metadata;
     private byte[] sourceBytes;
-    
+
     private List<NodeInfo> nodes;
     private Map<Long, String> strings;
     private Map<UUID, List<NodeInfo>> nodesByUUID = new HashMap<>();
-    
+
     private MigrationInfo currentMigration;
     private Map<String, String> changedAliases = new HashMap<>();
 
@@ -79,7 +79,7 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
         this.deadTypes = deadTypes;
         this.migrations = migrations;
     }
-    
+
     @Override
     public List<NodeInfo> getNodes(UUID uuid) {
         List<NodeInfo> result = nodesByUUID.get(uuid);
@@ -88,15 +88,15 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
         }
         return result;
     }
-    
+
     @Override
     public NodeReader getNodeAsReader(NodeInfo node) {
         return new BinaryStreamPartReader(sourceBytes, node.getOffset(), node.getLength(), strings);
     }
-    
+
     public InputStream migrate(InputStream source) throws ObsoleteWorkspaceException,
             MigrationException, IOException {
-        
+
         // Compute differencies
         List<MigrationInfo> diffMigrations = doDiff();
         if (diffMigrations.isEmpty()) {
@@ -104,13 +104,13 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
             log.debug("Workspace is up to date");
             return source;
         }
-        
+
         // Copy stream
         sourceBytes = IOUtils.toByteArray(source);
         IOUtils.closeQuietly(source);
         //DynamicBuffer buffer = new DynamicBuffer(sourceBytes);
         BinaryStreamDriver driver = new BinaryStreamDriver();
-        
+
         // Add newly added workspace types for BinaryStreamPreProcessor to recognize
         /*Set<UUID> serializedUUIDs = new HashSet<>();
         for (TypeMeta type : serializedTypes) {
@@ -133,15 +133,14 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
                 serializedAddedTypes.add(addedType);
             }
         }*/
-        
         // debugging support, caver_analyst.debug does not exist when not set
         boolean debug = DebugUtils.isDebugEnabled();
         int debugRound = 0;
         DomDriver debugDriver = debug ? new DomDriver() : null;
-        
+
         log.debug("Applying " + diffMigrations.size() + " migrations");
         diffMigrations.forEach(m -> log.debug(m.getMethod().getName()));
-        
+
         // Migrate each migration separately
         for (MigrationInfo migration : diffMigrations) {
             log.debug("Applying " + migration.getMethod().getName());
@@ -156,31 +155,31 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
             strings = processor.getStrings();
             // Migrate hierarchicaly
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            Set<TypeMeta> migratedTypes = initMigration(migration, serializedTypes, mapper);            
+            Set<TypeMeta> migratedTypes = initMigration(migration, serializedTypes, mapper);
             migrate(driver.createReader(new ByteArrayInputStream(sourceBytes)), driver.createWriter(baos));
 //            for (MigrationInfo.Migration schemaMigration : migration.getMigrations()) {
 //                serializedTypes = schemaMigration.migrateTypes(serializedTypes);
 //            }
             serializedTypes = migratedTypes;
             sourceBytes = baos.toByteArray();
-            
+
             // debugging support
             if (debug) {
                 String filename = debugRound + "."
                         + migration.getMethod().getDeclaringClass().getName() + "."
                         + migration.getMethod().getName() + ".xml";
                 // write migration output as XML to file, e.g., 0.migrateMe.xml
-                try (FileWriter fw = new FileWriter(filename)) {
+                try ( FileWriter fw = new FileWriter(filename)) {
                     debugCopyNode(
                             driver.createReader(new ByteArrayInputStream(sourceBytes)),
-                            debugDriver.createWriter(fw));     
+                            debugDriver.createWriter(fw));
                     debugRound++;
                 }
             }
         }
         return new ByteArrayInputStream(sourceBytes);
     }
-    
+
     @Override
     protected void migrateReferenceNode(HierarchicalStreamReader source, HierarchicalStreamWriter destination) {
         String nodeName = source.getNodeName();
@@ -189,7 +188,7 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
         NodeKind kind = pathTracker.getNodeKind();
         if (type.isWorkspace() && kind != NodeKind.FIELD) {
             String alias = changedAliases.get(nodeName);
-            if (alias != null) {    
+            if (alias != null) {
                 nodeName = alias;
             }
         }
@@ -200,7 +199,7 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
         // End node
         destination.endNode();
     }
-    
+
     @Override
     protected void migrateObjectNode(HierarchicalStreamReader source, HierarchicalStreamWriter destination)
             throws MigrationException {
@@ -220,7 +219,7 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
             super.migrateObjectNode(source, destination);
         }
     }
-    
+
     private void migrateObject(HierarchicalStreamReader source, HierarchicalStreamWriter destination)
             throws MigrationException {
         try {
@@ -231,7 +230,7 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
             throw new MigrationException(e.getTargetException());
         }
     }
-    
+
     private Map<UUID, List<NodeInfo>> sortNodes(List<NodeInfo> nodes) {
         Map<UUID, List<NodeInfo>> result = new HashMap<>();
         for (NodeInfo node : nodes) {
@@ -251,27 +250,27 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
 
     private List<MigrationInfo> doDiff() throws ObsoleteWorkspaceException {
         Date serialized = metadata.getTimestamp().getTime();
-        if (serialized.compareTo(timestamp) > 0) {
+        /*if (serialized.compareTo(timestamp) > 0) {
             // Current software is obsolete, can't open newer workspace
             throw new ObsoleteWorkspaceException(serialized, timestamp);
-        }
+        }*/
         // Select migrations that will be run
         List<MigrationInfo> result = new ArrayList<>();
-        for (MigrationInfo migration : migrations) {
+        /*for (MigrationInfo migration : migrations) {
             if (migration.getTimestamp().compareTo(serialized) > 0) {
                 result.add(migration);
             }
-        }
+        }*/
         return result;
     }
-    
+
     public static WorkspaceMeta readMetadata(InputStream in) {
         try {
             // use module class loader, sees jaxb.properties
             JAXBContext jaxb = JAXBContext.newInstance(
                     WorkspaceMeta.class.getPackage().getName(),
                     XStreamMigrator.class.getClassLoader());
-            
+
             return jaxb.createUnmarshaller()
                     .unmarshal(new StreamSource(in), WorkspaceMeta.class)
                     .getValue();
@@ -279,28 +278,28 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
             throw new DataBindingException(ex);
         }
     }
-    
+
     public static void writeMetadata(WorkspaceMeta metadata, OutputStream out) {
         try {
             // use module class loader, sees jaxb.properties
             JAXBContext jaxb = JAXBContext.newInstance(
                     WorkspaceMeta.class.getPackage().getName(),
                     XStreamMigrator.class.getClassLoader());
-            
+
             jaxb.createMarshaller().marshal(metadata, out);
         } catch (JAXBException ex) {
             throw new DataBindingException(ex);
         }
     }
-    
+
     private void debugCopyNode(HierarchicalStreamReader source, HierarchicalStreamWriter destination) {
         destination.startNode(source.getNodeName());
-        
+
         // copy attributes
         for (int i = 0; i < source.getAttributeCount(); i++) {
             destination.addAttribute(source.getAttributeName(i), source.getAttribute(i));
         }
-        
+
         // copy either value or children
         if (source.getValue() != null && !source.getValue().isEmpty()) {
             destination.setValue(source.getValue());
@@ -311,8 +310,8 @@ public class XStreamMigrator extends AbstractXStreamMigrator implements Extended
                 source.moveUp();
             }
         }
-        
+
         destination.endNode();
     }
-    
+
 }

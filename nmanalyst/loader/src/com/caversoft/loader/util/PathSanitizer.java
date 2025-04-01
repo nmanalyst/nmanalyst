@@ -85,6 +85,36 @@ public class PathSanitizer {
     }
 
     /**
+     * Creates a workspace-friendly filename that removes path components and
+     * ensures cross-platform compatibility.
+     *
+     * @param filename The filename to sanitize
+     * @return Sanitized filename safe for workspace storage
+     */
+    public static String sanitizeWorkspaceFilename(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return filename;
+        }
+
+        // First extract just the filename part if it contains path separators
+        if (filename.contains("/") || filename.contains("\\")) {
+            try {
+                Path path = Paths.get(filename);
+                filename = path.getFileName().toString();
+            } catch (InvalidPathException e) {
+                // If we can't parse it as a path, try to extract the last part manually
+                int lastSeparator = Math.max(filename.lastIndexOf('/'), filename.lastIndexOf('\\'));
+                if (lastSeparator >= 0 && lastSeparator < filename.length() - 1) {
+                    filename = filename.substring(lastSeparator + 1);
+                }
+            }
+        }
+
+        // Now sanitize the filename itself
+        return sanitizeFilename(filename);
+    }
+
+    /**
      * Checks if a path contains concatenated Windows and Unix paths
      */
     private static boolean containsConcatenatedPaths(String path) {
