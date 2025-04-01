@@ -1222,6 +1222,22 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     }
 
     /**
+     * Checks if a filename matches the trajectory placeholder pattern.
+     */
+    public static boolean isTrajectoryPlaceholderFilename(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return false;
+        }
+
+        // Robust pattern matching for trajectory files:
+        // - Format 1: name.pdb-X.Y (negative amplitude)
+        // - Format 2: name.pdbX.Y (positive amplitude)
+        // - Format 3: name.pdb-X.Y_2_Z.W (second half of oscillation)
+        Pattern pattern = Pattern.compile("(.+\\.pdb)(-|_2_|\\+)?([+-]?\\d+\\.\\d+).*");
+        return pattern.matcher(filename).matches();
+    }
+
+    /**
      * Handle loading a structure using trajectory placeholders with enhanced
      * cross-platform support
      *
@@ -1239,8 +1255,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
 
         // Don't rely on hasRegisteredStructure - check if sources look like placeholders
         boolean hasPlaceholderSources = sources.stream()
-                .anyMatch(src -> src.getName().contains(structureName + ".pdb-")
-                || src.getName().contains(structureName + ".pdb_"));
+                .anyMatch(src -> isTrajectoryPlaceholderFilename(src.getName()));
 
         if (hasPlaceholderSources) {
             log.info("Detected placeholder sources for structure: " + structureName);

@@ -11,7 +11,6 @@ import com.thoughtworks.xstream.converters.reflection.PureJavaReflectionProvider
 import com.thoughtworks.xstream.converters.reflection.ReflectionProvider;
 import com.thoughtworks.xstream.io.binary.BinaryStreamDriver;
 import com.thoughtworks.xstream.io.xml.DomDriver;
-import cz.*;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
@@ -78,6 +77,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import javax.swing.JOptionPane;
@@ -278,6 +278,157 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         return state;
     }
 
+    /**
+     * Checks if a filename matches the trajectory placeholder pattern.
+     */
+    public static boolean isTrajectoryPlaceholderFilename(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return false;
+        }
+
+        // Robust pattern matching for trajectory files:
+        // - Format 1: name.pdb-X.Y (negative amplitude)
+        // - Format 2: name.pdbX.Y (positive amplitude)
+        // - Format 3: name.pdb-X.Y_2_Z.W (second half of oscillation)
+        Pattern pattern = Pattern.compile("(.+\\.pdb)(-|_2_|\\+)?([+-]?\\d+\\.\\d+).*");
+        return pattern.matcher(filename).matches();
+    }
+
+    /**
+     * Check if the current OS is Windows.
+     */
+    private boolean isWindowsOS() {
+        return System.getProperty("os.name").toLowerCase().contains("win");
+    }
+
+    /**
+     * Get standard directories to search for PDB files
+     */
+    private List<File> getStandardSearchDirectories() {
+        List<File> dirs = new ArrayList<>();
+
+        // User home and nmanalyst directories
+        File userHome = new File(System.getProperty("user.home"));
+        dirs.add(userHome);
+        dirs.add(new File(userHome, "nmanalyst"));
+        dirs.add(new File(userHome, "nmanalyst/caver3"));
+
+        // Application data directory
+        String caverHomeDir = (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+        if (caverHomeDir != null) {
+            dirs.add(new File(caverHomeDir));
+            dirs.add(new File(caverHomeDir, "import"));
+        }
+
+        // Platform-specific directories
+        if (isWindowsOS()) {
+            dirs.add(new File("C:\\nmanalyst"));
+            dirs.add(new File("C:\\nmanalyst\\caver3"));
+        } else {
+            dirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+        }
+
+        return dirs;
+    }
+
+    /**
+     * Finds the original PDB file with improved error handling.
+     */
+    private File findOriginalPdbFile(String structureName) {
+        log.info("Finding original PDB file for " + structureName);
+
+        // First check if we have an embedded PDB in the workspace data
+        File extraDataDir = new File(workspaceTempDir, "extra");
+        if (extraDataDir.exists()) {
+            // Look for LoaderController directory
+            File loaderDir = new File(extraDataDir, "LoaderController");
+            if (loaderDir.exists()) {
+                File embeddedPdb = findPdbFileInDirectory(loaderDir, structureName + ".pdb", 2);
+                if (embeddedPdb != null) {
+                    log.info("Found embedded PDB file: " + embeddedPdb.getAbsolutePath());
+                    return embeddedPdb;
+                }
+            }
+        }
+
+        // Look in standard locations with safer search
+        List<File> standardDirs = getStandardSearchDirectories();
+        String pdbFileName = structureName + ".pdb";
+
+        for (File dir : standardDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            // Look for direct match first (fastest)
+            File directMatch = new File(dir, pdbFileName);
+            if (directMatch.exists() && directMatch.isFile()) {
+                log.info("Found PDB file directly: " + directMatch.getAbsolutePath());
+                return directMatch;
+            }
+
+            // Try safe recursive search with limited depth
+            File foundPdb = findPdbFileInDirectory(dir, pdbFileName, 2);
+            if (foundPdb != null) {
+                log.info("Found PDB file in directory: " + foundPdb.getAbsolutePath());
+                return foundPdb;
+            }
+        }
+
+        log.warn("Could not find original PDB file for " + structureName);
+        return null;
+    }
+
+    /**
+     * Safer recursive file search that handles access errors.
+     */
+    private File findPdbFileInDirectory(File directory, String fileName, int maxDepth) {
+        if (directory == null || !directory.exists() || !directory.isDirectory() || maxDepth < 0) {
+            return null;
+        }
+
+        // Check for the file in current directory
+        File target = new File(directory, fileName);
+        if (target.exists() && target.isFile()) {
+            return target;
+        }
+
+        // Stop recursion if we've reached max depth
+        if (maxDepth == 0) {
+            return null;
+        }
+
+        // Skip these problematic directories to avoid access issues
+        Set<String> skipDirs = new HashSet<>(Arrays.asList(
+                "Application Data", "AppData", "Program Files", "Windows", "System32",
+                "ProgramData", "System Volume Information", "$Recycle.Bin", "$WINDOWS.~BT",
+                "OneDriveTemp", ".vscode", "node_modules", ".git"
+        ));
+
+        // Search subdirectories with error handling
+        File[] subdirs = directory.listFiles(File::isDirectory);
+        if (subdirs != null) {
+            for (File subdir : subdirs) {
+                // Skip problematic directories
+                if (skipDirs.contains(subdir.getName())) {
+                    continue;
+                }
+
+                try {
+                    File found = findPdbFileInDirectory(subdir, fileName, maxDepth - 1);
+                    if (found != null) {
+                        return found;
+                    }
+                } catch (Exception e) {
+                    // Silently skip directories we can't access
+                    log.debug("Skipping inaccessible directory: " + subdir.getAbsolutePath());
+                }
+            }
+        }
+
+        return null;
+    }
+
     private void saveInputData(boolean saveInputData, File file) throws Exception {
         // create extra folder
         File inputDataDir = createTempDirectory("extra");
@@ -294,6 +445,9 @@ public class WorkspaceControllerImpl implements WorkspaceController {
             File listenerDir = new File(inputDataDir, listener.getClass().getSimpleName());
             listenerDir.mkdir();
 
+            // Detect if this is the LoaderController which might have trajectory data
+            boolean isLoaderController = listener.getClass().getSimpleName().equals("LoaderController");
+
             // copy all input files
             for (int i = 0; i < inputData.size(); i++) {
                 List<File> inputFiles = inputData.get(i);
@@ -306,7 +460,46 @@ public class WorkspaceControllerImpl implements WorkspaceController {
                 File indexedDir = new File(listenerDir, String.valueOf(i));
                 indexedDir.mkdir();
 
-                // copy input files
+                // Handle trajectory placeholder files specially
+                if (isLoaderController && inputFiles.size() > 1) {
+                    // Check if these might be trajectory placeholder files
+                    boolean mightBeTrajectory = inputFiles.stream()
+                            .anyMatch(f -> {
+                                String name = f.getName();
+                                return isTrajectoryPlaceholderFilename(name);
+                            });
+
+                    if (mightBeTrajectory) {
+                        // Get structure name from the first file
+                        String fileName = inputFiles.get(0).getName();
+                        int pdbIndex = fileName.indexOf(".pdb");
+                        String structureName = pdbIndex > 0 ? fileName.substring(0, pdbIndex) : null;
+
+                        if (structureName != null) {
+                            // Process trajectory files specially
+                            // Try to find the original PDB file
+                            File pdbFile = null;
+
+                            // First check standard locations
+                            pdbFile = findOriginalPdbFile(structureName);
+
+                            // If not found, create a new one
+                            if (pdbFile != null || pdbFile.exists()) {
+                                try {
+                                    copyToDirectory(pdbFile, indexedDir);
+
+                                    // Continue to next input data set
+                                    continue;
+                                } catch (IOException e) {
+                                    log.error("Error creating placeholder files: " + e.getMessage(), e);
+                                    continue;
+                                }
+
+                            }
+                        }
+                    }
+                }
+                // Regular non-trajectory file handling
                 if (inputFiles.size() == 1) {
                     copyToDirectory(inputFiles.get(0), indexedDir);
                 } else {
