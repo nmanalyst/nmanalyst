@@ -1,5 +1,6 @@
 package com.caversoft.loader.util;
 
+import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
 import org.openide.util.Lookup;
 
@@ -52,12 +53,24 @@ public class CrossPlatformPathResolver implements PathResolver {
      */
     @Override
     public Optional<File> resolveFilePath(File originalPath, String relativePath, String fileType, String structureName) {
+        // Log all parameters for debugging
+        LOG.info("Resolving file path for: originalPath=" + (originalPath != null ? originalPath.getAbsolutePath() : "null")
+                + ", relativePath=" + relativePath
+                + ", fileType=" + fileType
+                + ", structureName=" + structureName);
+
+        // PRIORITIZE: First try relative path resolution if available
+        if (relativePath != null && !relativePath.isEmpty() && !"__ABSOLUTE_PATH__".equals(relativePath)) {
+            Optional<File> resolvedFromRelative = resolveFromRelativePath(relativePath, fileType, structureName);
+            if (resolvedFromRelative.isPresent() && resolvedFromRelative.get().exists()) {
+                LOG.info("Successfully resolved from relative path: " + resolvedFromRelative.get().getAbsolutePath());
+                return resolvedFromRelative;
+            }
+        }
+
         if (originalPath == null) {
             return Optional.empty();
         }
-
-        LOG.info("Resolving file path for: " + originalPath.getAbsolutePath()
-                + ", fileType: " + fileType + ", structureName: " + structureName);
 
         // Check for invalid or concatenated paths and clean them up
         String pathStr = originalPath.getAbsolutePath();
@@ -65,12 +78,32 @@ public class CrossPlatformPathResolver implements PathResolver {
             String cleanPath = PathSanitizer.extractDominantPath(pathStr);
             originalPath = new File(cleanPath);
             LOG.info("Processed concatenated path to: " + originalPath.getAbsolutePath());
+
+            // Check if this returned just a directory - if so, append the filename
+            if (originalPath.isDirectory() && fileType != null && structureName != null) {
+                originalPath = new File(originalPath, structureName + "_" + fileType + ".dat");
+                LOG.info("Added filename to path: " + originalPath.getAbsolutePath());
+            }
         }
 
-        // Strategy 1: Try direct path match
-        if (originalPath.exists()) {
-            LOG.info("Found file at original path: " + originalPath.getAbsolutePath());
+        // Check if the file exists directly
+        if (originalPath.exists() && originalPath.isFile()) {
+            LOG.info("Found file at processed path: " + originalPath.getAbsolutePath());
             return Optional.of(originalPath);
+        }
+
+        // Try platform-specific transformation for non-concatenated paths
+        if (!originalPath.exists() && PathSanitizer.isForeignPlatformPath(originalPath.getAbsolutePath())) {
+            LOG.info("Detected foreign platform path: " + originalPath.getAbsolutePath());
+
+            Optional<File> transformedPath = transformBetweenPlatforms(originalPath);
+            if (transformedPath.isPresent()) {
+                File transformedFile = transformedPath.get();
+                if (transformedFile.exists()) {
+                    LOG.info("Successfully transformed foreign platform path: " + transformedFile.getAbsolutePath());
+                    return transformedPath;
+                }
+            }
         }
 
         // Strategy 2: Try relative path resolution
@@ -107,9 +140,18 @@ public class CrossPlatformPathResolver implements PathResolver {
         return Optional.empty();
     }
 
-// Add helper method for resolving from relative path
+    // Add helper method for resolving from relative path
     private Optional<File> resolveFromRelativePath(String relativePath, String fileType, String structureName) {
-        // Normalize separators based on current OS
+        if (relativePath == null || relativePath.isEmpty()) {
+            return Optional.empty();
+        }
+
+        LOG.info("Attempting to resolve from relative path: " + relativePath + " for " + structureName);
+
+        // Sanitize the structure name for consistent filename
+        String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+
+        // Ensure the relative path uses correct separators for current OS
         String normalizedPath = isWindowsOS()
                 ? relativePath.replace('/', '\\')
                 : relativePath.replace('\\', '/');
@@ -117,33 +159,51 @@ public class CrossPlatformPathResolver implements PathResolver {
         // Try to resolve from standard base directories
         List<File> baseDirs = getStandardBaseDirectories();
 
-        // Clean the structure name for consistent filename
-        String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+        // Add CAVER_HOME specifically
+        Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+        String caverHomeStr = (cfg != null)
+                ? (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR) : null;
+        if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
+            File caverHome = new File(caverHomeStr);
+            if (!baseDirs.contains(caverHome)) {
+                baseDirs.add(0, caverHome); // Add with high priority
+            }
+        }
 
         for (File baseDir : baseDirs) {
             if (!baseDir.exists() || !baseDir.isDirectory()) {
                 continue;
             }
 
-            // Try direct resolution
-            File directPath = new File(baseDir, normalizedPath);
-            if (directPath.exists()) {
-                // If looking for a specific file
-                if (fileType != null) {
-                    File dataFile = new File(directPath, cleanName + "_" + fileType + ".dat");
-                    if (dataFile.exists()) {
-                        return Optional.of(dataFile);
-                    }
-                } else {
-                    return Optional.of(directPath);
+            // Create the full directory path
+            File resolvedDir = new File(baseDir, normalizedPath);
+
+            // If we're looking for a specific file type
+            if (fileType != null) {
+                // Create the file path with the clean structure name
+                File dataFile = new File(resolvedDir, cleanName + "_" + fileType + ".dat");
+
+                LOG.debug("Checking for file: " + dataFile.getAbsolutePath());
+
+                if (dataFile.exists() && dataFile.isFile()) {
+                    LOG.info("Found file using relative path: " + dataFile.getAbsolutePath());
+                    return Optional.of(dataFile);
                 }
+            } else if (resolvedDir.exists()) {
+                // Just looking for the directory
+                LOG.info("Found directory using relative path: " + resolvedDir.getAbsolutePath());
+                return Optional.of(resolvedDir);
             }
         }
 
+        LOG.info("Could not resolve from relative path: " + relativePath);
         return Optional.empty();
     }
 
-// Add helper method for platform-specific transformations
+    /**
+     * Transforms a path between Windows and macOS formats. Provides
+     * bidirectional support for cross-platform path resolution.
+     */
     private Optional<File> transformBetweenPlatforms(File originalPath) {
         if (originalPath == null) {
             return Optional.empty();
@@ -152,63 +212,181 @@ public class CrossPlatformPathResolver implements PathResolver {
         String pathStr = originalPath.getAbsolutePath();
         boolean isCurrentlyWindows = isWindowsOS();
 
-        if (isWindowsOS() != pathStr.contains(":\\")) {
-            // Need to transform between platforms
-            if (isCurrentlyWindows) {
-                // Convert macOS path to Windows
-                if (pathStr.startsWith("/")) {
-                    // Extract username if in /Users/username format
-                    if (pathStr.startsWith("/Users/")) {
-                        int nextSlash = pathStr.indexOf('/', "/Users/".length());
-                        if (nextSlash > 0) {
-                            String macUsername = pathStr.substring("/Users/".length(), nextSlash);
-                            String restOfPath = pathStr.substring(nextSlash);
+        LOG.info("Attempting to transform path between platforms: " + pathStr);
 
-                            // Try with current Windows username
-                            String winPath = "C:\\Users\\" + System.getProperty("user.name") + restOfPath.replace('/', '\\');
-                            File winFile = new File(winPath);
-                            if (winFile.exists()) {
-                                return Optional.of(winFile);
-                            }
-                        }
-                    }
+        // Determine if we need to transform (if current OS matches path format, no need to transform)
+        boolean needsTransformation = false;
 
-                    // Try with nmanalyst directory
-                    String winPath = "C:\\nmanalyst" + pathStr.replace('/', '\\');
-                    File winFile = new File(winPath);
-                    if (winFile.exists()) {
-                        return Optional.of(winFile);
-                    }
-                }
+        if (isCurrentlyWindows && !pathStr.matches("^[A-Za-z]:\\\\.*")) {
+            // On Windows but not a Windows path
+            needsTransformation = true;
+        } else if (!isCurrentlyWindows && pathStr.matches("^[A-Za-z]:\\\\.*")) {
+            // On macOS but a Windows path
+            needsTransformation = true;
+        }
+
+        if (!needsTransformation) {
+            LOG.debug("Path does not need transformation for current platform");
+            return Optional.empty();
+        }
+
+        if (isCurrentlyWindows) {
+            // CASE 1: Convert macOS path to Windows
+            return convertMacPathToWindows(pathStr);
+        } else {
+            // CASE 2: Convert Windows path to macOS
+            return convertWindowsPathToMac(pathStr);
+        }
+    }
+
+    /**
+     * Converts a macOS/Unix path to Windows format.
+     */
+    private Optional<File> convertMacPathToWindows(String macPath) {
+        LOG.info("Converting macOS path to Windows: " + macPath);
+
+        // Handle /Users/username pattern
+        if (macPath.startsWith("/Users/")) {
+            int nextSlash = macPath.indexOf('/', "/Users/".length());
+            String macUsername = "";
+            String restOfPath = "";
+
+            if (nextSlash > 0) {
+                macUsername = macPath.substring("/Users/".length(), nextSlash);
+                restOfPath = macPath.substring(nextSlash);
             } else {
-                // Convert Windows path to macOS
-                if (pathStr.matches("^[A-Za-z]:\\\\.*")) {
-                    String driveLetter = pathStr.substring(0, 1);
-                    String restOfPath = pathStr.substring(3).replace('\\', '/');
+                restOfPath = macPath.substring("/Users/".length());
+            }
 
-                    // Try with user's home directory
-                    if (restOfPath.startsWith("Users/")) {
-                        int nextSlash = restOfPath.indexOf('/', "Users/".length());
-                        if (nextSlash > 0) {
-                            String macPath = "/Users/" + System.getProperty("user.name")
-                                    + restOfPath.substring(nextSlash);
-                            File macFile = new File(macPath);
-                            if (macFile.exists()) {
-                                return Optional.of(macFile);
+            // Strategy 1: Try with current Windows username
+            String winPath = "C:\\Users\\" + System.getProperty("user.name")
+                    + restOfPath.replace('/', '\\');
+            File winFile = new File(winPath);
+            LOG.debug("Trying Windows user path: " + winPath);
+            if (winFile.exists()) {
+                LOG.info("Successfully mapped to Windows user path: " + winFile.getAbsolutePath());
+                return Optional.of(winFile);
+            }
+
+            // Strategy 2: Try with CAVER_HOME
+            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+            if (cfg != null) {
+                String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+                if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
+                    if (restOfPath.contains("/nmanalyst") || restOfPath.contains("/caver3")) {
+                        // Extract the part after /nmanalyst or /caver3
+                        int nmanalystPos = Math.max(
+                                restOfPath.indexOf("/nmanalyst"),
+                                restOfPath.indexOf("/caver3")
+                        );
+                        if (nmanalystPos >= 0) {
+                            String relevantPath = restOfPath.substring(nmanalystPos).replace('/', '\\');
+                            File caverFile = new File(caverHomeStr + relevantPath);
+                            LOG.debug("Trying CAVER_HOME path: " + caverFile.getAbsolutePath());
+                            if (caverFile.exists()) {
+                                LOG.info("Successfully mapped to CAVER_HOME path: " + caverFile.getAbsolutePath());
+                                return Optional.of(caverFile);
                             }
                         }
-                    }
-
-                    // Try with nmanalyst directory
-                    String macPath = "/Users/" + System.getProperty("user.name") + "/nmanalyst/" + restOfPath;
-                    File macFile = new File(macPath);
-                    if (macFile.exists()) {
-                        return Optional.of(macFile);
                     }
                 }
             }
         }
 
+        // Strategy 3: Try with nmanalyst in C:\ (fallback)
+        String winPath = "C:\\nmanalyst" + macPath.replace('/', '\\');
+        LOG.debug("Trying fallback Windows path: " + winPath);
+        File winFile = new File(winPath);
+        if (winFile.exists()) {
+            LOG.info("Successfully mapped to fallback Windows path: " + winFile.getAbsolutePath());
+            return Optional.of(winFile);
+        }
+
+        // Strategy 4: Try direct drive mapping with nmanalyst in user home
+        winPath = "C:\\Users\\" + System.getProperty("user.name")
+                + "\\nmanalyst" + macPath.replace('/', '\\');
+        LOG.debug("Trying user nmanalyst path: " + winPath);
+        winFile = new File(winPath);
+        if (winFile.exists()) {
+            LOG.info("Successfully mapped to user nmanalyst path: " + winFile.getAbsolutePath());
+            return Optional.of(winFile);
+        }
+
+        LOG.warn("Failed to convert macOS path to Windows: " + macPath);
+        return Optional.empty();
+    }
+
+    /**
+     * Converts a Windows path to macOS/Unix format.
+     */
+    private Optional<File> convertWindowsPathToMac(String windowsPath) {
+        LOG.info("Converting Windows path to macOS: " + windowsPath);
+
+        // Extract drive letter and rest of path
+        String driveLetter = windowsPath.substring(0, 1).toLowerCase();
+        String restOfPath = windowsPath.substring(3).replace('\\', '/');
+
+        // Strategy 1: Handle C:\\Users\\username pattern
+        if (restOfPath.startsWith("Users/")) {
+            int nextSlash = restOfPath.indexOf('/', "Users/".length());
+            if (nextSlash > 0) {
+                String winUsername = restOfPath.substring("Users/".length(), nextSlash);
+                String pathAfterUsername = restOfPath.substring(nextSlash);
+
+                // Map to current macOS username
+                String macPath = "/Users/" + System.getProperty("user.name") + pathAfterUsername;
+                LOG.debug("Trying macOS user path: " + macPath);
+                File macFile = new File(macPath);
+                if (macFile.exists()) {
+                    LOG.info("Successfully mapped to macOS user path: " + macFile.getAbsolutePath());
+                    return Optional.of(macFile);
+                }
+            }
+        }
+
+        // Strategy 2: Handle paths containing nmanalyst or caver3
+        if (restOfPath.contains("nmanalyst") || restOfPath.contains("caver3")) {
+            // Find the position of nmanalyst or caver3 in the path
+            int nmanalystPos = Math.max(
+                    restOfPath.indexOf("nmanalyst"),
+                    restOfPath.indexOf("caver3")
+            );
+
+            if (nmanalystPos >= 0) {
+                String relevantPath = restOfPath.substring(nmanalystPos);
+
+                // Try in user home
+                String macPath = "/Users/" + System.getProperty("user.name") + "/" + relevantPath;
+                LOG.debug("Trying macOS nmanalyst path in user home: " + macPath);
+                File macFile = new File(macPath);
+                if (macFile.exists()) {
+                    LOG.info("Successfully mapped to macOS nmanalyst path: " + macFile.getAbsolutePath());
+                    return Optional.of(macFile);
+                }
+
+                // Try in Documents
+                macPath = "/Users/" + System.getProperty("user.name") + "/Documents/" + relevantPath;
+                LOG.debug("Trying macOS nmanalyst path in Documents: " + macPath);
+                macFile = new File(macPath);
+                if (macFile.exists()) {
+                    LOG.info("Successfully mapped to macOS Documents path: " + macFile.getAbsolutePath());
+                    return Optional.of(macFile);
+                }
+            }
+        }
+
+        // Strategy 3: General fallback for C: drive mapping
+        if ("c".equals(driveLetter)) {
+            String macPath = "/Users/" + System.getProperty("user.name") + "/nmanalyst/" + restOfPath;
+            LOG.debug("Trying fallback macOS path: " + macPath);
+            File macFile = new File(macPath);
+            if (macFile.exists()) {
+                LOG.info("Successfully mapped to fallback macOS path: " + macFile.getAbsolutePath());
+                return Optional.of(macFile);
+            }
+        }
+
+        LOG.warn("Failed to convert Windows path to macOS: " + windowsPath);
         return Optional.empty();
     }
 

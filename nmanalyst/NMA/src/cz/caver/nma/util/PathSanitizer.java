@@ -70,6 +70,13 @@ public class PathSanitizer {
     public static String extractDominantPath(String path) {
         LOG.warn("Detected concatenated path: " + path);
 
+        // First extract the filename from the path
+        String filename = null;
+        int lastSlashPos = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        if (lastSlashPos >= 0 && lastSlashPos < path.length() - 1) {
+            filename = path.substring(lastSlashPos + 1);
+        }
+
         boolean isWindows = isWindowsOS();
 
         // Look for Windows path pattern
@@ -84,12 +91,12 @@ public class PathSanitizer {
 
                 // If we're on Windows, prefer Windows path
                 if (isWindows) {
-                    return windowsPath;
+                    return windowsPath; // Already includes filename
                 }
 
                 // On non-Windows, only return Windows path if no Unix path exists
                 if (!path.startsWith("/")) {
-                    return windowsPath;
+                    return windowsPath; // Already includes filename
                 }
             }
         }
@@ -101,15 +108,43 @@ public class PathSanitizer {
             if (windowsStart > 0) {
                 String unixPath = path.substring(0, windowsStart - 1);
                 LOG.info("Extracted Unix path component: " + unixPath);
+
+                // If we extracted a filename earlier, append it to the path
+                if (filename != null && !unixPath.endsWith("/" + filename)) {
+                    if (!unixPath.endsWith("/")) {
+                        unixPath += "/";
+                    }
+                    unixPath += filename;
+                }
+
                 return unixPath;
             } else {
                 // No Windows path found, use the entire path
-                return path;
+                return path; // Already includes filename
             }
         }
 
         // Default: return the original path if no pattern is matched
         return path;
+    }
+
+    /**
+     * Determines if a path is from a foreign platform.
+     */
+    public static boolean isForeignPlatformPath(String path) {
+        boolean isWindows = isWindowsOS();
+
+        // On Windows, detect macOS/Unix paths
+        if (isWindows && path.startsWith("/")) {
+            return true;
+        }
+
+        // On macOS/Unix, detect Windows paths
+        if (!isWindows && path.matches("^[A-Za-z]:\\\\.*")) {
+            return true;
+        }
+
+        return false;
     }
 
     /**

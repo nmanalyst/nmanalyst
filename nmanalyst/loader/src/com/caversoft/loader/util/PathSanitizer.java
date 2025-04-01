@@ -129,12 +129,17 @@ public class PathSanitizer {
     public static String extractDominantPath(String path) {
         LOG.warn("Detected concatenated path: " + path);
 
-        // Try to find Windows drive letter pattern
-        int driveIndex = path.indexOf(":\\");
-        if (driveIndex < 0) {
-            driveIndex = path.indexOf(":/");
+        // First extract the filename from the path
+        String filename = null;
+        int lastSlashPos = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        if (lastSlashPos >= 0 && lastSlashPos < path.length() - 1) {
+            filename = path.substring(lastSlashPos + 1);
         }
 
+        boolean isWindows = isWindowsOS();
+
+        // Look for Windows path pattern
+        int driveIndex = path.indexOf(":\\");
         if (driveIndex >= 1) {
             // Check if it's a valid drive letter
             char driveLetter = path.charAt(driveIndex - 1);
@@ -142,22 +147,63 @@ public class PathSanitizer {
                 // Extract just the Windows part
                 String windowsPath = path.substring(driveIndex - 1);
                 LOG.info("Extracted Windows path component: " + windowsPath);
-                return windowsPath;
+
+                // If we're on Windows, prefer Windows path
+                if (isWindows) {
+                    return windowsPath; // Already includes filename
+                }
+
+                // On non-Windows, only return Windows path if no Unix path exists
+                if (!path.startsWith("/")) {
+                    return windowsPath; // Already includes filename
+                }
             }
         }
 
-        // If not a Windows path, see if it's a Unix path
+        // If it's a Unix path, or we're on Unix-like OS
         if (path.startsWith("/")) {
             // Look for end of Unix path (where Windows path might start)
             int windowsStart = path.indexOf(":\\");
             if (windowsStart > 0) {
                 String unixPath = path.substring(0, windowsStart - 1);
                 LOG.info("Extracted Unix path component: " + unixPath);
+
+                // If we extracted a filename earlier, append it to the path
+                if (filename != null && !unixPath.endsWith("/" + filename)) {
+                    if (!unixPath.endsWith("/")) {
+                        unixPath += "/";
+                    }
+                    unixPath += filename;
+                }
+
                 return unixPath;
+            } else {
+                // No Windows path found, use the entire path
+                return path; // Already includes filename
             }
         }
 
+        // Default: return the original path if no pattern is matched
         return path;
+    }
+
+    /**
+     * Determines if a path is from a foreign platform.
+     */
+    public static boolean isForeignPlatformPath(String path) {
+        boolean isWindows = isWindowsOS();
+
+        // On Windows, detect macOS/Unix paths
+        if (isWindows && path.startsWith("/")) {
+            return true;
+        }
+
+        // On macOS/Unix, detect Windows paths
+        if (!isWindows && path.matches("^[A-Za-z]:\\\\.*")) {
+            return true;
+        }
+
+        return false;
     }
 
     /**

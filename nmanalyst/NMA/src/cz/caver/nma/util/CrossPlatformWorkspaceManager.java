@@ -206,9 +206,27 @@ public class CrossPlatformWorkspaceManager {
             );
 
             if (resolvedFile.isPresent()) {
-                LOG.info("Successfully resolved " + fileType + " file path using PathResolver");
-                stats.successfulResolutions++;
-                return resolvedFile;
+                File file = resolvedFile.get();
+
+                // Verify that the resolved file is valid
+                if (file.isDirectory()) {
+                    // We got a directory instead of a file - try to find the actual file
+                    File correctedFile = new File(file, structureName + "_" + fileType + ".dat");
+                    if (correctedFile.exists()) {
+                        LOG.info("Corrected directory to file: " + correctedFile.getAbsolutePath());
+                        return Optional.of(correctedFile);
+                    } else {
+                        LOG.warn("Resolved to directory but file not found: " + correctedFile.getAbsolutePath());
+                    }
+                }
+
+                // Also check if file exists and has content
+                if (file.exists() && file.isFile() && file.length() > 0) {
+                    LOG.info("Verified file exists with content: " + file.getAbsolutePath());
+                    return resolvedFile;
+                } else {
+                    LOG.warn("File does not exist or is empty: " + file.getAbsolutePath());
+                }
             }
         }
 
