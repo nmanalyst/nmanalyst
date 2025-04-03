@@ -29,6 +29,7 @@ public class NMAConfiguration {
     public static final String PARAM_PERSIST_ALL_TRAJECTORIES = "PERSIST_ALL_TRAJECTORIES";
     public static final String PARAM_TRAJECTORY_ATOM_THRESHOLD = "TRAJECTORY_ATOM_THRESHOLD";
     public static final String PARAM_COMPRESS_TRAJECTORIES = "COMPRESS_TRAJECTORIES";
+    public static final String PARAM_PERSIST_STORABLE_NMA = "PERSIST_STORABLE_NMA";
 
     /**
      * Thread-safe storage for configuration parameters
@@ -48,6 +49,7 @@ public class NMAConfiguration {
     private void initializeDefaults() {
         // Set defaults for trajectory-related parameters
         parameters.put(PARAM_PERSIST_ALL_TRAJECTORIES, Boolean.FALSE);
+        parameters.put(PARAM_PERSIST_STORABLE_NMA, Boolean.FALSE);
         parameters.put(PARAM_TRAJECTORY_ATOM_THRESHOLD, 10000);
         parameters.put(PARAM_COMPRESS_TRAJECTORIES, Boolean.TRUE);
 
