@@ -334,7 +334,7 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     /**
      * Finds the original PDB file with improved error handling.
      */
-    private File findOriginalPdbFile(String structureName) {
+    public File findOriginalPdbFile(String structureName) {
         log.info("Finding original PDB file for " + structureName);
 
         // First check if we have an embedded PDB in the workspace data

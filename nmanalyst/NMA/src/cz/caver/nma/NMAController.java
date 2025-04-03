@@ -236,11 +236,13 @@ import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
+import cz.caver.nma.util.CorrelationPathCache;
 import cz.caver.nma.util.CrossPlatformPathResolver;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
+import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -716,6 +718,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         workspaceController.addWorkspaceDataListener(trajectoryListener);
         workspaceController.addWorkspaceStateListener(trajectoryListener);
 
+        // Initialize the correlation cache
+        initializeCorrelationCache();
+    }
+
+    // Also register a shutdown hook for save on application exit
+    static {
+        // This ensures the cache is saved even if the application exits abnormally
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            CorrelationPathCache.saveCache();
+        }));
     }
 
     public Boolean checkInputModeFileIntegrity(@NonNull File file) throws IOException, InterruptedException {
@@ -1387,7 +1399,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void onWorkspaceSaveFinished() {
-
+        // Save cache after workspace is saved
+        saveCorrelationCache();
     }
 
     @Override
@@ -1572,6 +1585,19 @@ public class NMAController extends AbstractVisController implements StructureLis
                 System.out.print("What if the tunnel has no snapshot in the base structure?");
             }
         }
+    }
+
+    private void initializeCorrelationCache() {
+        CorrelationPathCache.initialize();
+        LOG_NMA.info("Correlation path cache initialized");
+    }
+
+    /**
+     * Saves the correlation cache to disk. Should be called during application
+     * shutdown.
+     */
+    private void saveCorrelationCache() {
+        CorrelationPathCache.saveCache();
     }
 
     public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
@@ -18727,38 +18753,81 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.info("Relative computation path: " + storableCorrelation.relativeComputationPath);
             LOG_NMA.info("Originating OS: " + storableCorrelation.originatingOS);
 
-            // 1. Find all potential correlation files without loading them
-            List<File> candidateFiles = findPotentialCorrelationFiles(structure, storableCorrelation);
-
-            // 2. Filter and rank candidates
-            List<File> validCandidates = new ArrayList<>();
-            for (File candidate : candidateFiles) {
-                if (isLikelyCorrelationFile(candidate)) {
-                    LOG_NMA.info("Validated correlation file: " + candidate.getAbsolutePath());
-                    validCandidates.add(candidate);
+            // First check cache for this structure
+            String cachedPath = CorrelationPathCache.getCachedPath(structure);
+            if (cachedPath != null) {
+                File cachedFile = new File(cachedPath);
+                if (cachedFile.exists()) {
+                    LOG_NMA.info("Using cached correlation file: " + cachedFile.getAbsolutePath());
+                    try {
+                        // Load the correlation file from cache
+                        loadCorrelationFileFromWs(cachedFile, structure);
+                        LOG_NMA.info("Successfully loaded cached correlation file");
+                        return; // Early exit - cache hit is the most efficient path
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error loading cached correlation file: " + e.getMessage(), e);
+                        // Continue with normal search if cache loading failed
+                    }
                 }
             }
 
-            // If no valid candidates found, try including all candidates
-            if (validCandidates.isEmpty()) {
-                LOG_NMA.warn("No validated correlation files found, trying all candidates");
-                validCandidates = new ArrayList<>(candidateFiles);
-            }
+            // 1. Find all potential correlation files without loading them
+            // The optimized method now includes early exit for high-confidence matches
+            List<File> candidateFiles = findPotentialCorrelationFiles(structure, storableCorrelation);
 
-            // Rank the candidates to find the best match
-            validCandidates = rankCorrelationCandidates(validCandidates, structure, storableCorrelation);
+            // If we have candidates, validate and rank them
+            if (!candidateFiles.isEmpty()) {
+                // Only validate files if we have multiple candidates
+                // (findPotentialCorrelationFiles may have already validated the first one)
+                if (candidateFiles.size() > 1) {
+                    LOG_NMA.info("Validating " + candidateFiles.size() + " correlation candidates");
 
-            // 3. Try loading the best candidate
-            if (!validCandidates.isEmpty()) {
-                // Take the best candidate (highest ranked) and attempt to load it
-                File bestCandidate = validCandidates.get(0);
-                LOG_NMA.info("Attempting to load best candidate correlation file: " + bestCandidate.getAbsolutePath());
+                    // Only validate a sample of candidates for large sets (performance optimization)
+                    List<File> filesToValidate;
+                    if (candidateFiles.size() > 10) {
+                        // Take top 5 candidates based on simple checks (e.g., filename matching)
+                        filesToValidate = new ArrayList<>(candidateFiles.subList(0, Math.min(5, candidateFiles.size())));
+                        LOG_NMA.info("Limiting validation to top 5 candidates");
+                    } else {
+                        filesToValidate = candidateFiles;
+                    }
 
-                try {
-                    loadCorrelationFileFromWs(bestCandidate, structure);
-                    LOG_NMA.info("Successfully initiated loading of correlation file");
-                } catch (Exception e) {
-                    LOG_NMA.error("Error loading correlation file: " + e.getMessage(), e);
+                    // Validate and filter candidates
+                    List<File> validCandidates = new ArrayList<>();
+                    for (File candidate : filesToValidate) {
+                        if (isLikelyCorrelationFile(candidate)) {
+                            LOG_NMA.info("Validated correlation file: " + candidate.getAbsolutePath());
+                            validCandidates.add(candidate);
+                        }
+                    }
+
+                    // If no valid candidates found, try including all candidates
+                    if (validCandidates.isEmpty()) {
+                        LOG_NMA.warn("No validated correlation files found, trying all candidates");
+                        validCandidates = new ArrayList<>(candidateFiles);
+                    }
+
+                    // Rank the candidates to find the best match
+                    validCandidates = rankCorrelationCandidates(validCandidates, structure, storableCorrelation);
+                    candidateFiles = validCandidates;
+                }
+
+                // Try loading the best candidate
+                if (!candidateFiles.isEmpty()) {
+                    File bestCandidate = candidateFiles.get(0);
+                    LOG_NMA.info("Attempting to load best candidate correlation file: " + bestCandidate.getAbsolutePath());
+
+                    try {
+                        // Load the correlation file
+                        loadCorrelationFileFromWs(bestCandidate, structure);
+                        LOG_NMA.info("Successfully initiated loading of correlation file");
+
+                        // Cache the successful path for future use
+                        CorrelationPathCache.cachePath(structure, bestCandidate.getAbsolutePath());
+                        LOG_NMA.info("Cached correlation file path for future sessions");
+                    } catch (Exception e) {
+                        LOG_NMA.error("Error loading correlation file: " + e.getMessage(), e);
+                    }
                 }
             } else {
                 LOG_NMA.warn("No correlation files found for structure: " + structure.getName());
@@ -19081,7 +19150,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Finds potential correlation files without loading them. Returns a list of
+     * Finds potential correlation files without loading them. Uses a two-tier
+     * search strategy and avoids redundant operations. Returns a list of
      * candidates sorted by likelihood of being the correct file.
      */
     private List<File> findPotentialCorrelationFiles(Structure structure, StorableCorrelations storableCorrelation) {
@@ -19091,6 +19161,37 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         LOG_NMA.info("Finding potential correlation files for: " + structureName);
 
+        // Use a set to track paths we've already checked to avoid redundancy
+        Set<String> processedPaths = new HashSet<>();
+
+        // TIER 1: Check cache first (fastest possible path)
+        String cachedPath = CorrelationPathCache.getCachedPath(structure);
+        if (cachedPath != null) {
+            File cachedFile = new File(cachedPath);
+            if (cachedFile.exists()) {
+                LOG_NMA.info("Using cached correlation file: " + cachedFile.getAbsolutePath());
+                candidateFiles.add(cachedFile);
+                return candidateFiles; // Early exit - cache hit is the most confident match
+            } else {
+                LOG_NMA.info("Cached correlation file no longer exists: " + cachedPath);
+            }
+        }
+
+        // Extract timestamp pattern for better matching
+        AtomicReference<String> timestampPattern = new AtomicReference<String>();
+        if (storableCorrelation.computationDirectory != null) {
+            timestampPattern.set(extractTimestampFromPath(storableCorrelation.computationDirectory.getAbsolutePath()));
+        }
+
+        if (timestampPattern.get() == null && storableCorrelation.relativeComputationPath != null) {
+            timestampPattern.set(extractTimestampFromPath(storableCorrelation.relativeComputationPath));
+        }
+
+        if (timestampPattern.get() != null) {
+            LOG_NMA.info("Extracted timestamp pattern for fast matching: " + timestampPattern.get());
+        }
+
+        // TIER 1: Fast path - try most confident locations first
         // 1. First try with the provided computation directory
         if (storableCorrelation.computationDirectory != null) {
             // Check and fix concatenated paths
@@ -19107,20 +19208,12 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Check if the directory exists
             if (directoryToResolve.exists() && directoryToResolve.isDirectory()) {
                 File corrFile = new File(directoryToResolve, cleanName + "_corr.dat");
-                if (corrFile.exists()) {
+                if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
                     LOG_NMA.info("Found correlation file in specified directory: " + corrFile.getAbsolutePath());
-                    candidateFiles.add(corrFile);
-                } else {
-                    // Look for any file that might be a correlation file
-                    File[] potentialFiles = directoryToResolve.listFiles((dir, name)
-                            -> name.endsWith("_corr.dat") || name.contains("correlation")
-                    );
 
-                    if (potentialFiles != null && potentialFiles.length > 0) {
-                        for (File potentialFile : potentialFiles) {
-                            LOG_NMA.info("Found potential correlation file: " + potentialFile.getAbsolutePath());
-                            candidateFiles.add(potentialFile);
-                        }
+                    // High confidence match - consider early return
+                    if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
+                        return candidateFiles;
                     }
                 }
             }
@@ -19135,20 +19228,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 if (resolvedDir.isPresent() && !resolvedDir.get().equals(directoryToResolve)) {
                     File corrFile = new File(resolvedDir.get(), cleanName + "_corr.dat");
-                    if (corrFile.exists()) {
+                    if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
                         LOG_NMA.info("Found correlation file in resolved directory: " + corrFile.getAbsolutePath());
-                        candidateFiles.add(corrFile);
-                    } else {
-                        // Look for any file that might be a correlation file
-                        File[] potentialFiles = resolvedDir.get().listFiles((dir, name)
-                                -> name.endsWith("_corr.dat") || name.contains("correlation")
-                        );
 
-                        if (potentialFiles != null && potentialFiles.length > 0) {
-                            for (File potentialFile : potentialFiles) {
-                                LOG_NMA.info("Found potential correlation file: " + potentialFile.getAbsolutePath());
-                                candidateFiles.add(potentialFile);
-                            }
+                        // High confidence match - consider early return
+                        if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
+                            return candidateFiles;
                         }
                     }
                 }
@@ -19157,93 +19242,58 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        // 2. Try using the relative path
+        // 2. Try using the relative path (also fast path)
         if (storableCorrelation.relativeComputationPath != null
                 && !storableCorrelation.relativeComputationPath.isEmpty()
                 && !"__ABSOLUTE_PATH__".equals(storableCorrelation.relativeComputationPath)) {
-
-            // Extract timestamp pattern if present
-            AtomicReference<String> timestampPattern = new AtomicReference<String>();
-            if (storableCorrelation.relativeComputationPath.contains("_202")) {
-                Pattern pattern = Pattern.compile("(\\d{14})");
-                Matcher matcher = pattern.matcher(storableCorrelation.relativeComputationPath);
-                if (matcher.find()) {
-                    timestampPattern.set(matcher.group(1));
-                    LOG_NMA.info("Extracted timestamp pattern: " + timestampPattern.get());
-                }
-            }
 
             // Normalize path for current OS
             String normalizedPath = PathSanitizer.isWindowsOS()
                     ? storableCorrelation.relativeComputationPath.replace('/', '\\')
                     : storableCorrelation.relativeComputationPath.replace('\\', '/');
 
-            // Try to resolve from standard locations
-            for (File baseDir : getStandardSearchLocations()) {
+            // Try to resolve from standard locations (limited to 5)
+            List<File> baseDirectories = getStandardSearchLocations();
+            int checkedDirs = 0;
+            for (File baseDir : baseDirectories) {
+                if (checkedDirs >= 5) {
+                    break; // Limit to first 5 most likely directories for fast path
+                }
                 if (!baseDir.exists() || !baseDir.isDirectory()) {
                     continue;
                 }
+
+                checkedDirs++;
 
                 // First try direct resolution
                 File resolvedDir = new File(baseDir, normalizedPath);
                 if (resolvedDir.exists() && resolvedDir.isDirectory()) {
                     File corrFile = new File(resolvedDir, cleanName + "_corr.dat");
-                    if (corrFile.exists()) {
+                    if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
                         LOG_NMA.info("Found correlation file via relative path: " + corrFile.getAbsolutePath());
-                        candidateFiles.add(corrFile);
+
+                        // High confidence match - consider early return
+                        if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
+                            return candidateFiles;
+                        }
                     }
                 }
 
-                // If we have a timestamp pattern, look for matching directories
+                // If we have a timestamp pattern, check for matching directories
                 if (timestampPattern.get() != null) {
-                    // Check various subdirectories that might contain the timestamp
-                    for (String subdir : new String[]{"", "caver3", "import", "NMA"}) {
-                        File searchDir = StringUtils.isEmpty(subdir) ? baseDir : new File(baseDir, subdir);
-                        if (!searchDir.exists() || !searchDir.isDirectory()) {
-                            continue;
-                        }
+                    File[] matchingDirs = baseDir.listFiles(dir
+                            -> dir.isDirectory() && dir.getName().contains(timestampPattern.get())
+                    );
 
-                        // Look for directories containing the timestamp
-                        File[] matchingDirs = searchDir.listFiles(dir
-                                -> dir.isDirectory() && dir.getName().contains(timestampPattern.get())
-                        );
+                    if (matchingDirs != null) {
+                        for (File matchingDir : matchingDirs) {
+                            File corrFile = new File(matchingDir, cleanName + "_corr.dat");
+                            if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
+                                LOG_NMA.info("Found correlation file in timestamp directory: " + corrFile.getAbsolutePath());
 
-                        if (matchingDirs != null) {
-                            for (File matchingDir : matchingDirs) {
-                                File corrFile = new File(matchingDir, cleanName + "_corr.dat");
-                                if (corrFile.exists()) {
-                                    LOG_NMA.info("Found correlation file in timestamp directory: " + corrFile.getAbsolutePath());
-                                    candidateFiles.add(corrFile);
-                                }
-                            }
-                        }
-
-                        // Also look for directories with structure name
-                        matchingDirs = searchDir.listFiles(dir
-                                -> dir.isDirectory() && dir.getName().contains(cleanName)
-                        );
-
-                        if (matchingDirs != null) {
-                            for (File matchingDir : matchingDirs) {
-                                File corrFile = new File(matchingDir, cleanName + "_corr.dat");
-                                if (corrFile.exists()) {
-                                    LOG_NMA.info("Found correlation file in structure directory: " + corrFile.getAbsolutePath());
-                                    candidateFiles.add(corrFile);
-                                }
-
-                                // Look for timestamp subdirectories
-                                File[] timestampSubdirs = matchingDir.listFiles(dir
-                                        -> dir.isDirectory() && dir.getName().contains(timestampPattern.get())
-                                );
-
-                                if (timestampSubdirs != null) {
-                                    for (File timestampDir : timestampSubdirs) {
-                                        corrFile = new File(timestampDir, cleanName + "_corr.dat");
-                                        if (corrFile.exists()) {
-                                            LOG_NMA.info("Found correlation file in timestamp subdirectory: " + corrFile.getAbsolutePath());
-                                            candidateFiles.add(corrFile);
-                                        }
-                                    }
+                                // High confidence match - consider early return
+                                if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
+                                    return candidateFiles;
                                 }
                             }
                         }
@@ -19252,110 +19302,242 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        // 3. Look for correlation files in standard locations
-        for (File baseDir : getStandardSearchLocations()) {
-            if (!baseDir.exists() || !baseDir.isDirectory()) {
-                continue;
+        // Check if we have high-confidence candidates already (early exit)
+        if (!candidateFiles.isEmpty()) {
+            // Validate the best candidate before early exit
+            File bestCandidate = candidateFiles.get(0);
+            if (validateCorrelationFileContent(bestCandidate, structure)) {
+                LOG_NMA.info("Found high-confidence correlation file, skipping deeper search");
+                return candidateFiles;
+            }
+        }
+
+        // TIER 2: Fallback to more exhaustive search if needed
+        // Only execute if we don't have good candidates yet
+        if (candidateFiles.isEmpty()) {
+            LOG_NMA.info("No high-confidence candidates found, performing deeper search");
+
+            // 3. Look for correlation files in standard locations
+            for (File baseDir : getStandardSearchLocations()) {
+                if (!baseDir.exists() || !baseDir.isDirectory()) {
+                    continue;
+                }
+
+                // Look for structure-specific directories
+                File[] structureDirs = baseDir.listFiles(dir
+                        -> dir.isDirectory() && dir.getName().contains(cleanName)
+                );
+
+                if (structureDirs != null) {
+                    for (File structureDir : structureDirs) {
+                        File corrFile = new File(structureDir, cleanName + "_corr.dat");
+                        if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
+                            LOG_NMA.info("Found correlation file in structure directory: " + corrFile.getAbsolutePath());
+                        }
+                    }
+                }
+
+                // Check for direct correlation file in this directory
+                File corrFile = new File(baseDir, cleanName + "_corr.dat");
+                if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
+                    LOG_NMA.info("Found correlation file in standard location: " + corrFile.getAbsolutePath());
+                }
             }
 
-            // Look for structure-specific directories or files
-            File[] structureDirs = baseDir.listFiles(dir
-                    -> dir.isDirectory() && dir.getName().contains(cleanName)
-            );
+            // 4. Look in the workspace's extraction directories
+            WorkspaceControllerImpl workspaceControllerImpl = Lookup.getDefault().lookup(WorkspaceControllerImpl.class);
+            if (workspaceControllerImpl != null) {
+                File tempDir = workspaceControllerImpl.getTempDataFolder();
+                if (tempDir != null && tempDir.exists()) {
+                    // Look for subfolders in the temp directory
+                    File[] subdirs = tempDir.listFiles(File::isDirectory);
+                    if (subdirs != null) {
+                        for (File subdir : subdirs) {
+                            // Skip system directories that could cause permission issues
+                            if (shouldSkipDirectory(subdir)) {
+                                continue;
+                            }
 
-            if (structureDirs != null) {
-                for (File structureDir : structureDirs) {
-                    File corrFile = new File(structureDir, cleanName + "_corr.dat");
-                    if (corrFile.exists()) {
-                        LOG_NMA.info("Found correlation file in structure directory: " + corrFile.getAbsolutePath());
-                        candidateFiles.add(corrFile);
+                            try {
+                                // Search for correlation files (limited to 2 levels for performance)
+                                searchDirectoryForCorrelationFiles(subdir, cleanName, candidateFiles, processedPaths, 2);
+                            } catch (Exception e) {
+                                LOG_NMA.debug("Error searching directory " + subdir.getAbsolutePath() + ": " + e.getMessage());
+                            }
+                        }
                     }
                 }
             }
-
-            // Check for direct correlation file in this directory
-            File corrFile = new File(baseDir, cleanName + "_corr.dat");
-            if (corrFile.exists()) {
-                LOG_NMA.info("Found correlation file in standard location: " + corrFile.getAbsolutePath());
-                candidateFiles.add(corrFile);
-            }
         }
 
-        // 4. Look in the workspace's extraction directories
-        WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
-        if (wc != null) {
-            File tempDir = wc.getTempDataFolder();
-            if (tempDir != null && tempDir.exists()) {
-                // Look for subfolders in the temp directory
-                File[] subdirs = tempDir.listFiles(File::isDirectory);
-                if (subdirs != null) {
-                    for (File subdir : subdirs) {
-                        // Search for correlation files
-                        searchDirectoryForCorrelationFiles(subdir, cleanName, candidateFiles, 3);
-                    }
-                }
-            }
-        }
-
-        // Check for duplicate files in the candidate list
-        Set<String> seenPaths = new HashSet<>();
-        List<File> uniqueCandidates = new ArrayList<>();
-
-        for (File candidate : candidateFiles) {
-            String canonicalPath;
-            try {
-                canonicalPath = candidate.getCanonicalPath();
-                if (!seenPaths.contains(canonicalPath)) {
-                    seenPaths.add(canonicalPath);
-                    uniqueCandidates.add(candidate);
-                }
-            } catch (IOException e) {
-                // If we can't get canonical path, use absolute path as fallback
-                if (!seenPaths.contains(candidate.getAbsolutePath())) {
-                    seenPaths.add(candidate.getAbsolutePath());
-                    uniqueCandidates.add(candidate);
-                }
-            }
-        }
-
-        LOG_NMA.info("Found " + uniqueCandidates.size() + " potential correlation files");
-        return uniqueCandidates;
+        LOG_NMA.info("Found " + candidateFiles.size() + " potential correlation files");
+        return candidateFiles;
     }
 
     /**
-     * Recursively searches a directory for correlation files up to a maximum
-     * depth.
+     * Adds a candidate file to the list if it hasn't been processed already.
+     *
+     * @return true if the file was added, false if it was a duplicate
      */
-    private void searchDirectoryForCorrelationFiles(File directory, String cleanName, List<File> results, int maxDepth) {
+    private boolean addCandidateIfNotProcessed(File file, List<File> candidates, Set<String> processedPaths) {
+        try {
+            String canonicalPath = file.getCanonicalPath();
+            if (!processedPaths.contains(canonicalPath)) {
+                processedPaths.add(canonicalPath);
+                candidates.add(file);
+                return true;
+            }
+        } catch (IOException e) {
+            // Fallback to absolute path if canonical fails
+            String absolutePath = file.getAbsolutePath();
+            if (!processedPaths.contains(absolutePath)) {
+                processedPaths.add(absolutePath);
+                candidates.add(file);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Determines if a correlation file is a high-confidence match.
+     */
+    private boolean isHighConfidenceMatch(File file, String structureName, String timestampPattern) {
+        // 1. Exact filename match
+        String expectedName = PathSanitizer.sanitizeWorkspaceFilename(structureName) + "_corr.dat";
+        if (!file.getName().equals(expectedName)) {
+            return false;
+        }
+
+        // 2. If timestamp pattern is available, parent directory should contain it
+        if (timestampPattern != null) {
+            if (file.getParentFile() != null
+                    && file.getParentFile().getName().contains(timestampPattern)) {
+                return true; // High confidence when both filename and timestamp match
+            }
+        } else {
+            // Without timestamp, just an exact filename match is still pretty good
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Safely searches a directory for correlation files with proper error
+     * handling.
+     *
+     * @param directory Directory to search
+     * @param cleanName Structure name for file matching
+     * @param results List to collect results
+     * @param processedPaths Set of already processed paths
+     * @param maxDepth Maximum recursion depth
+     */
+    private void searchDirectoryForCorrelationFiles(
+            File directory,
+            String cleanName,
+            List<File> results,
+            Set<String> processedPaths,
+            int maxDepth) {
+
         if (maxDepth <= 0 || !directory.exists() || !directory.isDirectory()) {
             return;
         }
 
-        // Check for correlation file in this directory
-        File corrFile = new File(directory, cleanName + "_corr.dat");
-        if (corrFile.exists()) {
-            LOG_NMA.info("Found correlation file in search: " + corrFile.getAbsolutePath());
-            results.add(corrFile);
+        // Skip system directories that might cause permission issues
+        if (shouldSkipDirectory(directory)) {
+            return;
         }
 
-        // Also look for any file ending with _corr.dat
-        File[] corrFiles = directory.listFiles((dir, name) -> name.endsWith("_corr.dat"));
-        if (corrFiles != null) {
-            for (File file : corrFiles) {
-                if (!results.contains(file)) {
-                    LOG_NMA.info("Found correlation file by pattern: " + file.getAbsolutePath());
-                    results.add(file);
+        try {
+            // Check for correlation file in this directory
+            File corrFile = new File(directory, cleanName + "_corr.dat");
+            if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, results, processedPaths)) {
+                LOG_NMA.info("Found correlation file in search: " + corrFile.getAbsolutePath());
+            }
+
+            // Also look for any file ending with _corr.dat
+            File[] corrFiles = directory.listFiles((dir, name) -> name.endsWith("_corr.dat"));
+            if (corrFiles != null) {
+                for (File file : corrFiles) {
+                    if (addCandidateIfNotProcessed(file, results, processedPaths)) {
+                        LOG_NMA.info("Found correlation file by pattern: " + file.getAbsolutePath());
+                    }
                 }
             }
+
+            // Search subdirectories with proper error handling
+            File[] subdirs = directory.listFiles(File::isDirectory);
+            if (subdirs != null) {
+                for (File subdir : subdirs) {
+                    try {
+                        // Skip if this is a system directory
+                        if (shouldSkipDirectory(subdir)) {
+                            continue;
+                        }
+                        searchDirectoryForCorrelationFiles(subdir, cleanName, results, processedPaths, maxDepth - 1);
+                    } catch (Exception e) {
+                        // Skip directories that can't be accessed
+                        LOG_NMA.debug("Skipping inaccessible directory: " + subdir.getAbsolutePath());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // Log and continue if any error occurs
+            LOG_NMA.debug("Error searching directory " + directory.getAbsolutePath() + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Determines if a directory should be skipped during search to avoid
+     * permission errors.
+     */
+    private boolean shouldSkipDirectory(File directory) {
+        if (directory == null) {
+            return true;
         }
 
-        // Search subdirectories
-        File[] subdirs = directory.listFiles(File::isDirectory);
-        if (subdirs != null) {
-            for (File subdir : subdirs) {
-                searchDirectoryForCorrelationFiles(subdir, cleanName, results, maxDepth - 1);
-            }
+        String path = directory.getAbsolutePath().toLowerCase();
+        String name = directory.getName();
+
+        // Skip system and protected directories
+        Set<String> skipDirNames = new HashSet<>(Arrays.asList(
+                // macOS system directories
+                "library", "system", ".timemachine", "timebackup",
+                "applications", "network", "volumes", ".spotlight",
+                "private", "cores", "previous systems", "lost+found",
+                "photos library.photoslibrary", "photos library", "icloud photos.photoslibrary",
+                "music", "movies", ".npm", ".vscode", ".git", "node_modules",
+                // Windows system directories
+                "windows", "program files", "program files (x86)",
+                "programdata", "system volume information", "$recycle.bin",
+                "appdata", "application data", "$windows.~bt", "$windows.~ws",
+                "documents and settings"
+        ));
+
+        // Skip hidden directories (starting with .)
+        if (name.startsWith(".")) {
+            return true;
         }
+
+        // Skip system directories by name
+        if (skipDirNames.contains(name.toLowerCase())) {
+            return true;
+        }
+
+        // Skip certain path patterns
+        if (path.contains("/library/") || path.contains("\\windows\\")
+                || path.contains("/system/") || path.contains("/volumes/")) {
+            return true;
+        }
+
+        // Skip iCloud, Photos libraries, and system libraries
+        if (path.contains(".photoslibrary") || path.contains(".musiclibrary")
+                || path.contains(".movielibrary") || path.contains("icloud")) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
