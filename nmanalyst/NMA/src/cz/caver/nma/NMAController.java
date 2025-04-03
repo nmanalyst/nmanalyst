@@ -19543,7 +19543,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     /**
      * Returns standard directories to search for files.
      */
-    private List<File> getStandardSearchLocations() {
+    public List<File> getStandardSearchLocations() {
         List<File> locations = new ArrayList<>();
 
         // Add CAVER_HOME and related directories

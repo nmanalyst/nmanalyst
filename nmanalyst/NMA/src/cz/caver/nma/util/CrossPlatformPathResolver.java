@@ -2,6 +2,8 @@ package cz.caver.nma.util;
 
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
+import cz.caver.nma.NMAController;
+import cz.caver.workspace.WorkspaceController;
 import org.openide.util.Lookup;
 
 import java.io.File;
@@ -12,8 +14,11 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -447,55 +452,179 @@ public class CrossPlatformPathResolver implements PathResolver {
         return Optional.empty();
     }
 
-    // Add helper method for deep file search
+    /**
+     * Performs a deep search for a file with enhanced error handling. This
+     * version protects against permission errors from protected directories.
+     */
     public Optional<File> deepSearchForFile(String structureName, String fileType) {
-        // Clean the structure name for consistent filename
+        LOG.info("Starting deep search for " + fileType + " files for structure: " + structureName);
+
         String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
         String searchPattern = cleanName + "_" + fileType + ".dat";
 
-        List<File> searchRoots = getStandardBaseDirectories();
+        // Start with most likely locations to improve search efficiency
+        List<File> searchRoots = Lookup.getDefault().lookup(NMAController.class).getStandardSearchLocations();
+
+        // Add workspace temp directory if available
+        WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
+        if (wc != null) {
+            File tempDir = wc.getTempDataFolder();
+            if (tempDir != null && tempDir.exists()) {
+                searchRoots.add(0, tempDir); // Add with high priority
+            }
+        }
 
         // Set a reasonable timeout to prevent excessive searching
         long endTime = System.currentTimeMillis() + 15000; // 15 second timeout
+        List<File> matches = new ArrayList<>();
 
         for (File root : searchRoots) {
             if (!root.exists() || !root.isDirectory()) {
                 continue;
             }
 
+            // Skip problematic directories to avoid permission errors
+            if (shouldSkipDirectory(root)) {
+                LOG.debug("Skipping problematic directory: " + root.getAbsolutePath());
+                continue;
+            }
+
             try {
-                // Use Files.find with depth limit for efficient searching
-                Optional<File> found = Files.find(
-                        root.toPath(),
-                        5, // Limit depth to prevent excessive searching
-                        (path, attrs) -> {
-                            // Check timeout
-                            if (System.currentTimeMillis() > endTime) {
-                                return false;
-                            }
+                LOG.info("Searching in: " + root.getAbsolutePath());
 
-                            // Check if this is the file we're looking for
-                            String filename = path.getFileName().toString();
-                            return filename.equals(searchPattern) && attrs.isRegularFile();
-                        })
-                        .map(Path::toFile)
-                        .findFirst();
+                // Use our safer search method instead of Files.find() directly
+                findFilesMatchingPattern(root, searchPattern, matches, 3, endTime);
 
-                if (found.isPresent()) {
-                    return found;
+                // If we found matches, return the first one
+                if (!matches.isEmpty()) {
+                    LOG.info("Found " + fileType + " file during deep search: " + matches.get(0).getAbsolutePath());
+                    return Optional.of(matches.get(0));
                 }
 
                 // Check if we've exceeded the timeout
                 if (System.currentTimeMillis() > endTime) {
-                    LOG.warn("Deep search timeout exceeded for: " + searchPattern);
+                    LOG.warn("Deep search timeout exceeded");
                     break;
                 }
-            } catch (IOException e) {
-                LOG.warn("Error during deep search: " + e.getMessage());
+            } catch (Exception e) {
+                LOG.debug("Error searching directory " + root + ": " + e.getMessage());
             }
         }
 
-        return Optional.empty();
+        // If no match found, return empty
+        return matches.isEmpty() ? Optional.empty() : Optional.of(matches.get(0));
+    }
+
+    /**
+     * Recursively finds files matching a pattern with proper error handling.
+     */
+    private void findFilesMatchingPattern(File directory, String pattern, List<File> results, int maxDepth, long endTime) {
+        if (maxDepth <= 0 || directory == null || !directory.exists() || !directory.isDirectory()
+                || System.currentTimeMillis() > endTime) {
+            return;
+        }
+
+        // Skip system and protected directories
+        if (shouldSkipDirectory(directory)) {
+            return;
+        }
+
+        try {
+            // Check for direct file match (fastest path)
+            File directMatch = new File(directory, pattern);
+            if (directMatch.exists() && directMatch.isFile()) {
+                results.add(directMatch);
+                return; // Early exit when we find a match
+            }
+
+            // Get directory contents with proper error handling
+            File[] contents = directory.listFiles();
+            if (contents == null) {
+                return;
+            }
+
+            // Check files first (faster)
+            for (File file : contents) {
+                if (System.currentTimeMillis() > endTime) {
+                    return; // Respect timeout
+                }
+
+                if (file.isFile() && file.getName().equals(pattern)) {
+                    results.add(file);
+                    return; // Early exit when we find a match
+                }
+            }
+
+            // Then check subdirectories
+            for (File subdir : contents) {
+                if (System.currentTimeMillis() > endTime) {
+                    return; // Respect timeout
+                }
+
+                if (subdir.isDirectory() && !shouldSkipDirectory(subdir)) {
+                    findFilesMatchingPattern(subdir, pattern, results, maxDepth - 1, endTime);
+                    if (!results.isEmpty()) {
+                        return; // Early exit if we found a match in a subdirectory
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // Silently catch any errors (like permission issues) and continue
+            LOG.debug("Error accessing directory " + directory.getAbsolutePath() + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Determines if a directory should be skipped to avoid permission errors.
+     */
+    private boolean shouldSkipDirectory(File directory) {
+        if (directory == null) {
+            return true;
+        }
+
+        String path = directory.getAbsolutePath().toLowerCase();
+        String name = directory.getName();
+
+        // Skip system and protected directories
+        Set<String> skipDirNames = new HashSet<>(Arrays.asList(
+                // macOS system directories and protected areas
+                "library", "system", ".timemachine", "timebackup",
+                "applications", "network", "volumes", ".spotlight",
+                "private", "cores", "previous systems", "lost+found",
+                "photos library.photoslibrary", "photos library", "icloud photos.photoslibrary",
+                "music", "movies", ".npm", ".vscode", ".git", "node_modules",
+                // Windows system directories
+                "windows", "program files", "program files (x86)",
+                "programdata", "system volume information", "$recycle.bin",
+                "appdata", "application data", "$windows.~bt", "$windows.~ws",
+                "documents and settings"
+        ));
+
+        // Skip hidden directories (starting with .)
+        if (name.startsWith(".")) {
+            return true;
+        }
+
+        // Skip system directories by name
+        if (skipDirNames.contains(name.toLowerCase())) {
+            return true;
+        }
+
+        // Skip macOS Photos Library and similar protected locations
+        if (name.toLowerCase().contains("library.")
+                || path.toLowerCase().contains("photoslibrary")
+                || path.toLowerCase().contains("musiclibrary")
+                || path.toLowerCase().contains("photos library")) {
+            return true;
+        }
+
+        // Skip certain path patterns
+        if (path.contains("/library/") || path.contains("\\windows\\")
+                || path.contains("/system/") || path.contains("/volumes/")) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
