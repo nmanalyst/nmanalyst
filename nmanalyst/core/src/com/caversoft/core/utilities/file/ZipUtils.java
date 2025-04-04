@@ -4,8 +4,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
@@ -16,14 +14,17 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.IOUtils;
 
 /**
  * ZIP utilities that employ {@link ZipInputStream} and {@link ZipOutputStream}.
+ * Enhanced to properly handle directory structures and maintain cross-platform
+ * path compatibility.
  *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public final class ZipUtils {
+
+    private static final int BUFFER_SIZE = 8192;
 
     /**
      * Archives folder to a ZIP and includes all files in directory specified.
@@ -93,125 +94,374 @@ public final class ZipUtils {
             files.addAll(subFiles);
         }
 
-        zipFiles(zip, folder, files);
+        zipFiles(zip, folder, files, compressed);
     }
 
     /**
      * Archives files to ZIP. Files can be absolute or relative. The files will
-     * be compressed.
+     * be compressed. Directories will be recursively included.
      *
-     * @param zip
-     * @param folder
-     * @param files
+     * @param zip Output zip file
+     * @param folder Base folder for relative paths
+     * @param files Set of files/directories to include
      *
      * @throws IOException if archiving fails
      */
-    public static void zipFiles(File zipFile, File baseDir, Set<File> files) throws IOException {
-        zipFiles(zipFile, baseDir, files, true);
+    public static void zipFiles(File zip, File folder, Set<File> files)
+            throws IOException {
+
+        zipFiles(zip, folder, files, true);
     }
 
     /**
-     * Zips specific files with better cross-platform path handling.
+     * Archives files to ZIP. Files can be absolute or relative. Enhanced to
+     * properly handle directories and maintain cross-platform compatibility.
      *
-     * @param zipFile The output zip file
-     * @param baseDir The base directory for relative path calculation
-     * @param files The files to include in the zip
-     * @param compressed Whether to compress the files
-     * @throws IOException If an I/O error occurs
+     * @param zip Output zip file
+     * @param folder Base folder for relative paths
+     * @param files Set of files/directories to include
+     * @param compressed Whether to use compression
+     *
+     * @throws IOException if archiving fails
      */
-    public static void zipFiles(File zipFile, File baseDir, Set<File> files, boolean compressed) throws IOException {
-        // Ensure the parent directory exists
-        File parent = zipFile.getParentFile();
+    public static void zipFiles(File zip, File folder, Set<File> files, boolean compressed)
+            throws IOException {
+
+        // Ensure zip file's parent directory exists
+        File parent = zip.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
 
-        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
-            Path basePath = baseDir.toPath();
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zip))) {
+            Path folderPath = folder.toPath();
 
+            // Track processed files to avoid duplicates
+            Set<String> processedEntries = new HashSet<>();
+
+            for (File fileOrDir : files) {
+                if (!fileOrDir.exists()) {
+                    continue; // Skip non-existent files
+                }
+
+                if (fileOrDir.isFile()) {
+                    // Handle single file
+                    addFileToZip(fileOrDir, folderPath, zos, compressed, processedEntries);
+                } else if (fileOrDir.isDirectory()) {
+                    // Handle directory: first check if it's a ZIP archive itself
+                    if (isZipFile(fileOrDir)) {
+                        // Handle ZIP file with special name (like 'extra')
+                        addFileToZip(fileOrDir, folderPath, zos, compressed, processedEntries);
+                    } else {
+                        // Handle regular directory - recursively add all contents
+                        addDirectoryToZip(fileOrDir, folderPath, zos, compressed, processedEntries);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Adds a file to the ZIP output stream.
+     *
+     * @param file File to add
+     * @param basePath Base path for creating relative paths
+     * @param zos ZIP output stream
+     * @param compressed Whether to use compression
+     * @param processedEntries Set of already processed entry paths to avoid
+     * duplicates
+     * @throws IOException If an I/O error occurs
+     */
+    private static void addFileToZip(File file, Path basePath, ZipOutputStream zos,
+            boolean compressed, Set<String> processedEntries) throws IOException {
+        // Create path for ZIP entry (relative to base path)
+        String entryPath;
+        if (file.toPath().startsWith(basePath)) {
+            // File is under the base directory - use relative path
+            Path relativePath = basePath.relativize(file.toPath());
+            entryPath = relativePath.toString().replace('\\', '/'); // Ensure forward slashes for cross-platform
+        } else {
+            // File is outside the base directory - use just the filename
+            entryPath = file.getName();
+        }
+
+        // Skip if this entry path was already processed
+        if (processedEntries.contains(entryPath)) {
+            return;
+        }
+
+        // Add to processed set
+        processedEntries.add(entryPath);
+
+        // Create ZIP entry
+        ZipEntry ze = new ZipEntry(entryPath);
+        ze.setMethod(compressed ? ZipEntry.DEFLATED : ZipEntry.STORED);
+
+        if (!compressed) {
+            // For STORED method, we need to pre-calculate size and CRC
+            ze.setSize(file.length());
+            ze.setCrc(calculateCrc32(file));
+        }
+
+        // Add entry and copy file content
+        zos.putNextEntry(ze);
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] buffer = new byte[BUFFER_SIZE];
+            int bytesRead;
+            while ((bytesRead = fis.read(buffer)) != -1) {
+                zos.write(buffer, 0, bytesRead);
+            }
+        }
+        zos.closeEntry();
+    }
+
+    /**
+     * Recursively adds a directory and its contents to the ZIP.
+     *
+     * @param directory Directory to add
+     * @param basePath Base path for creating relative paths
+     * @param zos ZIP output stream
+     * @param compressed Whether to use compression
+     * @param processedEntries Set of already processed entry paths to avoid
+     * duplicates
+     * @throws IOException If an I/O error occurs
+     */
+    private static void addDirectoryToZip(File directory, Path basePath, ZipOutputStream zos,
+            boolean compressed, Set<String> processedEntries) throws IOException {
+        // First, check if this directory contains a zip file (like nma_data_*.zip)
+        File[] zipFiles = directory.listFiles((dir, name) -> name.endsWith(".zip"));
+        if (zipFiles != null && zipFiles.length > 0) {
+            for (File zipFile : zipFiles) {
+                // For ZIP files within directories, we need to extract and add their contents
+                addZipContentsToZip(zipFile, basePath, zos, compressed, processedEntries);
+            }
+        }
+
+        // Then add all other files in the directory
+        File[] files = directory.listFiles();
+        if (files != null) {
             for (File file : files) {
-                if (!file.exists() || !file.isFile()) {
+                if (file.isFile() && !file.getName().endsWith(".zip")) {
+                    // Regular file
+                    addFileToZip(file, basePath, zos, compressed, processedEntries);
+                } else if (file.isDirectory()) {
+                    // Subdirectory - recurse
+                    addDirectoryToZip(file, basePath, zos, compressed, processedEntries);
+                }
+            }
+        }
+    }
+
+    /**
+     * Extracts and adds contents of a ZIP file to the output ZIP. This ensures
+     * we don't have "zip within zip" which can cause issues with path
+     * resolution.
+     *
+     * @param zipFile ZIP file to extract and add
+     * @param basePath Base path for creating relative paths
+     * @param zos ZIP output stream
+     * @param compressed Whether to use compression
+     * @param processedEntries Set of already processed entry paths to avoid
+     * duplicates
+     * @throws IOException If an I/O error occurs
+     */
+    private static void addZipContentsToZip(File zipFile, Path basePath, ZipOutputStream zos,
+            boolean compressed, Set<String> processedEntries) throws IOException {
+        // Create a prefix for entries from this ZIP file
+        // This helps maintain the structure while avoiding duplicates
+        String entryPrefix = "";
+        if (zipFile.toPath().startsWith(basePath)) {
+            Path relativePath = basePath.relativize(zipFile.toPath().getParent());
+            if (!relativePath.toString().isEmpty()) {
+                entryPrefix = relativePath.toString().replace('\\', '/') + "/";
+            }
+        }
+
+        // Extract and add each entry from the ZIP file
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String entryName = entry.getName();
+                String fullEntryPath = entryPrefix + entryName;
+
+                // Skip if this entry was already processed (handles duplicates)
+                if (processedEntries.contains(fullEntryPath)) {
                     continue;
                 }
 
-                try {
-                    // Create platform-independent path for zip entry
-                    Path filePath = file.toPath();
-                    String entryPath;
+                // Add to processed set
+                processedEntries.add(fullEntryPath);
 
-                    if (filePath.startsWith(basePath)) {
-                        // Calculate relative path
-                        Path relativePath = basePath.relativize(filePath);
-                        // Store with forward slashes for cross-platform compatibility
-                        entryPath = relativePath.toString().replace('\\', '/');
-                    } else {
-                        // If not under base directory, use just the filename
-                        entryPath = file.getName();
-                    }
+                // Create new entry in output ZIP
+                ZipEntry newEntry = new ZipEntry(fullEntryPath);
+                newEntry.setMethod(compressed ? ZipEntry.DEFLATED : ZipEntry.STORED);
 
-                    // Create and configure zip entry
-                    ZipEntry ze = new ZipEntry(entryPath);
-                    ze.setMethod(compressed ? ZipEntry.DEFLATED : ZipEntry.STORED);
+                zos.putNextEntry(newEntry);
 
-                    if (!compressed) {
-                        // For STORED method, we need to pre-calculate size and CRC
-                        ze.setSize(file.length());
-                        ze.setCrc(calculateCrc32(file));
-                    }
-
-                    zos.putNextEntry(ze);
-
-                    // Copy file contents to zip
-                    Files.copy(file.toPath(), zos);
-                    zos.closeEntry();
-                } catch (Exception e) {
-                    //LOG.warn("Error adding file to zip: " + file.getAbsolutePath() + " - " + e.getMessage());
-                    // Continue with other files
+                // Copy entry content
+                byte[] buffer = new byte[BUFFER_SIZE];
+                int bytesRead;
+                while ((bytesRead = zis.read(buffer)) != -1) {
+                    zos.write(buffer, 0, bytesRead);
                 }
+
+                zos.closeEntry();
+                zis.closeEntry();
             }
         }
     }
 
     /**
      * Calculates CRC32 checksum for a file.
+     *
+     * @param file File to calculate CRC for
+     * @return CRC32 checksum
+     * @throws IOException If an I/O error occurs
      */
     private static long calculateCrc32(File file) throws IOException {
-        try (InputStream is = new FileInputStream(file)) {
-            CRC32 crc = new CRC32();
-            byte[] buffer = new byte[8192];
+        CRC32 crc = new CRC32();
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] buffer = new byte[BUFFER_SIZE];
             int bytesRead;
-            while ((bytesRead = is.read(buffer)) != -1) {
+            while ((bytesRead = fis.read(buffer)) != -1) {
                 crc.update(buffer, 0, bytesRead);
             }
-            return crc.getValue();
         }
+        return crc.getValue();
     }
 
     /**
-     * Unzip it.
+     * Checks if a file is a ZIP archive based on content, even if it doesn't
+     * have a .zip extension.
      *
-     * @param zipFile input zip file
-     * @param output zip file output folder
+     * @param file File to check
+     * @return true if the file is a ZIP archive
+     */
+    private static boolean isZipFile(File file) {
+        if (!file.isFile()) {
+            return false;
+        }
+
+        // Check file signature (first 4 bytes)
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] signature = new byte[4];
+            if (fis.read(signature) == 4) {
+                // ZIP file signature: 50 4B 03 04
+                return signature[0] == 0x50
+                        && signature[1] == 0x4B
+                        && signature[2] == 0x03
+                        && signature[3] == 0x04;
+            }
+        } catch (IOException e) {
+            // If we can't read the file, assume it's not a ZIP
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * Unzip a file to a specified folder with improved handling for both ZIP
+     * files and directories.
+     *
+     * @param zip input zip file or directory
+     * @param folder output folder
+     * @throws IOException if extraction fails
      */
     public static void unzip(File zip, File folder) throws IOException {
-        // Create output directory is not exists
+        // Create output directory if it doesn't exist
         if (!folder.exists()) {
-            folder.mkdir();
+            folder.mkdirs();
         }
+
+        // Special case: If the "zip" is actually a directory, copy its contents
+        if (zip.isDirectory()) {
+            try {
+                // Copy the directory contents instead of treating it as a ZIP
+                File[] files = zip.listFiles();
+                if (files != null) {
+                    for (File file : files) {
+                        if (file.isFile()) {
+                            // If it's a ZIP file, extract it
+                            if (file.getName().endsWith(".zip") || isZipFile(file)) {
+                                File targetDir = new File(folder, file.getName().replace(".zip", ""));
+                                if (!targetDir.exists()) {
+                                    targetDir.mkdirs();
+                                }
+                                unzip(file, targetDir);
+                            } else {
+                                // Regular file, just copy it
+                                File destFile = new File(folder, file.getName());
+                                FileUtils.copyFile(file, destFile);
+                            }
+                        } else if (file.isDirectory()) {
+                            // For directories, create them and copy contents
+                            File destDir = new File(folder, file.getName());
+                            if (!destDir.exists()) {
+                                destDir.mkdirs();
+                            }
+                            FileUtils.copyDirectory(file, destDir);
+                        }
+                    }
+                }
+                return; // Successfully copied directory contents
+            } catch (IOException e) {
+                throw new IOException("Error copying directory " + zip.getAbsolutePath()
+                        + " to " + folder.getAbsolutePath() + ": " + e.getMessage(), e);
+            }
+        }
+
+        // Normal ZIP file handling
         try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zip))) {
             ZipEntry ze = zis.getNextEntry();
+
             // Unzip all entries
             while (ze != null) {
-                File newFile = new File(folder, ze.getName());
-                // Create all non existing folders else you will hit
-                // FileNotFoundException for compressed folder
-                new File(newFile.getParent()).mkdirs();
-                try (FileOutputStream fos = new FileOutputStream(newFile)) {
-                    IOUtils.copy(zis, fos);
+                String entryName = ze.getName();
+                File newFile = new File(folder, entryName);
+
+                // Standardize path separators for cross-platform compatibility
+                String canonicalDestinationPath = folder.getCanonicalPath() + File.separator;
+                String canonicalEntryPath = newFile.getCanonicalPath();
+
+                // Security check to prevent zip slip vulnerability
+                if (!canonicalEntryPath.startsWith(canonicalDestinationPath)) {
+                    throw new IOException("Entry is outside of target directory: " + entryName);
                 }
+
+                if (ze.isDirectory()) {
+                    // If entry is a directory, just create it
+                    if (!newFile.exists()) {
+                        if (!newFile.mkdirs()) {
+                            throw new IOException("Failed to create directory: " + newFile.getAbsolutePath());
+                        }
+                    }
+                } else {
+                    // Entry is a file - create parent directories if needed
+                    File parent = newFile.getParentFile();
+                    if (parent != null && !parent.exists()) {
+                        if (!parent.mkdirs()) {
+                            throw new IOException("Failed to create directory: " + parent.getAbsolutePath());
+                        }
+                    }
+
+                    // Extract file content
+                    try (FileOutputStream fos = new FileOutputStream(newFile)) {
+                        byte[] buffer = new byte[BUFFER_SIZE];
+                        int len;
+                        while ((len = zis.read(buffer)) > 0) {
+                            fos.write(buffer, 0, len);
+                        }
+                    }
+                }
+
+                // Move to next entry
+                zis.closeEntry();
                 ze = zis.getNextEntry();
             }
-            zis.closeEntry();
+        } catch (IOException e) {
+            throw new IOException("Error unzipping file " + zip.getAbsolutePath()
+                    + " to " + folder.getAbsolutePath() + ": " + e.getMessage(), e);
         }
     }
 
@@ -242,5 +492,4 @@ public final class ZipUtils {
         }
         return paths;
     }
-
 }

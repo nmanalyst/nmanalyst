@@ -14612,65 +14612,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         voronoiSpheresSnapMap.get(snapId).get(structure).clear();
     }
 
-    /**
-     * Processes NMA results, exports them, and handles directory operations.
-     *
-     * @param nmaResults The collection of NMAResult objects.
-     * @param tmpNMADataDir The temporary NMA data directory.
-     * @param workspaceController The workspace controller with a method to get
-     * the temporary data folder.
-     */
-    public static Map<NMAResult, File> processNMAResults(Collection<NMAResult> nmaResults, File tmpNMADataDir, WorkspaceController workspaceController) {
-        Map<NMAResult, File> nmaResultOutDirs = StreamEx.of(nmaResults)
-                .mapToEntry(nr -> {
-                    String structureName = nr.getStructure().getName();
-                    File outDir = nr.getComputationDirectory();
-
-                    if (outDir == null) {
-                        outDir = new File(tmpNMADataDir, structureName);
-                        outDir.mkdirs();
-
-                        File outTempFile = new File(outDir, structureName + ".dat");
-
-                        try {
-                            NMAExport.exportNMAResult(nr, outTempFile);
-                            System.out.println("Export successful. Data written to " + outTempFile.getAbsolutePath());
-                        } catch (IOException e) {
-                            System.err.println("Failed to write to file: " + e.getMessage());
-                            return null;
-                        }
-                    }
-
-                    Configuration cfg = Lookup.getDefault().lookup(Configuration.class
-                    );
-                    File caver3Dir = new File((String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR), Caver3.CAVER_3_DIR);
-
-                    String outDirName = "out_" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()) + "_" + structureName;
-                    File tmpOutDir = FileOperations.safeSub(tmpNMADataDir, outDirName);
-                    tmpOutDir.mkdirs();
-
-                    try {
-                        FileUtils.copyDirectory(outDir, tmpOutDir);
-                        System.out.println("Directory COPY successful. Data written to " + tmpOutDir.getAbsolutePath());
-                    } catch (IOException ex) {
-                        LOG_NMA.error("Failed to save results for " + nr.getName() + " in structure " + structureName, ex);
-                    }
-
-                    return new File(caver3Dir, outDirName);
-                }).toMap();
-
-        if (!nmaResults.isEmpty()) {
-            // ZIP temp CAVER 3 output dir if there were some data copied
-            try {
-                ZipUtils.zipFolder(workspaceController.getTempDataFolder(), tmpNMADataDir, false);
-                System.out.println("Directory ZIP successful. Data written to " + tmpNMADataDir.getAbsolutePath());
-            } catch (IOException e) {
-                System.err.println("Failed to zip folder: " + e.getMessage());
-            }
-        }
-        return nmaResultOutDirs;
-    }
-
     private File saveAlignmentResults(Map.Entry<List<Structure>, MustangWrapper> mustangWrapperStructEntry) {
         // Generate saveable files for the alignments
         Map<List<Structure>, List<File>> fileAlignmentResultMap = new HashMap<>();
