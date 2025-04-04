@@ -35,6 +35,7 @@ public class NMAs implements Comparable<NMAs> {
 
     private int id;
     private SortedSet<NMA> nmas_ = new TreeSet<NMA>();
+    private ArrayList<NMA> list = null;
     private File modesFile;
     private ArrayList<Double> eigenvalues;
     private List<String> aaLetters;
@@ -86,9 +87,9 @@ public class NMAs implements Comparable<NMAs> {
         if (out < 0) {
             out = 0;
         }
-        NMA[] ts = nmas_.toArray(new NMA[nmas_.size()]);
 
         nmas_.clear();
+        list = null;
 
         return out;
     }
@@ -99,6 +100,7 @@ public class NMAs implements Comparable<NMAs> {
                     "NMA {0} already exists.", t.getNumber());
         }
         nmas_.add(t);
+        list = null;
     }
 
     public int size() {
@@ -110,7 +112,10 @@ public class NMAs implements Comparable<NMAs> {
     }
 
     public List<NMA> getNMAList() {
-        return new ArrayList<>(nmas_);
+        if(list == null){
+            list = new ArrayList<>(nmas_);
+        }
+        return list;
     }
 
     public void setEigenvalues(ArrayList<Double> eigenvalues) {
