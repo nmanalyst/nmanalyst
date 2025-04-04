@@ -56,6 +56,9 @@ public class CrossPlatformPathResolver implements PathResolver {
      * @param structureName The name of the structure
      * @return The resolved file if successful, empty otherwise
      */
+    /**
+     * Enhanced resolveFilePath method that better handles cross-platform paths.
+     */
     @Override
     public Optional<File> resolveFilePath(File originalPath, String relativePath, String fileType, String structureName) {
         // Log all parameters for debugging
@@ -77,9 +80,53 @@ public class CrossPlatformPathResolver implements PathResolver {
             return Optional.empty();
         }
 
-        // Check for invalid or concatenated paths and clean them up
+        // Enhanced handling for concatenated paths
         String pathStr = originalPath.getAbsolutePath();
-        if (PathSanitizer.containsConcatenatedPath(pathStr)) {
+        if (pathStr.contains("C:\\") && pathStr.contains("/Users/")) {
+            LOG.info("Detected complex concatenated path: " + pathStr);
+            // Extract timestamp from path if present
+            String timestamp = extractTimestampFromPath(pathStr);
+
+            // Get the clean path
+            String cleanPath = PathSanitizer.extractDominantPath(pathStr);
+            if (!cleanPath.equals(pathStr)) {
+                LOG.info("Extracted dominant path: " + cleanPath);
+                originalPath = new File(cleanPath);
+
+                // If we have a timestamp, try flexible matching
+                if (timestamp != null) {
+                    // First check if we have a directory component
+                    File parentDir = originalPath;
+                    if (!parentDir.exists() || !parentDir.isDirectory()) {
+                        parentDir = originalPath.getParentFile();
+                    }
+
+                    if (parentDir != null && parentDir.exists()) {
+                        File timestampDir = findStructureDirectoryWithTimestamp(
+                                parentDir, structureName, timestamp);
+
+                        if (timestampDir != null) {
+                            // Check for the target file
+                            File targetFile = new File(timestampDir, structureName + "_" + fileType + ".dat");
+                            if (targetFile.exists()) {
+                                LOG.info("Found file in timestamp directory: " + targetFile.getAbsolutePath());
+                                return Optional.of(targetFile);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // If we got a directory instead of a file, add the filename
+            if (originalPath.exists() && originalPath.isDirectory()) {
+                File fileInDir = new File(originalPath, structureName + "_" + fileType + ".dat");
+                if (fileInDir.exists()) {
+                    LOG.info("Found file in directory: " + fileInDir.getAbsolutePath());
+                    return Optional.of(fileInDir);
+                }
+            }
+        } else if (PathSanitizer.containsConcatenatedPath(pathStr)) {
+            // Regular concatenated path handling
             String cleanPath = PathSanitizer.extractDominantPath(pathStr);
             originalPath = new File(cleanPath);
             LOG.info("Processed concatenated path to: " + originalPath.getAbsolutePath());
@@ -97,30 +144,8 @@ public class CrossPlatformPathResolver implements PathResolver {
             return Optional.of(originalPath);
         }
 
-        // Try platform-specific transformation for non-concatenated paths
-        if (!originalPath.exists() && PathSanitizer.isForeignPlatformPath(originalPath.getAbsolutePath())) {
-            LOG.info("Detected foreign platform path: " + originalPath.getAbsolutePath());
-
-            Optional<File> transformedPath = transformBetweenPlatforms(originalPath);
-            if (transformedPath.isPresent()) {
-                File transformedFile = transformedPath.get();
-                if (transformedFile.exists()) {
-                    LOG.info("Successfully transformed foreign platform path: " + transformedFile.getAbsolutePath());
-                    return transformedPath;
-                }
-            }
-        }
-
-        // Strategy 2: Try relative path resolution
-        if (relativePath != null && !relativePath.isEmpty()) {
-            Optional<File> resolvedFile = resolveFromRelativePath(relativePath, fileType, structureName);
-            if (resolvedFile.isPresent()) {
-                LOG.info("Resolved file using relative path: " + resolvedFile.get().getAbsolutePath());
-                return resolvedFile;
-            }
-        }
-
-        // Strategy 3: Try path transformation between platforms
+        // Continue with remaining strategies from original implementation...
+        // (Strategy 3: Try path transformation between platforms)
         Optional<File> transformedPath = transformBetweenPlatforms(originalPath);
         if (transformedPath.isPresent()) {
             LOG.info("Resolved file using platform transformation: " + transformedPath.get().getAbsolutePath());
@@ -143,6 +168,39 @@ public class CrossPlatformPathResolver implements PathResolver {
 
         LOG.warn("Failed to resolve file path for: " + originalPath.getAbsolutePath());
         return Optional.empty();
+    }
+
+    /**
+     * Extracts a timestamp from a file path. Looks for patterns like
+     * '20250403080305' in the path.
+     */
+    private String extractTimestampFromPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+
+        // Look for timestamp format YYYYMMDDHHMMSS
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("(\\d{14})");
+        java.util.regex.Matcher matcher = pattern.matcher(path);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+
+        // Alternative format: _YYYY(MM)(DD)_
+        pattern = java.util.regex.Pattern.compile("_(20\\d{2}\\d{2}\\d{2})\\d*_?");
+        matcher = pattern.matcher(path);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+
+        // Look for structure_YYYYMMDD pattern
+        pattern = java.util.regex.Pattern.compile("_(20\\d{2}\\d{2}\\d{2})");
+        matcher = pattern.matcher(path);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+
+        return null;
     }
 
     // Add helper method for resolving from relative path
@@ -1192,6 +1250,72 @@ public class CrossPlatformPathResolver implements PathResolver {
     }
 
     /**
+     * Searches for structure directories with timestamp flexibility. When exact
+     * timestamps don't match (due to timezone differences or other factors),
+     * this finds the most appropriate directory based on structure name.
+     *
+     * @param baseDir Base directory to search in
+     * @param structureName Name of the structure
+     * @param targetTimestamp Target timestamp to match (can be partial)
+     * @return The best matching directory, or null if none found
+     */
+    private File findStructureDirectoryWithTimestamp(File baseDir, String structureName, String targetTimestamp) {
+        if (!baseDir.exists() || !baseDir.isDirectory()) {
+            return null;
+        }
+
+        // Extract date part from timestamp for more flexible matching (just the date, not time)
+        String datePartToMatch = null;
+        if (targetTimestamp != null && targetTimestamp.length() >= 8) {
+            datePartToMatch = targetTimestamp.substring(0, 8); // YYYYMMDD
+        }
+
+        try {
+            // First try exact matching
+            File exactMatch = new File(baseDir, structureName + "_" + targetTimestamp);
+            if (exactMatch.exists() && exactMatch.isDirectory()) {
+                LOG.info("Found exact timestamp match: " + exactMatch.getAbsolutePath());
+                return exactMatch;
+            }
+
+            // List all potential directories
+            File[] candidates = baseDir.listFiles(file
+                    -> file.isDirectory()
+                    && file.getName().startsWith(structureName + "_")
+                    && file.getName().contains("_2025"));
+
+            if (candidates == null || candidates.length == 0) {
+                return null;
+            }
+
+            // Try date-only matching first
+            if (datePartToMatch != null) {
+                for (File candidate : candidates) {
+                    String candidateName = candidate.getName();
+                    if (candidateName.contains(datePartToMatch)) {
+                        LOG.info("Found date match: " + candidate.getAbsolutePath());
+                        return candidate;
+                    }
+                }
+            }
+
+            // If no date match, just use the newest directory
+            File newestDir = candidates[0];
+            for (int i = 1; i < candidates.length; i++) {
+                if (candidates[i].lastModified() > newestDir.lastModified()) {
+                    newestDir = candidates[i];
+                }
+            }
+
+            LOG.info("Using newest directory: " + newestDir.getAbsolutePath());
+            return newestDir;
+        } catch (Exception e) {
+            LOG.warn("Error finding timestamp directory: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Returns standard base directories for path resolution.
      */
     private List<File> getStandardBaseDirectories() {
@@ -1261,7 +1385,7 @@ public class CrossPlatformPathResolver implements PathResolver {
     /**
      * Checks if the current operating system is Windows.
      */
-    private boolean isWindowsOS() {
+    private static boolean isWindowsOS() {
         return System.getProperty("os.name").toLowerCase().contains("win");
     }
 }

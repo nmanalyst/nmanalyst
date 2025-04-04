@@ -7,6 +7,7 @@ import java.io.File;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Utility class for path and filename sanitization to ensure cross-platform
@@ -65,66 +66,163 @@ public class PathSanitizer {
     }
 
     /**
-     * Improved extraction of dominant path that considers the current OS
+     * Improved method for handling concatenated paths from different platforms.
+     * This handles the case where Windows and macOS paths are mixed together.
      */
     public static String extractDominantPath(String path) {
-        LOG.warn("Detected concatenated path: " + path);
-
-        // First extract the filename from the path
-        String filename = null;
-        int lastSlashPos = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-        if (lastSlashPos >= 0 && lastSlashPos < path.length() - 1) {
-            filename = path.substring(lastSlashPos + 1);
+        if (path == null || path.isEmpty()) {
+            return path;
         }
 
-        boolean isWindows = isWindowsOS();
+        LOG.info("Processing concatenated path: " + path);
 
-        // Look for Windows path pattern
-        int driveIndex = path.indexOf(":\\");
-        if (driveIndex >= 1) {
-            // Check if it's a valid drive letter
-            char driveLetter = path.charAt(driveIndex - 1);
-            if (Character.isLetter(driveLetter)) {
-                // Extract just the Windows part
-                String windowsPath = path.substring(driveIndex - 1);
-                LOG.info("Extracted Windows path component: " + windowsPath);
+        // Look for the most obvious case: macOS path + Windows path
+        int windowsPathStart = path.indexOf("C:\\");
+        if (windowsPathStart > 0) {
+            // Extract just the Windows part if we're on Windows
+            if (isWindowsOS()) {
+                String windowsPath = path.substring(windowsPathStart);
+                LOG.info("Extracted Windows path: " + windowsPath);
+                return windowsPath;
+            } // Otherwise, keep macOS path and transform Windows path
+            else {
+                // Check if there's a forward slash before the Windows path
+                int lastSlashBeforeWindows = path.lastIndexOf('/', windowsPathStart);
+                if (lastSlashBeforeWindows >= 0) {
+                    String macPath = path.substring(0, lastSlashBeforeWindows);
 
-                // If we're on Windows, prefer Windows path
-                if (isWindows) {
-                    return windowsPath; // Already includes filename
-                }
+                    // Extract structure name and timestamp from Windows path
+                    String windowsPart = path.substring(windowsPathStart);
+                    String[] parts = windowsPart.split("\\\\");
 
-                // On non-Windows, only return Windows path if no Unix path exists
-                if (!path.startsWith("/")) {
-                    return windowsPath; // Already includes filename
-                }
-            }
-        }
-
-        // If it's a Unix path, or we're on Unix-like OS
-        if (path.startsWith("/")) {
-            // Look for end of Unix path (where Windows path might start)
-            int windowsStart = path.indexOf(":\\");
-            if (windowsStart > 0) {
-                String unixPath = path.substring(0, windowsStart - 1);
-                LOG.info("Extracted Unix path component: " + unixPath);
-
-                // If we extracted a filename earlier, append it to the path
-                if (filename != null && !unixPath.endsWith("/" + filename)) {
-                    if (!unixPath.endsWith("/")) {
-                        unixPath += "/";
+                    // Look for the part containing both structure name and timestamp
+                    String structureWithTimestamp = null;
+                    for (String part : parts) {
+                        if (part.contains("_2025")) {
+                            structureWithTimestamp = part;
+                            break;
+                        }
                     }
-                    unixPath += filename;
-                }
 
-                return unixPath;
-            } else {
-                // No Windows path found, use the entire path
-                return path; // Already includes filename
+                    AtomicReference<String> structureName = new AtomicReference();
+
+                    // If we found a timestamped directory, use it
+                    if (structureWithTimestamp != null) {
+                        LOG.info("Found Windows timestamped directory: " + structureWithTimestamp);
+
+                        // Extract just structure name (before timestamp)
+                        int timestampIndex = structureWithTimestamp.indexOf("_2025");
+                        if (timestampIndex > 0) {
+                            structureName.set(structureWithTimestamp.substring(0, timestampIndex));
+                        }
+
+                        // Now look for matching directories in macOS path
+                        if (structureName.get() != null) {
+                            try {
+                                File macDir = new File(macPath);
+                                if (macDir.exists() && macDir.isDirectory()) {
+                                    // Look for a directory containing the structure name and a timestamp
+                                    File[] subdirs = macDir.listFiles(file
+                                            -> file.isDirectory()
+                                            && file.getName().startsWith(structureName.get() + "_")
+                                            && file.getName().contains("_2025"));
+
+                                    if (subdirs != null && subdirs.length > 0) {
+                                        // Use the most recent one
+                                        File newestDir = subdirs[0];
+                                        for (File dir : subdirs) {
+                                            if (dir.lastModified() > newestDir.lastModified()) {
+                                                newestDir = dir;
+                                            }
+                                        }
+
+                                        String finalPath = macPath + "/" + newestDir.getName();
+                                        LOG.info("Using matched macOS timestamped directory: " + finalPath);
+                                        return finalPath;
+                                    }
+                                }
+                            } catch (Exception e) {
+                                LOG.warn("Error searching for matching timestamp directory: " + e.getMessage());
+                            }
+                        }
+                    }
+
+                    // If we couldn't find a matching timestamped directory, try appending caver3/structure_name
+                    if (structureName.get() != null) {
+                        if (macPath.endsWith("/caver3") || macPath.endsWith("\\caver3")) {
+                            // Path already includes caver3, just need to find the structure dir
+                            File[] potentialDirs = new File[]{
+                                new File(macPath, structureName.get()),
+                                new File(macPath, structureName.get() + "_latest"),
+                                new File(macPath)
+                            };
+
+                            for (File dir : potentialDirs) {
+                                if (dir.exists() && dir.isDirectory()) {
+                                    LOG.info("Using macOS path: " + dir.getAbsolutePath());
+                                    return dir.getAbsolutePath();
+                                }
+                            }
+                        }
+
+                        // Try adding caver3/structure_name
+                        String macCaver3Path = macPath + "/caver3";
+                        File caver3Dir = new File(macCaver3Path);
+                        if (caver3Dir.exists() && caver3Dir.isDirectory()) {
+                            LOG.info("Using macOS caver3 path: " + macCaver3Path);
+                            return macCaver3Path;
+                        }
+                    }
+
+                    // Last resort - just use the macOS part
+                    LOG.info("Falling back to macOS path: " + macPath);
+                    return macPath;
+                }
             }
         }
 
-        // Default: return the original path if no pattern is matched
+        // Handle the case of Windows path + macOS path
+        int macPathStart = path.indexOf("/Users/");
+        if (macPathStart > 0) {
+            if (!isWindowsOS()) {
+                String macPath = path.substring(macPathStart);
+                LOG.info("Extracted macOS path: " + macPath);
+                return macPath;
+            } else {
+                // Extract Windows path before the macOS path
+                String windowsPath = path.substring(0, macPathStart);
+                LOG.info("Extracted Windows path: " + windowsPath);
+                return windowsPath;
+            }
+        }
+
+        // Default fallback - use the original method's approach
+        if (isWindowsOS()) {
+            if (path.matches(".*[/][^/]*[A-Za-z]:\\\\.*")) {
+                int driveIndex = path.lastIndexOf(":\\");
+                if (driveIndex >= 2) {
+                    int startIndex = path.lastIndexOf('/', driveIndex) + 1;
+                    if (startIndex > 0 && startIndex < driveIndex) {
+                        String windowsPath = path.substring(startIndex);
+                        LOG.info("Extracted Windows path with original method: " + windowsPath);
+                        return windowsPath;
+                    }
+                }
+            }
+        } else {
+            // On non-Windows, prefer Unix path if it exists
+            if (path.startsWith("/")) {
+                int windowsStart = path.indexOf(":\\");
+                if (windowsStart > 0) {
+                    String unixPath = path.substring(0, path.lastIndexOf('/', windowsStart));
+                    LOG.info("Extracted Unix path with original method: " + unixPath);
+                    return unixPath;
+                }
+            }
+        }
+
+        // If all else fails, return the original
+        LOG.warn("Could not extract dominant path from: " + path);
         return path;
     }
 
