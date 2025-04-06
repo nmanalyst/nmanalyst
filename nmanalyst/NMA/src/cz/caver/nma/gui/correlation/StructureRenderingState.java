@@ -11,20 +11,27 @@ import javax.imageio.ImageIO;
 import net.tascalate.concurrent.Promise;
 
 /**
- * Encapsulates the rendering state for a specific structure's correlation
- * matrix. Provides thread-safe access to rendering state and buffer management.
+ * Enhanced version of StructureRenderingState with improved state transitions
+ * and buffer validation to prevent corruption during structure switching.
  */
 public class StructureRenderingState {
 
     private static final Logger LOG = Logger.getLogger(StructureRenderingState.class.getName());
 
+    private volatile boolean recentlyCompleted = false;
+    private volatile long lastCompletionTime = 0;
+    private volatile int completionPercentage = 0;
+    private static final int MINIMUM_VALID_COMPLETION = 99; // Minimum percentage for a valid buffer
+
     /**
-     * Possible states of the rendering process
+     * Possible states of the rendering process with clearer semantics
      */
     public enum RenderingStatus {
         IDLE, // No rendering has started or needed
         RENDERING, // Rendering is in progress
-        COMPLETED    // Rendering has completed successfully
+        COMPLETED, // Rendering has completed successfully
+        CANCELLED, // Rendering was cancelled
+        ERROR           // Rendering encountered an error
     }
 
     private final Structure structure;
@@ -33,6 +40,7 @@ public class StructureRenderingState {
     private volatile Promise<?> renderingTask;
     private volatile long lastUpdateTimestamp;
     private volatile long renderingStartTime;
+    private volatile boolean bufferValid = false;
 
     /**
      * Creates a new rendering state for a specific structure.
@@ -44,10 +52,24 @@ public class StructureRenderingState {
         this.lastUpdateTimestamp = System.currentTimeMillis();
     }
 
+    public boolean shouldPreventRerender() {
+        // If we completed rendering very recently (within 500ms), prevent re-rendering
+        if (recentlyCompleted) {
+            long now = System.currentTimeMillis();
+            if (now - lastCompletionTime < 500) {
+                LOG.fine("Preventing rerender for " + structure.getName()
+                        + " - completed " + (now - lastCompletionTime) + "ms ago");
+                return true;
+            } else {
+                // Reset the flag after 500ms
+                recentlyCompleted = false;
+            }
+        }
+        return false;
+    }
+
     /**
      * Gets the structure associated with this rendering state.
-     *
-     * @return The structure
      */
     public Structure getStructure() {
         return structure;
@@ -55,15 +77,15 @@ public class StructureRenderingState {
 
     /**
      * Gets the current rendering status.
-     *
-     * @return The current status
      */
     public RenderingStatus getStatus() {
         return status.get();
     }
 
     /**
-     * Attempts to update the rendering status.
+     * Atomically updates the rendering status if it currently matches the
+     * expected status. This prevents race conditions during structure
+     * switching.
      *
      * @param expectedStatus The expected current status
      * @param newStatus The new status to set
@@ -76,47 +98,65 @@ public class StructureRenderingState {
             lastUpdateTimestamp = System.currentTimeMillis();
             if (newStatus == RenderingStatus.RENDERING) {
                 renderingStartTime = System.currentTimeMillis();
+                bufferValid = false;
+            } else if (newStatus == RenderingStatus.COMPLETED) {
+                bufferValid = true;
+            } else if (newStatus == RenderingStatus.CANCELLED || newStatus == RenderingStatus.ERROR) {
+                bufferValid = false;
             }
+            LOG.info("Status for " + structure.getName() + " changed from "
+                    + expectedStatus + " to " + newStatus + " (buffer valid: " + bufferValid + ")");
         }
         return updated;
     }
 
     /**
-     * Sets the rendering status regardless of current value.
-     *
-     * @param newStatus The new status to set
+     * Sets the rendering status regardless of current value. Use with caution
+     * as it may override ongoing operations.
      */
     public void setStatus(RenderingStatus newStatus) {
-        status.set(newStatus);
+        RenderingStatus oldStatus = status.getAndSet(newStatus);
         lastUpdateTimestamp = System.currentTimeMillis();
+
         if (newStatus == RenderingStatus.RENDERING) {
             renderingStartTime = System.currentTimeMillis();
+            bufferValid = false;
+        } else if (newStatus == RenderingStatus.COMPLETED) {
+            bufferValid = true;
+        } else if (newStatus == RenderingStatus.CANCELLED || newStatus == RenderingStatus.ERROR) {
+            bufferValid = false;
         }
+
+        LOG.info("Status for " + structure.getName() + " changed from "
+                + oldStatus + " to " + newStatus + " (buffer valid: " + bufferValid + ")");
     }
 
     /**
      * Gets the precomputed image buffer.
-     *
-     * @return The image buffer or null if not set
      */
     public Image getBuffer() {
         return buffer;
     }
 
     /**
-     * Sets the precomputed image buffer.
-     *
-     * @param buffer The image buffer
+     * Sets the precomputed image buffer. This does not affect the buffer
+     * validity flag - that is controlled by state transitions.
      */
     public void setBuffer(Image buffer) {
         this.buffer = buffer;
         lastUpdateTimestamp = System.currentTimeMillis();
+
+        // Log buffer state
+        if (buffer == null) {
+            LOG.info("Buffer cleared for structure: " + structure.getName());
+        } else {
+            LOG.info("Buffer set for structure: " + structure.getName()
+                    + " (size: " + buffer.getWidth(null) + "x" + buffer.getHeight(null) + ")");
+        }
     }
 
     /**
      * Gets the current rendering task.
-     *
-     * @return The Promise representing the rendering task
      */
     public Promise<?> getRenderingTask() {
         return renderingTask;
@@ -124,8 +164,6 @@ public class StructureRenderingState {
 
     /**
      * Sets the current rendering task.
-     *
-     * @param renderingTask The Promise representing the rendering task
      */
     public void setRenderingTask(Promise<?> renderingTask) {
         this.renderingTask = renderingTask;
@@ -134,38 +172,13 @@ public class StructureRenderingState {
 
     /**
      * Gets the timestamp of the last update to this state.
-     *
-     * @return The timestamp in milliseconds
      */
     public long getLastUpdateTimestamp() {
         return lastUpdateTimestamp;
     }
 
     /**
-     * Gets the rendering start time.
-     *
-     * @return The start time in milliseconds, or 0 if rendering hasn't started
-     */
-    public long getRenderingStartTime() {
-        return renderingStartTime;
-    }
-
-    /**
-     * Gets the rendering duration (if completed).
-     *
-     * @return The duration in milliseconds, or -1 if rendering hasn't completed
-     */
-    public long getRenderingDuration() {
-        if (status.get() == RenderingStatus.COMPLETED && renderingStartTime > 0) {
-            return lastUpdateTimestamp - renderingStartTime;
-        }
-        return -1;
-    }
-
-    /**
      * Checks if this rendering state has an active rendering task.
-     *
-     * @return true if a rendering task is in progress
      */
     public boolean isRendering() {
         return status.get() == RenderingStatus.RENDERING
@@ -174,16 +187,17 @@ public class StructureRenderingState {
     }
 
     /**
-     * Checks if this rendering state has a completed buffer.
-     *
-     * @return true if rendering is complete and a buffer is available
+     * Checks if this rendering state has a completed buffer that is valid for
+     * use. A buffer is valid if rendering completed successfully and wasn't
+     * cancelled.
      */
     public boolean hasCompletedBuffer() {
-        return status.get() == RenderingStatus.COMPLETED && buffer != null;
+        return status.get() == RenderingStatus.COMPLETED && buffer != null && bufferValid;
     }
 
     /**
-     * Cancels the current rendering task if one exists.
+     * Cancels the current rendering task if one exists. Critical fix: Ensures
+     * the status is set to CANCELLED, not IDLE.
      *
      * @return true if a task was cancelled, false otherwise
      */
@@ -192,8 +206,11 @@ public class StructureRenderingState {
         if (task != null && !task.isDone()) {
             boolean cancelled = task.cancel(true);
             if (cancelled) {
-                setStatus(RenderingStatus.IDLE);
-                LOG.info("Cancelled rendering task for structure: " + structure.getName());
+                // CRITICAL FIX: Set status to CANCELLED instead of IDLE or COMPLETED
+                setStatus(RenderingStatus.CANCELLED);
+                bufferValid = false; // Ensure buffer is marked as invalid
+                LOG.info("Cancelled rendering task for structure: " + structure.getName()
+                        + " (completion: " + completionPercentage + "%)");
             }
             return cancelled;
         }
@@ -201,12 +218,16 @@ public class StructureRenderingState {
     }
 
     /**
-     * Saves the buffer to a temporary file for potential later reuse. This is
-     * useful for very large structures that take a long time to render.
+     * Saves the buffer to disk only if it's valid and COMPLETELY rendered. This
+     * prevents saving partial or corrupted buffers.
      */
-    public void saveBufferToDisk() {
-        if (buffer == null || !hasCompletedBuffer()) {
-            return;
+    public boolean saveBufferToDisk() {
+        // CRITICAL FIX: Only save if buffer is valid, status is COMPLETED, and rendering is substantially complete
+        if (buffer == null || !bufferValid || status.get() != RenderingStatus.COMPLETED || completionPercentage < MINIMUM_VALID_COMPLETION) {
+            LOG.info("Not saving buffer for " + structure.getName()
+                    + " - buffer is null, invalid, or incomplete (status: " + status.get()
+                    + ", completion: " + completionPercentage + "%)");
+            return false;
         }
 
         try {
@@ -225,17 +246,20 @@ public class StructureRenderingState {
             bufferedImage.getGraphics().dispose();
 
             ImageIO.write(bufferedImage, "png", bufferFile);
-            LOG.info("Saved correlation buffer to disk: " + bufferFile.getAbsolutePath());
-
+            LOG.info("Saved correlation buffer to disk: " + bufferFile.getAbsolutePath()
+                    + " (completion: " + completionPercentage + "%)");
+            return true;
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Failed to save buffer to disk: " + e.getMessage(), e);
+            return false;
         }
     }
 
     /**
-     * Loads the buffer from disk if available.
+     * Loads and validates a buffer from disk. Enhanced to check for
+     * partial/corrupted buffers and delete them if found.
      *
-     * @return true if buffer was successfully loaded
+     * @return true if a valid buffer was loaded, false otherwise
      */
     public boolean loadBufferFromDisk() {
         try {
@@ -244,16 +268,40 @@ public class StructureRenderingState {
 
             if (bufferFile.exists()) {
                 BufferedImage loadedImage = ImageIO.read(bufferFile);
-                if (loadedImage != null) {
-                    // Ensure we set both buffer and status atomically
-                    synchronized (this) {
-                        buffer = loadedImage;
-                        status.set(RenderingStatus.COMPLETED); // Force status update
-                        lastUpdateTimestamp = System.currentTimeMillis();
+
+                // Basic validation - ensure the image is not empty
+                if (loadedImage != null && loadedImage.getWidth() > 0 && loadedImage.getHeight() > 0) {
+                    // Additional validation - check that image has meaningful content
+                    boolean hasContent = hasImageContent(loadedImage);
+
+                    if (hasContent) {
+                        // Image looks valid, update state
+                        synchronized (this) {
+                            this.buffer = loadedImage;
+                            this.bufferValid = true;
+                            this.status.set(RenderingStatus.COMPLETED);
+                            this.completionPercentage = 100; // Assume 100% for loaded buffers that pass validation
+                            this.lastUpdateTimestamp = System.currentTimeMillis();
+                        }
+                        LOG.info("Loaded validated correlation buffer from disk: "
+                                + bufferFile.getAbsolutePath() + " - Status is now: " + status.get());
+                        return true;
+                    } else {
+                        LOG.warning("Loaded image from disk failed content validation: " + bufferFile.getAbsolutePath());
+
+                        // CRITICAL FIX: Delete invalid file to prevent future loads
+                        boolean deleted = bufferFile.delete();
+                        if (deleted) {
+                            LOG.info("Deleted invalid buffer file: " + bufferFile.getAbsolutePath());
+                        } else {
+                            LOG.warning("Failed to delete invalid buffer file: " + bufferFile.getAbsolutePath());
+                        }
                     }
-                    LOG.info("Loaded correlation buffer from disk: " + bufferFile.getAbsolutePath()
-                            + " - Status is now: " + status.get());
-                    return true;
+                } else {
+                    LOG.warning("Loaded image from disk failed basic validation: " + bufferFile.getAbsolutePath());
+
+                    // Delete invalid file
+                    bufferFile.delete();
                 }
             }
         } catch (Exception e) {
@@ -262,13 +310,89 @@ public class StructureRenderingState {
         return false;
     }
 
-    @Override
-    public String toString() {
-        return "StructureRenderingState{"
-                + "structure=" + structure.getName()
-                + ", status=" + status.get()
-                + ", hasBuffer=" + (buffer != null)
-                + ", isRendering=" + isRendering()
-                + '}';
+    /**
+     * Enhanced image content validation for detecting incomplete renders.
+     * Samples the image and checks for blank/empty regions that would indicate
+     * a partial render.
+     */
+    private boolean hasImageContent(BufferedImage image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+
+        // We'll check for content in different quadrants of the image
+        int sampledPixels = 0;
+        int nonTransparentPixels = 0;
+        int sampleRate = 10; // Check every 10th pixel
+
+        // Check all quadrants to detect partial renders
+        for (int quadrant = 0; quadrant < 4; quadrant++) {
+            int startX = (quadrant % 2 == 0) ? 0 : width / 2;
+            int startY = (quadrant < 2) ? 0 : height / 2;
+            int endX = startX + width / 2;
+            int endY = startY + height / 2;
+
+            int quadrantNonTransparentPixels = 0;
+            int quadrantSampledPixels = 0;
+
+            for (int y = startY; y < endY; y += sampleRate) {
+                for (int x = startX; x < endX; x += sampleRate) {
+                    quadrantSampledPixels++;
+                    int pixel = image.getRGB(x, y);
+                    // Check if pixel has content (not white or transparent)
+                    int alpha = (pixel >> 24) & 0xff;
+                    int red = (pixel >> 16) & 0xff;
+                    int green = (pixel >> 8) & 0xff;
+                    int blue = pixel & 0xff;
+
+                    if (alpha > 0 && (red < 250 || green < 250 || blue < 250)) {
+                        quadrantNonTransparentPixels++;
+                    }
+                }
+            }
+
+            // If any quadrant is less than 5% filled, the render is likely incomplete
+            double quadrantContentRatio = (double) quadrantNonTransparentPixels / quadrantSampledPixels;
+            if (quadrantContentRatio < 0.05) {
+                LOG.warning("Quadrant " + quadrant + " has insufficient content: "
+                        + (quadrantContentRatio * 100) + "% - likely an incomplete render");
+                return false;
+            }
+
+            sampledPixels += quadrantSampledPixels;
+            nonTransparentPixels += quadrantNonTransparentPixels;
+        }
+
+        double contentRatio = (double) nonTransparentPixels / sampledPixels;
+        LOG.info("Image content validation: " + contentRatio * 100 + "% non-empty pixels");
+
+        // Require at least 10% non-empty pixels overall
+        return contentRatio > 0.1;
+    }
+
+    public void markAsCompleted() {
+        status.set(RenderingStatus.COMPLETED);
+        bufferValid = true;
+        lastUpdateTimestamp = System.currentTimeMillis();
+        lastCompletionTime = System.currentTimeMillis();
+        recentlyCompleted = true;
+    }
+
+    /**
+     * Sets the current rendering progress percentage. This helps track how
+     * complete a rendering job is.
+     *
+     * @param percentage The completion percentage (0-100)
+     */
+    public void setCompletionPercentage(int percentage) {
+        this.completionPercentage = Math.min(100, Math.max(0, percentage));
+    }
+
+    /**
+     * Gets the current rendering progress percentage.
+     *
+     * @return The completion percentage
+     */
+    public int getCompletionPercentage() {
+        return completionPercentage;
     }
 }

@@ -234,6 +234,7 @@ import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.nma.gui.correlation.CorrelationRenderingManager;
+import cz.caver.nma.gui.correlation.RenderingContext;
 import cz.caver.nma.gui.correlation.StructureRenderingState;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
@@ -566,7 +567,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
 
-    public Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new HashMap();
+    public Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new ConcurrentHashMap();
     private ConcurrentHashMap<NMAsCorrelationChartResult, Map<Residue, Map<Residue, Double>>> corrMapByStruct = new ConcurrentHashMap<>();
     private HashMap<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = new HashMap<>();
     private HashMap<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = new HashMap<>();
@@ -621,7 +622,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
 
-    private final Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new HashMap<>();
+    private final Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new ConcurrentHashMap<>();
 
     private final Map<Integer, Structure> structureIndicesFromWorkspace = new HashMap<>();
 
@@ -1636,19 +1637,68 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
+            Rectangle2D offscreenArea, RenderingContext renderContext) {
+        return renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, renderContext, null);
+    }
+
+    public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
             Rectangle2D offscreenArea) {
+        return renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, null, null);
+    }
+
+    /**
+     * Renders a correlation chart for the specified dataset with improved
+     * context isolation and cancellation handling to prevent corruption during
+     * structure switching.
+     *
+     * @param dataset The dataset to render
+     * @param buffer The buffer to render into
+     * @param offscreen The graphics context for rendering
+     * @param offscreenArea The area to render into
+     * @param renderContext Optional pre-created rendering context
+     * @param externalRenderingManager Optional rendering manager, used if
+     * provided
+     * @return A promise representing the rendering task
+     */
+    /**
+     * Renders a correlation chart for the specified dataset with improved
+     * context isolation and cancellation handling to prevent corruption during
+     * structure switching.
+     */
+    public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
+            Rectangle2D offscreenArea, RenderingContext renderContext,
+            CorrelationRenderingManager renderingManager) {
 
         final Structure currentStructure = getSelectedStructure();
         if (currentStructure == null || dataset == null) {
+            LOG.warning("Cannot render with null structure or dataset");
             return Promises.from(CompletableFuture.completedFuture(null));
         }
 
-        // Capture dataset reference at the beginning - this is critical
-        final IMatrixDataset capturedDataset = dataset;
+        // Use provided context or create a new one if not provided
+        final RenderingContext context = renderContext != null ? renderContext
+                : new RenderingContext(
+                        currentStructure,
+                        (CorrelationDataset) dataset,
+                        buffer,
+                        offscreen,
+                        offscreenArea
+                );
 
-        CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+        // Check that we have a rendering manager
+        if (renderingManager == null) {
+            LOG.severe("Rendering manager not available");
+            return Promises.from(CompletableFuture.completedFuture(null));
+        }
+
+        // Get the rendering state to track progress
+        final StructureRenderingState renderingState = renderingManager.getState(currentStructure);
+
+        CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
+                .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
 
         // Initialize progress reporting
+        LOG.info("Starting correlation matrix rendering for: " + currentStructure.getName());
         fireProgress(0, "Starting correlation matrix rendering");
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
@@ -1657,7 +1707,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 try {
                     // Check for interruption immediately
                     if (Thread.currentThread().isInterrupted()) {
-                        throw new InterruptedException("Rendering task was cancelled");
+                        LOG.warning("Rendering task was cancelled before starting");
+                        return; // Exit gracefully without throwing
                     }
 
                     // Get the plot panel for rendering
@@ -1670,25 +1721,32 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
 
                     if (plotFromPanel == null) {
+                        LOG.warning("No correlation plot available for rendering");
                         return; // Exit gracefully if components aren't available
                     }
 
                     // Clear the buffer before rendering
-                    offscreen.setComposite(AlphaComposite.Clear);
-                    offscreen.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
-                    offscreen.setComposite(AlphaComposite.SrcOver);
+                    Graphics2D g2d = context.getGraphics();
+                    g2d.setComposite(AlphaComposite.Clear);
+                    g2d.fillRect(0, 0, context.getBuffer().getWidth(null),
+                            context.getBuffer().getHeight(null));
+                    g2d.setComposite(AlphaComposite.SrcOver);
 
                     // Report progress - initialization complete
                     fireProgress(5, "Preparing rendering data");
+                    renderingState.setCompletionPercentage(5);
 
-                    // Check for interruption again
-                    if (Thread.currentThread().isInterrupted()) {
-                        throw new InterruptedException("Rendering task was cancelled");
+                    // Check for interruption and structure validity after preparation
+                    if (Thread.currentThread().isInterrupted()
+                            || !context.isValidForStructure(getSelectedStructure())) {
+                        LOG.warning("Rendering task was cancelled during preparation or structure changed");
+                        return; // Exit gracefully without throwing
                     }
 
-                    // Retrieve row and column keys from the captured dataset - NOT from current dataset reference
-                    List<PropertyValue_OLD> rowKeys = capturedDataset.getRowKeys();
-                    List<PropertyValue_OLD> columnKeys = capturedDataset.getColumnKeys();
+                    // Retrieve row and column keys from the dataset in the context
+                    CorrelationDataset contextDataset = context.getDataset();
+                    List<PropertyValue_OLD> rowKeys = contextDataset.getRowKeys();
+                    List<PropertyValue_OLD> columnKeys = contextDataset.getColumnKeys();
 
                     if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
                         LOG.warning("Empty dataset encountered for structure: " + currentStructure.getName());
@@ -1698,10 +1756,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     // Report progress - data retrieved
                     fireProgress(10, "Starting matrix rendering");
+                    renderingState.setCompletionPercentage(10);
 
                     // Calculate cell dimensions
-                    double BLOCK_WIDTH = offscreenArea.getWidth() / columnKeys.size();
-                    double BLOCK_HEIGHT = offscreenArea.getHeight() / rowKeys.size();
+                    Rectangle2D area = context.getRenderArea();
+                    double BLOCK_WIDTH = area.getWidth() / columnKeys.size();
+                    double BLOCK_HEIGHT = area.getHeight() / rowKeys.size();
 
                     // Calculate total cells and determine batch size
                     int totalCells = rowKeys.size() * columnKeys.size();
@@ -1711,11 +1771,22 @@ public class NMAController extends AbstractVisController implements StructureLis
                     int cellsProcessed = 0;
                     int lastProgressReported = 10; // Start at 10% as we've already reported that
 
+                    // Track start time for performance analysis
+                    long startTime = System.currentTimeMillis();
+
                     // Process in batches with yield points
                     for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
-                        // Check for interruption at each batch start
+                        // Check for interruption and structure validity at each batch
                         if (Thread.currentThread().isInterrupted()) {
-                            throw new InterruptedException("Rendering task was cancelled");
+                            LOG.warning("Rendering task was cancelled during batch processing");
+                            return; // Exit gracefully without throwing
+                        }
+
+                        // Check if this is still valid for the active structure 
+                        if (!context.isValidForStructure(getSelectedStructure())) {
+                            LOG.info("Stopping rendering for " + currentStructure.getName()
+                                    + " as it's no longer the active structure");
+                            return; // Exit gracefully without throwing
                         }
 
                         // Process one batch
@@ -1723,19 +1794,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                         int endCell = Math.min(startCell + batchSize, totalCells);
 
                         for (int cellIndex = startCell; cellIndex < endCell; cellIndex++) {
-                            // Check if this is still the active structure periodically
-                            if (cellIndex % 100 == 0) {
-                                Structure currentlyActive = getSelectedStructure();
-                                if (currentlyActive == null || !currentlyActive.equals(currentStructure)) {
-                                    LOG.info("Stopping rendering for " + currentStructure.getName()
-                                            + " as it's no longer the active structure");
-                                    throw new InterruptedException("Structure deactivated");
-                                }
-
-                                // Also check for interruption
-                                if (Thread.currentThread().isInterrupted()) {
-                                    throw new InterruptedException("Rendering task was cancelled");
-                                }
+                            // Check only for interruption at more frequent intervals
+                            if (cellIndex % 100 == 0 && Thread.currentThread().isInterrupted()) {
+                                LOG.warning("Rendering task was cancelled during cell processing");
+                                return; // Exit gracefully without throwing
                             }
 
                             int i = (cellIndex / rowKeys.size()) + 1;
@@ -1746,10 +1808,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 PropertyValue_OLD rowKey = rowKeys.get(j - 1);
 
                                 // Render each cell
-                                IDataItem_OLD pair = capturedDataset.getPair(rowKey, columnKey);
+                                IDataItem_OLD pair = contextDataset.getPair(rowKey, columnKey);
                                 Rectangle2D itemArea = new Rectangle2D.Double(
-                                        offscreenArea.getMaxX() - i * BLOCK_WIDTH,
-                                        offscreenArea.getMaxY() - j * BLOCK_HEIGHT,
+                                        area.getMaxX() - i * BLOCK_WIDTH,
+                                        area.getMaxY() - j * BLOCK_HEIGHT,
                                         BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
 
                                 if (pair != null && pair.isVisible()) {
@@ -1757,10 +1819,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                                             = plotFromPanel.getDataItemShape(pair, itemArea);
                                     plotFromPanel.registerDataItemShape(itemShape);
                                     itemShape.setRenderingStyle(true, true);
-                                    itemShape.draw(offscreen);
+                                    itemShape.draw(g2d);
                                 } else {
-                                    offscreen.setColor(new com.caversoft.color.Color(230, 230, 230).toColor());
-                                    offscreen.fill(itemArea);
+                                    g2d.setColor(new com.caversoft.color.Color(230, 230, 230).toColor());
+                                    g2d.fill(itemArea);
                                 }
                             }
 
@@ -1772,6 +1834,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                         if (scaledProgress > lastProgressReported) {
                             lastProgressReported = scaledProgress;
                             fireProgress(scaledProgress, "Rendering matrix: " + scaledProgress + "% complete");
+
+                            // CRITICAL: Update completion percentage in the rendering state
+                            renderingState.setCompletionPercentage(scaledProgress);
                         }
 
                         // For very large structures, yield to UI thread occasionally
@@ -1780,36 +1845,72 @@ public class NMAController extends AbstractVisController implements StructureLis
                                 Thread.sleep(10); // Brief pause to let UI thread run
                             } catch (InterruptedException e) {
                                 Thread.currentThread().interrupt();
-                                throw e;
+                                LOG.warning("Rendering task was interrupted during sleep");
+                                return; // Exit gracefully without throwing
                             }
                         }
                     }
 
                     // Final progress report - post-processing
                     fireProgress(95, "Finalizing rendering");
+                    renderingState.setCompletionPercentage(95);
+
+                    // Final validation before completing
+                    if (!context.isValidForStructure(getSelectedStructure())) {
+                        LOG.info("Discarding completed rendering for " + currentStructure.getName()
+                                + " as it's no longer the active structure");
+                        return; // Exit without marking as complete
+                    }
+
+                    // Set final completion percentage
+                    renderingState.setCompletionPercentage(100);
+
+                    // Log performance data
+                    long endTime = System.currentTimeMillis();
+                    LOG.info("Rendering successfully completed for: " + currentStructure.getName()
+                            + " (" + totalCells + " cells in " + (endTime - startTime) + "ms)");
 
                     // Final progress report - completed
                     fireProgress(100, "Rendering completed");
 
-                } catch (InterruptedException e) {
-                    // Task was cancelled
-                    Thread.currentThread().interrupt();
-                    LOG.warning("Correlation matrix rendering was cancelled");
-                    fireProgress(100, "Rendering cancelled");
-                    throw new RuntimeException(e);
                 } catch (Exception e) {
-                    // Handle other errors
+                    // Handle all errors - log but don't throw
                     LOG.severe("Error during correlation matrix rendering: " + e.getMessage());
-                    e.printStackTrace();
                     fireProgress(100, "Rendering error: " + e.getMessage());
-                    throw new RuntimeException(e);
                 }
             }
         };
 
-        // Use the existing async task mechanism to run the rendering
-        return computeAsyncTask("Rendering correlation matrix for " + currentStructure.getName(), runnable)
-                .thenApply(r -> null);
+        // Register the rendering task with the manager
+        Promise<Void> renderTask = computeAsyncTask(
+                "Rendering correlation matrix for " + currentStructure.getName(),
+                runnable
+        ).thenApply(r -> null);
+
+        // Notify the rendering manager of task completion to handle buffer persistence correctly
+        renderTask.whenComplete((r, t) -> {
+            SwingUtilities.invokeLater(() -> {
+                boolean success = t == null;
+
+                // Use the saved context to ensure we're referencing the right objects
+                renderingManager.completeRendering(currentStructure, context, success);
+            });
+        });
+
+        // Register task with rendering manager
+        boolean started = renderingManager.startRendering(
+                currentStructure,
+                (CorrelationDataset) dataset,
+                context,
+                renderTask
+        );
+
+        if (!started) {
+            LOG.warning("Could not start rendering for " + currentStructure.getName()
+                    + " - renderingManager.startRendering returned false");
+        }
+
+        return renderTask;
     }
 
     /**

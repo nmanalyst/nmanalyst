@@ -1,17 +1,12 @@
 package cz.caver.nma.gui.correlation;
 
 import com.caversoft.color.Color;
-import com.caversoft.color.ColorProfile;
-import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
-import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.color.SelectionColorController;
-import cz.caver.controller.selection.color.SelectionColoringGroup;
-import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
@@ -28,9 +23,7 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import java.awt.AlphaComposite;
-import java.awt.BasicStroke;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Image;
@@ -50,6 +43,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
@@ -199,7 +193,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
-     * {@inheritDoc}
+     * {@inheritDoc} Enhanced to properly handle structure switching and
+     * rendering management.
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
@@ -210,36 +205,108 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // Get current structure
         Structure structure = nmaController.getSelectedStructure();
         if (structure == null) {
+            LOG.info("No active structure selected");
             return;
         }
 
         // Get rendering state for this structure
         StructureRenderingState renderingState = renderingManager.getState(structure);
 
-        // Determine if we need to start rendering for this structure
+        // Log the current state for debugging
+        LOG.info("Draw called for structure: " + structure.getName()
+                + " (thread: " + Thread.currentThread().getName() + ")");
+
+        // CRITICAL FIX: Try to load buffer from disk FIRST, before making rendering decision
+        // This ensures that when we check status below, it reflects disk-loaded buffers
+        if (!renderingState.hasCompletedBuffer() && renderingState.getBuffer() == null) {
+            // Only attempt to load if we don't already have a buffer
+            boolean loaded = renderingState.loadBufferFromDisk();
+            if (loaded) {
+                LOG.info("Preemptively loaded buffer from disk for " + structure.getName());
+            }
+        }
+
+        // Now determine if we need to render
         boolean needRendering;
-        // If we have a reset request, always render
-        if (nmaController.getIsCorrelationResetMapByStruct().get(structure) != null
-                && nmaController.getIsCorrelationResetMapByStruct().get(structure)) {
+
+        // Get current state information for logging and decision making
+        LOG.info("Render decision for structure " + structure.getName()
+                + ": Status=" + renderingState.getStatus()
+                + ", HasBuffer=" + (renderingState.getBuffer() != null)
+                + ", IsRendering=" + renderingState.isRendering()
+                + ", HasCompletedBuffer=" + renderingState.hasCompletedBuffer()
+                + ", CompletionPercentage=" + renderingState.getCompletionPercentage()
+                + ", IsReset=" + nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, false));
+
+        // CRITICAL FIX: Force rendering in these scenarios:
+        // 1. Reset was requested
+        // 2. Previous rendering was cancelled
+        // 3. Previous rendering had an error
+        // 4. Buffer exists but is marked invalid
+        // 5. Rendering is incomplete (< 95%)
+        boolean forceRendering
+                = nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, Boolean.FALSE)
+                || renderingState.getStatus() == StructureRenderingState.RenderingStatus.CANCELLED
+                || renderingState.getStatus() == StructureRenderingState.RenderingStatus.ERROR
+                || (renderingState.getBuffer() != null && !renderingState.hasCompletedBuffer())
+                || renderingState.getCompletionPercentage() < 95;
+
+        if (forceRendering) {
+            // Force re-rendering when needed
             needRendering = true;
-        } // Otherwise check detailed conditions
-        else {
-            // Check the explicit rendering status - not just buffer existence
-            boolean hasCompletedRendering = renderingState.getStatus() == StructureRenderingState.RenderingStatus.COMPLETED;
+            LOG.info("Forcing rendering for structure: " + structure.getName()
+                    + " - status: " + renderingState.getStatus()
+                    + ", completion: " + renderingState.getCompletionPercentage() + "%");
 
-            // Only render if:
-            // 1. We're not already rendering AND
-            // 2. We don't have a completed rendering status with a valid buffer
-            needRendering = (!renderingManager.isRendering(structure)
-                    && !(hasCompletedRendering && renderingState.getBuffer() != null));
+            // Reset state to ensure clean rendering
+            if (renderingState.getStatus() != StructureRenderingState.RenderingStatus.RENDERING) {
+                renderingState.setStatus(StructureRenderingState.RenderingStatus.IDLE);
+            }
+        } else {
+            // Normal rendering decision logic:
+            // 1. Not already rendering
+            // 2. Not already completed with valid buffer
+            boolean hasCompletedRendering = renderingState.hasCompletedBuffer();
+            boolean isCurrentlyRendering = renderingState.isRendering();
 
-            if (!needRendering && renderingState.getBuffer() != null) {
+            needRendering = !isCurrentlyRendering && !hasCompletedRendering;
+
+            if (!needRendering && hasCompletedRendering) {
                 LOG.info("Using existing buffer for structure: " + structure.getName()
                         + " (status: " + renderingState.getStatus() + ")");
             }
         }
 
+        // Get the current correlation dataset
+        CorrelationDataset currentDataset = null;
+
+        // Try to get the dataset specifically for this structure
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent()) {
+            currentDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                    nmaResult.get().getNMAs(), structure);
+        }
+
+        // Fall back to the current dataset if we couldn't find a structure-specific one
+        if (currentDataset == null && dataset instanceof CorrelationDataset) {
+            currentDataset = (CorrelationDataset) dataset;
+        }
+
+        // Require a valid dataset to proceed with rendering
         if (needRendering) {
+            if (currentDataset == null || currentDataset.isEmpty()) {
+                LOG.warning("No correlation dataset available for structure: " + structure.getName());
+                // Draw a message if there's no dataset
+                g2d.setColor(java.awt.Color.BLACK);
+                g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
+                g2d.drawString("No correlation data available for " + structure.getName(),
+                        (int) area.getX() + 20, (int) (area.getY() + area.getHeight() / 2));
+                return;
+            }
+
+            LOG.info("Starting new rendering for structure: " + structure.getName()
+                    + " with dataset size: " + currentDataset.size());
+
             // Create or get buffer for this structure
             GraphicsConfiguration gc = g2d.getDeviceConfiguration();
             size = renderingManager.determineOptimalBufferSize(structure);
@@ -252,316 +319,292 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             offscreen.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
             offscreen.setComposite(AlphaComposite.SrcOver);
 
+            // Create rendering context before starting the task
+            RenderingContext renderContext = new RenderingContext(
+                    structure, currentDataset, buffer, offscreen, offscreenArea);
+
             // Start async rendering task for this structure
-            Promise<Void> renderTask = nmaController.renderCorrelationChart(dataset, buffer, offscreen, offscreenArea)
+            Promise<Void> renderTask = nmaController.renderCorrelationChart(
+                    currentDataset, buffer, offscreen, offscreenArea, renderContext, renderingManager)
                     .whenComplete((r, t) -> {
                         SwingUtilities.invokeLater(() -> {
                             boolean success = t == null;
-                            renderingManager.completeRendering(structure, success);
 
                             if (success) {
+                                LOG.info("Rendering completed successfully for: " + structure.getName());
                                 nmaController.getIsCorrelationResetMapByStruct().put(structure, false);
 
                                 // Only trigger repaint if this structure is STILL selected
                                 Structure currentStructure = nmaController.getSelectedStructure();
                                 if (structure.equals(currentStructure)) {
-                                    nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+                                    LOG.info("Requesting repaint for structure: " + structure.getName());
+                                    try {
+                                        // Use fireChangeEvent to avoid infinite repaint loops
+                                        fireChangeEvent();
+                                    } catch (Exception e) {
+                                        LOG.log(Level.WARNING, "Error requesting repaint: " + e.getMessage(), e);
+                                    }
                                 } else {
                                     LOG.info("Skipping repaint for " + structure.getName()
                                             + " as it's no longer the active structure");
                                 }
+                            } else {
+                                LOG.warning("Rendering failed for: " + structure.getName()
+                                        + (t != null ? " - " + t.getMessage() : ""));
                             }
                         });
                     });
-
-            // Register task with rendering manager
-            renderingManager.startRendering(structure, dataset, renderTask);
         }
 
         // Check if we have a buffer to display
         Image stateBuffer = renderingState.getBuffer();
-        if (stateBuffer != null
-                && (renderingState.hasCompletedBuffer() || renderingState.isRendering())) {
-
-            // Draw the buffer and legend
-            int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
-
-            // Renders the legend
-            Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING,
-                    LEGEND_WIDHT, LEGEND_HEIGHT);
-            QuantitativeProperty_OLD datasetZProperty = (QuantitativeProperty_OLD) dataset.getZProperty();
-            datasetZProperty.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
-
-            // Update the area excluding the legend
-            dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets,
-                    area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset,
-                    area.getHeight() - 2 * insets - axis_offset);
-
-            // Render the precomputed matrix
-            double scaleX = dataArea.getWidth() / stateBuffer.getWidth(null);
-            double scaleY = dataArea.getHeight() / stateBuffer.getHeight(null);
-            AffineTransform transform = AffineTransform.getTranslateInstance(dataArea.getX(), dataArea.getY());
-            transform.scale(scaleX, scaleY);
-            g2d.drawImage(stateBuffer, transform, null);
-
-            ColoringStrategy uniform = scc.getColoringStrategy(
-                    SelectionColorController.getDefault().UNIFORM_COLORING_TYPE,
-                    SelectionUniformColoringStrategy.NAME);
-
-            if (structure != null) {
-                List<Residue> testResidueList = new ArrayList<>();
-                List<String> chainLetters = nmaController.getTempComputedForChainListByStruct(structure);
-                if (chainLetters == null) {
-                    chainLetters = Collections.emptyList();
-                }
-                for (String cLetter : chainLetters) {
-                    testResidueList.addAll(structure.getChain(cLetter).getResidues().stream()
-                            .filter(r -> r.isBase20AminoAcid() && !r.isSolvent()).collect(Collectors.toList()));
-                }
-                double spaceX = 0;
-                double spaceY = 0;
-                if (!testResidueList.isEmpty()) {
-                    spaceX = dataArea.getWidth() / testResidueList.size();
-                    spaceY = dataArea.getHeight() / testResidueList.size();
-                }
-
-                g2d.setStroke(new BasicStroke(4f));
-
-                for (GlobalSelection selection1 : sc.getActiveSelections()) {
-                    if (selection1.isEmpty()) {
-                        continue;
-                    }
-                    ColorProfile profile1 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection1);
-                    Color color1 = uniform.getColor(selection1.getId(), profile1);
-                    for (GlobalSelection selection2 : sc.getActiveSelections()) {
-                        // finds continuous intervals
-                        if (selection2.isEmpty()) {
-                            continue;
-                        }
-                        ColorProfile profile2 = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, selection2);
-                        Color color2 = uniform.getColor(selection2.getId(), profile2);
-
-                        Set<ResidueSequence> sequences1 = new HashSet<>();
-                        Set<ResidueSequence> sequences2 = new HashSet<>();
-
-                        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                            sequences1 = getSequences(selection1.getResidues());
-                            sequences2 = getSequences(selection2.getResidues());
-                        } else if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                            sequences1 = getSequencesFiltered(selection1.getResidues());
-                            sequences2 = getSequencesFiltered(selection2.getResidues());
-                        }
-
-                        // one selection with just one sequence
-                        if (sc.getActiveSelectionCount() == 1 && sequences1.size() == 1) {
-                            for (ResidueSequence sequence : sequences1) {
-                                if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                                    drawSelection(g2d, sequence, sequence, color1, color2, spaceX, spaceY);
-                                } else {
-                                    drawFilteredSelection(g2d, sequence, sequence);
-                                }
-                            }
-
-                        } else if ((sc.getActiveSelectionCount() == 1 && sequences1.size() > 1) || (sc.getActiveSelectionCount() > 1 && sequences1 != sequences2)) {
-                            // one selection with multiple sequences OR multiple selections  
-                            for (ResidueSequence sequence1 : sequences1) {
-                                for (ResidueSequence sequence2 : sequences2) {
-                                    if (!sequence1.equals(sequence2)) {
-                                        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                                            drawSelection(g2d, sequence1, sequence2, color1, color2, spaceX, spaceY);
-                                        } else {
-                                            drawFilteredSelection(g2d, sequence1, sequence2);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                    List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
-                    double scaleXFiltered = dataArea.getWidth() / filteredResiduesFiltered.size();
-                    double scaleYFiltered = dataArea.getHeight() / filteredResiduesFiltered.size();
-                    g2d.setFont(new Font("Serif", Font.CENTER_BASELINE, 18));
-                    int xOffsetAxis = (int) ((dataArea.getMaxX() - dataArea.getMinX()) * 0.03);
-                    int yOffsetAxis = (int) ((dataArea.getMaxY() - dataArea.getMinY()) * 0.03);
-
-                    AffineTransform orig = g2d.getTransform();
-
-                    if (!isWindowWidthInitialized || !isWindowHeightInitialized) {
-                        Rectangle2D bounds = g2d.getClipBounds();
-                        if (bounds != null) {
-                            if (!isWindowWidthInitialized) {
-                                originalWindowWidth = (int) bounds.getWidth();
-                                isWindowWidthInitialized = true;
-                            }
-                            if (!isWindowHeightInitialized) {
-                                originalWindowHeight = (int) bounds.getHeight();
-                                isWindowHeightInitialized = true;
-                            }
-                        }
-                    }
-
-                    // Calculate the new font size based on scaling
-                    double fontScalingFactor = Math.min(dataArea.getWidth() / originalWindowWidth, dataArea.getHeight() / originalWindowHeight);
-                    int minimumReadableFontSize = 8;
-                    int newFontSize = Math.max((int) (originalFontSize * fontScalingFactor), minimumReadableFontSize);
-
-                    // Adjust font size
-                    Font originalFont = g2d.getFont();
-                    Font scaledFont = new Font("Serif", Font.CENTER_BASELINE, newFontSize);
-                    g2d.setFont(scaledFont);
-                    FontMetrics fontMetrics = g2d.getFontMetrics(scaledFont);
-
-                    // Determine if we can display all labels based on the available space and font size
-                    boolean canDisplayAllXLabels = filteredResiduesFiltered.size() * fontMetrics.stringWidth("00000") <= dataArea.getWidth();
-                    boolean canDisplayAllYLabels = filteredResiduesFiltered.size() * fontMetrics.getHeight() <= dataArea.getHeight();
-
-                    double skippingFactorX = canDisplayAllXLabels ? 1.0 : Math.floor(filteredResiduesFiltered.size() / (dataArea.getWidth() / minDistanceBetweenLabelsX));
-                    double skippingFactorY = canDisplayAllYLabels ? 1.0 : Math.floor(filteredResiduesFiltered.size() / (dataArea.getHeight() / minDistanceBetweenLabelsY));
-
-                    double heightRatioAdjustment = (originalWindowHeight / (double) originalWindowWidth) * (dataArea.getWidth() / dataArea.getHeight());
-
-                    int resCpt = 0;
-                    for (Residue resi : filteredResiduesFiltered) {
-                        String stringResidue = resi.getSequenceNumber() + "";
-                        int stringWidth = fontMetrics.stringWidth(stringResidue);
-                        int stringHeight = fontMetrics.getHeight();
-
-                        // Draw labels on the x-axis
-                        if (resCpt % skippingFactorX == 0) {
-                            int xPos = (int) (dataArea.getMinX() + resCpt * scaleXFiltered);
-                            int yPos = (int) dataArea.getMaxY() + yOffsetAxis;
-                            g2d.translate(xPos, yPos);
-                            g2d.rotate(Math.toRadians(-45));
-                            g2d.drawString(stringResidue, -stringWidth / 2, stringHeight / 2);
-                            g2d.setTransform(orig);
-                        }
-
-                        // Draw labels on the y-axis
-                        if (resCpt % (skippingFactorY /**
-                                 * heightRatioAdjustment
-                                 */
-                                ) == 0) {
-                            int yPos = (int) (dataArea.getMaxY() - resCpt * scaleYFiltered);
-                            // Set the position for the label accounting for the rotation and ensuring it doesn't overlap with the plot
-                            int xPos = (int) (dataArea.getMinX() - stringWidth * Math.sqrt(2) / 2) - yOffsetAxis;
-                            g2d.translate(xPos, yPos);
-                            g2d.rotate(Math.toRadians(-45));
-                            g2d.drawString(stringResidue, 0, stringHeight / 2);
-                            g2d.setTransform(orig);
-                        }
-                        resCpt++;
-                    }
-                    g2d.setFont(originalFont);
-                }
-
-            }
-
-            // Renders the axes.
-            if (structure != null && !nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-
-                // Use AtomicReference to wrap the list
-                AtomicReference<List<String>> tempComputedChainsRef = new AtomicReference<>(
-                        nmaController.getTempComputedForChainListByStruct(structure)
-                );
-
-                // Handle potential null value
-                if (tempComputedChainsRef.get() == null) {
-                    tempComputedChainsRef.set(Collections.emptyList());
-                }
-
-                List<Chain> listAllChains = structure.getChains().stream()
-                        .filter(c -> tempComputedChainsRef.get().contains(c.getIdentifier()))
-                        .collect(Collectors.toList());
-
-                // Check if listAllChains is empty to avoid division by zero
-                if (listAllChains.isEmpty()) {
-                    // Handle the case when there are no chains to render
-                    // You might want to log a warning or draw some default content
-                    return;
-                }
-
-                List<Double> axisCoeffList = new ArrayList<>();
-                List<Double> axisCoeffListVert = new ArrayList<>();
-                axisCoeffList.add(dataArea.getX());
-                axisCoeffListVert.add(dataArea.getY());
-                for (int i = 1; i <= listAllChains.size(); i++) {
-                    axisCoeffList.add(((i * dataArea.getWidth()) / listAllChains.size()));
-                    axisCoeffListVert.add(((i * dataArea.getHeight()) / listAllChains.size()));
-                }
-                int chCpt = 0;
-                int chCptVert = 0;
-
-                for (Chain ch : listAllChains) {
-                    List<Residue> listRes = ch.getResidues().stream()
-                            .filter(r -> r.isBase20AminoAcid() && !r.isSolvent())
-                            .collect(Collectors.toList());
-
-                    if (listRes.isEmpty()) {
-                        // Skip this chain if it has no valid residues
-                        continue;
-                    }
-
-                    axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5);
-                    axis.setLabel("Chain " + ch.getIdentifier());
-
-                    Rectangle2D newRectangleChainHoriz;
-
-                    if (chCpt == 0) {
-                        g2d.translate(0, dataArea.getHeight() + 2 * insets);
-                        newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
-                    } else {
-                        newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET + 1, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
-                    }
-
-                    axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
-
-                    chCpt += 1;
-                }
-
-                Iterable<Chain> reverse = new IteratorIterable(new ReverseListIterator(listAllChains));
-                for (Chain ch : reverse) {
-                    List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
-                    axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5); // 0.5 to move the axis tick into the middle
-                    //axis.setLabel("Chain " + ch.getIdentifier());
-                    axis.setLabel("");
-
-                    Rectangle2D newRectangleChainVert;
-
-                    if (chCptVert == 0) {
-                        g2d.translate(dataArea.getX() - /*insets /*/ 2, -dataArea.getHeight() - insets * 2);
-                        newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
-                    } else {
-                        newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
-
-                    }
-                    axis.draw(g2d, 0, area, newRectangleChainVert, RectangleEdge.LEFT, null);
-
-                    chCptVert += 1;
-                }
-
-                List<Residue> chainListResidues = listAllChains.stream()
-                        .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
-                        .collect(Collectors.toList());
-                if (listAllChains.size() != 1 && !nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                    axis.setRange(1, chainListResidues.size() + 1);
-                } else {
-                    axis.setRange(1, chainListResidues.size() + 1 /* since the are includes both strat and end, we need to pretend there is an extra residue*/);
+        if (stateBuffer != null) {
+            // CRITICAL: Only draw completed buffers - never show partial renders
+            if (renderingState.hasCompletedBuffer()) {
+                LOG.fine("Drawing completed buffer for: " + structure.getName());
+                try {
+                    drawBufferAndLegend(g2d, area, stateBuffer, structure);
+                } catch (Exception e) {
+                    LOG.log(Level.SEVERE, "Error drawing buffer: " + e.getMessage(), e);
+                    // Draw error message instead
+                    drawRenderingError(g2d, area, structure, e);
                 }
             } else if (renderingState.isRendering()) {
-                // Draw a "rendering in progress" message
-                g2d.setColor(Color.WHITE.toColor());
-                g2d.fillRect((int) area.getX(), (int) area.getY(),
-                        (int) area.getWidth(), (int) area.getHeight());
+                // Show "rendering in progress" for incomplete buffers
+                drawRenderingInProgress(g2d, area, structure);
+            } else {
+                // For CANCELLED, ERROR states - show appropriate message
+                if (renderingState.getStatus() == StructureRenderingState.RenderingStatus.CANCELLED) {
+                    drawRenderingCancelled(g2d, area, structure);
+                } else if (renderingState.getStatus() == StructureRenderingState.RenderingStatus.ERROR) {
+                    drawRenderingError(g2d, area, structure, null);
+                } else {
+                    // Generic message
+                    drawRenderingInProgress(g2d, area, structure);
+                }
+            }
+        } else if (renderingState.isRendering()) {
+            // No buffer but rendering is in progress
+            drawRenderingInProgress(g2d, area, structure);
+        } else {
+            // No buffer and not rendering - show a message
+            g2d.setColor(java.awt.Color.BLACK);
+            g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
+            g2d.drawString("No correlation visualization available for " + structure.getName(),
+                    (int) area.getX() + 20, (int) (area.getY() + area.getHeight() / 2));
+        }
+    }
 
-                g2d.setColor(Color.DARK_GRAY);
-                g2d.setFont(new Font("Arial", Font.BOLD, 14));
-                String message = "Rendering correlation matrix for " + structure.getName() + "...";
-                int msgWidth = g2d.getFontMetrics().stringWidth(message);
-                g2d.drawString(message,
-                        (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
-                        (int) (area.getY() + area.getHeight() / 2));
+    /**
+     * Draws a rendering in progress message.
+     */
+    private void drawRenderingInProgress(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        g2d.setColor(java.awt.Color.WHITE);
+        g2d.fillRect((int) area.getX(), (int) area.getY(),
+                (int) area.getWidth(), (int) area.getHeight());
+
+        g2d.setColor(java.awt.Color.DARK_GRAY);
+        g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
+        String message = "Rendering correlation matrix for " + structure.getName() + "...";
+        int msgWidth = g2d.getFontMetrics().stringWidth(message);
+        g2d.drawString(message,
+                (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
+                (int) (area.getY() + area.getHeight() / 2));
+
+        // Display progress if available
+        StructureRenderingState state = renderingManager.getState(structure);
+        if (state != null) {
+            int progress = state.getCompletionPercentage();
+            String progressMsg = progress + "% complete";
+            int progWidth = g2d.getFontMetrics().stringWidth(progressMsg);
+            g2d.drawString(progressMsg,
+                    (int) (area.getX() + (area.getWidth() - progWidth) / 2),
+                    (int) (area.getY() + area.getHeight() / 2) + 20);
+        }
+    }
+
+    /**
+     * Draws a message when rendering was cancelled.
+     */
+    private void drawRenderingCancelled(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        g2d.setColor(java.awt.Color.WHITE);
+        g2d.fillRect((int) area.getX(), (int) area.getY(),
+                (int) area.getWidth(), (int) area.getHeight());
+
+        g2d.setColor(java.awt.Color.DARK_GRAY);
+        g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
+        String message = "Rendering was cancelled for " + structure.getName();
+        String instructionMsg = "The visualization will restart automatically";
+
+        int msgWidth = g2d.getFontMetrics().stringWidth(message);
+        int instructWidth = g2d.getFontMetrics().stringWidth(instructionMsg);
+
+        g2d.drawString(message,
+                (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
+                (int) (area.getY() + area.getHeight() / 2));
+
+        g2d.drawString(instructionMsg,
+                (int) (area.getX() + (area.getWidth() - instructWidth) / 2),
+                (int) (area.getY() + area.getHeight() / 2) + 20);
+    }
+
+    /**
+     * Draws an error message when rendering failed.
+     */
+    private void drawRenderingError(Graphics2D g2d, Rectangle2D area, Structure structure, Exception error) {
+        g2d.setColor(java.awt.Color.WHITE);
+        g2d.fillRect((int) area.getX(), (int) area.getY(),
+                (int) area.getWidth(), (int) area.getHeight());
+
+        g2d.setColor(java.awt.Color.RED);
+        g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
+        String message = "Error rendering correlation matrix for " + structure.getName();
+        String errorMsg = (error != null) ? error.getMessage() : "Unknown error";
+
+        int msgWidth = g2d.getFontMetrics().stringWidth(message);
+        int errorWidth = g2d.getFontMetrics().stringWidth(errorMsg);
+
+        g2d.drawString(message,
+                (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
+                (int) (area.getY() + area.getHeight() / 2));
+
+        g2d.drawString(errorMsg,
+                (int) (area.getX() + (area.getWidth() - errorWidth) / 2),
+                (int) (area.getY() + area.getHeight() / 2) + 20);
+    }
+
+    /**
+     * Draws the buffer and legend in the specified area.
+     */
+    /**
+     * Draws the buffer and legend in the specified area.
+     */
+    private void drawBufferAndLegend(Graphics2D g2d, Rectangle2D area, Image buffer, Structure structure) {
+        // Renders the legend
+        int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
+        Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING,
+                LEGEND_WIDHT, LEGEND_HEIGHT);
+
+        // Get the dataset from controller to ensure we're using the right one
+        CorrelationDataset structureDataset = null;
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaResult.isPresent()) {
+            structureDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                    nmaResult.get().getNMAs(), structure);
+        }
+
+        // Fall back to the current dataset if needed
+        if (structureDataset == null) {
+            structureDataset = (CorrelationDataset) dataset;
+        }
+
+        // Draw the legend if we have a dataset
+        if (structureDataset != null) {
+            QuantitativeProperty_OLD datasetZProperty
+                    = (QuantitativeProperty_OLD) structureDataset.getZProperty();
+            datasetZProperty.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
+        }
+
+        // Update the area excluding the legend
+        dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets,
+                area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset,
+                area.getHeight() - 2 * insets - axis_offset);
+
+        // Render the precomputed matrix
+        double scaleX = dataArea.getWidth() / buffer.getWidth(null);
+        double scaleY = dataArea.getHeight() / buffer.getHeight(null);
+        AffineTransform transform = AffineTransform.getTranslateInstance(dataArea.getX(), dataArea.getY());
+        transform.scale(scaleX, scaleY);
+        g2d.drawImage(buffer, transform, null);
+
+        // Draw axes if needed
+        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            // Use AtomicReference to wrap the list
+            AtomicReference<List<String>> tempComputedChainsRef = new AtomicReference<>(
+                    nmaController.getTempComputedForChainListByStruct(structure)
+            );
+
+            // Handle potential null value
+            if (tempComputedChainsRef.get() == null) {
+                tempComputedChainsRef.set(Collections.emptyList());
+            }
+
+            List<Chain> listAllChains = structure.getChains().stream()
+                    .filter(c -> tempComputedChainsRef.get().contains(c.getIdentifier()))
+                    .collect(Collectors.toList());
+
+            // Check if listAllChains is empty to avoid division by zero
+            if (listAllChains.isEmpty()) {
+                // Handle the case when there are no chains to render
+                LOG.warning("No chains available for axis rendering: " + structure.getName());
+                return;
+            }
+
+            List<Double> axisCoeffList = new ArrayList<>();
+            List<Double> axisCoeffListVert = new ArrayList<>();
+            axisCoeffList.add(dataArea.getX());
+            axisCoeffListVert.add(dataArea.getY());
+            for (int i = 1; i <= listAllChains.size(); i++) {
+                axisCoeffList.add(((i * dataArea.getWidth()) / listAllChains.size()));
+                axisCoeffListVert.add(((i * dataArea.getHeight()) / listAllChains.size()));
+            }
+            int chCpt = 0;
+            int chCptVert = 0;
+
+            for (Chain ch : listAllChains) {
+                List<Residue> listRes = ch.getResidues().stream()
+                        .filter(r -> r.isBase20AminoAcid() && !r.isSolvent())
+                        .collect(Collectors.toList());
+
+                if (listRes.isEmpty()) {
+                    // Skip this chain if it has no valid residues
+                    continue;
+                }
+
+                axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5);
+                axis.setLabel("Chain " + ch.getIdentifier());
+
+                Rectangle2D newRectangleChainHoriz;
+
+                if (chCpt == 0) {
+                    g2d.translate(0, dataArea.getHeight() + 2 * insets);
+                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                } else {
+                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET + 1, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
+                }
+
+                axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
+
+                chCpt += 1;
+            }
+
+            Iterable<Chain> reverse = new IteratorIterable(new ReverseListIterator(listAllChains));
+            for (Chain ch : reverse) {
+                List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
+                axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5); // 0.5 to move the axis tick into the middle
+                axis.setLabel("");
+
+                Rectangle2D newRectangleChainVert;
+
+                if (chCptVert == 0) {
+                    g2d.translate(dataArea.getX() - 2, -dataArea.getHeight() - insets * 2);
+                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
+                } else {
+                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
+                }
+
+                axis.draw(g2d, 0, area, newRectangleChainVert, RectangleEdge.LEFT, null);
+
+                chCptVert += 1;
+            }
+
+            List<Residue> chainListResidues = listAllChains.stream()
+                    .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
+                    .collect(Collectors.toList());
+            if (listAllChains.size() != 1 && !nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+                axis.setRange(1, chainListResidues.size() + 1);
+            } else {
+                axis.setRange(1, chainListResidues.size() + 1 /* since the area includes both start and end, we need to pretend there is an extra residue*/);
             }
         }
     }
@@ -1015,62 +1058,77 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 area = new Rectangle2D.Double(0, 0, 1, 1); // Default small rectangle
             }
 
-            // Get the correct dataset for this item
+            // Determine structure from the item if it's a CorrelationDataItem
+            Structure itemStructure = null;
+            if (item instanceof CorrelationDataItem) {
+                CorrelationDataItem corrItem = (CorrelationDataItem) item;
+                // Extract structure from the residue data
+                itemStructure = corrItem.getRowResidue().getResidue().getStructure();
+            }
+
+            // Find appropriate dataset for this item
             IMatrixDataset correctDataset = null;
 
-            // If the current dataset is valid and not contaminated, use it
-            if (dataset != null) {
-                // For correlation items, verify dataset matches the item's structure
-                if (item instanceof CorrelationDataItem) {
-                    CorrelationDataItem corrItem = (CorrelationDataItem) item;
-                    Structure itemStructure = corrItem.getRowResidue().getResidue().getStructure();
-                    Structure currentStructure = nmaController.getSelectedStructure();
-
-                    // If structures match, we can use the current dataset
-                    if (currentStructure != null && currentStructure.equals(itemStructure)) {
-                        correctDataset = dataset;
-                    } else {
-                        // Structures don't match - we need the proper dataset for this item
-                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(itemStructure);
-                        if (nmaResult.isPresent()) {
-                            correctDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                                    nmaResult.get().getNMAs(), itemStructure);
+            // Try to get the correct dataset using item structure
+            if (itemStructure != null) {
+                // Check if current dataset matches item structure
+                if (dataset != null) {
+                    // Try to find the dataset in the existing map
+                    for (Map.Entry<CorrelationDataset, NMAResult> entry
+                            : nmaController.getDatasetCorrelationNMAResultMap().entrySet()) {
+                        if (entry.getValue().getStructure().equals(itemStructure)) {
+                            correctDataset = entry.getKey();
+                            break;
                         }
                     }
-                } else {
-                    // Not a correlation item, use current dataset
-                    correctDataset = dataset;
+                }
+
+                // If not found, try to get from precomputed datasets
+                if (correctDataset == null) {
+                    Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(itemStructure);
+                    if (nmaResult.isPresent()) {
+                        correctDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                                nmaResult.get().getNMAs(), itemStructure);
+                    }
                 }
             }
 
-            // Now use the correct dataset to get the color, or fall back to a default
-            java.awt.Color finalColor;
+            // Use current dataset as fallback if we couldn't find a more specific one
+            if (correctDataset == null) {
+                correctDataset = dataset;
+            }
+
+            // Use the determined dataset to get the color
+            java.awt.Color finalColor = java.awt.Color.GRAY; // Default fallback
+
             if (correctDataset != null) {
                 try {
                     QuantitativeProperty_OLD zProperty = (QuantitativeProperty_OLD) correctDataset.getZProperty();
-                    Color color = item.getColor(zProperty, new Range(-1d, 1d));
-                    finalColor = color.toColor();
+                    if (zProperty != null) {
+                        Color color = item.getColor(zProperty, new Range(-1d, 1d));
+                        finalColor = color.toColor();
+                    }
                 } catch (Exception e) {
-                    log.warn("Error getting color with correct dataset: " + e.getMessage());
-                    finalColor = java.awt.Color.GRAY;
+                    log.warn("Error getting color from dataset: " + e.getMessage());
+                    // Fall through to direct extraction fallback
                 }
-            } else if (item instanceof CorrelationDataItem) {
-                // Direct color calculation based on correlation value
+            }
+
+            // Direct extraction fallback for CorrelationDataItems
+            if (finalColor.equals(java.awt.Color.GRAY) && item instanceof CorrelationDataItem) {
                 CorrelationDataItem corrItem = (CorrelationDataItem) item;
                 float corrValue = corrItem.getCorrelation();
 
                 if (corrValue > 0) {
-                    int intensity = Math.min(255, (int) (255 * corrValue));
-                    finalColor = new java.awt.Color(intensity, 0, 0);
+                    int intensity = (int) (Math.min(1.0f, corrValue) * 255);
+                    finalColor = new java.awt.Color(intensity, 0, 0);  // Red for positive
                 } else {
-                    int intensity = Math.min(255, (int) (255 * Math.abs(corrValue)));
-                    finalColor = new java.awt.Color(0, 0, intensity);
+                    int intensity = (int) (Math.min(1.0f, -corrValue) * 255);
+                    finalColor = new java.awt.Color(0, 0, intensity);  // Blue for negative
                 }
-            } else {
-                finalColor = java.awt.Color.GRAY;
             }
 
-            // Create and return the shape with the determined color
+            // Create and return the shape with final color
             return new RectangularCrossDataItemShape(item, area, finalColor, true);
         } catch (Exception e) {
             // Catch all other unexpected exceptions

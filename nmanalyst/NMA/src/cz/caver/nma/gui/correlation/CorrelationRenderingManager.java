@@ -13,13 +13,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.SwingUtilities;
 import net.tascalate.concurrent.Promise;
-import cz.caver.visualization.matrix.IMatrixDataset;
-import org.openide.util.Cancellable;
 import org.openide.util.Lookup;
 
 /**
- * Manages the rendering of correlation matrices for different structures.
- * Ensures proper coordination of rendering tasks and state preservation.
+ * Enhanced CorrelationRenderingManager with improved structure switching and
+ * rendering task management.
  */
 public class CorrelationRenderingManager {
 
@@ -28,11 +26,12 @@ public class CorrelationRenderingManager {
     private final Map<Structure, StructureRenderingState> renderingStates = new ConcurrentHashMap<>();
     private final Map<Structure, Long> structureSwitchTimestamps = new ConcurrentHashMap<>();
     private final Object renderingLock = new Object();
+
+    // Debounce settings for structure switching
     private static final long DEBOUNCE_INTERVAL_MS = 500; // Debounce time for rapid switches
-    private static final int MAX_BUFFER_CACHE_SIZE = 5;
+    private static final int MAX_BUFFER_CACHE_SIZE = 5;   // Maximum number of buffers to keep in memory
 
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
-
     private final RenderingProgressManager progressManager = new RenderingProgressManager();
 
     /**
@@ -57,62 +56,21 @@ public class CorrelationRenderingManager {
     }
 
     /**
-     * Checks if rendering is in progress for a structure.
-     *
-     * @param structure The structure to check
-     * @return true if rendering is in progress
-     */
-    public boolean isRendering(Structure structure) {
-        StructureRenderingState state = renderingStates.get(structure);
-        return state != null && state.isRendering();
-    }
-
-    /**
-     * Gets the precomputed buffer for a structure if available.
-     *
-     * @param structure The structure
-     * @return The precomputed buffer or null if not available
-     */
-    public Image getBuffer(Structure structure) {
-        StructureRenderingState state = renderingStates.get(structure);
-        if (state != null && (state.hasCompletedBuffer() || state.isRendering())) {
-            return state.getBuffer();
-        }
-        return null;
-    }
-
-    /**
-     * Prepares a new buffer for rendering a structure's correlation matrix.
-     *
-     * @param structure The structure
-     * @param gc The graphics configuration to use for creating the buffer
-     * @param size The size of the buffer
-     * @return The prepared buffer
-     */
-    public Image prepareBuffer(Structure structure, GraphicsConfiguration gc, int size) {
-        StructureRenderingState state = getState(structure);
-
-        // Create a new buffer if one doesn't exist or if it's the wrong size
-        Image currentBuffer = state.getBuffer();
-        if (currentBuffer == null || currentBuffer.getWidth(null) != size || currentBuffer.getHeight(null) != size) {
-            Image buffer = gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT);
-            state.setBuffer(buffer);
-            return buffer;
-        }
-
-        return currentBuffer;
-    }
-
-    /**
-     * Starts rendering a correlation matrix for a structure.
+     * Starts rendering a correlation matrix for a structure with improved
+     * context isolation and state management to prevent corruption during
+     * structure switching.
      *
      * @param structure The structure
      * @param dataset The correlation dataset
+     * @param renderContext The isolated rendering context
      * @param renderTask The promise representing the rendering task
      * @return true if rendering was started, false if already in progress
      */
-    public boolean startRendering(Structure structure, IMatrixDataset dataset, Promise<?> renderTask) {
-        if (structure == null || dataset == null || renderTask == null) {
+    public boolean startRendering(Structure structure,
+            CorrelationDataset dataset,
+            RenderingContext renderContext,
+            Promise<?> renderTask) {
+        if (structure == null || dataset == null || renderContext == null || renderTask == null) {
             LOG.warning("Cannot start rendering with null parameters");
             return false;
         }
@@ -132,12 +90,16 @@ public class CorrelationRenderingManager {
                 return false;
             }
 
-            // Try to load from disk cache first
-            if (state.loadBufferFromDisk()) {
-                // If loaded successfully, we don't need to render
+            // Try to load from disk cache first - but only if we don't already have a valid buffer
+            if (!state.hasCompletedBuffer() && state.loadBufferFromDisk()) {
+                // If loaded successfully with valid buffer, we don't need to render
                 SwingUtilities.invokeLater(() -> {
                     if (structure.equals(nmaController.getSelectedStructure())) {
-                        nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+                        try {
+                            nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+                        } catch (Exception e) {
+                            LOG.log(Level.WARNING, "Error requesting repaint after loading buffer: " + e.getMessage(), e);
+                        }
                     }
                 });
                 return false;
@@ -147,29 +109,31 @@ public class CorrelationRenderingManager {
             state.setStatus(RenderingStatus.RENDERING);
             state.setRenderingTask(renderTask);
 
+            // Set buffer in state - this doesn't mark it as valid yet
+            state.setBuffer(renderContext.getBuffer());
+
             // Initialize progress reporting with cancellation support
-            progressManager.createProgressHandle(structure, new Cancellable() {
-                @Override
-                public boolean cancel() {
-                    return state.cancelRendering();
-                }
+            progressManager.createProgressHandle(structure, () -> {
+                return state.cancelRendering();
             });
 
             // Manage buffer cache to limit memory usage
             manageBufferCache();
 
-            LOG.info("Started rendering correlation matrix for structure: " + structure.getName());
+            LOG.info("Started rendering correlation matrix for structure: " + structure.getName()
+                    + " with dataset size: " + dataset.size());
             return true;
         }
     }
 
     /**
-     * Completes the rendering process for a structure.
+     * Completes the rendering process for a structure with enhanced validation.
      *
      * @param structure The structure
+     * @param renderContext The rendering context
      * @param success Whether the rendering completed successfully
      */
-    public void completeRendering(Structure structure, boolean success) {
+    public void completeRendering(Structure structure, RenderingContext renderContext, boolean success) {
         if (structure == null) {
             return;
         }
@@ -181,66 +145,39 @@ public class CorrelationRenderingManager {
 
         synchronized (renderingLock) {
             if (success) {
-                state.setStatus(RenderingStatus.COMPLETED);
+                // Get completion percentage for validation
+                int completionPercentage = state.getCompletionPercentage();
 
-                // Save buffer to disk for potential later reuse
-                state.saveBufferToDisk();
+                // Only complete if the rendering wasn't cancelled and has sufficient progress
+                if (state.getStatus() == RenderingStatus.RENDERING
+                        && renderContext != null && renderContext.getBuffer() != null
+                        && completionPercentage >= 99) {  // Must be at least 99% complete
 
-                // Log rendering performance information
-                long duration = state.getRenderingDuration();
-                if (duration > 0) {
-                    LOG.info(String.format("Completed rendering for structure %s in %.2f seconds",
-                            structure.getName(), duration / 1000.0));
+                    // Now it's safe to mark as completed
+                    state.setStatus(RenderingStatus.COMPLETED);
+
+                    // Save buffer to disk for potential later reuse - only if valid
+                    state.saveBufferToDisk();
+
+                    // Log rendering performance information
+                    long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
+                    LOG.info(String.format("Completed rendering for structure %s in %.2f seconds (completion: %d%%)",
+                            structure.getName(), duration / 1000.0, completionPercentage));
                 } else {
-                    LOG.info("Completed rendering for structure: " + structure.getName());
+                    // Not enough progress was made - mark as cancelled instead
+                    LOG.warning("Cannot complete rendering for " + structure.getName()
+                            + " - insufficient progress (status: " + state.getStatus()
+                            + ", completion: " + completionPercentage + "%)");
+                    state.setStatus(RenderingStatus.CANCELLED);
                 }
-
-                // Complete the progress reporting
-                progressManager.completeProgress(structure);
             } else {
-                state.setStatus(RenderingStatus.IDLE);
+                // Set appropriate failure state
+                state.setStatus(RenderingStatus.ERROR);
                 LOG.warning("Rendering failed for structure: " + structure.getName());
-
-                // Mark progress as complete but with error status
-                progressManager.updateProgress(structure, 100, "Rendering failed");
-                progressManager.cleanupProgressHandle(structure);
             }
-        }
-    }
 
-    /**
-     * Handles structure switching by ensuring the previous rendering state is
-     * preserved and the new rendering state is properly initialized.
-     *
-     * @param previousStructure The previously active structure
-     * @param newStructure The newly active structure
-     */
-    public void handleStructureSwitch(Structure previousStructure, Structure newStructure) {
-        if (newStructure == null) {
-            return;
-        }
-
-        LOG.info("Handling structure switch from "
-                + (previousStructure != null ? previousStructure.getName() : "null")
-                + " to " + newStructure.getName());
-
-        // Cancel any rendering for previous structure that's no longer needed
-        if (previousStructure != null && !previousStructure.equals(newStructure)) {
-            StructureRenderingState prevState = renderingStates.get(previousStructure);
-            if (prevState != null && prevState.isRendering()) {
-                LOG.info("Structure switched - preserving incomplete rendering for: " + previousStructure.getName());
-                // Don't cancel - let it complete in background
-            }
-        }
-
-        // Ensure the new structure has a rendering state
-        StructureRenderingState newState = getState(newStructure);
-
-        // If we have a buffer loaded from disk, make sure it's properly marked as completed
-        if (newState.getBuffer() != null && newState.getStatus() != RenderingStatus.COMPLETED) {
-            LOG.info("Structure " + newStructure.getName()
-                    + " has a buffer but status is " + newState.getStatus() + " - fixing");
-            newState.setStatus(RenderingStatus.COMPLETED);
+            // Complete the progress reporting
+            progressManager.completeProgress(structure);
         }
     }
 
@@ -270,34 +207,57 @@ public class CorrelationRenderingManager {
         boolean shouldRerender = lastSwitch == null
                 || (now - lastSwitch > DEBOUNCE_INTERVAL_MS);
 
+        if (!shouldRerender) {
+            LOG.info("Debouncing rendering request for structure " + newStructure.getName()
+                    + " - last switched " + (now - lastSwitch) + "ms ago");
+        }
+
         return shouldRerender;
     }
 
     /**
-     * Manages buffer memory usage by implementing an LRU-style cache to limit
-     * the number of stored buffers for rarely used structures.
+     * Handles structure switching by ensuring the previous rendering state is
+     * preserved and the new rendering state is properly initialized.
+     *
+     * @param previousStructure The previously active structure
+     * @param newStructure The newly active structure
      */
-    public void manageBufferCache() {
-        // If we have more than a certain number of buffers, remove the least recently used
-        if (renderingStates.size() > MAX_BUFFER_CACHE_SIZE) {
-            synchronized (renderingLock) {
-                // Find least recently used structures that aren't currently rendering
-                renderingStates.entrySet().stream()
-                        .filter(entry -> !entry.getValue().isRendering())
-                        .sorted((e1, e2) -> Long.compare(
-                        e1.getValue().getLastUpdateTimestamp(),
-                        e2.getValue().getLastUpdateTimestamp()
-                ))
-                        .limit(renderingStates.size() - MAX_BUFFER_CACHE_SIZE)
-                        .forEach(entry -> {
-                            // Save buffer to disk before removing from memory
-                            entry.getValue().saveBufferToDisk();
+    public void handleStructureSwitch(Structure previousStructure, Structure newStructure) {
+        if (newStructure == null) {
+            return;
+        }
 
-                            LOG.info("Removing cached buffer for structure: "
-                                    + entry.getKey().getName());
-                            entry.getValue().setBuffer(null);
-                            renderingStates.remove(entry.getKey());
-                        });
+        LOG.info("Handling structure switch from "
+                + (previousStructure != null ? previousStructure.getName() : "null")
+                + " to " + newStructure.getName());
+
+        // Cancel any rendering for previous structure that's no longer needed
+        if (previousStructure != null && !previousStructure.equals(newStructure)) {
+            StructureRenderingState prevState = renderingStates.get(previousStructure);
+            if (prevState != null && prevState.isRendering()) {
+                // CRITICAL FIX: Do NOT immediately save buffer when cancelling
+                // This prevents corrupted buffers from being saved
+                LOG.info("Structure switched - cancelling rendering for: " + previousStructure.getName());
+                prevState.cancelRendering();
+            }
+        }
+
+        // Ensure the new structure has a rendering state
+        StructureRenderingState newState = getState(newStructure);
+
+        // If we have a buffer loaded from disk, make sure it's properly marked as completed
+        if (newState.getBuffer() != null
+                && newState.getStatus() != RenderingStatus.COMPLETED
+                && newState.getStatus() != RenderingStatus.RENDERING) {
+
+            // Try to load from disk again to ensure we have a valid buffer
+            if (newState.loadBufferFromDisk()) {
+                LOG.info("Successfully loaded buffer from disk after structure switch to "
+                        + newStructure.getName());
+            } else {
+                LOG.info("Structure " + newStructure.getName()
+                        + " has a buffer but status is " + newState.getStatus()
+                        + " - will force re-rendering");
             }
         }
     }
@@ -332,10 +292,74 @@ public class CorrelationRenderingManager {
     }
 
     /**
-     * Checks if we should perform emergency memory cleanup. Returns true if
-     * cleanup was needed and performed.
+     * Prepares a new buffer for rendering a structure's correlation matrix.
+     *
+     * @param structure The structure
+     * @param gc The graphics configuration to use for creating the buffer
+     * @param size The size of the buffer
+     * @return The prepared buffer
      */
-    public boolean checkMemoryPressure() {
+    public Image prepareBuffer(Structure structure, GraphicsConfiguration gc, int size) {
+        StructureRenderingState state = getState(structure);
+
+        // Create a new buffer if one doesn't exist or if it's the wrong size
+        Image currentBuffer = state.getBuffer();
+        if (currentBuffer == null
+                || currentBuffer.getWidth(null) != size
+                || currentBuffer.getHeight(null) != size) {
+
+            // Create buffer with transparency support
+            Image buffer = gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT);
+            state.setBuffer(buffer);
+            return buffer;
+        }
+
+        return currentBuffer;
+    }
+
+    /**
+     * Manages buffer memory usage by implementing an LRU-style cache to limit
+     * the number of stored buffers for rarely used structures.
+     */
+    private void manageBufferCache() {
+        // If we have more than a certain number of buffers, remove the least recently used
+        if (renderingStates.size() > MAX_BUFFER_CACHE_SIZE) {
+            synchronized (renderingLock) {
+                // Find least recently used structures that aren't currently rendering
+                renderingStates.entrySet().stream()
+                        .filter(entry -> !entry.getValue().isRendering())
+                        .sorted((e1, e2) -> Long.compare(
+                        e1.getValue().getLastUpdateTimestamp(),
+                        e2.getValue().getLastUpdateTimestamp()
+                ))
+                        .limit(renderingStates.size() - MAX_BUFFER_CACHE_SIZE)
+                        .forEach(entry -> {
+                            // Save buffer to disk before removing from memory
+                            entry.getValue().saveBufferToDisk();
+
+                            LOG.info("Removing cached buffer for structure: "
+                                    + entry.getKey().getName());
+                            entry.getValue().setBuffer(null);
+                            renderingStates.remove(entry.getKey());
+                        });
+            }
+        }
+    }
+
+    /**
+     * Checks if we're already rendering for a structure.
+     */
+    public boolean isRendering(Structure structure) {
+        StructureRenderingState state = renderingStates.get(structure);
+        return state != null && state.isRendering();
+    }
+
+    /**
+     * Checks if memory pressure is high and performs cleanup if needed.
+     *
+     * @return true if cleanup was needed and performed
+     */
+    private boolean checkMemoryPressure() {
         Runtime runtime = Runtime.getRuntime();
         long maxMemory = runtime.maxMemory();
         long usedMemory = runtime.totalMemory() - runtime.freeMemory();
@@ -367,35 +391,5 @@ public class CorrelationRenderingManager {
         }
 
         return false;
-    }
-
-    /**
-     * Cancels all rendering tasks and releases resources. Should be called
-     * during application shutdown.
-     */
-    public void shutdown() {
-        LOG.info("Shutting down correlation rendering manager");
-
-        // Cancel all rendering tasks
-        for (StructureRenderingState state : renderingStates.values()) {
-            try {
-                // Save any completed buffers before shutting down
-                if (state.hasCompletedBuffer()) {
-                    state.saveBufferToDisk();
-                }
-
-                // Cancel any active rendering
-                state.cancelRendering();
-            } catch (Exception e) {
-                LOG.log(Level.WARNING, "Error during rendering state shutdown: " + e.getMessage(), e);
-            }
-        }
-
-        // Clean up all progress handles
-        progressManager.cleanupAllHandles();
-
-        // Clear all resources
-        renderingStates.clear();
-        structureSwitchTimestamps.clear();
     }
 }
