@@ -1782,12 +1782,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                             return; // Exit gracefully without throwing
                         }
 
-                        // Check if this is still valid for the active structure 
-                        if (!context.isValidForStructure(getSelectedStructure())) {
-                            LOG.info("Stopping rendering for " + currentStructure.getName()
-                                    + " as it's no longer the active structure");
+                        // CRITICAL FIX: Allow background rendering to continue regardless of active structure
+                        // We'll just check if the rendering task has been explicitly cancelled
+                        if (Thread.currentThread().isInterrupted()) {
+                            LOG.warning("Rendering task was cancelled during batch processing");
                             return; // Exit gracefully without throwing
                         }
+                        // Note: we completely removed the structure validity check here
 
                         // Process one batch
                         int startCell = batchIndex * batchSize;
@@ -1856,9 +1857,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                     renderingState.setCompletionPercentage(95);
 
                     // Final validation before completing
-                    if (!context.isValidForStructure(getSelectedStructure())) {
-                        LOG.info("Discarding completed rendering for " + currentStructure.getName()
-                                + " as it's no longer the active structure");
+                    // Always complete rendering regardless of active structure
+                    // The buffer and state will be properly managed by the rendering manager
+                    // Just verify we haven't been interrupted
+                    if (Thread.currentThread().isInterrupted()) {
+                        LOG.warning("Rendering task was interrupted before completion");
                         return; // Exit without marking as complete
                     }
 

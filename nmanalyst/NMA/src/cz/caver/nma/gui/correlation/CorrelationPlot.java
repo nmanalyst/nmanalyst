@@ -209,13 +209,15 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return;
         }
 
+        // Check if this structure has a newly completed background render
+        checkForCompletedBackgroundRenders(structure);
+
         // Get rendering state for this structure
         StructureRenderingState renderingState = renderingManager.getState(structure);
 
         // Log the current state for debugging
-        LOG.info("Draw called for structure: " + structure.getName()
-                + " (thread: " + Thread.currentThread().getName() + ")");
-
+        /*        LOG.info("Draw called for structure: " + structure.getName()
+        + " (thread: " + Thread.currentThread().getName() + ")");*/
         // CRITICAL FIX: Try to load buffer from disk FIRST, before making rendering decision
         // This ensures that when we check status below, it reflects disk-loaded buffers
         if (!renderingState.hasCompletedBuffer() && renderingState.getBuffer() == null) {
@@ -230,14 +232,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         boolean needRendering;
 
         // Get current state information for logging and decision making
-        LOG.info("Render decision for structure " + structure.getName()
-                + ": Status=" + renderingState.getStatus()
-                + ", HasBuffer=" + (renderingState.getBuffer() != null)
-                + ", IsRendering=" + renderingState.isRendering()
-                + ", HasCompletedBuffer=" + renderingState.hasCompletedBuffer()
-                + ", CompletionPercentage=" + renderingState.getCompletionPercentage()
-                + ", IsReset=" + nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, false));
-
+        /*        LOG.info("Render decision for structure " + structure.getName()
+        + ": Status=" + renderingState.getStatus()
+        + ", HasBuffer=" + (renderingState.getBuffer() != null)
+        + ", IsRendering=" + renderingState.isRendering()
+        + ", HasCompletedBuffer=" + renderingState.hasCompletedBuffer()
+        + ", CompletionPercentage=" + renderingState.getCompletionPercentage()
+        + ", IsReset=" + nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, false));*/
         // CRITICAL FIX: Force rendering in these scenarios:
         // 1. Reset was requested
         // 2. Previous rendering was cancelled
@@ -271,10 +272,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             needRendering = !isCurrentlyRendering && !hasCompletedRendering;
 
-            if (!needRendering && hasCompletedRendering) {
-                LOG.info("Using existing buffer for structure: " + structure.getName()
-                        + " (status: " + renderingState.getStatus() + ")");
-            }
+            /*if (!needRendering && hasCompletedRendering) {
+            LOG.info("Using existing buffer for structure: " + structure.getName()
+            + " (status: " + renderingState.getStatus() + ")");
+            }*/
         }
 
         // Get the current correlation dataset
@@ -661,6 +662,20 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         } catch (Exception e) {
             LOG.severe("Error handling also failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Checks if a structure has a newly completed buffer available when
+     * switching to it. This ensures we show the correct visualization state
+     * after background renders complete.
+     */
+    private void checkForCompletedBackgroundRenders(Structure structure) {
+        StructureRenderingState state = renderingManager.getState(structure);
+        if (state != null && state.hasCompletedBuffer()) {
+            //LOG.info("Found completed background render for structure: " + structure.getName());
+            // Force a redraw to show the completed buffer
+            fireChangeEvent();
         }
     }
 

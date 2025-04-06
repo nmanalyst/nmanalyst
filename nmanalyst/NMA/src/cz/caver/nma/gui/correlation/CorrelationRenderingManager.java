@@ -128,6 +128,7 @@ public class CorrelationRenderingManager {
 
     /**
      * Completes the rendering process for a structure with enhanced validation.
+     * Modified to support background rendering completion.
      *
      * @param structure The structure
      * @param renderContext The rendering context
@@ -148,10 +149,10 @@ public class CorrelationRenderingManager {
                 // Get completion percentage for validation
                 int completionPercentage = state.getCompletionPercentage();
 
-                // Only complete if the rendering wasn't cancelled and has sufficient progress
+                // Only complete if the rendering has sufficient progress
                 if (state.getStatus() == RenderingStatus.RENDERING
                         && renderContext != null && renderContext.getBuffer() != null
-                        && completionPercentage >= 99) {  // Must be at least 99% complete
+                        && completionPercentage >= 99) {  // Must be at least 95% complete
 
                     // Now it's safe to mark as completed
                     state.setStatus(RenderingStatus.COMPLETED);
@@ -161,8 +162,17 @@ public class CorrelationRenderingManager {
 
                     // Log rendering performance information
                     long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
-                    LOG.info(String.format("Completed rendering for structure %s in %.2f seconds (completion: %d%%)",
+                    boolean isActiveStructure = structure.equals(NMAController.getDefault().getSelectedStructure());
+
+                    LOG.info(String.format("Completed %srendering for structure %s in %.2f seconds (completion: %d%%)",
+                            isActiveStructure ? "" : "background ",
                             structure.getName(), duration / 1000.0, completionPercentage));
+
+                    // If this is not the active structure, we don't need any UI updates
+                    if (!isActiveStructure) {
+                        LOG.info("Background rendering completed for " + structure.getName()
+                                + " - buffer saved and ready for when structure becomes active");
+                    }
                 } else {
                     // Not enough progress was made - mark as cancelled instead
                     LOG.warning("Cannot complete rendering for " + structure.getName()
@@ -217,7 +227,8 @@ public class CorrelationRenderingManager {
 
     /**
      * Handles structure switching by ensuring the previous rendering state is
-     * preserved and the new rendering state is properly initialized.
+     * preserved and the new rendering state is properly initialized. Modified
+     * to allow background rendering to continue.
      *
      * @param previousStructure The previously active structure
      * @param newStructure The newly active structure
@@ -231,33 +242,27 @@ public class CorrelationRenderingManager {
                 + (previousStructure != null ? previousStructure.getName() : "null")
                 + " to " + newStructure.getName());
 
-        // Cancel any rendering for previous structure that's no longer needed
+        // CRITICAL FIX: Do NOT cancel rendering for the previous structure!
+        // Instead, just let it continue in the background
         if (previousStructure != null && !previousStructure.equals(newStructure)) {
             StructureRenderingState prevState = renderingStates.get(previousStructure);
             if (prevState != null && prevState.isRendering()) {
-                // CRITICAL FIX: Do NOT immediately save buffer when cancelling
-                // This prevents corrupted buffers from being saved
-                LOG.info("Structure switched - cancelling rendering for: " + previousStructure.getName());
-                prevState.cancelRendering();
+                LOG.info("Structure switched - allowing background rendering to continue for: "
+                        + previousStructure.getName() + " (progress: " + prevState.getCompletionPercentage() + "%)");
+
+                // No cancellation here - just log that we're continuing in background
             }
         }
 
         // Ensure the new structure has a rendering state
         StructureRenderingState newState = getState(newStructure);
 
-        // If we have a buffer loaded from disk, make sure it's properly marked as completed
-        if (newState.getBuffer() != null
-                && newState.getStatus() != RenderingStatus.COMPLETED
-                && newState.getStatus() != RenderingStatus.RENDERING) {
-
-            // Try to load from disk again to ensure we have a valid buffer
-            if (newState.loadBufferFromDisk()) {
+        // Try to load from disk if we don't have a valid buffer
+        if (!newState.hasCompletedBuffer()) {
+            boolean loaded = newState.loadBufferFromDisk();
+            if (loaded) {
                 LOG.info("Successfully loaded buffer from disk after structure switch to "
                         + newStructure.getName());
-            } else {
-                LOG.info("Structure " + newStructure.getName()
-                        + " has a buffer but status is " + newState.getStatus()
-                        + " - will force re-rendering");
             }
         }
     }
