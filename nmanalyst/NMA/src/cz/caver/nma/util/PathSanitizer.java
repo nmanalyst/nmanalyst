@@ -4,9 +4,13 @@ import com.caversoft.log.Log;
 import cz.caver.gui.functions.Functions;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -18,15 +22,11 @@ public class PathSanitizer {
     private static final Log LOG = new Log(Functions.class);
     private static final String SAFE_REPLACEMENT = "_";
 
+    // Cache for PDB file paths to avoid redundant searches
+    private static final Map<String, File> pdbFileCache = new ConcurrentHashMap<>();
+
     /**
      * Sanitizes a file path to ensure proper cross-platform compatibility.
-     *
-     * @param path The path to sanitize
-     * @return The sanitized path
-     */
-    /**
-     * Enhanced version of sanitizePath with better handling of concatenated
-     * paths and cross-platform compatibility.
      */
     public static String sanitizePath(String path) {
         if (path == null || path.isEmpty()) {
@@ -63,6 +63,184 @@ public class PathSanitizer {
             LOG.warn("Error sanitizing path: " + e.getMessage());
             return path;
         }
+    }
+
+    /**
+     * Normalizes a structure name to a consistent case format for improved
+     * cross-platform compatibility. This helps ensure that case differences
+     * don't prevent file resolution.
+     *
+     * @param structureName The structure name to normalize
+     * @return The normalized structure name
+     */
+    public static String normalizeStructureName(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return structureName;
+        }
+
+        // Convert to lowercase for consistent matching
+        String normalized = structureName.toLowerCase();
+
+        // Remove any special characters that might be problematic
+        normalized = normalized.replaceAll("[^a-z0-9_-]", "_");
+
+        return normalized;
+    }
+
+    /**
+     * Generates case variations of a filename to try when searching. This helps
+     * bridge the gap between case-sensitive and case-insensitive file systems.
+     *
+     * @param baseFilename The base filename to generate variations for
+     * @return An array of filename variations to try
+     */
+    public static String[] generateCaseVariations(String baseFilename) {
+        if (baseFilename == null || baseFilename.isEmpty()) {
+            return new String[]{baseFilename};
+        }
+
+        // Generate common case variations
+        return new String[]{
+            baseFilename, // Original
+            baseFilename.toLowerCase(), // All lowercase
+            baseFilename.toUpperCase(), // All uppercase
+            toTitleCase(baseFilename), // Title case
+            toFirstUpperRestLower(baseFilename) // First char upper, rest lower
+        };
+    }
+
+    /**
+     * Converts a string to title case (first letter of each word capitalized).
+     */
+    private static String toTitleCase(String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+
+        StringBuilder titleCase = new StringBuilder();
+        boolean nextTitleCase = true;
+
+        for (char c : input.toCharArray()) {
+            if (Character.isSpaceChar(c) || c == '_' || c == '-') {
+                nextTitleCase = true;
+                titleCase.append(c);
+            } else if (nextTitleCase) {
+                titleCase.append(Character.toUpperCase(c));
+                nextTitleCase = false;
+            } else {
+                titleCase.append(Character.toLowerCase(c));
+            }
+        }
+
+        return titleCase.toString();
+    }
+
+    /**
+     * Converts a string to have the first character uppercase and the rest
+     * lowercase.
+     */
+    private static String toFirstUpperRestLower(String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+
+        return Character.toUpperCase(input.charAt(0))
+                + (input.length() > 1 ? input.substring(1).toLowerCase() : "");
+    }
+
+    /**
+     * Handles special characters in structure names that could affect file
+     * paths.
+     */
+    public static String handleSpecialCharacters(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return structureName;
+        }
+
+        // Replace problematic characters with safe alternatives
+        String handled = structureName;
+
+        // Replace brackets and parentheses which are common in some PDB naming schemes
+        handled = handled.replace('(', '_').replace(')', '_')
+                .replace('[', '_').replace(']', '_')
+                .replace('{', '_').replace('}', '_');
+
+        // Replace other problematic characters
+        handled = handled.replace('\'', '_').replace('\"', '_')
+                .replace('<', '_').replace('>', '_')
+                .replace('*', '_').replace('?', '_')
+                .replace(':', '_').replace(';', '_')
+                .replace('&', '_').replace('%', '_');
+
+        // Handle consecutive special characters
+        while (handled.contains("__")) {
+            handled = handled.replace("__", "_");
+        }
+
+        return handled;
+    }
+
+    /**
+     * Caches a found PDB file to avoid redundant searches.
+     */
+    public static void cachePdbFilePath(String structureName, File pdbFile) {
+        if (structureName != null && !structureName.isEmpty() && pdbFile != null && pdbFile.exists()) {
+            pdbFileCache.put(normalizeStructureName(structureName), pdbFile);
+        }
+    }
+
+    /**
+     * Retrieves a cached PDB file path.
+     */
+    public static File getCachedPdbFilePath(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return null;
+        }
+
+        File cachedFile = pdbFileCache.get(normalizeStructureName(structureName));
+        if (cachedFile != null && cachedFile.exists()) {
+            return cachedFile;
+        }
+
+        return null;
+    }
+
+    /**
+     * Verifies file readability and handles permission issues.
+     */
+    public static boolean canAccessFile(File file) {
+        if (file == null || !file.exists()) {
+            return false;
+        }
+
+        // Check if we can read the file
+        if (!file.canRead()) {
+            LOG.warn("File exists but cannot be read (permission issue): " + file.getAbsolutePath());
+            return false;
+        }
+
+        // Check for file lock issues (basic check)
+        try (FileInputStream ignored = new FileInputStream(file)) {
+            // If we can open it for reading, it's not locked
+            return true;
+        } catch (IOException e) {
+            LOG.warn("File exists but is locked or cannot be accessed: " + file.getAbsolutePath());
+            return false;
+        }
+    }
+
+    public static boolean containsConcatenatedPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return false;
+        }
+
+        // Look for patterns like "/path/to/C:" or "/path/to/C:\"
+        return path.matches(".*[/][^/]*[A-Za-z]:\\\\.*")
+                || path.matches(".*[/][^/]*[A-Za-z]:[\\\\/].*");
+    }
+
+    public static boolean isWindowsOS() {
+        return System.getProperty("os.name").toLowerCase().contains("win");
     }
 
     /**
@@ -356,28 +534,5 @@ public class PathSanitizer {
             LOG.warn("Could not simplify path: " + path, e);
             return path;
         }
-    }
-
-    /**
-     * Checks if the current OS is Windows.
-     */
-    public static boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
-    }
-
-    /**
-     * Checks if a path contains concatenated Windows and Unix paths
-     *
-     * @param path The path to check
-     * @return true if the path appears to contain concatenated paths
-     */
-    public static boolean containsConcatenatedPath(String path) {
-        if (path == null || path.isEmpty()) {
-            return false;
-        }
-
-        // Look for patterns like "/path/to/C:" or "/path/to/C:\"
-        return path.matches(".*[/][^/]*[A-Za-z]:\\\\.*")
-                || path.matches(".*[/][^/]*[A-Za-z]:[\\\\/].*");
     }
 }

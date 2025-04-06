@@ -70,9 +70,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.logging.Level;
@@ -115,6 +117,9 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     private static final String TEMPORARY_DIR_PREFIX = "caver-analyst-";
     private static final String CAVER_3_DIR = "caver3"; // TODO include from CAVER API
+
+    // Cache for PDB file paths to avoid redundant searches
+    private static final Map<String, File> pdbFileCache = new ConcurrentHashMap<>();
 
     /**
      * Classes of workspace objects.
@@ -302,40 +307,169 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     }
 
     /**
-     * Get standard directories to search for PDB files
+     * Optimized method to get standard search directories with import
+     * directories prioritized.
      */
     private List<File> getStandardSearchDirectories() {
         List<File> dirs = new ArrayList<>();
 
-        // User home and nmanalyst directories
-        File userHome = new File(System.getProperty("user.home"));
-        dirs.add(userHome);
-        dirs.add(new File(userHome, "nmanalyst"));
-        dirs.add(new File(userHome, "nmanalyst/caver3"));
+        String caverHomeStr = (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+        if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
+            // Add import directory with highest priority since it's the most likely location
+            File importDir = new File(caverHomeStr, "import");
+            if (importDir.exists()) {
+                dirs.add(importDir);
 
-        // Application data directory
-        String caverHomeDir = (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
-        if (caverHomeDir != null) {
-            dirs.add(new File(caverHomeDir));
-            dirs.add(new File(caverHomeDir, "import"));
+                // Also add recent dated subdirectories of import (common pattern from logs)
+                File[] importSubdirs = importDir.listFiles(file
+                        -> file.isDirectory() && file.getName().matches("\\d{14}"));
+                if (importSubdirs != null) {
+                    // Sort by newest first to prioritize recent imports
+                    Arrays.sort(importSubdirs, (f1, f2)
+                            -> Long.compare(f2.lastModified(), f1.lastModified()));
+                    dirs.addAll(Arrays.asList(importSubdirs));
+                }
+            }
         }
 
-        // Platform-specific directories
+        // Also add user-specific import folder with high priority
+        File userHome = new File(System.getProperty("user.home"));
+        File userImport = new File(new File(userHome, "nmanalyst"), "import");
+        if (userImport.exists()) {
+            dirs.add(userImport);
+
+            // Add dated subdirectories here too
+            File[] userImportSubdirs = userImport.listFiles(file
+                    -> file.isDirectory() && file.getName().matches("\\d{14}"));
+            if (userImportSubdirs != null) {
+                Arrays.sort(userImportSubdirs, (f1, f2)
+                        -> Long.compare(f2.lastModified(), f1.lastModified()));
+                dirs.addAll(Arrays.asList(userImportSubdirs));
+            }
+        }
+
+        // Continue with existing priorities
+        if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
+            File caverHome = new File(caverHomeStr);
+            dirs.add(caverHome);
+        }
+
+        // Add current workspace temporary directory with high priority
+        if (workspaceTempDir != null) {
+            dirs.add(workspaceTempDir);
+        }
+
+        // Then add other platform-specific user directories
         if (isWindowsOS()) {
+            dirs.add(new File(userHome, "nmanalyst"));
             dirs.add(new File("C:\\nmanalyst"));
             dirs.add(new File("C:\\nmanalyst\\caver3"));
         } else {
-            dirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            dirs.add(new File(userHome, "nmanalyst"));
+            dirs.add(new File(userHome, "Documents/nmanalyst"));
         }
+
+        // Add user home last as it could contain many files
+        dirs.add(userHome);
 
         return dirs;
     }
 
     /**
-     * Finds the original PDB file with improved error handling.
+     * Normalizes a structure name to a consistent case format for improved
+     * cross-platform compatibility. This helps ensure that case differences
+     * don't prevent file resolution.
+     *
+     * @param structureName The structure name to normalize
+     * @return The normalized structure name
+     */
+    public static String normalizeStructureName(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return structureName;
+        }
+
+        // Convert to lowercase for consistent matching
+        String normalized = structureName.toLowerCase();
+
+        // Remove any special characters that might be problematic
+        normalized = normalized.replaceAll("[^a-z0-9_-]", "_");
+
+        return normalized;
+    }
+
+    /**
+     * Retrieves a cached PDB file path.
+     */
+    public static File getCachedPdbFilePath(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return null;
+        }
+
+        File cachedFile = pdbFileCache.get(normalizeStructureName(structureName));
+        if (cachedFile != null && cachedFile.exists()) {
+            return cachedFile;
+        }
+
+        return null;
+    }
+
+    /**
+     * Handles special characters in structure names that could affect file
+     * paths.
+     */
+    public static String handleSpecialCharacters(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return structureName;
+        }
+
+        // Replace problematic characters with safe alternatives
+        String handled = structureName;
+
+        // Replace brackets and parentheses which are common in some PDB naming schemes
+        handled = handled.replace('(', '_').replace(')', '_')
+                .replace('[', '_').replace(']', '_')
+                .replace('{', '_').replace('}', '_');
+
+        // Replace other problematic characters
+        handled = handled.replace('\'', '_').replace('\"', '_')
+                .replace('<', '_').replace('>', '_')
+                .replace('*', '_').replace('?', '_')
+                .replace(':', '_').replace(';', '_')
+                .replace('&', '_').replace('%', '_');
+
+        // Handle consecutive special characters
+        while (handled.contains("__")) {
+            handled = handled.replace("__", "_");
+        }
+
+        return handled;
+    }
+
+    /**
+     * Caches a found PDB file to avoid redundant searches.
+     */
+    public static void cachePdbFilePath(String structureName, File pdbFile) {
+        if (structureName != null && !structureName.isEmpty() && pdbFile != null && pdbFile.exists()) {
+            pdbFileCache.put(normalizeStructureName(structureName), pdbFile);
+        }
+    }
+
+    /**
+     * Enhanced method to find the original PDB file with improved error
+     * handling and case-insensitive matching.
      */
     public File findOriginalPdbFile(String structureName) {
         log.info("Finding original PDB file for " + structureName);
+
+        // Check cache first
+        File cachedFile = getCachedPdbFilePath(structureName);
+        if (cachedFile != null) {
+            log.info("Using cached PDB file path for " + structureName + ": " + cachedFile.getAbsolutePath());
+            return cachedFile;
+        }
+
+        // Handle special characters
+        structureName = handleSpecialCharacters(structureName);
 
         // First check if we have an embedded PDB in the workspace data
         File extraDataDir = new File(workspaceTempDir, "extra");
@@ -343,36 +477,60 @@ public class WorkspaceControllerImpl implements WorkspaceController {
             // Look for LoaderController directory
             File loaderDir = new File(extraDataDir, "LoaderController");
             if (loaderDir.exists()) {
-                File embeddedPdb = findPdbFileInDirectory(loaderDir, structureName + ".pdb", 2);
-                if (embeddedPdb != null) {
-                    log.info("Found embedded PDB file: " + embeddedPdb.getAbsolutePath());
-                    return embeddedPdb;
+                // Try all case variations of the filename
+                String[] filenameVariations = generatePdbFilenameVariations(structureName);
+
+                for (String filename : filenameVariations) {
+                    File embeddedPdb = findPdbFileInDirectory(loaderDir, filename, 3);
+                    if (embeddedPdb != null) {
+                        log.info("Found embedded PDB file: " + embeddedPdb.getAbsolutePath());
+                        cachePdbFilePath(structureName, embeddedPdb);
+                        return embeddedPdb;
+                    }
                 }
             }
         }
 
         // Look in standard locations with safer search
         List<File> standardDirs = getStandardSearchDirectories();
-        String pdbFileName = structureName + ".pdb";
+        String[] filenameVariations = generatePdbFilenameVariations(structureName);
 
         for (File dir : standardDirs) {
             if (!dir.exists() || !dir.isDirectory()) {
                 continue;
             }
 
-            // Look for direct match first (fastest)
-            File directMatch = new File(dir, pdbFileName);
-            if (directMatch.exists() && directMatch.isFile()) {
-                log.info("Found PDB file directly: " + directMatch.getAbsolutePath());
-                return directMatch;
-            }
+            // Try each filename variation
+            for (String pdbFileName : filenameVariations) {
+                // Look for direct match first (fastest)
+                File directMatch = new File(dir, pdbFileName);
+                if (directMatch.exists() && directMatch.isFile() && canAccessFile(directMatch)) {
+                    log.info("Found PDB file directly: " + directMatch.getAbsolutePath());
+                    cachePdbFilePath(structureName, directMatch);
+                    return directMatch;
+                }
 
-            // Try safe recursive search with limited depth
-            File foundPdb = findPdbFileInDirectory(dir, pdbFileName, 2);
-            if (foundPdb != null) {
-                log.info("Found PDB file in directory: " + foundPdb.getAbsolutePath());
-                return foundPdb;
+                // Try safe recursive search with limited depth
+                File foundPdb = findPdbFileInDirectory(dir, pdbFileName, 2);
+                if (foundPdb != null && canAccessFile(foundPdb)) {
+                    log.info("Found PDB file in directory: " + foundPdb.getAbsolutePath());
+                    cachePdbFilePath(structureName, foundPdb);
+                    return foundPdb;
+                }
             }
+        }
+
+        // Last resort - try deep search with timeout
+        try {
+            Optional<File> deepSearchResult = findFileWithTimeout(structureName, ".pdb", 15);
+            if (deepSearchResult.isPresent()) {
+                File foundFile = deepSearchResult.get();
+                log.info("Found PDB file through deep search: " + foundFile.getAbsolutePath());
+                cachePdbFilePath(structureName, foundFile);
+                return foundFile;
+            }
+        } catch (Exception e) {
+            log.warn("Deep search error: " + e.getMessage());
         }
 
         log.warn("Could not find original PDB file for " + structureName);
@@ -380,17 +538,75 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     }
 
     /**
-     * Safer recursive file search that handles access errors.
+     * Verifies file readability and handles permission issues.
+     */
+    public static boolean canAccessFile(File file) {
+        if (file == null || !file.exists()) {
+            return false;
+        }
+
+        // Check if we can read the file
+        if (!file.canRead()) {
+            log.warn("File exists but cannot be read (permission issue): " + file.getAbsolutePath());
+            return false;
+        }
+
+        // Check for file lock issues (basic check)
+        try (FileInputStream ignored = new FileInputStream(file)) {
+            // If we can open it for reading, it's not locked
+            return true;
+        } catch (IOException e) {
+            log.warn("File exists but is locked or cannot be accessed: " + file.getAbsolutePath());
+            return false;
+        }
+    }
+
+    /**
+     * Generate PDB filename variations to try when searching.
+     */
+    private String[] generatePdbFilenameVariations(String structureName) {
+        List<String> variations = new ArrayList<>();
+
+        // Basic variations with .pdb extension
+        variations.add(structureName + ".pdb");
+        variations.add(structureName.toLowerCase() + ".pdb");
+        variations.add(structureName.toUpperCase() + ".pdb");
+
+        // Handle chain ID variations
+        if (structureName.contains("_")) {
+            String[] parts = structureName.split("_", 2);
+            if (parts.length == 2) {
+                // Try variations like 2rch_A, 2RCH_a, etc.
+                variations.add(parts[0] + "_" + parts[1].toUpperCase() + ".pdb");
+                variations.add(parts[0].toUpperCase() + "_" + parts[1] + ".pdb");
+                variations.add(parts[0].toUpperCase() + "_" + parts[1].toUpperCase() + ".pdb");
+                variations.add(parts[0].toLowerCase() + "_" + parts[1].toUpperCase() + ".pdb");
+
+                // Add chain ID with no underscore
+                variations.add(parts[0] + parts[1].toUpperCase() + ".pdb");
+                variations.add(parts[0].toUpperCase() + parts[1].toUpperCase() + ".pdb");
+            }
+        }
+
+        return variations.toArray(new String[0]);
+    }
+
+    /**
+     * Enhanced recursive file search with better handling of case variations.
      */
     private File findPdbFileInDirectory(File directory, String fileName, int maxDepth) {
         if (directory == null || !directory.exists() || !directory.isDirectory() || maxDepth < 0) {
             return null;
         }
 
-        // Check for the file in current directory
-        File target = new File(directory, fileName);
-        if (target.exists() && target.isFile()) {
-            return target;
+        // Do case-insensitive check for the file in current directory
+        File[] files = directory.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile() && file.getName().equalsIgnoreCase(fileName)) {
+                    return file;
+                }
+            }
         }
 
         // Stop recursion if we've reached max depth
@@ -398,7 +614,7 @@ public class WorkspaceControllerImpl implements WorkspaceController {
             return null;
         }
 
-        // Skip these problematic directories to avoid access issues
+        // Skip problematic directories
         Set<String> skipDirs = new HashSet<>(Arrays.asList(
                 "Application Data", "AppData", "Program Files", "Windows", "System32",
                 "ProgramData", "System Volume Information", "$Recycle.Bin", "$WINDOWS.~BT",
@@ -406,11 +622,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         ));
 
         // Search subdirectories with error handling
-        File[] subdirs = directory.listFiles(File::isDirectory);
-        if (subdirs != null) {
-            for (File subdir : subdirs) {
-                // Skip problematic directories
-                if (skipDirs.contains(subdir.getName())) {
+        if (files != null) {
+            for (File subdir : files) {
+                // Skip non-directories and problematic directories
+                if (!subdir.isDirectory() || skipDirs.contains(subdir.getName())) {
                     continue;
                 }
 
@@ -427,6 +642,119 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         }
 
         return null;
+    }
+
+    /**
+     * Generates case variations of a filename to try when searching. This helps
+     * bridge the gap between case-sensitive and case-insensitive file systems.
+     *
+     * @param baseFilename The base filename to generate variations for
+     * @return An array of filename variations to try
+     */
+    public static String[] generateCaseVariations(String baseFilename) {
+        if (baseFilename == null || baseFilename.isEmpty()) {
+            return new String[]{baseFilename};
+        }
+
+        // Generate common case variations
+        return new String[]{
+            baseFilename, // Original
+            baseFilename.toLowerCase(), // All lowercase
+            baseFilename.toUpperCase(), // All uppercase
+            toTitleCase(baseFilename), // Title case
+            toFirstUpperRestLower(baseFilename) // First char upper, rest lower
+        };
+    }
+
+    /**
+     * Converts a string to title case (first letter of each word capitalized).
+     */
+    private static String toTitleCase(String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+
+        StringBuilder titleCase = new StringBuilder();
+        boolean nextTitleCase = true;
+
+        for (char c : input.toCharArray()) {
+            if (Character.isSpaceChar(c) || c == '_' || c == '-') {
+                nextTitleCase = true;
+                titleCase.append(c);
+            } else if (nextTitleCase) {
+                titleCase.append(Character.toUpperCase(c));
+                nextTitleCase = false;
+            } else {
+                titleCase.append(Character.toLowerCase(c));
+            }
+        }
+
+        return titleCase.toString();
+    }
+
+    /**
+     * Converts a string to have the first character uppercase and the rest
+     * lowercase.
+     */
+    private static String toFirstUpperRestLower(String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+
+        return Character.toUpperCase(input.charAt(0))
+                + (input.length() > 1 ? input.substring(1).toLowerCase() : "");
+    }
+
+    /**
+     * Deep search for a file with timeout.
+     */
+    private Optional<File> findFileWithTimeout(String structureName, String extension, int timeoutSeconds) {
+        // Sanitize structure name for safe searching
+        final long endTime = System.currentTimeMillis() + (timeoutSeconds * 1000L);
+
+        // Generate all possible case variations
+        String[] nameVariations = generateCaseVariations(structureName);
+
+        List<File> searchDirs = getStandardSearchDirectories();
+
+        for (File dir : searchDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            for (String nameVar : nameVariations) {
+                try {
+                    // Check timeout
+                    if (System.currentTimeMillis() > endTime) {
+                        log.warn("Deep search timeout reached for " + structureName);
+                        return Optional.empty();
+                    }
+
+                    // Use Files.find with case-insensitive comparison
+                    Optional<File> found = Files.find(dir.toPath(), 3, (path, attrs) -> {
+                        // Skip if not a file
+                        if (!attrs.isRegularFile()) {
+                            return false;
+                        }
+
+                        String filename = path.getFileName().toString().toLowerCase();
+                        String searchFor = nameVar.toLowerCase() + extension.toLowerCase();
+                        return filename.contains(searchFor);
+                    })
+                            .map(Path::toFile)
+                            .findFirst();
+
+                    if (found.isPresent()) {
+                        return found;
+                    }
+                } catch (IOException e) {
+                    // Continue to next directory
+                    log.debug("Error searching in directory: " + dir + ", " + e.getMessage());
+                }
+            }
+        }
+
+        return Optional.empty();
     }
 
     private void saveInputData(boolean saveInputData, File file) throws Exception {

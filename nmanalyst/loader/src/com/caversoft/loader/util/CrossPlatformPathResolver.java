@@ -2,6 +2,7 @@ package com.caversoft.loader.util;
 
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
+import cz.caver.workspace.WorkspaceController;
 import org.openide.util.Lookup;
 
 import java.io.File;
@@ -12,8 +13,11 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -39,6 +43,304 @@ public class CrossPlatformPathResolver implements PathResolver {
      */
     public CrossPlatformPathResolver(PathConfigurationProvider configProvider) {
         this.configProvider = configProvider;
+    }
+
+    /**
+     * Helper method to quickly search import directories first.
+     */
+    private Optional<File> searchImportDirectoriesFirst(List<File> importDirs, String structureName, String fileType) {
+        // Generate variations of the structure name to try
+        String[] nameVariations = generateStructureNameVariations(structureName);
+
+        for (File dir : importDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            for (String nameVar : nameVariations) {
+                String searchPattern = nameVar + "_" + fileType + ".dat";
+                File directFile = new File(dir, searchPattern);
+                if (directFile.exists()) {
+                    return Optional.of(directFile);
+                }
+
+                // Also try PDB files if searching for them
+                if (fileType.equals("pdb") || fileType.toLowerCase().equals("pdb")) {
+                    File pdbFile = new File(dir, nameVar + ".pdb");
+                    if (pdbFile.exists()) {
+                        return Optional.of(pdbFile);
+                    }
+                }
+            }
+        }
+
+        return Optional.empty();
+    }
+
+    /**
+     * Gets high-priority import directories for faster searching.
+     */
+    private List<File> getHighPriorityImportDirectories() {
+        List<File> importDirs = new ArrayList<>();
+
+        // Add user nmanalyst import dir
+        File userHome = new File(System.getProperty("user.home"));
+        File userImport = new File(new File(userHome, "nmanalyst"), "import");
+        if (userImport.exists()) {
+            importDirs.add(userImport);
+
+            // Add recent dated subdirectories
+            File[] subdirs = userImport.listFiles(file
+                    -> file.isDirectory() && file.getName().matches("\\d{14}"));
+            if (subdirs != null) {
+                Arrays.sort(subdirs, (f1, f2)
+                        -> Long.compare(f2.lastModified(), f1.lastModified()));
+                for (int i = 0; i < Math.min(5, subdirs.length); i++) { // Limit to 5 most recent
+                    importDirs.add(subdirs[i]);
+                }
+            }
+        }
+
+        // Add Application Data import dirs if present
+        Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+        if (cfg != null) {
+            String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+            if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
+                File caverImport = new File(caverHomeStr, "import");
+                if (caverImport.exists()) {
+                    importDirs.add(caverImport);
+
+                    // Add recent dated subdirectories
+                    File[] subdirs = caverImport.listFiles(file
+                            -> file.isDirectory() && file.getName().matches("\\d{14}"));
+                    if (subdirs != null) {
+                        Arrays.sort(subdirs, (f1, f2)
+                                -> Long.compare(f2.lastModified(), f1.lastModified()));
+                        for (int i = 0; i < Math.min(5, subdirs.length); i++) {
+                            importDirs.add(subdirs[i]);
+                        }
+                    }
+                }
+            }
+        }
+
+        return importDirs;
+    }
+
+    /**
+     * Performs a deep search for a file with enhanced error handling and
+     * improved case-insensitive matching for structure variations like "2rch_a"
+     * vs "2rch_A".
+     */
+    public Optional<File> deepSearchForFile(String structureName, String fileType) {
+        LOG.info("Starting deep search for " + fileType + " files for structure: " + structureName);
+
+        // MODIFICATION: Check import directories first with high priority
+        List<File> importDirs = getHighPriorityImportDirectories();
+        Optional<File> importResult = searchImportDirectoriesFirst(importDirs, structureName, fileType);
+        if (importResult.isPresent()) {
+            LOG.info("Found file in import directory: " + importResult.get().getAbsolutePath());
+            return importResult;
+        }
+
+        // Generate variations of the structure name to try
+        String[] structureNameVariations = generateStructureNameVariations(structureName);
+
+        // Start with most likely locations to improve search efficiency
+        List<File> searchRoots = getStandardBaseDirectories();
+
+        // Add workspace temp directory if available
+        WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
+        if (wc != null) {
+            File tempDir = wc.getTempDataFolder();
+            if (tempDir != null && tempDir.exists()) {
+                searchRoots.add(0, tempDir); // Add with high priority
+            }
+        }
+
+        // Set a reasonable timeout to prevent excessive searching
+        long endTime = System.currentTimeMillis() + 15000; // 15 second timeout
+        List<File> matches = new ArrayList<>();
+
+        for (File root : searchRoots) {
+            if (!root.exists() || !root.isDirectory()) {
+                continue;
+            }
+
+            // Skip problematic directories to avoid permission errors
+            if (shouldSkipDirectory(root)) {
+                LOG.debug("Skipping problematic directory: " + root.getAbsolutePath());
+                continue;
+            }
+
+            // Try each variation of the structure name
+            for (String nameVariation : structureNameVariations) {
+                // Check timeout
+                if (System.currentTimeMillis() > endTime) {
+                    LOG.warn("Deep search timeout exceeded");
+                    break;
+                }
+
+                String searchPattern = nameVariation + "_" + fileType + ".dat";
+
+                try {
+                    LOG.info("Searching in: " + root.getAbsolutePath() + " for: " + searchPattern);
+
+                    // Use our safer search method with case-insensitive matching
+                    findFilesMatchingPatternCaseInsensitive(root, searchPattern, matches, 3, endTime);
+
+                    // If we found matches, return the first one
+                    if (!matches.isEmpty()) {
+                        LOG.info("Found " + fileType + " file during deep search: " + matches.get(0).getAbsolutePath());
+                        return Optional.of(matches.get(0));
+                    }
+                } catch (Exception e) {
+                    LOG.debug("Error searching directory " + root + ": " + e.getMessage());
+                }
+            }
+        }
+
+        // If no match found, return empty
+        return matches.isEmpty() ? Optional.empty() : Optional.of(matches.get(0));
+    }
+
+    /**
+     * Recursively finds files matching a pattern with proper error handling and
+     * case-insensitive matching.
+     */
+    private void findFilesMatchingPatternCaseInsensitive(File directory, String pattern,
+            List<File> results, int maxDepth, long endTime) {
+        if (maxDepth <= 0 || directory == null || !directory.exists() || !directory.isDirectory()
+                || System.currentTimeMillis() > endTime) {
+            return;
+        }
+
+        // Skip system and protected directories
+        if (shouldSkipDirectory(directory)) {
+            return;
+        }
+
+        try {
+            // Get directory contents with proper error handling
+            File[] contents = directory.listFiles();
+            if (contents == null) {
+                return;
+            }
+
+            // Check files first (faster) with case-insensitive comparison
+            for (File file : contents) {
+                if (System.currentTimeMillis() > endTime) {
+                    return; // Respect timeout
+                }
+
+                if (file.isFile() && file.getName().equalsIgnoreCase(pattern)) {
+                    results.add(file);
+                    return; // Early exit when we find a match
+                }
+            }
+
+            // Then check subdirectories
+            for (File subdir : contents) {
+                if (System.currentTimeMillis() > endTime) {
+                    return; // Respect timeout
+                }
+
+                if (subdir.isDirectory() && !shouldSkipDirectory(subdir)) {
+                    findFilesMatchingPatternCaseInsensitive(subdir, pattern, results, maxDepth - 1, endTime);
+                    if (!results.isEmpty()) {
+                        return; // Early exit if we found a match in a subdirectory
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // Silently catch any errors (like permission issues) and continue
+            LOG.debug("Error accessing directory " + directory.getAbsolutePath() + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Generates variations of structure names to search for. Particularly
+     * handles the case variations in PDB IDs with chain identifiers.
+     */
+    private String[] generateStructureNameVariations(String structureName) {
+        List<String> variations = new ArrayList<>();
+
+        // Start with the original name
+        variations.add(structureName);
+        variations.add(structureName.toLowerCase());
+
+        // For PDB structures with chain identifiers (e.g., "2rch_a" vs "2rch_A")
+        if (structureName.contains("_")) {
+            String[] parts = structureName.split("_", 2);
+            if (parts.length == 2) {
+                // Most common PDB naming convention: lowercase PDB ID, uppercase chain ID
+                variations.add(parts[0].toLowerCase() + "_" + parts[1].toUpperCase());
+
+                // Other common variations
+                variations.add(parts[0].toUpperCase() + "_" + parts[1].toUpperCase());
+                variations.add(parts[0].toUpperCase() + "_" + parts[1].toLowerCase());
+
+                // Handle case where filename might not have underscore
+                variations.add(parts[0].toLowerCase() + parts[1].toUpperCase());
+                variations.add(parts[0].toUpperCase() + parts[1].toUpperCase());
+            }
+        }
+
+        // Remove duplicates
+        return variations.stream().distinct().toArray(String[]::new);
+    }
+
+    /**
+     * Determines if a directory should be skipped to avoid permission errors.
+     */
+    private boolean shouldSkipDirectory(File directory) {
+        if (directory == null) {
+            return true;
+        }
+
+        String path = directory.getAbsolutePath().toLowerCase();
+        String name = directory.getName();
+
+        // Skip system and protected directories
+        Set<String> skipDirNames = new HashSet<>(Arrays.asList(
+                // macOS system directories and protected areas
+                "library", "system", ".timemachine", "timebackup",
+                "applications", "network", "volumes", ".spotlight",
+                "private", "cores", "previous systems", "lost+found",
+                "photos library.photoslibrary", "photos library", "icloud photos.photoslibrary",
+                "music", "movies", ".npm", ".vscode", ".git", "node_modules",
+                // Windows system directories
+                "windows", "program files", "program files (x86)",
+                "programdata", "system volume information", "$recycle.bin",
+                "appdata", "application data", "$windows.~bt", "$windows.~ws",
+                "documents and settings"
+        ));
+
+        // Skip hidden directories (starting with .)
+        if (name.startsWith(".")) {
+            return true;
+        }
+
+        // Skip system directories by name
+        if (skipDirNames.contains(name.toLowerCase())) {
+            return true;
+        }
+
+        // Skip macOS Photos Library and similar protected locations
+        if (name.toLowerCase().contains("library.")
+                || path.toLowerCase().contains("photoslibrary")
+                || path.toLowerCase().contains("musiclibrary")
+                || path.toLowerCase().contains("photos library")) {
+            return true;
+        }
+
+        // Skip certain path patterns
+        if (path.contains("/library/") || path.contains("\\windows\\")
+                || path.contains("/system/") || path.contains("/volumes/")) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -441,57 +743,6 @@ public class CrossPlatformPathResolver implements PathResolver {
                 }
             } catch (Exception e) {
                 LOG.warn("Error checking standard locations: " + e.getMessage());
-            }
-        }
-
-        return Optional.empty();
-    }
-
-// Add helper method for deep file search
-    private Optional<File> deepSearchForFile(String structureName, String fileType) {
-        // Clean the structure name for consistent filename
-        String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
-        String searchPattern = cleanName + "_" + fileType + ".dat";
-
-        List<File> searchRoots = getStandardBaseDirectories();
-
-        // Set a reasonable timeout to prevent excessive searching
-        long endTime = System.currentTimeMillis() + 15000; // 15 second timeout
-
-        for (File root : searchRoots) {
-            if (!root.exists() || !root.isDirectory()) {
-                continue;
-            }
-
-            try {
-                // Use Files.find with depth limit for efficient searching
-                Optional<File> found = Files.find(
-                        root.toPath(),
-                        5, // Limit depth to prevent excessive searching
-                        (path, attrs) -> {
-                            // Check timeout
-                            if (System.currentTimeMillis() > endTime) {
-                                return false;
-                            }
-
-                            // Check if this is the file we're looking for
-                            String filename = path.getFileName().toString();
-                            return filename.equals(searchPattern) && attrs.isRegularFile();
-                        })
-                        .map(Path::toFile)
-                        .findFirst();
-
-                if (found.isPresent()) {
-                    return found;
-                }
-
-                // Check if we've exceeded the timeout
-                if (System.currentTimeMillis() > endTime) {
-                    LOG.warn("Deep search timeout exceeded for: " + searchPattern);
-                    break;
-                }
-            } catch (IOException e) {
-                LOG.warn("Error during deep search: " + e.getMessage());
             }
         }
 

@@ -266,6 +266,7 @@ import java.util.regex.Matcher;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Cancellable;
+import org.openide.windows.TopComponent;
 
 enum ComputationState {
     NOT_STARTED,
@@ -12523,6 +12524,137 @@ public class NMAController extends AbstractVisController implements StructureLis
             modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
         }
         return modeTraj;
+    }
+
+    /**
+     * Returns the structure that is currently being displayed or rendered in
+     * the correlation panel. This method handles both single and multiple
+     * active structure scenarios.
+     *
+     * @return The structure currently being displayed or rendered, or null if
+     * none
+     */
+    public Structure getCurrentlyDisplayedCorrelationStructure() {
+        // Check for multiple active structures first
+        HashSet<Structure> multipleStructures = getSelectedStructuresFromFirst();
+        Structure selectedStructure = getSelectedStructure();
+
+        // Handle no selection case
+        if ((multipleStructures == null || multipleStructures.isEmpty()) && selectedStructure == null) {
+            return null;
+        }
+
+        // Get the correlation dataset to check its state
+        CorrelationDataset dataset = getDataset(NMADataType.CORRELATION);
+        if (dataset == null) {
+            // No dataset means nothing is displayed
+            return null;
+        }
+
+        // Get reference to correlation top component to check its state
+        CorrelationTopComponent topComponent = null;
+        for (TopComponent tc : WindowManager.getDefault().getRegistry().getOpened()) {
+            if (tc instanceof CorrelationTopComponent) {
+                topComponent = (CorrelationTopComponent) tc;
+                break;
+            }
+        }
+
+        // If top component isn't open, nothing is being displayed
+        if (topComponent == null || !topComponent.isOpened()) {
+            return null;
+        }
+
+        // Get the correlation panel and plot to check rendering state
+        CorrelationPanel panel = topComponent.getCorrelationPanel1();
+        if (panel == null) {
+            return null;
+        }
+
+        CorrelationPlot plot = panel.getPlotFromPanel();
+        if (plot == null) {
+            return null;
+        }
+
+        // Get the rendering manager to check detailed rendering state
+        CorrelationRenderingManager renderingManager = plot.getRenderingManager();
+        if (renderingManager == null) {
+            // Fallback to first structure in multiple selection or selected structure
+            return multipleStructures != null && !multipleStructures.isEmpty()
+                    ? multipleStructures.iterator().next() : selectedStructure;
+        }
+
+        // Multiple structure selection case
+        if (multipleStructures != null && !multipleStructures.isEmpty()) {
+            // First check for active rendering among multiple structures
+            for (Structure structure : multipleStructures) {
+                StructureRenderingState renderingState = renderingManager.getState(structure);
+                if (renderingState != null && renderingState.isRendering()) {
+                    // Found a structure being actively rendered
+                    return structure;
+                }
+            }
+
+            // Then check for completed buffers
+            for (Structure structure : multipleStructures) {
+                StructureRenderingState renderingState = renderingManager.getState(structure);
+                if (renderingState != null && renderingState.hasCompletedBuffer()) {
+                    // Found a structure with a completed buffer
+                    return structure;
+                }
+            }
+
+            // Check for structures with correlation data
+            for (Structure structure : multipleStructures) {
+                Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResult.isPresent()) {
+                    CorrelationDataset corrDataset = getPrecomputedCorrelationDatasetByStruct(
+                            nmaResult.get().getNMAs(), structure);
+
+                    if (corrDataset != null) {
+                        // Found a structure with correlation data
+                        return structure;
+                    }
+                }
+            }
+
+            // Default to first structure in multiple selection
+            return multipleStructures.iterator().next();
+        } // Single structure selection case
+        else if (selectedStructure != null) {
+            StructureRenderingState renderingState = renderingManager.getState(selectedStructure);
+            if (renderingState != null) {
+                // If the structure is currently being rendered or has a completed buffer
+                if (renderingState.isRendering() || renderingState.hasCompletedBuffer()) {
+                    return selectedStructure;
+                }
+            }
+
+            // Check if we have a precomputed dataset for this structure
+            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(selectedStructure);
+            if (nmaResult.isPresent()) {
+                CorrelationDataset corrDataset = getPrecomputedCorrelationDatasetByStruct(
+                        nmaResult.get().getNMAs(), selectedStructure);
+
+                if (corrDataset != null) {
+                    // We have data for this structure, assume it's being displayed
+                    return selectedStructure;
+                }
+            }
+
+            return selectedStructure;
+        }
+
+        // Fallback - check all active structures for any completed buffer
+        for (Structure structure : StructureController.getDefault().getActiveStructures()) {
+            StructureRenderingState renderingState = renderingManager.getState(structure);
+            if (renderingState != null && renderingState.hasCompletedBuffer()) {
+                return structure;
+            }
+        }
+
+        // Nothing conclusive found
+        return null;
     }
 
     public ModeTrajectory getFirstActiveModeTrajectoryByStruct(Structure struct) {

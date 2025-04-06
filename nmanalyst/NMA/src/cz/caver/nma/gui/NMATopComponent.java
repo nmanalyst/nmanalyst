@@ -5829,9 +5829,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     public ModeTrajectory testModeTrajectory() {
-        Structure selectedStructure = getSelectedStructure();
-        if (selectedStructure == null) {
+        HashSet<Structure> multipleStructures = getSelectedStructuresFromFirst();
+        Structure selectedStructure = null;
+
+        // Handle no selection case
+        if ((multipleStructures == null || multipleStructures.isEmpty())
+                && getSelectedStructure() == null) {
             return null;
+        }
+
+        // Multiple structure selection case
+        if (multipleStructures != null && !multipleStructures.isEmpty()) {
+            selectedStructure = multipleStructures.iterator().next();
+        } // Single structure selection case 
+        else {
+            selectedStructure = getSelectedStructure();
         }
 
         this.modeTrajectoryTest = new ModeTrajectory.Builder(selectedStructure, nmaController.getActiveTunnelByStruct(selectedStructure))
