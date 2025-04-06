@@ -18,11 +18,17 @@ import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.awt.BorderLayout;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import javax.swing.BorderFactory;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JProgressBar;
+import javax.swing.SwingUtilities;
 import javax.vecmath.Vector3f;
 import net.tascalate.concurrent.Promise;
 import org.openide.awt.ActionID;
@@ -50,8 +56,9 @@ import org.openide.windows.TopComponent;
     "PACKAGE_CorrelationTopComponent=cz.caver.nma.gui.correlation"
 })
 public class CorrelationTopComponent extends TopComponent implements NMACorrelationListener,
-        StructureListener, IStructureActivityListener, SelectionActivityListener, SelectionListener, StructureModificationListener,
-        WorkspaceStateListener{
+        StructureListener, IStructureActivityListener, SelectionActivityListener, SelectionListener,
+        StructureModificationListener, WorkspaceStateListener,
+        RenderingProgressManager.RenderingProgressListener {
 
 //==============================================================================
 // Variables
@@ -72,6 +79,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     private final SelectionController selectionController;
 
     private volatile boolean isSelectionBeingAdded = false;
+
+    private JPanel statusPanel;
+    private JProgressBar progressBar;
+    private JLabel statusLabel;
 
     //==============================================================================
 // Constructors
@@ -105,6 +116,49 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         selectionController.addSelectionListener(this);
 
         nmaController.setCorrelationFilterDistanceSelectionSlider((int) this.distanceSelectionSlider.getValue());
+
+        statusPanel = new JPanel(new BorderLayout());
+        statusPanel.setBorder(BorderFactory.createEtchedBorder());
+
+        progressBar = new JProgressBar(0, 100);
+        progressBar.setStringPainted(true);
+        progressBar.setString("");
+
+        statusLabel = new JLabel(" ");
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
+
+        statusPanel.add(progressBar, BorderLayout.EAST);
+        statusPanel.add(statusLabel, BorderLayout.CENTER);
+
+        this.add(statusPanel, BorderLayout.SOUTH);
+    }
+
+    /**
+     * Handles rendering progress updates
+     */
+    @Override
+    public void onRenderingProgressUpdate(Structure structure, int percentage, String message) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> updateProgress(structure, percentage, message));
+        } else {
+            updateProgress(structure, percentage, message);
+        }
+    }
+
+    /**
+     * Updates progress UI elements
+     */
+    private void updateProgress(Structure structure, int percentage, String message) {
+        Structure currentStructure = nmaController.getSelectedStructure();
+        if (currentStructure != null && currentStructure.equals(structure)) {
+            if (progressBar != null) {
+                progressBar.setValue(percentage);
+                progressBar.setString(percentage + "%");
+            }
+            if (statusLabel != null) {
+                statusLabel.setText(message);
+            }
+        }
     }
 
     public void refresh() {
@@ -113,14 +167,34 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         }
         refreshGUI();
 
+        // Register for progress updates
+        if (correlationPanel1 != null) {
+            CorrelationPlot plot = correlationPanel1.getPlotFromPanel();
+            if (plot != null) {
+                plot.getRenderingManager().getProgressManager().addProgressListener(this);
+            }
+        }
+
         Structure structure = getSelectedStructure();
         if (structure == null) {
-            //setGUIEnabled(false, true);
             return;
         }
 
         // currently active structure is set
-        setWindowTitle(structure.getName());
+    }
+
+    // Clean up listeners when component is closed
+    @Override
+    public void componentClosed() {
+        super.componentClosed();
+
+        // Unregister from progress listeners
+        if (correlationPanel1 != null) {
+            CorrelationPlot plot = correlationPanel1.getPlotFromPanel();
+            if (plot != null) {
+                plot.getRenderingManager().getProgressManager().removeProgressListener(this);
+            }
+        }
     }
 
     private void setWindowTitle(final String title) {
@@ -276,10 +350,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         Structure structure = nmaController.getSelectedStructure();
 
         Boolean currentMatrixSelectionFilterState = nmaController.isMatrixSelectionFilterJButtonState();
-        if (!currentMatrixSelectionFilterState){
-        nmaController.setMatrixSelectionFilterJButtonState(!currentMatrixSelectionFilterState);
+        if (!currentMatrixSelectionFilterState) {
+            nmaController.setMatrixSelectionFilterJButtonState(!currentMatrixSelectionFilterState);
         }
-        
+
         Promise<Void> filterPromise = nmaController.filterCorrelationChart(structure);
         if (filterPromise != null) {
             filterPromise
@@ -336,7 +410,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         Structure structure = nmaController.getSelectedStructure();
 
         nmaController.setMatrixSelectionFilterJButtonState(false);
-        
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaResult.isPresent()) {
             CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
@@ -594,7 +668,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     public void onWorkspaceLoadFinished() {
         // ============= Distance selection filter slider
         distanceSelectionSlider.setValue(nmaController.getCorrelationFilterDistanceSelectionSlider());
-        
+
         // ============= Matrix filter button state
         matrixSelectionFilterJButton.setSelected(nmaController.isMatrixSelectionFilterJButtonState());
     }

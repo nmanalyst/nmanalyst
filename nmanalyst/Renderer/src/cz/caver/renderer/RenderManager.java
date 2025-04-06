@@ -120,8 +120,9 @@ import lombok.NonNull;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 
 /**
- * The controller that is responsible for rendering all {@link Renderalbe}s in the visualization window. It is listening
- * to all kinds of events that may affect what is displayed.
+ * The controller that is responsible for rendering all {@link Renderalbe}s in
+ * the visualization window. It is listening to all kinds of events that may
+ * affect what is displayed.
  *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
@@ -176,8 +177,8 @@ public class RenderManager extends AbstractController implements StructureListen
 // Constructors
 //==============================================================================
     /**
-     * Constructs a new {@link RenderManager}. The constructor mainly registered the listeners and the default rendering
-     * strategies.
+     * Constructs a new {@link RenderManager}. The constructor mainly registered
+     * the listeners and the default rendering strategies.
      */
     public RenderManager() {
         // Registers various listeners.
@@ -307,11 +308,13 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Activates a specified rendering type either for all or only for active structures.
+     * Activates a specified rendering type either for all or only for active
+     * structures.
      *
      * @param renderingType the rendering type to be activated
-     * @param activeOnly    if {@code true} the rendering type will be activated only for all active structures; if
-     *                      {@code false} the rendering type will be activated for all structures
+     * @param activeOnly if {@code true} the rendering type will be activated
+     * only for all active structures; if {@code false} the rendering type will
+     * be activated for all structures
      */
     public void activateStructureRenderingType(@NonNull RenderingType renderingType, boolean activeOnly) {
         Collection<Structure> structures;
@@ -328,7 +331,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Activates a specified rendering type for a specified structure.
      *
-     * @param structure     the structure for which the specified rendering type will be activated
+     * @param structure the structure for which the specified rendering type
+     * will be activated
      * @param renderingType rendering type to be activated
      */
     public void activateStructureRenderingType(@NonNull Structure structure, @NonNull RenderingType renderingType) {
@@ -352,11 +356,13 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Deactivates a specified rendering type either for all or only for active structures.
+     * Deactivates a specified rendering type either for all or only for active
+     * structures.
      *
      * @param renderingType the rendering type to be deactivated
-     * @param activeOnly    if {@code true} the rendering type will be deactivated only for all active structures; if
-     *                      {@code false} the rendering type will be deactivated for all structures
+     * @param activeOnly if {@code true} the rendering type will be deactivated
+     * only for all active structures; if {@code false} the rendering type will
+     * be deactivated for all structures
      */
     public void deactivateStructureRenderingType(@NonNull RenderingType renderingType, boolean activeOnly) {
         Collection<Structure> structures;
@@ -375,7 +381,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Deactivates a specified rendering type for a specified structure.
      *
-     * @param structure     the structure for which the specified rendering type will be deactivated
+     * @param structure the structure for which the specified rendering type
+     * will be deactivated
      * @param renderingType rendering type to be deactivated
      */
     public void deactivateStructureRenderingType(@NonNull Structure structure, @NonNull RenderingType renderingType) {
@@ -389,7 +396,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Deactivates all rendering types for a specified structure.
      *
-     * @param structure     the structure for which all rendering types will be deactivated
+     * @param structure the structure for which all rendering types will be
+     * deactivated
      */
     private void deactivateAllStructureRenderingTypes(@NonNull Structure structure) {
         RenderableStructure renderable = getRenderableStructure(structure);
@@ -402,15 +410,16 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Sets a transformation lock for a specified structure.
      *
-     * @param structure the structure for which a transformation lock will be set
-     * @param locked    the new value of the lock
+     * @param structure the structure for which a transformation lock will be
+     * set
+     * @param locked the new value of the lock
      */
     public void setRenderableStructureTransformationLocked(@NonNull Structure structure, boolean locked) {
         getRenderableStructure(structure).setLocked(locked);
         IStructureRenderingListener.fireStructureLockStateChangedEvent(this, structure);
         RenderingRefresher.requestRefresh();
     }
-    
+
 //==============================================================================
 // Methods (Tunnels)
 //==============================================================================
@@ -430,7 +439,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Activates a specified rendering type for a specified tunnel.
      *
-     * @param tunnel        the tunnel for which the specified rendering type will be activated
+     * @param tunnel the tunnel for which the specified rendering type will be
+     * activated
      * @param renderingType rendering type to be activated
      */
     public void activateTunnelRenderingType(@NonNull Tunnel tunnel, @NonNull RenderingType renderingType) {
@@ -442,7 +452,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Activates a specified rendering type for specified tunnels.
      *
-     * @param tunnels       the tunnels for which the specified rendering type will be activated
+     * @param tunnels the tunnels for which the specified rendering type will be
+     * activated
      * @param renderingType rendering type to be activated
      */
     public void activateTunnelRenderingType(@NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
@@ -454,9 +465,11 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Activates a specified rendering type for specified tunnels while deactivating other rendering types.
+     * Activates a specified rendering type for specified tunnels while
+     * deactivating other rendering types.
      *
-     * @param tunnels       the tunnels for which the specified rendering type will be activated
+     * @param tunnels the tunnels for which the specified rendering type will be
+     * activated
      * @param renderingType the rendering type to be activated
      */
     public void setTunnelRenderingType(@NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
@@ -485,7 +498,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Deactivates a specified rendering type for a specified tunnel.
      *
-     * @param tunnel        the tunnel for which the specified rendering type will be deactivated
+     * @param tunnel the tunnel for which the specified rendering type will be
+     * deactivated
      * @param renderingType rendering type to be deactivated
      */
     public void deactivateTunnelRenderingType(@NonNull Tunnel tunnel, @NonNull RenderingType renderingType) {
@@ -499,7 +513,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Deactivates a specified rendering type for specified tunnels.
      *
-     * @param tunnels       the tunnels for which the specified rendering type will be deactivated
+     * @param tunnels the tunnels for which the specified rendering type will be
+     * deactivated
      * @param renderingType rendering type to be deactivated
      */
     public void deactivateTunnelRenderingType(@NonNull Collection<Tunnel> tunnels, @NonNull RenderingType renderingType) {
@@ -513,7 +528,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * Deactivates all rendering types for a specified tunnel.
      *
-     * @param structure     the tunnel for which all rendering types will be deactivated
+     * @param structure the tunnel for which all rendering types will be
+     * deactivated
      * @param renderingType rendering type to be deactivated
      */
     private void deactivateAllTunnelRenderingTypes(@NonNull Tunnel tunnel) {
@@ -531,7 +547,8 @@ public class RenderManager extends AbstractController implements StructureListen
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked selected tunnels will be highlighted and multiple events for updating GUI will be fired.
+     * When invoked selected tunnels will be highlighted and multiple events for
+     * updating GUI will be fired.
      */
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
@@ -625,8 +642,8 @@ public class RenderManager extends AbstractController implements StructureListen
 //    // Custom labels - can label even arbitrary point in space
 //    private CustomLabelingStrategy customLabelingStrategy;
     /**
-     * Renderables. Can become out sync when something depending on the renderable is removed and the manager is asked
-     * to refresh the image.
+     * Renderables. Can become out sync when something depending on the
+     * renderable is removed and the manager is asked to refresh the image.
      */
     private Map<Structure, RenderableStructure> renderableStructures = new LinkedHashMap<>();
     private Map<Tunnel, RenderableTunnel> renderableTunnels = new LinkedHashMap<>();
@@ -672,7 +689,8 @@ public class RenderManager extends AbstractController implements StructureListen
     private String fpsText = "";
     private String msText = "";
     /**
-     * Flag used when loading to disable screen refreshing. Volatile since it is set from CA-Workspace thread.
+     * Flag used when loading to disable screen refreshing. Volatile since it is
+     * set from CA-Workspace thread.
      */
     private volatile boolean loading;
     /**
@@ -751,7 +769,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Returns structure rendering strategy corresponding to given structure rendering type.
+     * Returns structure rendering strategy corresponding to given structure
+     * rendering type.
      *
      * @param type
      *
@@ -765,7 +784,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Returns selection rendering strategy corresponding to given selection rendering type.
+     * Returns selection rendering strategy corresponding to given selection
+     * rendering type.
      *
      * @param type
      *
@@ -779,7 +799,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Returns tunnel rendering strategy corresponding to given tunnel rendering type.
+     * Returns tunnel rendering strategy corresponding to given tunnel rendering
+     * type.
      *
      * @param type
      *
@@ -1039,11 +1060,13 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Determines if given tunnel rendering type is present for at least one active tunnel.
+     * Determines if given tunnel rendering type is present for at least one
+     * active tunnel.
      *
      * @param type
      *
-     * @return true if at least one active tunnel has given rendering type active, false otherwise.
+     * @return true if at least one active tunnel has given rendering type
+     * active, false otherwise.
      */
     public boolean isTunnelRenderingTypePresent(RenderingType type) {
         for (Tunnel tunnel : tunnelController.getActiveDataItems()) {
@@ -1055,11 +1078,13 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Determines if given tunnel rendering type is present for at least one tunnel (not only active).
+     * Determines if given tunnel rendering type is present for at least one
+     * tunnel (not only active).
      *
      * @param type
      *
-     * @return true if at least one active tunnel has given rendering type active, false otherwise.
+     * @return true if at least one active tunnel has given rendering type
+     * active, false otherwise.
      */
     public boolean isTunnelRenderingTypePresentAmongAll(Structure structure, TunnelRenderingType type) {
         List<TunnelResult> results = tunnelController.getTunnelResults(structure);
@@ -1185,14 +1210,17 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Locks/unlocks given renderable structure. It is essential to lock the structure when adding/removing some
-     * elements.
+     * Locks/unlocks given renderable structure. It is essential to lock the
+     * structure when adding/removing some elements.
      *
      * @param structure
      * @param locked
      *
-     * @deprecated Use {@link StructureController#lockStructureRead}/{@link StructureController#unlockStructureRead} or
-     * {@link StructureController#lockStructureWrite}/{@link StructureController#unlockStructureWrite} instead.
+     * @deprecated Use
+     * {@link StructureController#lockStructureRead}/{@link StructureController#unlockStructureRead}
+     * or
+     * {@link StructureController#lockStructureWrite}/{@link StructureController#unlockStructureWrite}
+     * instead.
      */
     @Deprecated
     public void setRenderableStructureLocked(Structure structure, boolean locked) {
@@ -1378,14 +1406,15 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Applies the structural alignment on given structures. It aligns the {@code s1} and {@code s2} structures,
-     * transformation is applied only to {@code s2} structure.
+     * Applies the structural alignment on given structures. It aligns the
+     * {@code s1} and {@code s2} structures, transformation is applied only to
+     * {@code s2} structure.
      *
      * @param translationA translation vector of the first structure
      * @param translationB translation vector of the second structure
-     * @param rotationB    rotation matrix, it is applied to structure {@code s2}
-     * @param s1           first structure
-     * @param s2           second structure
+     * @param rotationB rotation matrix, it is applied to structure {@code s2}
+     * @param s1 first structure
+     * @param s2 second structure
      */
     public void applyAlignment(Vector3f translationA, Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) {
         RenderableStructure rs1 = getRenderableStructure(s1);
@@ -1421,16 +1450,16 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Resets all transformations. Moves all loaded structures to their origin and centers the camera on the largest
-     * structure.
+     * Resets all transformations. Moves all loaded structures to their origin
+     * and centers the camera on the largest structure.
      */
     public void resetScene() {
         resetScene(true);
     }
 
     /**
-     * Resets all transformations. Moves all loaded structures to their origin and centers the camera on the largest
-     * structure if requested.
+     * Resets all transformations. Moves all loaded structures to their origin
+     * and centers the camera on the largest structure if requested.
      *
      * @param centerLargest
      */
@@ -1507,7 +1536,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Invalidates all registered rendering strategies (e.g. when OpenGL gl is lost - when window is minimized etc).
+     * Invalidates all registered rendering strategies (e.g. when OpenGL gl is
+     * lost - when window is minimized etc).
      */
     public void invalidateAll() {
         // invalide initialized pipelines
@@ -1598,11 +1628,18 @@ public class RenderManager extends AbstractController implements StructureListen
         for (Structure structure : structures) {
             setRenderableStructureActive(structure, true);
         }
-        // first activated structure's renderable types are activated
-        for (RenderingType renderingType : getRenderableStructure(structures.get(0)).getRenderingTypes()) {
-            IStructureRenderingListener.fireStructureRenderingTypeActivatedEvent(this, null, renderingType);
+
+        // Retrieve the renderable structure for the first active structure
+        RenderableStructure firstRenderable = getRenderableStructure(structures.get(0));
+        if (firstRenderable != null) {
+            for (RenderingType renderingType : firstRenderable.getRenderingTypes()) {
+                IStructureRenderingListener.fireStructureRenderingTypeActivatedEvent(this, null, renderingType);
+            }
+        } else {
+            log.error("RenderableStructure is null for structure: " + structures.get(0));
         }
-        //refresh();
+        // Optionally refresh the display
+        // refresh();
     }
 
     @Override
@@ -1678,7 +1715,7 @@ public class RenderManager extends AbstractController implements StructureListen
     public void selectionChanged(GlobalSelection selection) {
         RenderingRefresher.requestRefresh();
     }
-    
+
     @Override
     public void selectionNameChanged(GlobalSelection selection) {
         // nothing
@@ -1791,7 +1828,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Helper method. Adds renderable tunnel state listener to a renderable structure
+     * Helper method. Adds renderable tunnel state listener to a renderable
+     * structure
      *
      * @param tunnel
      * @param listener
@@ -1885,7 +1923,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Lets all the registered selection rendering event listeners know, that a selection has been locked/unlocked.
+     * Lets all the registered selection rendering event listeners know, that a
+     * selection has been locked/unlocked.
      *
      * @param selection
      */
@@ -1902,7 +1941,8 @@ public class RenderManager extends AbstractController implements StructureListen
     }
 
     /**
-     * Lets all the registered selection rendering event listeners know, that a selection has been hidden/shown.
+     * Lets all the registered selection rendering event listeners know, that a
+     * selection has been hidden/shown.
      *
      * @param selection
      */

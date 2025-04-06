@@ -20,6 +20,7 @@ import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
 import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.awt.BorderLayout;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.util.ArrayList;
@@ -28,17 +29,23 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import javax.swing.JLabel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.plot.Plot;
 import org.jfree.ui.RectangleEdge;
 
-public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAController> implements SelectionListener,
-        SelectionActivityListener, SelectionChangeListener, IStructureActivityListener {
+public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAController>
+        implements SelectionListener, SelectionActivityListener, SelectionChangeListener,
+        IStructureActivityListener, RenderingProgressManager.RenderingProgressListener {
 
     SelectionController selectionController = SelectionController.getDefault();
     StructureController structureController = StructureController.getDefault();
     NMAController nmaController = NMAController.getDefault();
     GlobalSelection globalSelection;
+
+    private JLabel statusLabel;
 
     public CorrelationPanel() {
         super(NMADataType.CORRELATION, NMAController.class);
@@ -50,6 +57,53 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
         }
         if (structureController != null) {
             structureController.addStructureActivityListener(this);
+        }
+
+        // Add status label
+        statusLabel = new JLabel(" ");
+        statusLabel.setHorizontalAlignment(SwingConstants.LEFT);
+        this.add(statusLabel, BorderLayout.SOUTH);
+
+        // Register as progress listener
+        CorrelationPlot plot = getPlotFromPanel();
+        if (plot != null) {
+            plot.getRenderingManager().getProgressManager().addProgressListener(this);
+        }
+    }
+
+    /**
+     * Updates the status label with progress information
+     */
+    public void updateStatusMessage(String message) {
+        if (statusLabel != null) {
+            if (!SwingUtilities.isEventDispatchThread()) {
+                SwingUtilities.invokeLater(() -> statusLabel.setText(message));
+            } else {
+                statusLabel.setText(message);
+            }
+        }
+    }
+
+    /**
+     * Handles rendering progress updates
+     */
+    @Override
+    public void onRenderingProgressUpdate(Structure structure, int percentage, String message) {
+        Structure currentStructure = nmaController.getSelectedStructure();
+        if (currentStructure != null && currentStructure.equals(structure)) {
+            updateStatusMessage(message);
+        }
+    }
+
+    // Make sure to implement cleanup in panel disposal
+    @Override
+    public void removeNotify() {
+        super.removeNotify();
+
+        // Unregister from progress listeners
+        CorrelationPlot plot = getPlotFromPanel();
+        if (plot != null) {
+            plot.getRenderingManager().getProgressManager().removeProgressListener(this);
         }
     }
 
@@ -268,22 +322,76 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
+        // Get current structure
         Structure structure = nmaController.getSelectedStructure();
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+
+        // Make sure new structure gets progress tracking
+        if (structure != null) {
+            CorrelationPlot plot = getPlotFromPanel();
+            if (plot != null) {
+                plot.getRenderingManager().getProgressManager().addProgressListener(this);
+            }
+        }
+
         if (structure != null && nmaResult.isPresent()) {
-            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
+            // Tell the rendering manager about the structure switch
+            Structure previousStructure = null;
+            if (!structures.isEmpty() && structures.get(0) != structure) {
+                previousStructure = structures.get(0);
+            }
+
+            CorrelationRenderingManager renderingManager = getPlotFromPanel().getRenderingManager();
+            boolean shouldRerender = renderingManager.handleStructureSwitchWithDebounce(previousStructure, structure);
+
+            // Set the appropriate dataset for the structure
+            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                    nmaResult.get().getNMAs(), structure);
 
             if (dataset != null) {
                 nmaController.setDataset(NMADataType.CORRELATION, dataset);
+
+                // Only trigger a chart update if the debounce logic indicates we should
+                if (shouldRerender) {
+                    this.fireChartChangeEvent();
+                    return; // Skip the unconditional call below
+                }
             }
         }
+
+        // Only reach here if shouldRerender was false or we had no valid dataset
         this.fireChartChangeEvent();
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
+        // If no structures remain active, clear the dataset
         if (structureController.getActiveStructureCount() == 0) {
             nmaController.setDataset(NMADataType.CORRELATION, null);
+        } else {
+            // Handle switch to remaining active structure
+            Structure newActiveStructure = structureController.getFirstActiveStructure();
+            if (newActiveStructure != null) {
+                CorrelationRenderingManager renderingManager = getPlotFromPanel().getRenderingManager();
+
+                Structure previousStructure = null;
+                if (!structures.isEmpty()) {
+                    previousStructure = structures.get(0);
+                }
+
+                renderingManager.handleStructureSwitchWithDebounce(previousStructure, newActiveStructure);
+
+                // Load the appropriate dataset for the new active structure
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(newActiveStructure);
+                if (nmaResult.isPresent()) {
+                    CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                            nmaResult.get().getNMAs(), newActiveStructure);
+
+                    if (dataset != null) {
+                        nmaController.setDataset(NMADataType.CORRELATION, dataset);
+                    }
+                }
+            }
         }
     }
 

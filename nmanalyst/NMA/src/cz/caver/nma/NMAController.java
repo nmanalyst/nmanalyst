@@ -202,7 +202,6 @@ import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
-import one.util.streamex.StreamEx;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.io.FileUtils;
@@ -234,6 +233,8 @@ import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
+import cz.caver.nma.gui.correlation.CorrelationRenderingManager;
+import cz.caver.nma.gui.correlation.StructureRenderingState;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.nma.util.CorrelationPathCache;
@@ -243,6 +244,7 @@ import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
+import java.awt.AlphaComposite;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1600,55 +1602,247 @@ public class NMAController extends AbstractVisController implements StructureLis
         CorrelationPathCache.saveCache();
     }
 
+    /**
+     * Reports progress for the correlation matrix rendering process. Updates
+     * progress bars and notifies listeners.
+     *
+     * @param percentage The progress percentage (0-100)
+     * @param message A descriptive message about the current progress
+     */
+    private void fireProgress(int percentage, String message) {
+        // Get current structure
+        final Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+
+        // Update the progress through the rendering manager
+        WindowManager.getDefault().invokeWhenUIReady(() -> {
+            // Find the correlation top component
+            CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+
+            if (ctc != null) {
+                CorrelationPanel panel = ctc.getCorrelationPanel1();
+                if (panel != null) {
+                    CorrelationPlot plot = panel.getPlotFromPanel();
+                    if (plot != null) {
+                        // Update progress through the rendering manager
+                        plot.getRenderingManager().getProgressManager().updateProgress(
+                                structure, percentage, message);
+                    }
+                }
+            }
+        });
+    }
+
     public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
             Rectangle2D offscreenArea) {
 
+        final Structure currentStructure = getSelectedStructure();
+        if (currentStructure == null || dataset == null) {
+            return Promises.from(CompletableFuture.completedFuture(null));
+        }
+
+        // Capture dataset reference at the beginning - this is critical
+        final IMatrixDataset capturedDataset = dataset;
+
         CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
 
-        ListenableRunnable runnable = new ListenableRunnable(1) {
+        // Initialize progress reporting
+        fireProgress(0, "Starting correlation matrix rendering");
 
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() {
-                CorrelationPlot plotFromPanel = null;
-                if (ctc != null) {
-                    CorrelationPanel cPanel = ctc.getCorrelationPanel1();
-                    if (cPanel != null) {
-                        plotFromPanel = cPanel.getPlotFromPanel();
+                try {
+                    // Check for interruption immediately
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new InterruptedException("Rendering task was cancelled");
                     }
-                }
 
-                Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
-
-                List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
-                List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
-
-                double BLOCK_WIDTH = offscreenArea.getWidth() / (float) columnKeys.size();
-                double BLOCK_HEIGHT = offscreenArea.getHeight() / (float) rowKeys.size();
-
-                int i = 1;
-                for (PropertyValue_OLD columnKey : columnKeys) {
-                    int j = 1;
-                    for (PropertyValue_OLD rowKey : rowKeys) {
-                        IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
-                        Rectangle2D itemArea = new Rectangle2D.Double(offscreenArea.getMaxX() - i * BLOCK_WIDTH, offscreenArea.getMaxY() - j * BLOCK_HEIGHT, BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
-                        if (pair != null && pair.isVisible()) {
-                            SimpleDataItemShape<? extends Shape> itemShape = plotFromPanel.getDataItemShape(pair, itemArea);
-                            plotFromPanel.registerDataItemShape(itemShape);
-                            itemShape.setRenderingStyle(true, true);
-                            itemShape.draw(offscreen);
-                        } else {
-                            offscreen.setColor(new com.caversoft.color.Color(230, 230, 230).toColor());
-                            offscreen.fill(itemArea);
+                    // Get the plot panel for rendering
+                    CorrelationPlot plotFromPanel = null;
+                    if (ctc != null) {
+                        CorrelationPanel cPanel = ctc.getCorrelationPanel1();
+                        if (cPanel != null) {
+                            plotFromPanel = cPanel.getPlotFromPanel();
                         }
-                        j++;
                     }
-                    i++;
+
+                    if (plotFromPanel == null) {
+                        return; // Exit gracefully if components aren't available
+                    }
+
+                    // Clear the buffer before rendering
+                    offscreen.setComposite(AlphaComposite.Clear);
+                    offscreen.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
+                    offscreen.setComposite(AlphaComposite.SrcOver);
+
+                    // Report progress - initialization complete
+                    fireProgress(5, "Preparing rendering data");
+
+                    // Check for interruption again
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new InterruptedException("Rendering task was cancelled");
+                    }
+
+                    // Retrieve row and column keys from the captured dataset - NOT from current dataset reference
+                    List<PropertyValue_OLD> rowKeys = capturedDataset.getRowKeys();
+                    List<PropertyValue_OLD> columnKeys = capturedDataset.getColumnKeys();
+
+                    if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
+                        LOG.warning("Empty dataset encountered for structure: " + currentStructure.getName());
+                        fireProgress(100, "No data to render");
+                        return;
+                    }
+
+                    // Report progress - data retrieved
+                    fireProgress(10, "Starting matrix rendering");
+
+                    // Calculate cell dimensions
+                    double BLOCK_WIDTH = offscreenArea.getWidth() / columnKeys.size();
+                    double BLOCK_HEIGHT = offscreenArea.getHeight() / rowKeys.size();
+
+                    // Calculate total cells and determine batch size
+                    int totalCells = rowKeys.size() * columnKeys.size();
+                    int batchSize = Math.max(100, totalCells / 10); // Process in 10 batches minimum
+                    int totalBatches = (int) Math.ceil((double) totalCells / batchSize);
+
+                    int cellsProcessed = 0;
+                    int lastProgressReported = 10; // Start at 10% as we've already reported that
+
+                    // Process in batches with yield points
+                    for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+                        // Check for interruption at each batch start
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw new InterruptedException("Rendering task was cancelled");
+                        }
+
+                        // Process one batch
+                        int startCell = batchIndex * batchSize;
+                        int endCell = Math.min(startCell + batchSize, totalCells);
+
+                        for (int cellIndex = startCell; cellIndex < endCell; cellIndex++) {
+                            // Check if this is still the active structure periodically
+                            if (cellIndex % 100 == 0) {
+                                Structure currentlyActive = getSelectedStructure();
+                                if (currentlyActive == null || !currentlyActive.equals(currentStructure)) {
+                                    LOG.info("Stopping rendering for " + currentStructure.getName()
+                                            + " as it's no longer the active structure");
+                                    throw new InterruptedException("Structure deactivated");
+                                }
+
+                                // Also check for interruption
+                                if (Thread.currentThread().isInterrupted()) {
+                                    throw new InterruptedException("Rendering task was cancelled");
+                                }
+                            }
+
+                            int i = (cellIndex / rowKeys.size()) + 1;
+                            int j = (cellIndex % rowKeys.size()) + 1;
+
+                            if (i <= columnKeys.size() && j <= rowKeys.size()) {
+                                PropertyValue_OLD columnKey = columnKeys.get(i - 1);
+                                PropertyValue_OLD rowKey = rowKeys.get(j - 1);
+
+                                // Render each cell
+                                IDataItem_OLD pair = capturedDataset.getPair(rowKey, columnKey);
+                                Rectangle2D itemArea = new Rectangle2D.Double(
+                                        offscreenArea.getMaxX() - i * BLOCK_WIDTH,
+                                        offscreenArea.getMaxY() - j * BLOCK_HEIGHT,
+                                        BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
+
+                                if (pair != null && pair.isVisible()) {
+                                    SimpleDataItemShape<? extends Shape> itemShape
+                                            = plotFromPanel.getDataItemShape(pair, itemArea);
+                                    plotFromPanel.registerDataItemShape(itemShape);
+                                    itemShape.setRenderingStyle(true, true);
+                                    itemShape.draw(offscreen);
+                                } else {
+                                    offscreen.setColor(new com.caversoft.color.Color(230, 230, 230).toColor());
+                                    offscreen.fill(itemArea);
+                                }
+                            }
+
+                            cellsProcessed++;
+                        }
+
+                        // Report progress after each batch - scale from 10% to 95%
+                        int scaledProgress = 10 + (cellsProcessed * 85) / totalCells;
+                        if (scaledProgress > lastProgressReported) {
+                            lastProgressReported = scaledProgress;
+                            fireProgress(scaledProgress, "Rendering matrix: " + scaledProgress + "% complete");
+                        }
+
+                        // For very large structures, yield to UI thread occasionally
+                        if (totalCells > 10000 && batchIndex % 3 == 0) {
+                            try {
+                                Thread.sleep(10); // Brief pause to let UI thread run
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw e;
+                            }
+                        }
+                    }
+
+                    // Final progress report - post-processing
+                    fireProgress(95, "Finalizing rendering");
+
+                    // Final progress report - completed
+                    fireProgress(100, "Rendering completed");
+
+                } catch (InterruptedException e) {
+                    // Task was cancelled
+                    Thread.currentThread().interrupt();
+                    LOG.warning("Correlation matrix rendering was cancelled");
+                    fireProgress(100, "Rendering cancelled");
+                    throw new RuntimeException(e);
+                } catch (Exception e) {
+                    // Handle other errors
+                    LOG.severe("Error during correlation matrix rendering: " + e.getMessage());
+                    e.printStackTrace();
+                    fireProgress(100, "Rendering error: " + e.getMessage());
+                    throw new RuntimeException(e);
                 }
             }
         };
 
-        return computeAsyncTask("Rendering Normal Mode Correlations.", runnable)
+        // Use the existing async task mechanism to run the rendering
+        return computeAsyncTask("Rendering correlation matrix for " + currentStructure.getName(), runnable)
                 .thenApply(r -> null);
+    }
+
+    /**
+     * Performs clean shutdown of all rendering tasks. This should be called
+     * during application shutdown.
+     */
+    public void shutdownAllRendering() {
+        LOG.info("Shutting down all correlation rendering tasks");
+
+        // Get all topComponents that might contain correlation plots
+        CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+
+        if (ctc != null) {
+            CorrelationPanel panel = ctc.getCorrelationPanel1();
+            if (panel != null) {
+                // Get the rendering manager and cancel all tasks
+                CorrelationPlot plot = panel.getPlotFromPanel();
+                if (plot != null) {
+                    CorrelationRenderingManager manager = plot.getRenderingManager();
+
+                    // Cancel all rendering tasks
+                    for (Structure structure : structureController.getStructures()) {
+                        StructureRenderingState state = manager.getState(structure);
+                        if (state != null) {
+                            state.cancelRendering();
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cancel any direct rendering tasks from the controller
+        cancelAsyncTask();
     }
 
     public boolean resolveIsMidTunnelSnapshot(Tunnel tunnel, ModeTrajectory modeTraj, int i, int midStructureSnapshotId, int midTunnelSnapshotId) {

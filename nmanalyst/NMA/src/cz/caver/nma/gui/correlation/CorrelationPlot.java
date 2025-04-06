@@ -17,6 +17,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.model.NMAResult;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.DatasetEventListener;
@@ -26,6 +27,7 @@ import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -33,7 +35,6 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Image;
 import java.awt.Shape;
-import java.awt.Transparency;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
@@ -49,7 +50,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import javax.swing.SwingUtilities;
+import net.tascalate.concurrent.Promise;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.jfree.chart.axis.NumberAxis;
@@ -89,6 +93,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private int originalWindowWidth = 0;
     private int originalWindowHeight = 0;
 
+    private static final Logger LOG = Logger.getLogger(CorrelationPlot.class.getName());
+
+    private final CorrelationRenderingManager renderingManager = new CorrelationRenderingManager();
+
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
 
@@ -116,8 +124,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     @Override
     public void nmaResultRemoved(NMAEvent e) {
-        precomputedBuffersByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
-        isBuffferComnputingByStruct.keySet().removeIf(k -> k.equals(e.getStructure()));
+// Remove any cached buffers for this structure
+        StructureRenderingState state = renderingManager.getState(e.getStructure());
+        if (state != null) {
+            state.cancelRendering();
+            state.setBuffer(null);
+        }
 
         nmaController.setDataset(NMADataType.CORRELATION, null);
     }
@@ -191,66 +203,110 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
-
+        // Standard size for offscreen buffer
         int size = 2048;
         Rectangle2D offscreenArea = new Rectangle2D.Float(0, 0, size, size);
 
-        if ((!precomputedBuffersByStruct.containsKey(nmaController.getSelectedStructure())
-                && (isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()) == null || !isBuffferComnputingByStruct.get(nmaController.getSelectedStructure())))
-                || nmaController.getIsCorrelationResetMapByStruct().get(nmaController.getSelectedStructure())) {
+        // Get current structure
+        Structure structure = nmaController.getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
 
-            // invokeLater put the runnable onto the main GUI thread, when the user is not interacting with the GUI
-            // this.repaint for the CorrelationRepaint
+        // Get rendering state for this structure
+        StructureRenderingState renderingState = renderingManager.getState(structure);
+
+        // Determine if we need to start rendering for this structure
+        boolean needRendering;
+        // If we have a reset request, always render
+        if (nmaController.getIsCorrelationResetMapByStruct().get(structure) != null
+                && nmaController.getIsCorrelationResetMapByStruct().get(structure)) {
+            needRendering = true;
+        } // Otherwise check detailed conditions
+        else {
+            // Check the explicit rendering status - not just buffer existence
+            boolean hasCompletedRendering = renderingState.getStatus() == StructureRenderingState.RenderingStatus.COMPLETED;
+
+            // Only render if:
+            // 1. We're not already rendering AND
+            // 2. We don't have a completed rendering status with a valid buffer
+            needRendering = (!renderingManager.isRendering(structure)
+                    && !(hasCompletedRendering && renderingState.getBuffer() != null));
+
+            if (!needRendering && renderingState.getBuffer() != null) {
+                LOG.info("Using existing buffer for structure: " + structure.getName()
+                        + " (status: " + renderingState.getStatus() + ")");
+            }
+        }
+
+        if (needRendering) {
+            // Create or get buffer for this structure
             GraphicsConfiguration gc = g2d.getDeviceConfiguration();
-            precomputedBuffersByStruct.put(nmaController.getSelectedStructure(), gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT));
-
-            Image buffer = precomputedBuffersByStruct.get(nmaController.getSelectedStructure());
+            size = renderingManager.determineOptimalBufferSize(structure);
+            Image buffer = renderingManager.prepareBuffer(structure, gc, size);
 
             Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
 
-            // put dataset in rendering method
-            // OR return them from rendering method, into the whenComplete
-            nmaController.renderCorrelationChart(dataset, buffer, offscreen, offscreenArea)
+            // Clear the buffer
+            offscreen.setComposite(AlphaComposite.Clear);
+            offscreen.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
+            offscreen.setComposite(AlphaComposite.SrcOver);
+
+            // Start async rendering task for this structure
+            Promise<Void> renderTask = nmaController.renderCorrelationChart(dataset, buffer, offscreen, offscreenArea)
                     .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        // WindowManager.getDefault().invokeWhenUIReady(()
-                        //        -> {
-                        /*CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent("CorrelationTopComponent");
-                            if (ctc != null) {
-                            ctc.refreshCorrelationPanel();
-                            }*/
-                        isBuffferComnputingByStruct.put(nmaController.getSelectedStructure(), false);
-                        nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
-                        // });
+                        SwingUtilities.invokeLater(() -> {
+                            boolean success = t == null;
+                            renderingManager.completeRendering(structure, success);
+
+                            if (success) {
+                                nmaController.getIsCorrelationResetMapByStruct().put(structure, false);
+
+                                // Only trigger repaint if this structure is STILL selected
+                                Structure currentStructure = nmaController.getSelectedStructure();
+                                if (structure.equals(currentStructure)) {
+                                    nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+                                } else {
+                                    LOG.info("Skipping repaint for " + structure.getName()
+                                            + " as it's no longer the active structure");
+                                }
+                            }
+                        });
                     });
 
-            isBuffferComnputingByStruct.put(nmaController.getSelectedStructure(), true);
-            nmaController.getIsCorrelationResetMapByStruct().put(nmaController.getSelectedStructure(), false);
+            // Register task with rendering manager
+            renderingManager.startRendering(structure, dataset, renderTask);
         }
 
-        if (precomputedBuffersByStruct.containsKey(nmaController.getSelectedStructure())
-                && (isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()) == null || !isBuffferComnputingByStruct.get(nmaController.getSelectedStructure()))) {
+        // Check if we have a buffer to display
+        Image stateBuffer = renderingState.getBuffer();
+        if (stateBuffer != null
+                && (renderingState.hasCompletedBuffer() || renderingState.isRendering())) {
 
+            // Draw the buffer and legend
             int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
 
-            // Renders the legend.
-            Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
+            // Renders the legend
+            Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING,
+                    LEGEND_WIDHT, LEGEND_HEIGHT);
             QuantitativeProperty_OLD datasetZProperty = (QuantitativeProperty_OLD) dataset.getZProperty();
-
             datasetZProperty.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
 
-            // Updates the area excluding the legend.
-            dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets, area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset, area.getHeight() - 2 * insets - axis_offset);
+            // Update the area excluding the legend
+            dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets,
+                    area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset,
+                    area.getHeight() - 2 * insets - axis_offset);
 
-            // Renders the precomputed matrix.
-            double scaleX = dataArea.getWidth() / size;
-            double scaleY = dataArea.getHeight() / size;
+            // Render the precomputed matrix
+            double scaleX = dataArea.getWidth() / stateBuffer.getWidth(null);
+            double scaleY = dataArea.getHeight() / stateBuffer.getHeight(null);
             AffineTransform transform = AffineTransform.getTranslateInstance(dataArea.getX(), dataArea.getY());
             transform.scale(scaleX, scaleY);
-            Structure structure = nmaController.getSelectedStructure();
-            g2d.drawImage(precomputedBuffersByStruct.get(structure), transform, null);
+            g2d.drawImage(stateBuffer, transform, null);
 
-            ColoringStrategy uniform = scc.getColoringStrategy(SelectionColorController.getDefault().UNIFORM_COLORING_TYPE, SelectionUniformColoringStrategy.NAME);
+            ColoringStrategy uniform = scc.getColoringStrategy(
+                    SelectionColorController.getDefault().UNIFORM_COLORING_TYPE,
+                    SelectionUniformColoringStrategy.NAME);
 
             if (structure != null) {
                 List<Residue> testResidueList = new ArrayList<>();
@@ -346,18 +402,18 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                         }
                     }
 
-// Calculate the new font size based on scaling
+                    // Calculate the new font size based on scaling
                     double fontScalingFactor = Math.min(dataArea.getWidth() / originalWindowWidth, dataArea.getHeight() / originalWindowHeight);
                     int minimumReadableFontSize = 8;
                     int newFontSize = Math.max((int) (originalFontSize * fontScalingFactor), minimumReadableFontSize);
 
-// Adjust font size
+                    // Adjust font size
                     Font originalFont = g2d.getFont();
                     Font scaledFont = new Font("Serif", Font.CENTER_BASELINE, newFontSize);
                     g2d.setFont(scaledFont);
                     FontMetrics fontMetrics = g2d.getFontMetrics(scaledFont);
 
-// Determine if we can display all labels based on the available space and font size
+                    // Determine if we can display all labels based on the available space and font size
                     boolean canDisplayAllXLabels = filteredResiduesFiltered.size() * fontMetrics.stringWidth("00000") <= dataArea.getWidth();
                     boolean canDisplayAllYLabels = filteredResiduesFiltered.size() * fontMetrics.getHeight() <= dataArea.getHeight();
 
@@ -493,7 +549,75 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 } else {
                     axis.setRange(1, chainListResidues.size() + 1 /* since the are includes both strat and end, we need to pretend there is an extra residue*/);
                 }
+            } else if (renderingState.isRendering()) {
+                // Draw a "rendering in progress" message
+                g2d.setColor(Color.WHITE.toColor());
+                g2d.fillRect((int) area.getX(), (int) area.getY(),
+                        (int) area.getWidth(), (int) area.getHeight());
+
+                g2d.setColor(Color.DARK_GRAY);
+                g2d.setFont(new Font("Arial", Font.BOLD, 14));
+                String message = "Rendering correlation matrix for " + structure.getName() + "...";
+                int msgWidth = g2d.getFontMetrics().stringWidth(message);
+                g2d.drawString(message,
+                        (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
+                        (int) (area.getY() + area.getHeight() / 2));
             }
+        }
+    }
+
+    /**
+     * Handles rendering errors in a scientifically appropriate manner without
+     * attempting to display partial or synthetic data.
+     */
+    private void handleRenderingError(Structure structure, Graphics2D g2d, Rectangle2D area) {
+        LOG.warning("Rendering error occurred for structure: " + structure.getName());
+
+        // Get the rendering state
+        StructureRenderingState state = renderingManager.getState(structure);
+
+        // Reset the error state
+        state.setStatus(StructureRenderingState.RenderingStatus.IDLE);
+
+        try {
+            // Clear the visualization area completely
+            g2d.setColor(Color.WHITE.toColor());
+            g2d.fill(area);
+
+            // Display a scientifically appropriate error message
+            g2d.setColor(Color.BLACK.toColor());
+            g2d.setFont(new Font("Arial", Font.BOLD, 14));
+
+            String[] message = {
+                "Error: Correlation matrix rendering failed for " + structure.getName(),
+                "The visualization cannot be displayed due to computational errors.",
+                "Please verify your correlation data and parameters.",
+                "You may need to recompute the correlation matrix for this structure."
+            };
+
+            int lineHeight = g2d.getFontMetrics().getHeight();
+            int startY = (int) (area.getY() + area.getHeight() / 3);
+
+            for (int i = 0; i < message.length; i++) {
+                int msgWidth = g2d.getFontMetrics().stringWidth(message[i]);
+                g2d.drawString(message[i],
+                        (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
+                        startY + i * lineHeight);
+            }
+
+            // Log detailed diagnostic information
+            LOG.severe("Diagnostic information for failed rendering of " + structure.getName() + ":");
+            Runtime runtime = Runtime.getRuntime();
+            LOG.severe(String.format("Memory: %d MB max, %d MB used",
+                    runtime.maxMemory() / (1024 * 1024),
+                    (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)));
+            LOG.severe("Dataset size: " + (dataset != null ? dataset.size() + " items" : "null"));
+
+            // Invalidate any potentially corrupted cached data
+            nmaController.getIsCorrelationResetMapByStruct().put(structure, true);
+
+        } catch (Exception e) {
+            LOG.severe("Error handling also failed: " + e.getMessage());
         }
     }
 
@@ -879,7 +1003,80 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     @Override
     public SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
-        return new RectangularCrossDataItemShape(item, area, item.getColor(dataset.getZProperty(), new Range(-1d, 1d)).toColor(), true);
+        try {
+            // Check for null parameters
+            if (item == null) {
+                log.warn("getDataItemShape called with null item");
+                return new RectangularCrossDataItemShape(null, area, java.awt.Color.GRAY, true);
+            }
+
+            if (area == null) {
+                log.warn("getDataItemShape called with null area");
+                area = new Rectangle2D.Double(0, 0, 1, 1); // Default small rectangle
+            }
+
+            // Get the correct dataset for this item
+            IMatrixDataset correctDataset = null;
+
+            // If the current dataset is valid and not contaminated, use it
+            if (dataset != null) {
+                // For correlation items, verify dataset matches the item's structure
+                if (item instanceof CorrelationDataItem) {
+                    CorrelationDataItem corrItem = (CorrelationDataItem) item;
+                    Structure itemStructure = corrItem.getRowResidue().getResidue().getStructure();
+                    Structure currentStructure = nmaController.getSelectedStructure();
+
+                    // If structures match, we can use the current dataset
+                    if (currentStructure != null && currentStructure.equals(itemStructure)) {
+                        correctDataset = dataset;
+                    } else {
+                        // Structures don't match - we need the proper dataset for this item
+                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(itemStructure);
+                        if (nmaResult.isPresent()) {
+                            correctDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                                    nmaResult.get().getNMAs(), itemStructure);
+                        }
+                    }
+                } else {
+                    // Not a correlation item, use current dataset
+                    correctDataset = dataset;
+                }
+            }
+
+            // Now use the correct dataset to get the color, or fall back to a default
+            java.awt.Color finalColor;
+            if (correctDataset != null) {
+                try {
+                    QuantitativeProperty_OLD zProperty = (QuantitativeProperty_OLD) correctDataset.getZProperty();
+                    Color color = item.getColor(zProperty, new Range(-1d, 1d));
+                    finalColor = color.toColor();
+                } catch (Exception e) {
+                    log.warn("Error getting color with correct dataset: " + e.getMessage());
+                    finalColor = java.awt.Color.GRAY;
+                }
+            } else if (item instanceof CorrelationDataItem) {
+                // Direct color calculation based on correlation value
+                CorrelationDataItem corrItem = (CorrelationDataItem) item;
+                float corrValue = corrItem.getCorrelation();
+
+                if (corrValue > 0) {
+                    int intensity = Math.min(255, (int) (255 * corrValue));
+                    finalColor = new java.awt.Color(intensity, 0, 0);
+                } else {
+                    int intensity = Math.min(255, (int) (255 * Math.abs(corrValue)));
+                    finalColor = new java.awt.Color(0, 0, intensity);
+                }
+            } else {
+                finalColor = java.awt.Color.GRAY;
+            }
+
+            // Create and return the shape with the determined color
+            return new RectangularCrossDataItemShape(item, area, finalColor, true);
+        } catch (Exception e) {
+            // Catch all other unexpected exceptions
+            log.error("Unexpected error in getDataItemShape: " + e.getMessage(), e);
+            return new RectangularCrossDataItemShape(item, area, java.awt.Color.RED, true);
+        }
     }
 
     public NumberAxis getAxis() {
@@ -903,5 +1100,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     public Map<Structure, Image> getPrecomputedBuffersByStruct() {
         return precomputedBuffersByStruct;
+    }
+
+    public CorrelationRenderingManager getRenderingManager() {
+        return renderingManager;
     }
 }
