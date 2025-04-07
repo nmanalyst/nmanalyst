@@ -9,6 +9,7 @@ import com.caversoft.loader.exception.StructureExportException;
 import com.caversoft.loader.fasta.FASTAStructureExporter;
 import com.caversoft.loader.pdb.PDBStructureFileFilter;
 import com.caversoft.loader.stl.STLStructureExporterDlg;
+import com.caversoft.log.Log;
 import com.caversoft.sites.Site;
 import com.caversoft.sites.SiteSource;
 import com.caversoft.structure.Structure;
@@ -36,7 +37,7 @@ import cz.caver.renderer.filter.AtomFilter;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.visitlab.core.events.IDisposableListenerTarget;
-import cz.visitlab.gui.controls.AbstractDataPanel;
+import cz.visitlab.gui.controls.ActivatableDataPanel;
 import cz.visitlab.gui.controls.VisibilityDataPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
@@ -51,7 +52,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import javax.swing.*;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -72,12 +72,14 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
 //==============================================================================
 // Variables (Controllers & Managers)
 //==============================================================================
+    private static Log log = new Log(StructurePanel.class);
     /**
      * The instance of the tunnel controller.
      */
     protected final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
     /**
-     * The instance of the render manager. Note that the listener registration is left to the child classes.
+     * The instance of the render manager. Note that the listener registration
+     * is left to the child classes.
      */
     protected final RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     /**
@@ -121,13 +123,54 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
      */
     protected final JMenu removeMenu;
 
+    /**
+     * Flag tracking whether the close button is enabled
+     */
+    private boolean closeEnabled = true;
+
+    /**
+     * Helper method to update the enabled state of close UI components
+     */
+    private void updateCloseEnabledState(boolean enabled) {
+        closeButton.setEnabled(enabled);
+        removeMenu.setEnabled(enabled);
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * When invoked the structure corresponding to this panel will be removed.
+     */
+    @Override
+    public void onPanelClosed() {
+        // If close is disabled, ignore the request
+        if (!closeEnabled) {
+            log.warn("Ignoring close request for disabled structure: " + controlledDataItem.getName());
+            return;
+        }
+
+        // try to ask whether to remove
+        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
+        if (!remove) {
+            return;
+        }
+        if (structureController.getActiveDataItems().size() > 1
+                && structureController.getActiveDataItems().contains(controlledDataItem)) {
+            List<Structure> structures = new ArrayList<>(structureController.getActiveDataItems());
+            structureController.removeStructures(structures);
+        } else {
+            structureController.removeStructure(controlledDataItem);
+        }
+    }
+
 //==============================================================================
 // Constructors
 //==============================================================================
     /**
-     * Creates new {@link StructurePanel}. The panel represents a structure in the structure overview window.
+     * Creates new {@link StructurePanel}. The panel represents a structure in
+     * the structure overview window.
      *
-     * @param parent    the parent structure top component
+     * @param parent the parent structure top component
      * @param structure the structure that will be controlled by this panel
      *
      * @see StructureTopComponent
@@ -200,12 +243,10 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
         // Popup menu (Hydrogen Computation)
         //JMenu hydrogenComputationMenu = (JMenu) popupMenu.add(SUB_MENU, "Hydrogen Computation");
         //popupMenu.add(MENU_ITEM, "Compute Hydrogens", hydrogenComputationMenu, this::computeHydrogens);
-       // popupMenu.add(MENU_ITEM, "Configure Protonation of Titratable Residues...", hydrogenComputationMenu, this::openTitratableResiduesConfigurationDialog, singleActivePanelActivator);
-
+        // popupMenu.add(MENU_ITEM, "Configure Protonation of Titratable Residues...", hydrogenComputationMenu, this::openTitratableResiduesConfigurationDialog, singleActivePanelActivator);
         // Popup menu (Align With)
         //popupMenu.addSeparator();
         //popupMenu.add(MENU_ITEM, "Align With...", this::openAlignmentTopComponent, singleActivePanelActivator);
-
         // Popup menu (Select)
         popupMenu.addSeparator();
         JMenu selectMenu = (JMenu) popupMenu.add(SUB_MENU, "Select");
@@ -302,26 +343,6 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the structure corresponding to this panel will be removed.
-     */
-    @Override
-    public void onPanelClosed() {
-        // try to ask whether to remove
-        boolean remove = GUIUtils.tryShowAskRemoveDialog("Do you really want to remove selected structures?");
-        if (!remove) {
-            return;
-        }
-        if (structureController.getActiveDataItems().size() > 1 && structureController.getActiveDataItems().contains(controlledDataItem)) {
-            List<Structure> structures = new ArrayList<>(structureController.getActiveDataItems());
-            structureController.removeStructures(structures);
-        } else {
-            structureController.removeStructure(controlledDataItem);
-        }
-    }
-
-    /**
-     * {@inheritDoc}
-     * <p>
      * The method returns the name of the corresponding structure.
      */
     @Override
@@ -345,8 +366,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the corresponding structure (and potentially some other structures) will be activated according to
-     * the specified rules.
+     * When invoked the corresponding structure (and potentially some other
+     * structures) will be activated according to the specified rules.
      * <p>
      * TODO: merge into the {@link ActivatableDataPanel}
      */
@@ -371,8 +392,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the corresponding structure (and potentially some other structures) will be deactivated according to
-     * the specified rules.
+     * When invoked the corresponding structure (and potentially some other
+     * structures) will be deactivated according to the specified rules.
      * <p>
      * TODO: merge into the {@link ActivatableDataPanel}
      */
@@ -442,10 +463,11 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Adds a new filter menu item that allows changing what should be rendered.
      *
-     * @param text     the text for the new menu structure
-     * @param selected if {@code true} the filter menu is selected; unselected otherwise
-     * @param filter   the atom filter controlled by the new menu item
-     * @param menu     the menu action where the structure will be added
+     * @param text the text for the new menu structure
+     * @param selected if {@code true} the filter menu is selected; unselected
+     * otherwise
+     * @param filter the atom filter controlled by the new menu item
+     * @param menu the menu action where the structure will be added
      */
     protected void addFilterMenuItem(@NonNull String text, boolean selected, @NonNull AtomFilter filter, @NonNull JMenu menu) {
         JCheckBoxMenuItem item = (JCheckBoxMenuItem) popupMenu.add(CHECKBOX_MENU_ITEM, text, menu);
@@ -458,11 +480,20 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Enable or disable the close UI based on a specified value.
      *
-     * @param enabled the flag determining if the UI will be enabled or disabled.
+     * @param enabled the flag determining if the UI will be enabled or
+     * disabled.
      */
     public void setCloseEnabled(boolean enabled) {
-        closeButton.setEnabled(enabled);
-        removeMenu.setEnabled(enabled);
+        this.closeEnabled = enabled;
+
+        // Update UI components safely on EDT
+        if (SwingUtilities.isEventDispatchThread()) {
+            updateCloseEnabledState(enabled);
+        } else {
+            SwingUtilities.invokeLater(() -> {
+                updateCloseEnabledState(enabled);
+            });
+        }
     }
 
 //==============================================================================
@@ -471,7 +502,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Invoked when a user clicks on the {@link #wrapperPanel}.
      * <p>
-     * When invoked the corresponding structure or all active structures if there are multiple will be locked/unlocked.
+     * When invoked the corresponding structure or all active structures if
+     * there are multiple will be locked/unlocked.
      */
     private void updateLocks() {
         runOnThisOrAllActive(structure -> {
@@ -502,8 +534,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Invoked when a user clicks on the {@link #colorsButton}.
      * <p>
-     * When invoked the {@link ColorTopComponent} will be displayed and the structure corresponding to this panel will
-     * be selected.
+     * When invoked the {@link ColorTopComponent} will be displayed and the
+     * structure corresponding to this panel will be selected.
      */
     private void openColorTopComponent() {
         ColorTopComponent ctc = (ColorTopComponent) WindowManager.getDefault().findTopComponent("ColorTopComponent");
@@ -520,8 +552,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Invoked when a user clicks on the {@link #zoomButton}.
      * <p>
-     * When invoked the 3D view will zoom on the structure corresponding to this panel or all active structures if
-     * multiple are selected.
+     * When invoked the 3D view will zoom on the structure corresponding to this
+     * panel or all active structures if multiple are selected.
      */
     private void centerToStructure() {
         if (structureController.getActiveDataItems().size() > 1 && structureController.getActiveDataItems().contains(controlledDataItem)) {
@@ -547,7 +579,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Invoked when a user clicks on the 'Import Tunnels...' popup menu item.
      * <p>
-     * When invoked the user will be presented with a possibility to select and import tunnels from hard disk.
+     * When invoked the user will be presented with a possibility to select and
+     * import tunnels from hard disk.
      */
     private void importTunnels() {
         String path;
@@ -592,9 +625,11 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Invoked when a user clicks on the 'Import Caver 3 Outputs...' popup menu item.
+     * Invoked when a user clicks on the 'Import Caver 3 Outputs...' popup menu
+     * item.
      * <p>
-     * When invoked the user will be presented with a possibility to select and import results from CAVER algorithm.
+     * When invoked the user will be presented with a possibility to select and
+     * import results from CAVER algorithm.
      */
     private void importCaver3Outputs() {
         Functions.importCaver3Results(controlledDataItem);
@@ -603,17 +638,20 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * Invoked when a user clicks on the 'Compute Hydrogens' popup menu item.
      * <p>
-     * When invoked the hydrogen atoms will be computed for the structure corresponding to this panel or all active
-     * structures if multiple are selected.
+     * When invoked the hydrogen atoms will be computed for the structure
+     * corresponding to this panel or all active structures if multiple are
+     * selected.
      */
     private void computeHydrogens() {
         Functions.computeHydrogens(getThisOrAllActive());
     }
 
     /**
-     * Invoked when a user clicks on the 'Configure Protonation of Titratable Residues...' popup menu item.
+     * Invoked when a user clicks on the 'Configure Protonation of Titratable
+     * Residues...' popup menu item.
      * <p>
-     * When invoked the {@link TitratableResiduesConfigurationDialog} will be displayed.
+     * When invoked the {@link TitratableResiduesConfigurationDialog} will be
+     * displayed.
      */
     private void openTitratableResiduesConfigurationDialog() {
         TitratableResiduesConfigurationDialog dialog = new TitratableResiduesConfigurationDialog(controlledDataItem);
@@ -722,7 +760,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Invoked when a user clicks on the 'Export Trajectory to PDB...' popup menu item.
+     * Invoked when a user clicks on the 'Export Trajectory to PDB...' popup
+     * menu item.
      * <p>
      * When invoked the structure trajectory will be exported to PDB files.
      */
@@ -825,7 +864,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Invoked when a user clicks on the 'Remove Water Molecules' popup menu item.
+     * Invoked when a user clicks on the 'Remove Water Molecules' popup menu
+     * item.
      * <p>
      * When invoked the water molecules within the structure will be removed.
      */
@@ -907,7 +947,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the UI will be updated based on the visibility of the structure.
+     * When invoked the UI will be updated based on the visibility of the
+     * structure.
      */
     @Override
     public void structureVisibilityChanged(StructureRenderingEvent e) {
@@ -919,7 +960,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the UI will be updated based on the visibility of the structure.
+     * When invoked the UI will be updated based on the visibility of the
+     * structure.
      */
     @Override
     public void structureLockStateChanged(StructureRenderingEvent e) {
@@ -997,7 +1039,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Returns a tunnel result panel of associated with a specified tunnel result.
+     * Returns a tunnel result panel of associated with a specified tunnel
+     * result.
      *
      * @param result the tunnel result whose panel is requested
      *
@@ -1008,8 +1051,8 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Refreshes {@link TunnelResultPanel}s that belong to s specified tunnel result. The old tunnel panel is removed
-     * and a new one is created.
+     * Refreshes {@link TunnelResultPanel}s that belong to s specified tunnel
+     * result. The old tunnel panel is removed and a new one is created.
      *
      * @param result the tunnel result whose panel will be refreshed
      */
@@ -1048,9 +1091,11 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
     }
 
     /**
-     * Removes a tunnel from a tunnel result panel corresponding the a specified tunnel result.
+     * Removes a tunnel from a tunnel result panel corresponding the a specified
+     * tunnel result.
      *
-     * @param result the tunnel result identifying a tunnel result panel from which the specified tunnel will be removed
+     * @param result the tunnel result identifying a tunnel result panel from
+     * which the specified tunnel will be removed
      * @param tunnel the tunnel to remove
      */
     public void removeTunnelPanel(@NonNull TunnelResult result, @NonNull Tunnel tunnel) {

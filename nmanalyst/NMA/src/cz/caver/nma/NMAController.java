@@ -14546,14 +14546,34 @@ public class NMAController extends AbstractVisController implements StructureLis
         structureWithShortestResidueSeq = null;
     }
 
+    /**
+     * Clean up resources when a structure is removed
+     */
     @Override
     public void structureRemoved(StructureEvent e) {
-        // clear last structure if needed
-        if (e.getStructure() == getPreviousStructure()) {
+        Structure removedStructure = e.getStructure();
+
+        // Attempt to cancel any ongoing computations for this structure
+        Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(removedStructure);
+        if (existingTask != null && !existingTask.isDone()) {
+            LOG_NMA.info("Cancelling computation for removed structure: " + removedStructure.getName());
+            existingTask.cancel(true);
+            activeNMAResultStructPromiseSetMap.remove(removedStructure);
+        }
+
+        // Update lifecycle state
+        AtomicReference<LifecycleState> stateRef = normalModeComputationStates.get(removedStructure);
+        if (stateRef != null) {
+            stateRef.set(LifecycleState.IDLE);
+            normalModeComputationStates.remove(removedStructure);
+        }
+
+        // Continue with existing cleanup code
+        if (removedStructure == getPreviousStructure()) {
             setPreviousStructure(null);
         }
-        removeFromModeDataMapsByStruct(e.getStructure());
-        removeFromStructureDataMapsByStruct(e.getStructure());
+        removeFromModeDataMapsByStruct(removedStructure);
+        removeFromStructureDataMapsByStruct(removedStructure);
         structureWithShortestResidueSeq = null;
     }
 

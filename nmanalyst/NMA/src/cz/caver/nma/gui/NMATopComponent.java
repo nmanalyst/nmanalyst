@@ -47,6 +47,7 @@ import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
+import cz.visitlab.gui.molecule.structure.StructurePanel;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.visitlab.renderer.events.IStructureRenderingListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
@@ -215,6 +216,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private ScheduledExecutorService debounceExecutor;
     private ScheduledFuture<?> pendingTrajectoryTask;
     private final long DEBOUNCE_DELAY_MS = 300; // Delay before executing the last actio
+
+    /**
+     * Tracks structure panels that have been disabled for computation
+     */
+    private final ConcurrentHashMap<Structure, Long> disabledStructurePanelsTimestamp = new ConcurrentHashMap<>();
 
     /**
      * Structure Computation Manager - ensures only one computation per
@@ -416,10 +422,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void componentClosed() {
+        // Clean up any disabled panels before closing
+        Set<Structure> disabledStructures = new HashSet<>(disabledStructurePanelsTimestamp.keySet());
+        for (Structure structure : disabledStructures) {
+            reEnableStructurePanel(structure, null);
+        }
+
         if (debounceExecutor != null) {
             debounceExecutor.shutdownNow();
             debounceExecutor = null;
         }
+
+        // Other cleanup code
+        super.componentClosed();
     }
 
     private void initializeGUIFromData() {
@@ -1771,6 +1786,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             DynamicsController.getDefault().stop();
         }
 
+        // disable structure removal when a computation is being performed.
+        StructureTopComponent stp
+                = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+        if (stp != null) {
+            stp.getStructurePanel(struct).setCloseEnabled(false);
+        }
+
         // Gather modeTrajectory object state
         this.testModeTrajectory();
 
@@ -2974,6 +2996,61 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return true;
     }
 
+    /**
+     * Safely disable a structure panel's close button
+     *
+     * @param structure The structure to disable
+     * @param stp The structure top component containing the panel
+     * @return true if successfully disabled, false otherwise
+     */
+    private boolean disableStructurePanel(Structure structure, StructureTopComponent stp) {
+        if (structure == null || stp == null) {
+            return false;
+        }
+
+        StructurePanel panel = stp.getStructurePanel(structure);
+        if (panel != null) {
+            panel.setCloseEnabled(false);
+            disabledStructurePanelsTimestamp.put(structure, System.currentTimeMillis());
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Safely re-enable a structure panel's close button
+     *
+     * @param structure The structure to re-enable
+     * @param stp The structure top component containing the panel, or null to
+     * find it
+     */
+    private void reEnableStructurePanel(Structure structure, StructureTopComponent stp) {
+        if (structure == null || !disabledStructurePanelsTimestamp.containsKey(structure)) {
+            return;
+        }
+
+        disabledStructurePanelsTimestamp.remove(structure);
+
+        // If we have a reference to the StructureTopComponent, use it
+        if (stp != null) {
+            StructurePanel panel = stp.getStructurePanel(structure);
+            if (panel != null) {
+                panel.setCloseEnabled(true);
+                return;
+            }
+        }
+
+        // Otherwise try to find the StructureTopComponent
+        StructureTopComponent currentStp = (StructureTopComponent) WindowManager.getDefault()
+                .findTopComponent(StructureTopComponent.UNIQUE_ID);
+        if (currentStp != null) {
+            StructurePanel panel = currentStp.getStructurePanel(structure);
+            if (panel != null) {
+                panel.setCloseEnabled(true);
+            }
+        }
+    }
+
     private void jToggleVectorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleVectorsActionPerformed
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
@@ -3109,6 +3186,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             computationCompleted.put(structure, false);
         }
 
+        // Find StructureTopComponent once to avoid repeated lookups
+        final StructureTopComponent structureTopComponent
+                = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+
         // Process structures - filter to only allow structures that aren't already computing
         final List<Structure> allowedStructures = new ArrayList<>();
         for (Structure structure : selectedStructures) {
@@ -3135,6 +3216,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // Cancel any existing computation for this structure
                 nmaController.cleanupProgressMonitorsForStructures(
                         Collections.singleton(selectedStructure));
+
+                // Disable structure removal
+                disableStructurePanel(selectedStructure, structureTopComponent);
 
                 // Create completion handler to ensure lock is released
                 final Consumer<NMAResult> wrappedCallback = result -> {
@@ -3203,8 +3287,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 }
                             } catch (Exception ex) {
                                 log.error("Error updating UI after computation for "
-                                        + selectedStructure.getName());
+                                        + selectedStructure.getName(), ex);
                             } finally {
+                                // re-enable structure removal when computation is done
+                                reEnableStructurePanel(selectedStructure, structureTopComponent);
+
                                 // Re-enable GUI components
                                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                                     setGUIEnabled(true, false, false);
@@ -3228,6 +3315,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 if (promisedComputation != null) {
                     // We need final references for the callback
                     final Structure capturedStructure = selectedStructure;
+                    final StructureTopComponent capturedStp = structureTopComponent;
 
                     // Add completion handler for cleanup on error
                     promisedComputation.exceptionally(error -> {
@@ -3259,6 +3347,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 setGUIEnabled(true, false, false);
                             });
                         } finally {
+                            // Re-enable the structure panel
+                            reEnableStructurePanel(capturedStructure, capturedStp);
+
                             // IMPORTANT: Release the structure lock on error
                             computationManager.endComputation(capturedStructure);
                             log.info("Released computation lock due to error for structure: "
@@ -3281,6 +3372,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         }
                     }
 
+                    // Re-enable structure panel
+                    reEnableStructurePanel(selectedStructure, structureTopComponent);
+
                     // Release the structure lock
                     computationManager.endComputation(selectedStructure);
                     log.info("Released computation lock due to startup failure for structure: "
@@ -3294,7 +3388,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             } catch (Exception ex) {
                 // Handle any unexpected exceptions during setup
                 log.error("Error setting up computation for structure: "
-                        + selectedStructure.getName());
+                        + selectedStructure.getName(), ex);
 
                 // Update progress
                 computationCompleted.put(selectedStructure, true);
@@ -3304,6 +3398,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         progressHandle.finish();
                     }
                 }
+
+                // re-enable structure removal
+                reEnableStructurePanel(selectedStructure, structureTopComponent);
 
                 // Release the structure lock
                 computationManager.endComputation(selectedStructure);
@@ -3337,7 +3434,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
 
             // disable structure removal when a computation is being performed.
-            StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
+            StructureTopComponent stp
+                    = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
             if (stp != null) {
                 stp.getStructurePanel(structure).setCloseEnabled(false);
             }
@@ -3705,6 +3803,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (struct.isDynamic()) {
             DynamicsController.getDefault().setStructure(struct);
             DynamicsController.getDefault().stop();
+        }
+
+        // disable structure removal when a computation is being performed.
+        StructureTopComponent stp
+                = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+        if (stp != null) {
+            stp.getStructurePanel(struct).setCloseEnabled(false);
         }
 
         // Gather modeTrajectory object state
@@ -4423,10 +4528,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-// Add this at the class level
+    // Add this at the class level
     private Long lastTrajectoryRequestTime = null;
 
-// Helper method for cleanup
+    // Helper method for cleanup
     private void performCleanup(Structure structure) {
         try {
             log.info("Performing cleanup for " + structure.getName());

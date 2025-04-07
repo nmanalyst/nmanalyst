@@ -31,6 +31,14 @@ public class ActionButton extends JLabel {
      * The parent panel.
      */
     protected final AbstractDataPanel panel;
+    /**
+     * Timestamp of the last action execution to prevent rapid clicks
+     */
+    private long lastActionTime = 0;
+    /**
+     * Minimum time between action executions (milliseconds)
+     */
+    private static final long MIN_ACTION_INTERVAL = 300;
 
 //==============================================================================
 // Constructors
@@ -87,7 +95,14 @@ public class ActionButton extends JLabel {
             public void mousePressed(MouseEvent evt) {
                 event = evt;
                 panel.setBorderHighlight(true);
-                if (evt.getButton() == MouseEvent.BUTTON1) {
+                
+                // Only execute if enabled and not too soon after last action
+                long currentTime = System.currentTimeMillis();
+                if (evt.getButton() == MouseEvent.BUTTON1 && 
+                    isEnabled() && 
+                    (currentTime - lastActionTime > MIN_ACTION_INTERVAL)) {
+                    
+                    lastActionTime = currentTime;
                     try {
                         action.run();
                     } catch (Exception ex) {
@@ -98,5 +113,4 @@ public class ActionButton extends JLabel {
             }
         });
     }
-
 }
