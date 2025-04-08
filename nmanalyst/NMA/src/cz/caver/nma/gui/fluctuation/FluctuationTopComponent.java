@@ -1164,7 +1164,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private void storeInitialValuesForAllStructures(int lowerValue, int upperValue) {
         structureController.getStructures().stream()
                 .filter(s -> {
-                    Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(s);
+                    Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(s);
                     return fluctMap != null && !fluctMap.isEmpty();
                 })
                 .forEach(structure -> {

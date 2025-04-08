@@ -585,7 +585,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         recomputeSelections();
 
-        Map<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
         if ((fluctMap != null && !fluctMap.isEmpty())
                 || (structure != null && nmaController.isComparativeModeFlucts
                 && structAllList.stream().anyMatch(s -> {

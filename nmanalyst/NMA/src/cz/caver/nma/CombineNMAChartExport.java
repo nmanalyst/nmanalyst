@@ -26,7 +26,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Collectors;
 import javax.vecmath.Vector4f;
 import org.openide.util.Exceptions;
@@ -61,8 +60,9 @@ public class CombineNMAChartExport {
             dos.writeInt(sphereCount);  // 2) Write the sphere count
 
             // ======= Mode numbers for the combination ========================
-            List<Integer> modeNumbers = dataItems.get(0).getModeCombination().getNmaSet().stream()
-                    .map(NMA::getNumber).collect(Collectors.toList());
+            NMACombination modCombination = dataItems.get(0).getModeCombination();
+            List<Integer> modeNumbers = modCombination != null ? modCombination.getNmaSet().stream()
+                    .map(NMA::getNumber).collect(Collectors.toList()) : new ArrayList<>();
             dos.writeInt(modeNumbers.size());  // 3) Write the number of modes in the combination
             for (Integer modeNumber : modeNumbers) {
                 dos.writeInt(modeNumber);   // 4) Write each mode number in the combination
@@ -71,7 +71,8 @@ public class CombineNMAChartExport {
             for (NMADataItem item : dataItems) {
 
                 // Handle mode phases
-                List<Float> phases = item.getModeCombination().getPhases();
+                NMACombination itemCombination = item.getModeCombination();
+                List<Float> phases = itemCombination != null ? itemCombination.getPhases() : new ArrayList<>();
                 for (float phase : phases) {
                     dos.writeFloat(phase); // 5)(based on item) Write the phases in the combination (based on the the number of modes in the combination)
                 }
@@ -148,15 +149,14 @@ public class CombineNMAChartExport {
 
                     // Create ModeCombination
                     NMACombination modeComb = new NMACombination(
-                            nmaController.generateNMACombinationId(), 
+                            nmaController.generateNMACombinationId(),
                             structure,
-                            new LinkedHashSet<>(), Color.CYAN);
+                            new LinkedHashSet<>(modeListForComb), Color.CYAN);
                     nmaCombinationList.add(modeComb);
-                    
-                    Set<NMA> currentNmas = new LinkedHashSet<>(modeComb.getNmaSet());
-                    modeComb.removeFromNmaSet(currentNmas);
-                    modeComb.addToNmaSet(modeListForComb);
 
+                    //Set<NMA> currentNmas = new LinkedHashSet<>(modeComb.getNmaSet());
+                    //modeComb.removeFromNmaSet(currentNmas);
+                    //modeComb.addToNmaSet(modeListForComb);
                     for (int sphereIndex = 0; sphereCount > 0 && sphereIndex < sphereCount; sphereIndex++) {
 
                         List<Float> phaseListForComb = new ArrayList<>();

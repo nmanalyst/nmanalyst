@@ -25,7 +25,6 @@ import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +42,6 @@ import org.openide.awt.ActionRegistration;
 import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
-import org.openide.windows.WindowManager;
 
 @ActionID(category = "View", id = "cz.caver.nma.gui.StructureFluctuationsViewAction")
 @ActionRegistration(displayName = "Fluctuations", lazy = false)
@@ -130,7 +128,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
             boolean anyEnable = selectedStructures.stream()
                     .anyMatch(structure -> {
                         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                        HashMap<NMA, HashMap<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct().get(structure);
+                        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct().get(structure);
                         return fluctMap != null /*&& !fluctMap.isEmpty()*/
                                 && nmaResult.isPresent();
                     });
@@ -186,9 +184,8 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                         nmaController.setActionFluctuationBooleanStructMap(structure, true);
                         updateStructureState(structure, true);
                         handleChainComputations(structure);
-                        
-                        // TODO fire fluctuations Changed?
 
+                        // TODO fire fluctuations Changed?
                     } catch (Exception ex) {
                         log.error("Error applying cached coloring strategy to structure: " + structure.getName(), ex);
                     }
@@ -214,15 +211,15 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                 Promises.all(computationPromises)
                         .whenComplete((voids, throwable) -> {
                             SwingUtilities.invokeLater(() -> {
-                            // Unlock all structures first
-                            structuresNeedingComputation.forEach(structure
+                                // Unlock all structures first
+                                structuresNeedingComputation.forEach(structure
                                         -> structureController.unlockStructureWrite(structure));
 
                                 try {
                                     if (throwable == null) {
                                         // Moving the fluctuation fireing at whenComplete
                                         nmaController.fireFluctuationsComputed(new ArrayList<>(structuresNeedingComputation));
-                                        
+
                                         ColoringStrategy nmaColoringStrategy = structureColorController
                                                 .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
 

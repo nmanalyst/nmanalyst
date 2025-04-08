@@ -175,7 +175,8 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     selectedObj.clear();
                     selectedObj.add(currentNmaComb);
                     for (NMADataItem d : nmaDataset.getDataItems()) {
-                        if (d.getModeCombination() == currentNmaComb) {
+                        if (d.getModeCombination() != null
+                                && d.getModeCombination() == currentNmaComb) {
                             d.setSelected(true, true);
                         } else {
                             d.setSelected(false, true);
@@ -205,7 +206,8 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                 } else {
                     for (NMADataItem d : nmaDataset.getDataItems()) {
-                        if (d.getModeCombination() == currentNmaComb) {
+                        if (d.getModeCombination() != null
+                                && d.getModeCombination() == currentNmaComb) {
                             d.setSelected(false, true);
                         }
                     }

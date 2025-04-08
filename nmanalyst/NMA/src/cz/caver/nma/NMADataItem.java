@@ -67,11 +67,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         if (modeCombination != null) {
             return modeCombination;
         } else {
-            return new NMACombination(
-                    nmaController.generateNMACombinationId(), 
-                    nmaController.getSelectedStructure(),
-                    new LinkedHashSet<>(), 
-                    new Color(0, 0, 0));
+            return null;
         }
     }
 
@@ -96,8 +92,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         TunnelSnapshot activeTunnelSnap = activeTunnel.getTunnelSnapshotById(currentInitialSnap);
         // Getting the latest ModeExploration by structure
-        boolean isDataItemFromCombine = this.getModeCombination() != null
-                && !this.getModeCombination().getNmaSet().isEmpty();
+        boolean isDataItemFromCombine = this.getModeCombination() != null;
         Optional<ModeExploration> latestModeExpl = nmaController.getLatestModeExploration(structure, isDataItemFromCombine);
         if (latestModeExpl.isPresent()) {
             Tunnel latestTunnel = latestModeExpl.get().getTunnel();
