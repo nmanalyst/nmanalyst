@@ -18,6 +18,7 @@ import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMADataset;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
@@ -47,8 +48,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
 
 /**
  * The normal mode analysis example top component.
@@ -516,32 +521,107 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_chartComboBoxActionPerformed
 
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
+        // Disable GUI components BEFORE starting computation
+        setGUIEnabled(false, false);
+
         Structure selectedStructure = getSelectedStructure();
         if (selectedStructure == null) {
+            // Re-enable GUI since we're not computing anything
+            setGUIEnabled(true, false);
             return;
         }
 
         nmaController.testModeExploration(selectedStructure, false);
-
         nmaController.setBoolSR(true);
+
+        // Create a progress handle for better user feedback
+        ProgressHandle progressHandle = ProgressHandleFactory.createHandle("Computing Sphere Chart");
+        progressHandle.start();
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
-            nmaController.computeLocalSpheresChart(nmaResult.get(),
-                    //(Tunnel) tunnelComboBoxModel.getSelectedItem()
-                    // =================== tunnelController.getLastActiveTunnel()
-                    nmaController.getActiveTunnelByStruct(selectedStructure),
-                    nmaController.isIsWholeSet(), nmaController.isIsMassWeighted(),
-                    nmaController.isIsRawModes(), nmaController.isIsOnlyCalphas(), nmaController.isIsNmVecNormalized())
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        if (nmaController.getDataset(NMADataType.NMA) != null) {
-                            nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
-                        }
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                    });
-        }
-        refresh();
+            try {
+                Tunnel tunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
+                if (tunnel == null) {
+                    throw new IllegalArgumentException("No active tunnel found for structure: " + selectedStructure.getName());
+                }
 
+                nmaController.computeLocalSpheresChart(
+                        nmaResult.get(),
+                        tunnel,
+                        nmaController.isIsWholeSet(),
+                        nmaController.isIsMassWeighted(),
+                        nmaController.isIsRawModes(),
+                        nmaController.isIsOnlyCalphas(),
+                        nmaController.isIsNmVecNormalized()
+                ).whenComplete((r, error) -> {
+                    // Finish progress handle
+                    progressHandle.finish();
+
+                    // Process result
+                    if (error != null) {
+                        // Handle errors properly
+                        if (error instanceof CancellationException) {
+                            log.info("Sphere chart computation was cancelled");
+                        } else {
+                            log.error("Error computing sphere chart: " + error.getMessage(), error);
+
+                            // Show error to user
+                            SwingUtilities.invokeLater(() -> {
+                                JOptionPane.showMessageDialog(
+                                        null,
+                                        "Error computing sphere chart: " + error.getMessage(),
+                                        "Computation Error",
+                                        JOptionPane.ERROR_MESSAGE
+                                );
+                            });
+                        }
+                    } else {
+                        log.info("Sphere chart computation completed successfully");
+                    }
+
+                    // Update chart if dataset exists
+                    NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
+                    if (dataset != null) {
+                        dataset.repaintJFreeChart();
+                    }
+
+                    // Re-enable GUI components in EDT thread
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        setGUIEnabled(true, false);
+                        // Move refresh() here to update UI AFTER computation completes
+                        refresh();
+                    });
+                });
+            } catch (Exception ex) {
+                // Handle setup errors
+                progressHandle.finish();
+                log.error("Error setting up sphere chart computation: " + ex.getMessage(), ex);
+
+                // Show error dialog
+                JOptionPane.showMessageDialog(
+                        null,
+                        "Error setting up computation: " + ex.getMessage(),
+                        "Setup Error",
+                        JOptionPane.ERROR_MESSAGE
+                );
+
+                // Re-enable GUI
+                setGUIEnabled(true, false);
+            }
+        } else {
+            progressHandle.finish();
+            log.warn("No NMA result available for structure: " + selectedStructure.getName());
+            JOptionPane.showMessageDialog(
+                    null,
+                    "No normal mode analysis result available. Please compute normal modes first.",
+                    "Missing Data",
+                    JOptionPane.INFORMATION_MESSAGE
+            );
+
+            // Re-enable GUI since we're not computing anything
+            setGUIEnabled(true, false);
+        }
     }//GEN-LAST:event_spheresButtonActionPerformed
 
     private void nmaSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSlider2StateChanged
