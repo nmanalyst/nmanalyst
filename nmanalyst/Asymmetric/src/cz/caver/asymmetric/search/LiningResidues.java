@@ -43,7 +43,7 @@ import org.openide.util.Lookup;
  */
 public class LiningResidues {
 
-    private HealpixMapFloat[] healpixes;
+    protected HealpixMapFloat[] healpixes;
     private Set<Atom> mask;
     public List<Point3f> points;
     public float cellsize;
@@ -144,7 +144,7 @@ public class LiningResidues {
         return new ArrayList<>(result.values());
     }
 
-    private List<SearchResult> search(Structure structure, int sphereIndex, Vector4f sphere, List<Vector4f> others) {
+    protected List<SearchResult> search(Structure structure, int sphereIndex, Vector4f sphere, List<Vector4f> others) {
         // create list of spheres) {
         List<SearchResult> result = new ArrayList<>();
         HealpixMapFloat searchDepths;

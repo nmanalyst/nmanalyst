@@ -798,7 +798,7 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     public void addActiveTunnels(TunnelResult result) {
         activeDataItems.addAll(result.getTunnels());
         lastActiveTunnel = result.getTunnels().get(result.getTunnelCount() - 1);
-        fireActiveTunnelsChangedEvent(result, null);
+        fireActiveTunnelsChangedEvent(result, lastActiveTunnel);
     }
 
     public void setActiveTunnels(TunnelResult result) {

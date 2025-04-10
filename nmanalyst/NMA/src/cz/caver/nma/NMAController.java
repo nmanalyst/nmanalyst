@@ -233,6 +233,8 @@ import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
+import cz.caver.asymmetric.search.SearchResult;
+import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationRenderingManager;
 import cz.caver.nma.gui.correlation.RenderingContext;
 import cz.caver.nma.gui.correlation.StructureRenderingState;
@@ -245,6 +247,7 @@ import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
+import healpix.essentials.HealpixMapFloat;
 import java.awt.AlphaComposite;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -253,17 +256,23 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CancellationException;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
+import net.tascalate.concurrent.CompletableTask;
+import org.jfree.chart.JFreeChart;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Cancellable;
@@ -675,6 +684,11 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Tracks structure panels disabled during computations.
      */
     private final ConcurrentHashMap<Structure, Long> disabledPanelsTimestamps = new ConcurrentHashMap<>();
+
+// Maximum time a structure can remain locked (10 minutes)
+    private static final long MAX_STRUCTURE_LOCK_DURATION = 10 * 60 * 1000;
+
+    private final ChartCacheManager chartCacheManager = new ChartCacheManager(new MemoryMonitor(0.75f));
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -3782,14 +3796,33 @@ public class NMAController extends AbstractVisController implements StructureLis
             Boolean isWholeVectorSet, Boolean isMassWeighted, Boolean isRawModes,
             Boolean isOnlyCalphas, Boolean isNmNormalized) throws IllegalArgumentException {
 
-        // Input validation
+        // Enhanced input validation
         if (nmaRes == null || tunnel == null) {
-            throw new IllegalArgumentException("NMA result and tunnel cannot be null");
+            return Promises.failure(new IllegalArgumentException("NMA result and tunnel cannot be null"));
         }
 
         final Structure structure = nmaRes.getStructure();
         if (structure == null) {
-            throw new IllegalArgumentException("Structure is null in the provided NMA result");
+            return Promises.failure(new IllegalArgumentException("Structure is null in the provided NMA result"));
+        }
+
+        // Verify tunnel is actually a tunnel and not a protein structure
+        if (!isTunnelValid(tunnel)) {
+            return Promises.failure(new IllegalArgumentException(
+                    "Invalid tunnel object provided. Please select a proper tunnel."));
+        }
+
+        // Verify tunnel-structure compatibility
+        if (!areTunnelAndStructureCompatible(tunnel, structure)) {
+            return Promises.failure(new IllegalArgumentException(
+                    "The selected tunnel is not compatible with the current structure."));
+        }
+
+        // Verify NMAs are available and valid
+        NMAs nmas = nmaRes.getNMAs();
+        if (nmas == null || nmas.getNMAList() == null || nmas.getNMAList().isEmpty()) {
+            return Promises.failure(new IllegalArgumentException(
+                    "No normal modes available in the provided NMA result."));
         }
 
         // Validate boolean parameters - provide defaults if null
@@ -3799,8 +3832,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         final boolean useOnlyCalphas = isOnlyCalphas != null ? isOnlyCalphas : false;
         final boolean useNmNormalized = isNmNormalized != null ? isNmNormalized : false;
 
+        // Check computation feasibility
+        boolean isLargeComputation = !isComputationFeasible(structure, nmaRes, tunnel);
+        if (isLargeComputation) {
+            LOG_NMA.info("Using optimized processing for large computation");
+        }
+
         // Find StructureTopComponent to disable structure panel
-        final StructureTopComponent structureTopComponent = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+        final StructureTopComponent structureTopComponent = (StructureTopComponent) WindowManager.getDefault()
+                .findTopComponent(StructureTopComponent.UNIQUE_ID);
         final StructurePanel structurePanel = structureTopComponent != null
                 ? structureTopComponent.getStructurePanel(structure) : null;
 
@@ -3810,16 +3850,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         LOG_NMA.info("Starting sphere chart computation for structure: " + structure.getName()
                 + ", Available memory: " + (memoryMonitor.getAvailableMemory() / (1024 * 1024)) + "MB");
 
-        // Get or create mode exploration
+        // Get or create mode exploration with error handling
         ModeExploration modeExpl;
         try {
             modeExpl = getOrCreateModeExploration(structure, false);
             if (modeExpl == null) {
-                throw new IllegalArgumentException("Failed to create ModeExploration for structure: " + structure.getName());
+                return Promises.failure(new IllegalArgumentException(
+                        "Failed to create ModeExploration for structure: " + structure.getName()));
             }
         } catch (Exception ex) {
             LOG_NMA.error("Error creating ModeExploration: " + ex.getMessage(), ex);
-            throw new IllegalArgumentException("Failed to create ModeExploration: " + ex.getMessage(), ex);
+            return Promises.failure(new IllegalArgumentException(
+                    "Failed to create ModeExploration: " + ex.getMessage(), ex));
         }
 
         // Create final reference for use in lambda
@@ -3832,9 +3874,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Start memory monitoring
                 memoryMonitor.start();
 
+                // Ensure structure panel is always re-enabled
+                boolean panelDisabled = false;
+
                 try {
                     // Disable structure panel to prevent removal during computation
-                    boolean panelDisabled = disableStructurePanel(structure);
+                    panelDisabled = disableStructurePanel(structure);
+                    LOG_NMA.info("Starting computation for structure: " + structure.getName()
+                            + " with protection enabled: " + panelDisabled);
 
                     NMADataset mergedSphereDataset = new NMADataset();
                     AtomPositions ap = structure.getAtomPositions();
@@ -3851,9 +3898,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     if (initialSnapshotId < ap.getSnapshotCount()) {
                         initialStructurePositions = new ArrayList<>(ap.getSnapshot(initialSnapshotId));
                     } else {
-                        initialStructurePositions = new ArrayList<>(0);
                         LOG_NMA.warn("Initial snapshot ID " + initialSnapshotId
                                 + " is out of bounds for structure " + structure.getName());
+                        initialStructurePositions = new ArrayList<>(0);
                     }
 
                     TunnelChartResult tunnelChartResult = null;
@@ -3866,49 +3913,82 @@ public class NMAController extends AbstractVisController implements StructureLis
                     posInitMapByStruct = getInitialPositionMapByStruct(structure,
                             getActiveInitialStructureSnapshotIdByStruct(structure));
 
-                    // Get NMAs and load masses if needed
-                    NMAs nmas = nmaRes.getNMAs();
-                    if (nmas == null) {
-                        throw new IncompleteDataException("NMA result has no NMAs");
-                    }
-
-                    if (nmas.getNMAList() == null || nmas.getNMAList().isEmpty()) {
-                        throw new IncompleteDataException("NMA result has empty NMA list");
-                    }
-
-                    // Load masses if needed
+                    // Load masses if needed with error handling
                     if (nmas.getResidueMassHashMap().isEmpty()) {
-                        nmas.loadMassesDataFromFile();
+                        try {
+                            nmas.loadMassesDataFromFile();
+                            LOG_NMA.info("Mass data loaded successfully for structure: "
+                                    + structure.getName() + ". Mass map size: "
+                                    + nmas.getResidueMassHashMap().size());
+                        } catch (Exception e) {
+                            LOG_NMA.warn("Error loading masses data: " + e.getMessage()
+                                    + ". Using default masses.");
+                        }
                     }
 
-                    // Populate tunnel data maps
-                    HashMap<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMaps(
+                    // Populate tunnel data maps with enhanced error handling
+                    LOG_NMA.info("Populating tunnel data maps for structure: " + structure.getName()
+                            + " and tunnel: " + tunnel.getName());
+                    HashMap<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMapsSafely(
                             structure, tunnel, finalModeExpl, selectionController, posInitTunnelMapByTunnel);
 
                     if (tempTunnelAtomMap == null || tempTunnelAtomMap.isEmpty()) {
-                        LOG_NMA.warn("Empty tunnel atom map for tunnel: " + tunnel.getName());
+                        LOG_NMA.warn("Empty tunnel atom map for tunnel: " + tunnel.getName()
+                                + ". Check if tunnel is valid.");
+                        throw new IllegalArgumentException("No atoms found for tunnel: " + tunnel.getName());
                     }
 
+                    // Configuration
                     float amplitude = (float) finalModeExpl.getAmplitude();
                     tunnelChartResult = getTunnelChartResult(finalModeExpl);
 
-                    // Check if we already have precomputed data
-                    if (!tunnelPrecomputedDatasets.containsKey(tunnelChartResult)) {
+                    // Check if we already have precomputed data in cache
+                    Optional<NMADataset> cachedDataset = chartCacheManager.getDataset(tunnelChartResult);
+
+                    if (!cachedDataset.isPresent()) {
+                        // No cached data, perform computation
+
                         // Estimate the number of modes to process
                         int modeCount = Math.min(
                                 nmas.getNMAList().size() - 6,
                                 finalModeExpl.getModeRange() - 6
                         );
 
-                        // Calculate batch size based on memory constraints
-                        // Estimate 10KB per mode per sphere (adjust based on actual usage)
-                        int sphereCount = tunnel.getTunnelSnapshotById(
-                                getActiveInitialTunnelSnapshotIdByTunnel(tunnel)).getSpheres().size();
-                        long estimatedBytesPerMode = 10 * 1024 * sphereCount;
-                        int maxBatchSize = 50; // Default max batch size
+                        if (modeCount <= 0) {
+                            LOG_NMA.warn("No modes available for computation after skipping rigid body modes");
 
+                            // Create empty dataset to avoid null pointer exceptions
+                            NMADataset emptyDataset = new NMADataset();
+                            chartCacheManager.putDataset(tunnelChartResult, emptyDataset);
+                            setDataset(NMADataType.NMA, emptyDataset);
+                            return;
+                        }
+
+                        // Get tunnel spheres
+                        int initialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
+                        TunnelSnapshot tunnelSnapshot = tunnel.getTunnelSnapshotById(initialTunnelSnapshotId);
+
+                        if (tunnelSnapshot == null) {
+                            throw new IllegalArgumentException(
+                                    "Invalid tunnel snapshot ID: " + initialTunnelSnapshotId);
+                        }
+
+                        List<Vector4f> spheres = tunnelSnapshot.getSpheres();
+
+                        if (spheres == null || spheres.isEmpty()) {
+                            throw new IllegalArgumentException("Tunnel has no spheres");
+                        }
+
+                        int sphereCount = spheres.size();
+
+                        // Calculate batch size based on memory constraints
+                        // Estimate memory per mode per sphere for accurate batching
+                        long estimatedBytesPerMode = 10 * 1024 * sphereCount;
+
+                        // Calculate initial batch size
                         int batchSize = memoryMonitor.calculateOptimalBatchSize(
-                                modeCount, estimatedBytesPerMode, maxBatchSize);
+                                modeCount, estimatedBytesPerMode,
+                                Math.max(1, Runtime.getRuntime().availableProcessors() * 2));
 
                         LOG_NMA.info("Processing " + modeCount + " modes in batches of " + batchSize
                                 + " (spheres: " + sphereCount + ")");
@@ -3916,15 +3996,19 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Initialize the synchronized list for data items
                         List<NMADataItem> dataItems = Collections.synchronizedList(new ArrayList<>());
 
-                        // Get Cα atoms for tunnel
+                        // Get Cα atoms for tunnel with safer methods
                         final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(
                                 structure, new ArrayList<>(tempTunnelAtomMap.keySet()));
+
+                        if (posInitTunnelCalphasList.isEmpty()) {
+                            LOG_NMA.warn("No Cα atoms found for tunnel analysis");
+                        }
 
                         final AtomicInteger i = new AtomicInteger(1);
                         final AtomicDouble d = new AtomicDouble();
                         final AtomicLong dur = new AtomicLong();
 
-                        // Stream the NMAs in controlled batches - ensure we have at least 6 modes
+                        // Get modes to process, skipping the first 6 (rigid body modes)
                         List<NMA> modeList = nmas.getNMAList().stream()
                                 .skip(6)
                                 .limit(Math.max(0, finalModeExpl.getModeRange() - 6))
@@ -3933,151 +4017,198 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Validate that we have modes to process
                         if (modeList.isEmpty()) {
                             LOG.warning("No modes available to process for structure: " + structure.getName());
+
                             // Create an empty dataset to avoid NPE
                             NMADataset sphereDataset = new NMADataset();
-                            tunnelPrecomputedDatasets.put(tunnelChartResult, sphereDataset);
-                        } else {
-                            // Process in batches
-                            int processedItems = 0;
-                            for (int batchStart = 0; batchStart < modeList.size(); batchStart += batchSize) {
-                                // Check for interruption
-                                if (Thread.currentThread().isInterrupted()) {
-                                    throw new InterruptedException("Computation was cancelled");
-                                }
+                            chartCacheManager.putDataset(tunnelChartResult, sphereDataset);
+                            setDataset(NMADataType.NMA, sphereDataset);
+                            return;
+                        }
 
-                                // Check memory status
-                                if (memoryMonitor.isMemoryLow()) {
-                                    LOG.warning("Low memory detected during computation - triggering garbage collection");
-                                    System.gc();
-                                    Thread.sleep(500); // Give GC time to work
-                                }
+                        // Add timing measurement
+                        long processingStartTime = System.currentTimeMillis();
 
-                                int batchEnd = Math.min(batchStart + batchSize, modeList.size());
-                                List<NMA> modeBatch = modeList.subList(batchStart, batchEnd);
+                        // Track progress for updating UI
+                        int processedItems = 0;
+                        final AtomicInteger processedModeCount = new AtomicInteger(0);
+                        final int updateFrequency = isLargeComputation ? 5 : 10; // Update UI more frequently for large computations
 
-                                // Update progress
-                                processedItems = batchStart;
-                                progress(processedItems);
-                                LOG.info("Processing modes " + (batchStart + 1) + " to " + batchEnd
-                                        + " of " + modeList.size() + " for structure " + structure.getName());
-
-                                // Use thread pool for parallel processing
-                                int threadCount = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
-                                ExecutorService executor = Executors.newFixedThreadPool(threadCount);
-
-                                // Track completion for this batch
-                                CountDownLatch batchCompletionLatch = new CountDownLatch(modeBatch.size());
-
-                                try {
-                                    // Submit each mode for processing
-                                    List<Future<List<NMADataItem>>> futures = new ArrayList<>();
-
-                                    for (NMA nma : modeBatch) {
-                                        // Skip null modes
-                                        if (nma == null) {
-                                            batchCompletionLatch.countDown();
-                                            continue;
-                                        }
-
-                                        futures.add(executor.submit(() -> {
-                                            try {
-                                                List<NMADataItem> modeResults = processModeForLocalSpheresChart(
-                                                        nma, tunnel, tempTunnelAtomMap, finalModeExpl,
-                                                        posInitTunnelCalphasList, amplitude, initialStructurePositions,
-                                                        i, d, dur, useWholeVectorSet, useMassWeighted,
-                                                        useRawModes, useOnlyCalphas, useNmNormalized
-                                                );
-
-                                                // Validate each item before returning
-                                                return modeResults.stream()
-                                                        .filter(item -> item != null && item.getMode() != null && item.getSphereR() != null)
-                                                        .collect(Collectors.toList());
-                                            } finally {
-                                                batchCompletionLatch.countDown();
-                                            }
-                                        }));
-                                    }
-
-                                    // Collect results with better error handling
-                                    for (Future<List<NMADataItem>> future : futures) {
-                                        try {
-                                            List<NMADataItem> modeResults = future.get();
-                                            if (modeResults != null) {
-                                                dataItems.addAll(modeResults);
-                                            }
-                                        } catch (ExecutionException e) {
-                                            LOG_NMA.error("Error processing mode: " + e.getCause().getMessage(), e.getCause());
-                                            // Continue with other futures
-                                        }
-                                    }
-
-                                    // Wait for all tasks to complete (even failed ones)
-                                    batchCompletionLatch.await(2, TimeUnit.MINUTES);
-
-                                } finally {
-                                    // Clean shutdown of executor
-                                    executor.shutdown();
-                                    try {
-                                        if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-                                            executor.shutdownNow();
-                                        }
-                                    } catch (InterruptedException e) {
-                                        executor.shutdownNow();
-                                        Thread.currentThread().interrupt();
-                                    }
-                                }
-                            }
-
-                            // Update progress to completion
-                            progress(modeList.size());
-
-                            // Check if thread was interrupted during computation
+                        // Process in batches with adaptive sizing
+                        for (int batchStart = 0; batchStart < modeList.size(); batchStart += batchSize) {
+                            // Check for interruption
                             if (Thread.currentThread().isInterrupted()) {
                                 throw new InterruptedException("Computation was cancelled");
                             }
 
-                            // Timing log
-                            LOG.info("COMP SPHERES TOOK "
-                                    + (dur.doubleValue() / Math.max(1, finalModeExpl.getModeRange() - 6)) + " NANOS");
+                            // Check memory status and adapt batch size if needed
+                            if (memoryMonitor.isMemoryLow()) {
+                                LOG.warning("Low memory detected during computation - adjusting batch size");
+                                System.gc();
+                                Thread.sleep(500); // Give GC time to work
 
-                            // Validate the dataItems before creating the dataset
-                            LOG.info("Collected " + dataItems.size() + " data items for sphere chart");
+                                // Recalculate batch size based on current memory conditions
+                                int remainingModes = modeList.size() - batchStart;
+                                batchSize = Math.max(1, memoryMonitor.calculateOptimalBatchSize(
+                                        remainingModes, estimatedBytesPerMode,
+                                        Math.max(1, Runtime.getRuntime().availableProcessors())));
 
-                            // Create and cache the dataset - ensure we never create an empty dataset
-                            if (dataItems.isEmpty()) {
-                                LOG.warning("No valid data items were generated for structure: " + structure.getName());
+                                LOG.info("Adjusted batch size to " + batchSize + " due to memory constraints");
                             }
 
-                            NMADataset sphereDataset = new NMADataset();
+                            int batchEnd = Math.min(batchStart + batchSize, modeList.size());
+                            List<NMA> modeBatch = modeList.subList(batchStart, batchEnd);
 
-                            // Add items one by one with validation to avoid batch issues
-                            for (NMADataItem item : dataItems) {
-                                try {
-                                    if (item != null && item.getMode() != null
-                                            && item.getSphereR() != null && item.getSphereR().containsKey(item.sphere)) {
-                                        sphereDataset.addDataItem(item, true);
+                            // Update progress with more detailed information
+                            processedItems = batchStart;
+                            progress(processedItems);
+                            LOG.info("Processing modes " + (batchStart + 1) + " to " + batchEnd
+                                    + " of " + modeList.size() + " ("
+                                    + String.format("%.1f", (100.0 * batchStart / modeList.size())) + "%)");
+
+                            // Create optimized thread pool based on available resources
+                            int availableMemoryMB = (int) (memoryMonitor.getAvailableMemory() / (1024 * 1024));
+                            int threadCount = Math.max(1, Math.min(
+                                    Runtime.getRuntime().availableProcessors() / 2,
+                                    availableMemoryMB / 100)); // Estimate 100MB per thread
+
+                            // Log thread pool creation details
+                            LOG.info("Creating thread pool with " + threadCount + " threads "
+                                    + "(available processors: " + Runtime.getRuntime().availableProcessors()
+                                    + ", available memory: " + availableMemoryMB + "MB)");
+
+                            ExecutorService executor = createAdaptiveThreadPool(memoryMonitor, threadCount);
+
+                            // Track completion for this batch
+                            CountDownLatch batchCompletionLatch = new CountDownLatch(modeBatch.size());
+
+                            // Add timing for each batch
+                            long batchStartTime = System.currentTimeMillis();
+
+                            try {
+                                // Submit each mode for processing with retry capability
+                                List<Future<List<NMADataItem>>> futures = new ArrayList<>();
+
+                                for (NMA nma : modeBatch) {
+                                    // Skip null modes
+                                    if (nma == null) {
+                                        batchCompletionLatch.countDown();
+                                        continue;
                                     }
-                                } catch (Exception ex) {
-                                    LOG.warning("Error adding data item to dataset: " + ex.getMessage());
+
+                                    futures.add(submitWithRetry(executor, () -> {
+                                        try {
+                                            List<NMADataItem> modeResults = processModeForLocalSpheresChart(
+                                                    nma, tunnel, tempTunnelAtomMap, finalModeExpl,
+                                                    posInitTunnelCalphasList, amplitude, initialStructurePositions,
+                                                    i, d, dur, useWholeVectorSet, useMassWeighted,
+                                                    useRawModes, useOnlyCalphas, useNmNormalized
+                                            );
+
+                                            // Validate each item before returning
+                                            return modeResults.stream()
+                                                    .filter(item -> item != null && item.getMode() != null
+                                                    && item.getSphereR() != null)
+                                                    .collect(Collectors.toList());
+                                        } finally {
+                                            batchCompletionLatch.countDown();
+                                        }
+                                    }, 2)); // Allow 1 retry
+                                }
+
+                                // Collect results with better error handling
+                                for (Future<List<NMADataItem>> future : futures) {
+                                    try {
+                                        List<NMADataItem> modeResults = future.get();
+                                        if (modeResults != null) {
+                                            dataItems.addAll(modeResults);
+
+                                            // If we've processed enough new modes, update the UI progressively
+                                            if (isLargeComputation
+                                                    && processedModeCount.incrementAndGet() % updateFrequency == 0) {
+                                                updateProgressiveResults(dataItems, NMADataType.NMA, tunnelChartResult);
+                                            }
+                                        }
+                                    } catch (ExecutionException e) {
+                                        LOG_NMA.error("Error processing mode: "
+                                                + (e.getCause() != null ? e.getCause().getMessage() : e.getMessage()),
+                                                e.getCause() != null ? e.getCause() : e);
+                                        // Continue with other futures
+                                    } catch (InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                        throw e; // Re-throw to signal cancellation
+                                    }
+                                }
+
+                                // Wait for all tasks to complete (even failed ones) with timeout
+                                boolean completed = batchCompletionLatch.await(2, TimeUnit.MINUTES);
+                                if (!completed) {
+                                    LOG_NMA.warn("Batch processing timeout occurred - some tasks did not complete");
+                                }
+
+                                // Log batch completion
+                                long batchDuration = System.currentTimeMillis() - batchStartTime;
+                                LOG_NMA.info("Batch " + (batchStart / batchSize + 1) + " completed in "
+                                        + batchDuration + "ms with " + modeBatch.size() + " modes");
+
+                                // Update progressive results more frequently for large computations
+                                if (isLargeComputation
+                                        && (batchStart % (Math.max(2, batchSize)) == 0 || batchEnd == modeList.size())) {
+                                    updateProgressiveResults(dataItems, NMADataType.NMA, tunnelChartResult);
+                                }
+                            } finally {
+                                // Clean shutdown of executor
+                                executor.shutdown();
+                                try {
+                                    if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                                        executor.shutdownNow();
+                                    }
+                                } catch (InterruptedException e) {
+                                    executor.shutdownNow();
+                                    Thread.currentThread().interrupt();
                                 }
                             }
-
-                            // Cache the dataset
-                            tunnelPrecomputedDatasets.put(tunnelChartResult, sphereDataset);
                         }
-                    } else {
-                        // Dataset is already computed
-                        progress(nmaRes.getStructure().getKeyframeCount());
-                        LOG_NMA.info("Using cached dataset for tunnel chart: " + tunnelChartResult);
-                    }
 
-                    // Merge and set the final dataset
-                    if (tunnelPrecomputedDatasets.containsKey(tunnelChartResult)) {
-                        mergedSphereDataset.addDataItems(
-                                tunnelPrecomputedDatasets.get(tunnelChartResult).getDataItems());
-                        setDataset(NMADataType.NMA, mergedSphereDataset);
+                        // Update progress to completion
+                        progress(modeList.size());
+
+                        // Check if thread was interrupted during computation
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw new InterruptedException("Computation was cancelled");
+                        }
+
+                        // Overall timing information
+                        long totalProcessingTime = System.currentTimeMillis() - processingStartTime;
+                        LOG_NMA.info("Mode processing completed in " + totalProcessingTime + "ms for "
+                                + modeList.size() + " modes, collected " + dataItems.size() + " data items");
+
+                        // Timing log
+                        LOG.info("COMP SPHERES TOOK "
+                                + (dur.doubleValue() / Math.max(1, finalModeExpl.getModeRange() - 6)) + " NANOS");
+
+                        // Validate the dataItems before creating the dataset
+                        LOG.info("Collected " + dataItems.size() + " data items for sphere chart");
+
+                        // Use efficient dataset creation
+                        createAndDisplayDataset(dataItems, NMADataType.NMA, tunnelChartResult);
+
+                        // Add clear final message for tracking
+                        LOG_NMA.info("Sphere chart computation successfully completed for structure: "
+                                + structure.getName() + " with " + dataItems.size() + " data items");
+
                     } else {
-                        LOG_NMA.warn("No dataset available for tunnel chart result: " + tunnelChartResult);
+                        // Use cached dataset with logging
+                        LOG_NMA.info("Using cached dataset for tunnel chart: " + tunnelChartResult);
+                        progress(structure.getKeyframeCount()); // Update progress to 100%
+
+                        // Set the dataset in the EDT thread to ensure UI update
+                        NMADataset dataset = cachedDataset.get();
+                        SwingUtilities.invokeLater(() -> {
+                            setDataset(NMADataType.NMA, dataset);
+                            dataset.repaintJFreeChart();
+                            LOG_NMA.info("Loaded cached dataset with "
+                                    + dataset.getDataItems().size() + " items");
+                        });
                     }
 
                 } catch (InterruptedException ie) {
@@ -4093,32 +4224,693 @@ public class NMAController extends AbstractVisController implements StructureLis
                     // Stop memory monitoring
                     memoryMonitor.stop();
 
-                    // Always re-enable the structure panel
-                    enableStructurePanel(structure);
+                    // Always re-enable the structure panel if we disabled it
+                    if (panelDisabled) {
+                        enableStructurePanel(structure);
+                    }
+
+                    // Add status notification for the user
+                    SwingUtilities.invokeLater(() -> {
+                        LOG_NMA.info("Chart display processing completed for structure: " + structure.getName());
+                    });
                 }
             }
         };
 
         // Cancel any pending tasks before starting a new one
-        if (snmvControler.isAsyncTaskPending()) {
+        if (snmvControler != null && snmvControler.isAsyncTaskPending()) {
             snmvControler.cancelAsyncTask();
         }
 
-        // Run the computation and handle the Promise's completion
+        // Run the computation with proper Promise handling
         Promise<List<Void>> computationPromise = snmvControler.runComputation(runnable);
 
-        // Add cleanup for the Promise's completion
+        // Add cleanup for the Promise's completion and return a properly typed Promise<Void>
         return computationPromise
                 .thenRun(() -> {
-                }) // This properly returns Promise<Void>
+                }) // Convert Promise<List<Void>> to Promise<Void>
                 .whenComplete((result, error) -> {
-                    // Always re-enable the structure panel
+                    // Always ensure structure panel is re-enabled
                     enableStructurePanel(structure);
 
-                    if (error != null) {
+                    if (error != null && !(error instanceof CancellationException)) {
                         LOG_NMA.error("Error during sphere chart computation: " + error.getMessage(), error);
                     }
                 });
+    }
+
+    /**
+     * Updates UI with partial results during long-running computations.
+     *
+     * @param currentItems Current data items collected so far
+     * @param dataType The dataset type to update
+     */
+    private void updateProgressiveResults(List<NMADataItem> currentItems,
+            NMADataType dataType,
+            TunnelChartResult tunnelChartResult) {
+        if (currentItems == null || currentItems.isEmpty()) {
+            return;
+        }
+
+        // Create a copy to avoid concurrent modification
+        final List<NMADataItem> itemsCopy = new ArrayList<>(currentItems);
+        final int itemCount = itemsCopy.size();
+
+        // Create and set dataset in a background thread to avoid freezing UI
+        CompletableTask.supplyAsync(() -> {
+            try {
+                // Create a temporary dataset
+                NMADataset tempDataset = new NMADataset();
+
+                // Add items in batches for better performance
+                int batchSize = 50;
+                for (int i = 0; i < itemsCopy.size(); i += batchSize) {
+                    int end = Math.min(i + batchSize, itemsCopy.size());
+
+                    for (int j = i; j < end; j++) {
+                        NMADataItem item = itemsCopy.get(j);
+                        if (item != null && item.getMode() != null && item.getSphereR() != null) {
+                            try {
+                                tempDataset.addDataItem(item, false); // Don't fire events
+                            } catch (Exception ex) {
+                                // Silently continue
+                            }
+                        }
+                    }
+                }
+
+                return tempDataset;
+            } catch (Exception ex) {
+                LOG_NMA.error("Error creating progressive dataset: " + ex.getMessage());
+                return null;
+            }
+        }, executorService).thenAcceptAsync(tempDataset -> {
+            if (tempDataset != null) {
+                try {
+                    // First store in caches
+                    synchronizeCacheData(tunnelChartResult, tempDataset);
+
+                    // Then set as current dataset
+                    setDataset(dataType, tempDataset);
+
+                    LOG_NMA.info("Updated progressive results with " + itemCount + " items");
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error updating progressive results: " + ex.getMessage());
+                }
+            }
+        }, SwingUtilities::invokeLater);
+    }
+
+    /**
+     * Validates if the provided object is a proper tunnel and not a protein
+     * structure.
+     *
+     * @param tunnel The tunnel to validate
+     * @return true if the object is a valid tunnel, false otherwise
+     */
+    private boolean isTunnelValid(Tunnel tunnel) {
+        try {
+            // Check tunnel initialization
+            if (tunnel.getName() == null || tunnel.getStructure() == null) {
+                LOG_NMA.warn("Tunnel is missing name or structure");
+                return false;
+            }
+
+            // Check for tunnel snapshots
+            if (tunnel.getTunnelSnapshots() == null || tunnel.getTunnelSnapshots().isEmpty()) {
+                LOG_NMA.warn("Tunnel has no snapshots");
+                return false;
+            }
+
+            // Check for spheres in at least one snapshot
+            int initialSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
+            TunnelSnapshot snapshot = tunnel.getTunnelSnapshotById(initialSnapshotId);
+            if (snapshot == null) {
+                LOG_NMA.warn("Tunnel snapshot at index " + initialSnapshotId + " is null");
+                return false;
+            }
+
+            List<Vector4f> spheres = snapshot.getSpheres();
+            if (spheres == null || spheres.isEmpty()) {
+                LOG_NMA.warn("Tunnel snapshot has no spheres");
+                return false;
+            }
+
+            // Specific tunnel validation: check sphere distribution
+            // Tunnels typically have spheres arranged in a path-like manner
+            boolean hasValidSphereDistribution = validateSphereDistribution(spheres);
+            if (!hasValidSphereDistribution) {
+                LOG_NMA.warn("Tunnel sphere distribution is invalid");
+                return false;
+            }
+
+            return true;
+        } catch (Exception e) {
+            LOG_NMA.error("Error validating tunnel: " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Validates if the spheres are distributed in a way characteristic of
+     * tunnels.
+     *
+     * @param spheres The list of spheres to validate
+     * @return true if the sphere distribution is valid for a tunnel
+     */
+    private boolean validateSphereDistribution(List<Vector4f> spheres) {
+        if (spheres.size() < 3) {
+            return false; // Too few spheres to be a valid tunnel
+        }
+
+        // Calculate distances between consecutive spheres
+        // Tunnels typically have spheres that are reasonably close to each other
+        double totalDistance = 0;
+        int validConnectionCount = 0;
+
+        for (int i = 0; i < spheres.size() - 1; i++) {
+            Vector4f current = spheres.get(i);
+            Vector4f next = spheres.get(i + 1);
+
+            if (current == null || next == null) {
+                continue;
+            }
+
+            // Calculate Euclidean distance between sphere centers
+            double distance = Math.sqrt(
+                    Math.pow(current.x - next.x, 2)
+                    + Math.pow(current.y - next.y, 2)
+                    + Math.pow(current.z - next.z, 2)
+            );
+
+            // Check if distance is reasonable (not too far apart)
+            // Typical tunnel spheres should be reasonably close to each other
+            if (distance > 0 && distance < 10.0) { // 10 Angstroms is a reasonable maximum
+                totalDistance += distance;
+                validConnectionCount++;
+            }
+        }
+
+        // For a valid tunnel, we expect most spheres to be connected
+        return validConnectionCount >= (spheres.size() - 2);
+    }
+
+    /**
+     * Checks if a tunnel and structure are compatible.
+     *
+     * @param tunnel The tunnel to check
+     * @param structure The structure to check against
+     * @return true if compatible, false otherwise
+     */
+    private boolean areTunnelAndStructureCompatible(Tunnel tunnel, Structure structure) {
+        if (tunnel == null || structure == null) {
+            return false;
+        }
+
+        // Check if tunnel is associated with this structure
+        Structure tunnelStructure = tunnel.getStructure();
+        if (tunnelStructure == null) {
+            LOG_NMA.warn("Tunnel has no associated structure");
+            return false;
+        }
+
+        // Check if the tunnel's structure matches or is compatible
+        if (!tunnelStructure.equals(structure)) {
+            LOG_NMA.warn("Tunnel is associated with a different structure");
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Safe wrapper for LiningResidues tunnel residue identification. Protects
+     * against HealpixMapFloat array creation errors.
+     */
+    private Set<Residue> getTunnelLiningResiduesSafely(Structure structure, Tunnel tunnel, int keyframe) {
+        if (structure == null || tunnel == null) {
+            LOG_NMA.warn("Cannot get lining residues with null structure or tunnel");
+            return Collections.emptySet();
+        }
+
+        try {
+            // Verify tunnel snapshot exists and has valid spheres
+            TunnelSnapshot ts = tunnel.getTunnelSnapshotById(keyframe);
+            if (ts == null) {
+                LOG_NMA.warn("Tunnel snapshot is null for keyframe " + keyframe);
+                return Collections.emptySet();
+            }
+
+            int sphereCount = ts.getSphereCount();
+            if (sphereCount <= 0) {
+                LOG_NMA.warn("Invalid sphere count: " + sphereCount);
+                return Collections.emptySet();
+            }
+
+            // Create a LiningResidues instance with protected HealpixMapFloat creation
+            LiningResidues liningResidues = new RobustLiningResidues();
+            return liningResidues.getResidues(structure, tunnel, keyframe);
+        } catch (Exception e) {
+            LOG_NMA.error("Error getting tunnel lining residues: " + e.getMessage(), e);
+            return Collections.emptySet();
+        }
+    }
+
+    /**
+     * Enhanced version of LiningResidues with more robust HealpixMapFloat
+     * handling.
+     */
+    private class RobustLiningResidues extends LiningResidues {
+
+        private static final int MAX_ALLOWED_SPHERE_COUNT = 10000; // Reasonable limit
+
+        @Override
+        public List<SearchResult> getAtomSearchResults(Structure structure, Tunnel tunnel, int keyframe) {
+            try {
+                // First check essential parameters
+                if (structure == null || tunnel == null) {
+                    LOG_NMA.warn("Null structure or tunnel in getAtomSearchResults");
+                    return Collections.emptyList();
+                }
+
+                TunnelSnapshot ts = tunnel.getTunnelSnapshotById(keyframe);
+                if (ts == null) {
+                    LOG_NMA.warn("Null tunnel snapshot for keyframe " + keyframe);
+                    return Collections.emptyList();
+                }
+
+                // Verify sphere count is reasonable
+                int sphereCount = ts.getSphereCount();
+                if (sphereCount <= 0) {
+                    LOG_NMA.warn("Invalid sphere count: " + sphereCount);
+                    return Collections.emptyList();
+                }
+
+                if (sphereCount > MAX_ALLOWED_SPHERE_COUNT) {
+                    LOG_NMA.warn("Excessive sphere count (" + sphereCount
+                            + ") exceeds limit (" + MAX_ALLOWED_SPHERE_COUNT + ")");
+                    return Collections.emptyList();
+                }
+
+                // Try to create healpixes array with protections
+                try {
+                    healpixes = new HealpixMapFloat[sphereCount];
+                } catch (OutOfMemoryError | NegativeArraySizeException e) {
+                    LOG_NMA.error("Error creating healpixes array with size " + sphereCount + ": "
+                            + e.getMessage(), e);
+
+                    // Try to recover with garbage collection
+                    System.gc();
+
+                    // Try with a smaller array if possible
+                    int reducedSize = Math.min(MAX_ALLOWED_SPHERE_COUNT, Math.max(1, sphereCount / 2));
+                    LOG_NMA.warn("Retrying with reduced healpixes size: " + reducedSize);
+
+                    try {
+                        healpixes = new HealpixMapFloat[reducedSize];
+                    } catch (OutOfMemoryError | NegativeArraySizeException e2) {
+                        LOG_NMA.error("Still failed to create healpixes array: " + e2.getMessage());
+                        return Collections.emptyList();
+                    }
+                }
+
+                // Continue with normal processing
+                Map<Atom, SearchResult> result = new HashMap<>();
+                List<SearchResult> oneSphereResults = new ArrayList<>();
+
+                int maxSphereIndex = Math.min(ts.getSphereCount() - 1, healpixes.length - 1);
+                for (int index = 0; index <= maxSphereIndex; index++) {
+                    try {
+                        // Process each sphere safely
+                        List<SearchResult> sphereResults = search(structure, index,
+                                ts.getSphere(index), ts.getSpheres());
+                        if (sphereResults != null) {
+                            oneSphereResults.addAll(sphereResults);
+                        }
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error processing sphere " + index + ": " + e.getMessage());
+                    }
+                }
+
+                // Process results
+                for (SearchResult sr : oneSphereResults) {
+                    if (sr == null || sr.getAtom() == null) {
+                        continue;
+                    }
+
+                    SearchResult oldResult = result.get(sr.getAtom());
+                    if (oldResult == null) {
+                        result.put(sr.getAtom(), sr);
+                    } else if (sr.getDepth() < oldResult.getDepth()) {
+                        result.put(sr.getAtom(), sr);
+                    }
+                }
+
+                return new ArrayList<>(result.values());
+            } catch (Exception e) {
+                LOG_NMA.error("Error in getAtomSearchResults: " + e.getMessage(), e);
+                return Collections.emptyList();
+            }
+        }
+    }
+
+    /**
+     * Enhanced version of populateTunnelDataMaps with better error handling
+     */
+    public HashMap<Atom, Vector3f> populateTunnelDataMapsSafely(
+            Structure struct, Tunnel tunnel, ModeExploration modeExpl,
+            SelectionController selectionController,
+            Map<Tunnel, HashMap<Atom, Vector3f>> posInitTunnelMapByTunnel) {
+
+        if (struct == null || tunnel == null || modeExpl == null
+                || selectionController == null || posInitTunnelMapByTunnel == null) {
+            LOG_NMA.error("Invalid parameters for populateTunnelDataMaps");
+            return new HashMap<>();
+        }
+
+        // Check if we already have cached data
+        if (posInitTunnelMapByTunnel.containsKey(tunnel)) {
+            HashMap<Atom, Vector3f> cached = posInitTunnelMapByTunnel.get(tunnel);
+            if (cached != null && !cached.isEmpty()) {
+                LOG_NMA.info("Using cached tunnel data map for " + tunnel.getName());
+                return cached;
+            }
+        }
+
+        try {
+            // Tunnel selection
+            selectionController.removeEmptySelections();
+            GlobalSelection ge = new GlobalSelection(
+                    selectionController.generateSelectionId(),
+                    "residues of " + tunnel.getName());
+
+            // Find residues safely
+            Set<Residue> residues = getTunnelLiningResiduesSafely(
+                    struct, tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()));
+
+            if (residues.isEmpty()) {
+                LOG_NMA.warn("No lining residues found for tunnel: " + tunnel.getName());
+                return new HashMap<>();
+            }
+
+            // Select residues
+            for (Residue element : residues) {
+                if (element != null) {
+                    ge.select(element);
+                }
+            }
+
+            // Get corresponding initialStructurePositions
+            HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
+            for (Residue res : residues) {
+                if (res == null || !res.isAminoAcid()) {
+                    continue;
+                }
+
+                List<Atom> allResAtoms;
+                try {
+                    if (getIsStructAlternateMap().get(struct) != null
+                            && getIsStructAlternateMap().get(struct)) {
+                        allResAtoms = new ArrayList<>(res.getAllAtoms());
+                    } else {
+                        allResAtoms = new ArrayList<>(res.getAtoms());
+                    }
+                } catch (Exception e) {
+                    LOG_NMA.warn("Error getting atoms for residue " + res.getId() + ": " + e.getMessage());
+                    continue;
+                }
+
+                for (Atom at : allResAtoms) {
+                    try {
+                        if (at != null && getAtomIsAlternateLocationMatching(at)) {
+                            // Get atom position safely
+                            Vector3f position = at.getPosition(
+                                    getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure()));
+
+                            if (position != null) {
+                                tempTunnelAtomMap.put(at, position);
+                            }
+                        }
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error getting position for atom " + at.getId() + ": " + e.getMessage());
+                    }
+                }
+            }
+
+            // Cache the result
+            posInitTunnelMapByTunnel.put(tunnel, tempTunnelAtomMap);
+
+            LOG_NMA.info("Successfully populated tunnel data map for " + tunnel.getName()
+                    + " with " + tempTunnelAtomMap.size() + " atoms");
+
+            return tempTunnelAtomMap;
+        } catch (Exception e) {
+            LOG_NMA.error("Error populating tunnel data maps: " + e.getMessage(), e);
+            return new HashMap<>();
+        }
+    }
+
+    private void synchronizeCacheData(TunnelChartResult tunnelChartResult, NMADataset dataset) {
+        // Store in both caching systems for compatibility
+        if (tunnelChartResult != null && dataset != null) {
+            // Ensure tunnelPrecomputedDatasets is initialized
+            if (tunnelPrecomputedDatasets == null) {
+                tunnelPrecomputedDatasets = new ConcurrentHashMap<>();
+            }
+
+            // Store in both places
+            tunnelPrecomputedDatasets.put(tunnelChartResult, dataset);
+            chartCacheManager.putDataset(tunnelChartResult, dataset);
+
+            LOG_NMA.info("Dataset cached with key: " + tunnelChartResult
+                    + ", item count: " + dataset.getDataItems().size());
+        }
+    }
+
+    /**
+     * Memory-aware cache manager for sphere chart data
+     */
+    /**
+     * Improved ChartCacheManager that integrates with existing
+     * tunnelPrecomputedDatasets. Replace the existing implementation with this
+     * version.
+     */
+    private class ChartCacheManager {
+
+        private final MemoryMonitor memoryMonitor;
+        private final long maxCacheSize;
+
+        public ChartCacheManager(MemoryMonitor memoryMonitor) {
+            this.memoryMonitor = memoryMonitor;
+            // Limit cache to 25% of maximum heap
+            this.maxCacheSize = Runtime.getRuntime().maxMemory() / 4;
+        }
+
+        /**
+         * Get a dataset from cache or indicate it needs computation
+         */
+        public Optional<NMADataset> getDataset(TunnelChartResult key) {
+            // Check in both caching systems
+            if (tunnelPrecomputedDatasets != null && tunnelPrecomputedDatasets.containsKey(key)) {
+                return Optional.ofNullable(tunnelPrecomputedDatasets.get(key));
+            }
+            return Optional.empty();
+        }
+
+        /**
+         * Store a dataset with memory awareness
+         */
+        public void putDataset(TunnelChartResult key, NMADataset dataset) {
+            // Ensure tunnelPrecomputedDatasets is initialized
+            if (tunnelPrecomputedDatasets == null) {
+                tunnelPrecomputedDatasets = new ConcurrentHashMap<>();
+            }
+
+            // Check memory status before caching
+            if (memoryMonitor.isMemoryLow()) {
+                // Memory is low, clear oldest entries first
+                pruneCache();
+            }
+
+            // Store dataset in tunnelPrecomputedDatasets
+            tunnelPrecomputedDatasets.put(key, dataset);
+
+            LOG_NMA.info("Cached dataset for " + key + ", cache size: " + tunnelPrecomputedDatasets.size());
+        }
+
+        /**
+         * Remove least recently used entries when cache gets too large
+         */
+        private void pruneCache() {
+            // Simple pruning strategy: remove half the entries if memory is low
+            if (tunnelPrecomputedDatasets.size() > 1) {
+                List<TunnelChartResult> keys = new ArrayList<>(tunnelPrecomputedDatasets.keySet());
+
+                // Sort by insertion order if timestamp is available, otherwise arbitrary
+                int removeCount = tunnelPrecomputedDatasets.size() / 2;
+
+                LOG_NMA.info("Pruning " + removeCount + " entries from chart cache");
+
+                for (int i = 0; i < removeCount && i < keys.size(); i++) {
+                    tunnelPrecomputedDatasets.remove(keys.get(i));
+                }
+
+                // Request garbage collection
+                System.gc();
+            }
+        }
+
+        /**
+         * Clear the entire cache
+         */
+        public void clearCache() {
+            if (tunnelPrecomputedDatasets != null) {
+                tunnelPrecomputedDatasets.clear();
+            }
+            System.gc();
+        }
+    }
+
+    /**
+     * Creates and manages an adaptive thread pool for processing
+     */
+    private ExecutorService createAdaptiveThreadPool(MemoryMonitor memoryMonitor, int maxThreads) {
+        // Calculate optimal thread count based on available cores and memory
+        int availableProcessors = Runtime.getRuntime().availableProcessors();
+        long availableMemoryMB = memoryMonitor.getAvailableMemory() / (1024 * 1024);
+
+        // Heuristic: estimate 200MB per thread, cap at available processors
+        int threadCount = Math.min(
+                maxThreads,
+                Math.min(availableProcessors, (int) (availableMemoryMB / 200))
+        );
+
+        // Ensure at least one thread
+        threadCount = Math.max(1, threadCount);
+
+        LOG_NMA.info("Creating thread pool with " + threadCount + " threads "
+                + "(available processors: " + availableProcessors + ", "
+                + "available memory: " + availableMemoryMB + "MB)");
+
+        // Create thread factory with proper exception handling
+        ThreadFactory threadFactory = r -> {
+            Thread t = new Thread(r);
+            t.setDaemon(true);
+            t.setUncaughtExceptionHandler((thread, ex)
+                    -> LOG_NMA.error("Uncaught exception in worker thread: " + ex.getMessage(), ex)
+            );
+            return t;
+        };
+
+        // Use a bounded queue to prevent excessive task submission
+        int queueSize = threadCount * 2;
+        BlockingQueue<Runnable> workQueue = new ArrayBlockingQueue<>(queueSize);
+
+        // Create thread pool with custom rejection handler
+        return new ThreadPoolExecutor(
+                threadCount, // Core pool size
+                threadCount, // Max pool size
+                60L, TimeUnit.SECONDS, // Keep-alive time
+                workQueue,
+                threadFactory,
+                (r, executor) -> {
+                    // Log rejection and run in the calling thread as fallback
+                    LOG_NMA.warn("Task rejected from thread pool, executing in caller thread");
+                    if (!Thread.currentThread().isInterrupted()) {
+                        r.run();
+                    }
+                }
+        );
+    }
+
+    /**
+     * Adds retry capability for failed tasks
+     */
+    private <T> Future<T> submitWithRetry(ExecutorService executor, Callable<T> task, int maxRetries) {
+        return executor.submit(() -> {
+            int attempts = 0;
+            while (true) {
+                attempts++;
+                try {
+                    return task.call();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                } catch (Exception e) {
+                    if (attempts >= maxRetries) {
+                        LOG_NMA.error("Task failed after " + attempts + " attempts: " + e.getMessage(), e);
+                        throw e;
+                    }
+
+                    LOG_NMA.warn("Retrying task after failure (attempt " + attempts
+                            + " of " + maxRetries + "): " + e.getMessage());
+
+                    // Wait before retry with exponential backoff
+                    Thread.sleep(100 * (long) Math.pow(2, attempts - 1));
+                }
+            }
+        });
+    }
+
+    /**
+     * Estimates computation feasibility for a given structure
+     */
+    /**
+     * Estimates computation feasibility without limiting scientific
+     * functionality. Only provides warnings about potential memory issues.
+     */
+    private boolean isComputationFeasible(Structure structure, NMAResult nmaResult, Tunnel tunnel) {
+        if (structure == null || nmaResult == null || tunnel == null) {
+            return false;
+        }
+
+        try {
+            // Get key metrics
+            int atomCount = structure.getAllAtoms().size();
+            int residueCount = structure.getResidueCount();
+            int modeCount = nmaResult.getNMAs().getNMAList().size();
+            int sphereCount = tunnel.getTunnelSnapshotById(
+                    getActiveInitialTunnelSnapshotIdByTunnel(tunnel)).getSpheres().size();
+
+            // Calculate memory requirements with more realistic estimate
+            long estimatedMemoryBytes = (long) atomCount * modeCount * sphereCount * 60; // Reduced from 100 bytes
+            long availableMemoryBytes = Runtime.getRuntime().maxMemory() - Runtime.getRuntime().totalMemory();
+
+            // Log the estimates
+            LOG_NMA.info("Computation size estimate: "
+                    + "Structure: " + structure.getName()
+                    + ", Atoms: " + atomCount
+                    + ", Residues: " + residueCount
+                    + ", Modes: " + modeCount
+                    + ", Spheres: " + sphereCount);
+
+            LOG_NMA.info("Memory estimate: "
+                    + (estimatedMemoryBytes / (1024 * 1024)) + "MB required, "
+                    + (availableMemoryBytes / (1024 * 1024)) + "MB available");
+
+            // Check if computation is feasible but do not limit modes,
+            // just return flag for optimized processing
+            if (estimatedMemoryBytes > availableMemoryBytes * 0.8) {
+                LOG_NMA.warn("Computation may exceed available memory - using optimized processing");
+                return false;
+            }
+
+            return true;
+        } catch (Exception e) {
+            LOG_NMA.error("Error estimating computation feasibility: " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Cancels any currently running sphere chart computation or other
+     * operations. This method provides a clean interface for UI cancellation.
+     */
+    public void cancelCurrentOperation() {
+        LOG_NMA.info("Cancelling current operation");
+        if (snmvControler != null && snmvControler.isAsyncTaskPending()) {
+            snmvControler.cancelAsyncTask();
+        }
     }
 
     /**
@@ -4549,7 +5341,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Safely disables a structure panel.
+     * Safely disables a structure panel with timeout tracking.
      *
      * @param structure The structure whose panel should be disabled
      * @return true if successfully disabled, false otherwise
@@ -4559,7 +5351,11 @@ public class NMAController extends AbstractVisController implements StructureLis
             return false;
         }
 
-        StructureTopComponent structureTopComponent = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+        // Check for already disabled panels with timeouts
+        cleanupStalePanelLocks();
+
+        StructureTopComponent structureTopComponent = (StructureTopComponent) WindowManager.getDefault()
+                .findTopComponent(StructureTopComponent.UNIQUE_ID);
 
         if (structureTopComponent != null) {
             StructurePanel panel = structureTopComponent.getStructurePanel(structure);
@@ -4588,7 +5384,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Remove from tracking map
         disabledPanelsTimestamps.remove(structure);
 
-        StructureTopComponent structureTopComponent = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+        StructureTopComponent structureTopComponent = (StructureTopComponent) WindowManager.getDefault()
+                .findTopComponent(StructureTopComponent.UNIQUE_ID);
 
         if (structureTopComponent != null) {
             StructurePanel panel = structureTopComponent.getStructurePanel(structure);
@@ -4599,6 +5396,174 @@ public class NMAController extends AbstractVisController implements StructureLis
                 });
             }
         }
+    }
+
+    /**
+     * More efficient method for creating and displaying the dataset. Replace
+     * the existing implementation with this version.
+     */
+    private void createAndDisplayDataset(List<NMADataItem> dataItems, NMADataType dataType,
+            TunnelChartResult tunnelChartResult) {
+        if (dataItems == null || dataItems.isEmpty()) {
+            LOG_NMA.warn("No data items to display");
+            return;
+        }
+
+        // Create dataset in a background thread
+        CompletableTask.supplyAsync(() -> {
+            try {
+                // Create a dataset with appropriate capacity
+                NMADataset dataset = new NMADataset();
+
+                // Log the operation start
+                LOG_NMA.info("Creating dataset from " + dataItems.size() + " items");
+                long startTime = System.currentTimeMillis();
+
+                // Process items in smaller batches to avoid long freezes
+                int batchSize = 50;
+                List<NMADataItem> validItems = new ArrayList<>();
+
+                // First filter all valid items
+                for (NMADataItem item : dataItems) {
+                    if (item != null && item.getMode() != null
+                            && item.getSphereR() != null && item.getSphereR().containsKey(item.sphere)) {
+                        validItems.add(item);
+                    }
+                }
+
+                LOG_NMA.info("Found " + validItems.size() + " valid items out of " + dataItems.size());
+
+                // Now process in batches
+                for (int i = 0; i < validItems.size(); i += batchSize) {
+                    int end = Math.min(i + batchSize, validItems.size());
+                    List<NMADataItem> batch = validItems.subList(i, end);
+
+                    // Create a temporary dataset for this batch
+                    NMADataset batchDataset = new NMADataset();
+                    for (NMADataItem item : batch) {
+                        try {
+                            batchDataset.addDataItem(item, false); // Don't fire events for each item
+                        } catch (Exception ex) {
+                            LOG_NMA.warn("Error adding item to batch dataset: " + ex.getMessage());
+                        }
+                    }
+
+                    // Add all items from batch to main dataset
+                    dataset.addDataItems(batchDataset.getDataItems());
+
+                    // Log progress
+                    LOG_NMA.info("Processed " + end + " of " + validItems.size() + " items");
+                }
+
+                long duration = System.currentTimeMillis() - startTime;
+                LOG_NMA.info("Dataset creation completed in " + duration + "ms with "
+                        + dataset.getDataItems().size() + " items");
+
+                return dataset;
+            } catch (Exception ex) {
+                LOG_NMA.error("Error creating dataset: " + ex.getMessage(), ex);
+                return new NMADataset(); // Return empty dataset rather than null
+            }
+        }, executorService).thenAcceptAsync(dataset -> {
+            try {
+                // First synchronize with cache systems BEFORE setting the dataset
+                synchronizeCacheData(tunnelChartResult, dataset);
+
+                // Now set the dataset for display
+                setDataset(dataType, dataset);
+                LOG_NMA.info("Dataset displayed with " + dataset.getDataItems().size() + " items");
+
+                // Force chart repaint
+                dataset.repaintJFreeChart();
+
+                // Additional notification to confirm chart creation
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        // Check if chart panel exists and is visible
+                        SingleNMATopComponent ntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+                        if (ntc != null) {
+                            JFreeChart chart = ntc.getSingleNMAPanel2().getChart();
+                            if (chart != null) {
+                                LOG_NMA.info("Chart successfully created and displayed");
+                            } else {
+                                LOG_NMA.warn("Chart creation completed but chart is null");
+                            }
+                        }
+
+                        // Verify dataset is properly stored and retrievable                       
+                        verifyDatasetState(tunnelChartResult.getStructure());
+                    } catch (Exception ex) {
+                        LOG_NMA.error("Error checking chart: " + ex.getMessage());
+                    }
+                });
+            } catch (Exception ex) {
+                LOG_NMA.error("Error setting dataset: " + ex.getMessage(), ex);
+            }
+        }, SwingUtilities::invokeLater);
+    }
+
+    /**
+     * Checks for and releases any structure panels that have been locked for
+     * too long.
+     */
+    private void cleanupStalePanelLocks() {
+        long currentTime = System.currentTimeMillis();
+        List<Structure> staleLocks = new ArrayList<>();
+
+        // Find stale locks
+        for (Map.Entry<Structure, Long> entry : disabledPanelsTimestamps.entrySet()) {
+            if (currentTime - entry.getValue() > MAX_STRUCTURE_LOCK_DURATION) {
+                staleLocks.add(entry.getKey());
+            }
+        }
+
+        // Release any stale locks
+        for (Structure structure : staleLocks) {
+            LOG.warning("Releasing stale lock on structure: "
+                    + (structure != null ? structure.getName() : "null"));
+            enableStructurePanel(structure);
+        }
+    }
+
+    /**
+     * Register shutdown hook to ensure all structure panels are re-enabled.
+     * Call this during application initialization.
+     */
+    private void registerStructureProtectionShutdownHook() {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            // Re-enable all disabled panels
+            disabledPanelsTimestamps.keySet().forEach(this::enableStructurePanel);
+        }));
+    }
+
+    /**
+     * Ensures all structure panels are eventually re-enabled by starting a
+     * watchdog thread. Call this during application initialization.
+     */
+    private void registerStructurePanelWatchdog() {
+        // Create a daemon thread that periodically checks for stale locks
+        Thread watchdog = new Thread(() -> {
+            while (true) {
+                try {
+                    // Check every 30 seconds
+                    Thread.sleep(30_000);
+
+                    // Clean up any stale panel locks
+                    cleanupStalePanelLocks();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (Exception e) {
+                    LOG_NMA.error("Error in structure panel watchdog: " + e.getMessage(), e);
+                }
+            }
+        });
+
+        watchdog.setDaemon(true);
+        watchdog.setName("StructurePanelWatchdog");
+        watchdog.start();
+
+        LOG_NMA.info("Structure panel watchdog started");
     }
 
     public float getMaxDist(List<Vector3f> pos, Vector3f center) {
