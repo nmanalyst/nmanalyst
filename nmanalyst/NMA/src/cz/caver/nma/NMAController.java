@@ -234,7 +234,6 @@ import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.asymmetric.search.SearchResult;
-import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationRenderingManager;
 import cz.caver.nma.gui.correlation.RenderingContext;
 import cz.caver.nma.gui.correlation.StructureRenderingState;
@@ -245,6 +244,7 @@ import cz.caver.nma.util.CrossPlatformPathResolver;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
+import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import healpix.essentials.HealpixMapFloat;
@@ -272,7 +272,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import net.tascalate.concurrent.CompletableTask;
-import org.jfree.chart.JFreeChart;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Cancellable;
@@ -686,8 +685,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final ConcurrentHashMap<Structure, Long> disabledPanelsTimestamps = new ConcurrentHashMap<>();
 
 // Maximum time a structure can remain locked (10 minutes)
-    private static final long MAX_STRUCTURE_LOCK_DURATION = 10 * 60 * 1000;
-
+    private static final long MAX_STRUCTURE_LOCK_DURATION = 10 * 60 * 1000; // 10 minutes max lock
     private final ChartCacheManager chartCacheManager = new ChartCacheManager(new MemoryMonitor(0.75f));
 
     /**
@@ -3556,37 +3554,59 @@ public class NMAController extends AbstractVisController implements StructureLis
         return result;
     }
 
-    public TunnelChartResult getTunnelChartResult(ModeExploration modeTrajExploration) {
-        TunnelChartResult tunnelChartResultTest = null;
-        if (tunnelPrecomputedDatasets.isEmpty() && combinationPrecomputedDatasets.isEmpty()) {
-            tunnelChartResultTest = new TunnelChartResult(modeTrajExploration);
-        } else {
-            if (!modeTrajExploration.isIsCombined()) {
-                for (TunnelChartResult res : tunnelPrecomputedDatasets.keySet()) {
-                    if (res.isModeExplorationEqual(modeTrajExploration) && res.getTunnel().equals(modeTrajExploration.getTunnel())) {
-                        tunnelChartResultTest = res;
-                    }
-                }
-                if (tunnelChartResultTest == null) {
-                    tunnelChartResultTest = new TunnelChartResult(modeTrajExploration);
-                }
-            } else {
-                // combined chart
-                if (!combinationPrecomputedDatasets.isEmpty()) {
-                    for (TunnelChartResult res : combinationPrecomputedDatasets.keySet()) {
-                        if (res.isModeExplorationEqual(modeTrajExploration) && res.getTunnel().equals(modeTrajExploration.getTunnel())) {
-                            tunnelChartResultTest = res;
-                        }
-                    }
-                    if (tunnelChartResultTest == null) {
-                        tunnelChartResultTest = new TunnelChartResult(modeTrajExploration);
-                    }
-                } else {
-                    tunnelChartResultTest = new TunnelChartResult(modeTrajExploration);
-                }
+    /**
+     * Enhanced method to get the appropriate TunnelChartResult
+     */
+    public TunnelChartResult getTunnelChartResult(ModeExploration modeExpl) {
+        if (modeExpl == null) {
+            LOG_NMA.warn("Null ModeExploration provided to getTunnelChartResult");
+            return null;
+        }
+
+        Structure structure = modeExpl.getStructure();
+        Tunnel tunnel = modeExpl.getTunnel();
+        boolean isCombined = modeExpl.isIsCombined();
+
+        if (structure == null || tunnel == null) {
+            LOG_NMA.warn("ModeExploration has null structure or tunnel");
+            return null;
+        }
+
+        LOG_NMA.debug("Searching for TunnelChartResult for tunnel: "
+                + tunnel.getName() + " (ID:" + tunnel.getInternalId()
+                + "), isCombined: " + isCombined);
+
+        // Verify that modeExpl has the current tunnel
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+        if (activeTunnel != null && tunnel.getInternalId() != activeTunnel.getInternalId()) {
+            LOG_NMA.warn("ModeExploration tunnel doesn't match active tunnel - ModeExpl: "
+                    + tunnel.getName() + " (ID:" + tunnel.getInternalId()
+                    + "), active: " + activeTunnel.getName()
+                    + " (ID:" + activeTunnel.getInternalId() + ")");
+        }
+
+        // Create a fresh result for comparison
+        TunnelChartResult newResult = new TunnelChartResult(modeExpl);
+
+        // Choose the appropriate map based on combined status
+        Map<TunnelChartResult, ?> sourceMap = isCombined
+                ? combinationPrecomputedDatasets : tunnelPrecomputedDatasets;
+
+        // Search for a matching result using enhanced equals
+        for (TunnelChartResult existing : sourceMap.keySet()) {
+            // Extra validation to ensure tunnel IDs match
+            if (existing.getTunnel() != null && tunnel != null
+                    && existing.getTunnel().getInternalId() == tunnel.getInternalId()
+                    && existing.equals(newResult)) {
+
+                LOG_NMA.debug("Found matching TunnelChartResult: " + existing);
+                return existing;
             }
         }
-        return tunnelChartResultTest;
+
+        // No match found, return the new one
+        LOG_NMA.debug("No matching TunnelChartResult found, using new one");
+        return newResult;
     }
 
     public double getSingleNMAPlotMaxModes() {
@@ -3864,8 +3884,45 @@ public class NMAController extends AbstractVisController implements StructureLis
                     "Failed to create ModeExploration: " + ex.getMessage(), ex));
         }
 
-        // Create final reference for use in lambda
-        final ModeExploration finalModeExpl = modeExpl;
+        // Make sure we're using a ModeExploration with the correct tunnel
+        AtomicReference<ModeExploration> finalModeExpl = new AtomicReference<>();
+        finalModeExpl.set(getOrCreateModeExploration(structure, false));
+        if (finalModeExpl == null) {
+            return Promises.failure(new IllegalArgumentException(
+                    "Failed to create ModeExploration for structure: " + structure.getName()));
+        }
+
+        // Verify the tunnel reference is correct
+        if (finalModeExpl.get().getTunnel() == null
+                || finalModeExpl.get().getTunnel().getInternalId() != tunnel.getInternalId()) {
+            LOG_NMA.warn("ModeExploration tunnel mismatch - expected: "
+                    + tunnel.getName() + " (ID:" + tunnel.getInternalId()
+                    + "), found: " + (finalModeExpl.get().getTunnel() != null
+                    ? finalModeExpl.get().getTunnel().getName()
+                    + " (ID:" + finalModeExpl.get().getTunnel().getInternalId() + ")"
+                    : "null"));
+
+            // Recreate with the correct tunnel
+            finalModeExpl.set(new ModeExploration.Builder(structure, tunnel)
+                    .amplitude(finalModeExpl.get().getAmplitude())
+                    .modeRange(finalModeExpl.get().getModeRange())
+                    .isCombined(finalModeExpl.get().isIsCombined())
+                    .currentInitialTunnelSnapshot(
+                            tunnel.getTunnelSnapshotById(
+                                    getActiveInitialTunnelSnapshotIdByTunnel(tunnel)))
+                    .chains(finalModeExpl.get().getChains())
+                    .build());
+
+            // Update the map
+            if (finalModeExpl.get().isIsCombined()) {
+                combinedModeExplorationByStruct.put(structure, finalModeExpl.get());
+            } else {
+                singleModeExplorationByStruct.put(structure, finalModeExpl.get());
+            }
+
+            LOG_NMA.info("Updated ModeExploration with correct tunnel: "
+                    + tunnel.getName() + " (ID:" + tunnel.getInternalId() + ")");
+        }
 
         // Define computation
         ListenableRunnable runnable = new ListenableRunnable(1) {
@@ -3893,7 +3950,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     // Get initial structure positions safely
                     final List<Vector3f> initialStructurePositions;
-                    int initialSnapshotId = getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure());
+                    int initialSnapshotId = getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.get().getStructure());
 
                     if (initialSnapshotId < ap.getSnapshotCount()) {
                         initialStructurePositions = new ArrayList<>(ap.getSnapshot(initialSnapshotId));
@@ -3930,7 +3987,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Populating tunnel data maps for structure: " + structure.getName()
                             + " and tunnel: " + tunnel.getName());
                     HashMap<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMapsSafely(
-                            structure, tunnel, finalModeExpl, selectionController, posInitTunnelMapByTunnel);
+                            structure, tunnel, finalModeExpl.get(), selectionController, posInitTunnelMapByTunnel);
 
                     if (tempTunnelAtomMap == null || tempTunnelAtomMap.isEmpty()) {
                         LOG_NMA.warn("Empty tunnel atom map for tunnel: " + tunnel.getName()
@@ -3939,8 +3996,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
 
                     // Configuration
-                    float amplitude = (float) finalModeExpl.getAmplitude();
-                    tunnelChartResult = getTunnelChartResult(finalModeExpl);
+                    float amplitude = (float) finalModeExpl.get().getAmplitude();
+                    // Now get the tunnel chart result with the correct ModeExploration
+                    tunnelChartResult = getTunnelChartResult(finalModeExpl.get());
 
                     // Check if we already have precomputed data in cache
                     Optional<NMADataset> cachedDataset = chartCacheManager.getDataset(tunnelChartResult);
@@ -3951,7 +4009,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Estimate the number of modes to process
                         int modeCount = Math.min(
                                 nmas.getNMAList().size() - 6,
-                                finalModeExpl.getModeRange() - 6
+                                finalModeExpl.get().getModeRange() - 6
                         );
 
                         if (modeCount <= 0) {
@@ -4011,7 +4069,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Get modes to process, skipping the first 6 (rigid body modes)
                         List<NMA> modeList = nmas.getNMAList().stream()
                                 .skip(6)
-                                .limit(Math.max(0, finalModeExpl.getModeRange() - 6))
+                                .limit(Math.max(0, finalModeExpl.get().getModeRange() - 6))
                                 .collect(Collectors.toList());
 
                         // Validate that we have modes to process
@@ -4098,7 +4156,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     futures.add(submitWithRetry(executor, () -> {
                                         try {
                                             List<NMADataItem> modeResults = processModeForLocalSpheresChart(
-                                                    nma, tunnel, tempTunnelAtomMap, finalModeExpl,
+                                                    nma, tunnel, tempTunnelAtomMap, finalModeExpl.get(),
                                                     posInitTunnelCalphasList, amplitude, initialStructurePositions,
                                                     i, d, dur, useWholeVectorSet, useMassWeighted,
                                                     useRawModes, useOnlyCalphas, useNmNormalized
@@ -4184,7 +4242,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                         // Timing log
                         LOG.info("COMP SPHERES TOOK "
-                                + (dur.doubleValue() / Math.max(1, finalModeExpl.getModeRange() - 6)) + " NANOS");
+                                + (dur.doubleValue() / Math.max(1, finalModeExpl.get().getModeRange() - 6)) + " NANOS");
 
                         // Validate the dataItems before creating the dataset
                         LOG.info("Collected " + dataItems.size() + " data items for sphere chart");
@@ -4256,25 +4314,82 @@ public class NMAController extends AbstractVisController implements StructureLis
                     if (error != null && !(error instanceof CancellationException)) {
                         LOG_NMA.error("Error during sphere chart computation: " + error.getMessage(), error);
                     }
+
+                    if (error == null) {
+                        LOG_NMA.info("Sphere chart computation completed successfully");
+
+                        // Apply dataset explicitly for the current tunnel
+                        Structure currentStructure = structure;
+                        Tunnel currentTunnel = tunnel;
+
+                        if (currentStructure != null && currentTunnel != null) {
+                            // Apply dataset directly through our new method
+                            applyDatasetForTunnelContext(currentStructure, currentTunnel, false);
+
+                            // Also verify dataset presence for debugging
+                            verifyTunnelDatasetPresence(currentStructure, currentTunnel);
+                        }
+                    }
                 });
     }
 
     /**
-     * Updates UI with partial results during long-running computations.
-     *
-     * @param currentItems Current data items collected so far
-     * @param dataType The dataset type to update
+     * Check if a dataset item has all required properties set
+     */
+    private boolean isValidDataItem(NMADataItem item) {
+        if (item == null || item.getMode() == null || item.getSphere() == null) {
+            return false;
+        }
+
+        // Check that essential properties are populated
+        boolean hasSphereRadius = item.getSphereR() != null && !item.getSphereR().isEmpty();
+        boolean hasSphereOverlap = item.getSphereO() != null && !item.getSphereO().isEmpty();
+
+        return hasSphereRadius && hasSphereOverlap;
+    }
+
+    /**
+     * Check if dataset has the minimum required properties for display
+     */
+    private boolean hasRequiredProperties(NMADataset dataset) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            return false;
+        }
+
+        try {
+            // Try to get test items for each essential property
+            QuantitativeProperty_OLD<IDataItem_OLD> propertyOverlap
+                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+
+            QuantitativeProperty_OLD<IDataItem_OLD> propertyRadius
+                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
+
+            // Verify we have at least some items with these properties
+            boolean hasOverlap = dataset.getDataItems().stream()
+                    .anyMatch(item -> item.getProperties().contains(propertyOverlap));
+
+            boolean hasRadius = dataset.getDataItems().stream()
+                    .anyMatch(item -> item.getProperties().contains(propertyRadius));
+
+            return hasOverlap && hasRadius;
+        } catch (Exception ex) {
+            LOG_NMA.warn("Error checking dataset properties: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Updates UI with partial results during long-running computations with
+     * validation.
      */
     private void updateProgressiveResults(List<NMADataItem> currentItems,
-            NMADataType dataType,
-            TunnelChartResult tunnelChartResult) {
+            NMADataType dataType, TunnelChartResult tunnelChartResult) {
         if (currentItems == null || currentItems.isEmpty()) {
             return;
         }
 
         // Create a copy to avoid concurrent modification
         final List<NMADataItem> itemsCopy = new ArrayList<>(currentItems);
-        final int itemCount = itemsCopy.size();
 
         // Create and set dataset in a background thread to avoid freezing UI
         CompletableTask.supplyAsync(() -> {
@@ -4282,24 +4397,38 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Create a temporary dataset
                 NMADataset tempDataset = new NMADataset();
 
+                // Filter valid items before adding to dataset
+                List<NMADataItem> validItems = itemsCopy.stream()
+                        .filter(this::isValidDataItem)
+                        .collect(Collectors.toList());
+
+                LOG_NMA.info("Found " + validItems.size() + " valid items out of " + itemsCopy.size());
+
+                if (validItems.isEmpty()) {
+                    return null; // Skip update if no valid items
+                }
+
                 // Add items in batches for better performance
                 int batchSize = 50;
-                for (int i = 0; i < itemsCopy.size(); i += batchSize) {
-                    int end = Math.min(i + batchSize, itemsCopy.size());
+                for (int i = 0; i < validItems.size(); i += batchSize) {
+                    int end = Math.min(i + batchSize, validItems.size());
 
                     for (int j = i; j < end; j++) {
-                        NMADataItem item = itemsCopy.get(j);
-                        if (item != null && item.getMode() != null && item.getSphereR() != null) {
-                            try {
-                                tempDataset.addDataItem(item, false); // Don't fire events
-                            } catch (Exception ex) {
-                                // Silently continue
-                            }
+                        try {
+                            tempDataset.addDataItem(validItems.get(j), false); // Don't fire events
+                        } catch (Exception ex) {
+                            // Silently continue
                         }
                     }
                 }
 
-                return tempDataset;
+                // Only return dataset if it has required properties
+                if (hasRequiredProperties(tempDataset)) {
+                    return tempDataset;
+                } else {
+                    LOG_NMA.info("Skipping progressive update - dataset missing required properties");
+                    return null;
+                }
             } catch (Exception ex) {
                 LOG_NMA.error("Error creating progressive dataset: " + ex.getMessage());
                 return null;
@@ -4313,7 +4442,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     // Then set as current dataset
                     setDataset(dataType, tempDataset);
 
-                    LOG_NMA.info("Updated progressive results with " + itemCount + " items");
+                    LOG_NMA.info("Updated progressive results with " + tempDataset.getDataItems().size() + " items");
                 } catch (Exception ex) {
                     LOG_NMA.error("Error updating progressive results: " + ex.getMessage());
                 }
@@ -4670,21 +4799,117 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    private void synchronizeCacheData(TunnelChartResult tunnelChartResult, NMADataset dataset) {
-        // Store in both caching systems for compatibility
-        if (tunnelChartResult != null && dataset != null) {
-            // Ensure tunnelPrecomputedDatasets is initialized
-            if (tunnelPrecomputedDatasets == null) {
-                tunnelPrecomputedDatasets = new ConcurrentHashMap<>();
-            }
-
-            // Store in both places
-            tunnelPrecomputedDatasets.put(tunnelChartResult, dataset);
-            chartCacheManager.putDataset(tunnelChartResult, dataset);
-
-            LOG_NMA.info("Dataset cached with key: " + tunnelChartResult
-                    + ", item count: " + dataset.getDataItems().size());
+    /**
+     * Verifies and logs the dataset state for a specific tunnel
+     */
+    private void verifyTunnelDatasetPresence(Structure structure, Tunnel tunnel) {
+        if (structure == null || tunnel == null) {
+            LOG_NMA.debug("Cannot verify dataset for null structure or tunnel");
+            return;
         }
+
+        LOG_NMA.debug("Verifying dataset presence for tunnel: " + tunnel.getName()
+                + " (ID:" + tunnel.getInternalId() + ")");
+
+        int singleModeDatasetCount = 0;
+        int combinedModeDatasetCount = 0;
+
+        // Check single mode datasets
+        for (TunnelChartResult key : tunnelPrecomputedDatasets.keySet()) {
+            if (key.getStructure().equals(structure) && key.getTunnel() != null) {
+                LOG_NMA.debug("Found cache entry - key tunnel: " + key.getTunnel().getName()
+                        + " (ID:" + key.getTunnel().getInternalId() + "), checking ID: " + tunnel.getInternalId());
+
+                if (key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+                    NMADataset dataset = tunnelPrecomputedDatasets.get(key);
+                    singleModeDatasetCount++;
+
+                    LOG_NMA.debug("Found matching single mode dataset with "
+                            + (dataset != null ? dataset.getDataItems().size() : 0)
+                            + " items for tunnel: " + tunnel.getName() + " (ID:" + tunnel.getInternalId() + ")");
+                }
+            }
+        }
+
+        // Check combined mode datasets
+        for (TunnelChartResult key : combinationPrecomputedDatasets.keySet()) {
+            if (key.getStructure().equals(structure) && key.getTunnel() != null
+                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+                combinedModeDatasetCount++;
+            }
+        }
+
+        // Check current datasets in controller
+        NMADataset nmaDataset = getDataset(NMADataType.NMA);
+        NMADataset combineDataset = getDataset(NMADataType.COMBINE);
+
+        LOG_NMA.debug("Dataset verification complete - found " + singleModeDatasetCount
+                + " single mode and " + combinedModeDatasetCount
+                + " combined mode datasets for tunnel: " + tunnel.getName() + " (ID:" + tunnel.getInternalId() + ")");
+
+        LOG_NMA.debug("NMA dataset: " + (nmaDataset != null ? "present" : "null")
+                + ", item count: " + (nmaDataset != null ? nmaDataset.getDataItems().size() : 0));
+        LOG_NMA.debug("COMBINE dataset: " + (combineDataset != null ? "present" : "null")
+                + ", item count: " + (combineDataset != null ? combineDataset.getDataItems().size() : 0));
+    }
+
+    private void synchronizeCacheData(TunnelChartResult tunnelChartResult, NMADataset dataset) {
+        if (tunnelChartResult == null || dataset == null) {
+            LOG_NMA.warn("Cannot cache null TunnelChartResult or dataset");
+            return;
+        }
+
+        Structure structure = tunnelChartResult.getStructure();
+        Tunnel tunnel = tunnelChartResult.getTunnel();
+
+        if (structure == null || tunnel == null) {
+            LOG_NMA.warn("Cannot cache TunnelChartResult with null structure or tunnel");
+            return;
+        }
+
+        // Log what we're caching for clarity
+        LOG_NMA.info("Caching dataset for structure: " + structure.getName()
+                + ", tunnel: " + tunnel.getName() + " (ID:" + tunnel.getInternalId()
+                + "), isCombined: " + tunnelChartResult.getIsCombined()
+                + ", item count: " + dataset.getDataItems().size());
+
+        // First, remove any existing entries for this tunnel to avoid duplicates
+        Map<TunnelChartResult, ?> targetMap = tunnelChartResult.getIsCombined()
+                ? combinationPrecomputedDatasets : tunnelPrecomputedDatasets;
+
+        // Find and remove any existing entries for this tunnel
+        List<TunnelChartResult> toRemove = new ArrayList<>();
+        for (TunnelChartResult existing : targetMap.keySet()) {
+            if (existing.getStructure().equals(structure)
+                    && existing.getTunnel() != null
+                    && existing.getTunnel().getInternalId() == tunnel.getInternalId()) {
+
+                toRemove.add(existing);
+                LOG_NMA.debug("Removing existing cache entry for tunnel: "
+                        + tunnel.getName() + " (ID:" + tunnel.getInternalId() + ")");
+            }
+        }
+
+        // Remove the identified entries
+        for (TunnelChartResult key : toRemove) {
+            if (tunnelChartResult.getIsCombined()) {
+                combinationPrecomputedDatasets.remove(key);
+            } else {
+                tunnelPrecomputedDatasets.remove(key);
+            }
+        }
+
+        // Now add the new entry
+        if (tunnelChartResult.getIsCombined()) {
+            getOrCreateCombineNMADataset(tunnelChartResult);
+        } else {
+            tunnelPrecomputedDatasets.put(tunnelChartResult, dataset);
+        }
+
+        LOG_NMA.info("Dataset cached for " + tunnelChartResult
+                + ", cache size: " + (tunnelChartResult.getIsCombined()
+                ? combinationPrecomputedDatasets.size()
+                : tunnelPrecomputedDatasets.size()));
     }
 
     /**
@@ -5399,8 +5624,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * More efficient method for creating and displaying the dataset. Replace
-     * the existing implementation with this version.
+     * Safely creates and displays a dataset with validation
      */
     private void createAndDisplayDataset(List<NMADataItem> dataItems, NMADataType dataType,
             TunnelChartResult tunnelChartResult) {
@@ -5419,21 +5643,18 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.info("Creating dataset from " + dataItems.size() + " items");
                 long startTime = System.currentTimeMillis();
 
-                // Process items in smaller batches to avoid long freezes
+                // First filter all valid items that have required properties
+                List<NMADataItem> validItems = dataItems.stream()
+                        .filter(item -> item != null && item.getMode() != null
+                        && item.getSphereR() != null
+                        && item.getSphere() != null)
+                        .collect(Collectors.toList());
+
+                LOG_NMA.info("Found " + validItems.size() + " valid items out of "
+                        + dataItems.size());
+
+                // Process in batches for better performance
                 int batchSize = 50;
-                List<NMADataItem> validItems = new ArrayList<>();
-
-                // First filter all valid items
-                for (NMADataItem item : dataItems) {
-                    if (item != null && item.getMode() != null
-                            && item.getSphereR() != null && item.getSphereR().containsKey(item.sphere)) {
-                        validItems.add(item);
-                    }
-                }
-
-                LOG_NMA.info("Found " + validItems.size() + " valid items out of " + dataItems.size());
-
-                // Now process in batches
                 for (int i = 0; i < validItems.size(); i += batchSize) {
                     int end = Math.min(i + batchSize, validItems.size());
                     List<NMADataItem> batch = validItems.subList(i, end);
@@ -5455,6 +5676,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Processed " + end + " of " + validItems.size() + " items");
                 }
 
+                // Final validation check
+                if (!isDatasetValidForDisplay(dataset)) {
+                    LOG_NMA.warn("Created dataset is not valid for display - missing required properties");
+                }
+
                 long duration = System.currentTimeMillis() - startTime;
                 LOG_NMA.info("Dataset creation completed in " + duration + "ms with "
                         + dataset.getDataItems().size() + " items");
@@ -5462,42 +5688,43 @@ public class NMAController extends AbstractVisController implements StructureLis
                 return dataset;
             } catch (Exception ex) {
                 LOG_NMA.error("Error creating dataset: " + ex.getMessage(), ex);
-                return new NMADataset(); // Return empty dataset rather than null
+                return null;
             }
         }, executorService).thenAcceptAsync(dataset -> {
-            try {
-                // First synchronize with cache systems BEFORE setting the dataset
-                synchronizeCacheData(tunnelChartResult, dataset);
+            if (dataset != null && !dataset.getDataItems().isEmpty()) {
+                try {
+                    // Cache the dataset (synchronize with existing cache)
+                    if (tunnelChartResult != null && tunnelChartResult.getTunnel() != null) {
+                        LOG_NMA.info("Caching dataset for structure: "
+                                + (tunnelChartResult.getStructure() != null
+                                ? tunnelChartResult.getStructure().getName() : "null")
+                                + ", tunnel: " + tunnelChartResult.getTunnel().getName()
+                                + " (ID:" + tunnelChartResult.getTunnel().getInternalId()
+                                + "), isCombined: " + tunnelChartResult.getIsCombined()
+                                + ", item count: " + dataset.getDataItems().size());
 
-                // Now set the dataset for display
-                setDataset(dataType, dataset);
-                LOG_NMA.info("Dataset displayed with " + dataset.getDataItems().size() + " items");
-
-                // Force chart repaint
-                dataset.repaintJFreeChart();
-
-                // Additional notification to confirm chart creation
-                SwingUtilities.invokeLater(() -> {
-                    try {
-                        // Check if chart panel exists and is visible
-                        SingleNMATopComponent ntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
-                        if (ntc != null) {
-                            JFreeChart chart = ntc.getSingleNMAPanel2().getChart();
-                            if (chart != null) {
-                                LOG_NMA.info("Chart successfully created and displayed");
-                            } else {
-                                LOG_NMA.warn("Chart creation completed but chart is null");
-                            }
+                        if (tunnelChartResult.getIsCombined()) {
+                            getOrCreateCombineNMADataset(tunnelChartResult);
+                        } else {
+                            tunnelPrecomputedDatasets.put(tunnelChartResult, dataset);
                         }
-
-                        // Verify dataset is properly stored and retrievable                       
-                        verifyDatasetState(tunnelChartResult.getStructure());
-                    } catch (Exception ex) {
-                        LOG_NMA.error("Error checking chart: " + ex.getMessage());
                     }
-                });
-            } catch (Exception ex) {
-                LOG_NMA.error("Error setting dataset: " + ex.getMessage(), ex);
+
+                    // Apply the dataset only if it's valid
+                    if (isDatasetValidForDisplay(dataset)) {
+                        setDataset(dataType, dataset);
+                        LOG_NMA.info("Dataset displayed with " + dataset.getDataItems().size() + " items");
+
+                        // Force chart repaint to ensure display
+                        dataset.repaintJFreeChart();
+                    } else {
+                        LOG_NMA.warn("Dataset not valid for display, not setting in UI");
+                    }
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error setting dataset: " + ex.getMessage(), ex);
+                }
+            } else {
+                LOG_NMA.warn("Created dataset is null or empty, not applying to UI");
             }
         }, SwingUtilities::invokeLater);
     }
@@ -5523,47 +5750,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                     + (structure != null ? structure.getName() : "null"));
             enableStructurePanel(structure);
         }
-    }
-
-    /**
-     * Register shutdown hook to ensure all structure panels are re-enabled.
-     * Call this during application initialization.
-     */
-    private void registerStructureProtectionShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            // Re-enable all disabled panels
-            disabledPanelsTimestamps.keySet().forEach(this::enableStructurePanel);
-        }));
-    }
-
-    /**
-     * Ensures all structure panels are eventually re-enabled by starting a
-     * watchdog thread. Call this during application initialization.
-     */
-    private void registerStructurePanelWatchdog() {
-        // Create a daemon thread that periodically checks for stale locks
-        Thread watchdog = new Thread(() -> {
-            while (true) {
-                try {
-                    // Check every 30 seconds
-                    Thread.sleep(30_000);
-
-                    // Clean up any stale panel locks
-                    cleanupStalePanelLocks();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                } catch (Exception e) {
-                    LOG_NMA.error("Error in structure panel watchdog: " + e.getMessage(), e);
-                }
-            }
-        });
-
-        watchdog.setDaemon(true);
-        watchdog.setName("StructurePanelWatchdog");
-        watchdog.start();
-
-        LOG_NMA.info("Structure panel watchdog started");
     }
 
     public float getMaxDist(List<Vector3f> pos, Vector3f center) {
@@ -9200,14 +9386,44 @@ public class NMAController extends AbstractVisController implements StructureLis
             return;
         }
 
-        setActiveInitialStructureSnapshotIdFromModeTraj(e.getStructure());
-        setActiveInitialTunnelSnapshotId(e.getTunnel());
+        Structure structure = e.getStructure();
+
+        // Set initial snapshot IDs
+        setActiveInitialStructureSnapshotIdFromModeTraj(structure);
+        setActiveInitialTunnelSnapshotId(tunnel);
+
+        // Apply datasets for the new tunnel context
+        if (structure != null && structure.equals(getSelectedStructure())) {
+            LOG_NMA.debug("Tunnel changed event - applying datasets for: "
+                    + tunnel.getName());
+            applyDatasetForTunnelContext(structure, tunnel, false);  // Single mode
+            applyDatasetForTunnelContext(structure, tunnel, true);   // Combined mode
+            updateChartsIfNeeded(structure);
+        }
     }
 
     @Override
     public void activeTunnelSetsChanged() {
-        setActiveInitialStructureSnapshotIdFromModeTraj(getSelectedStructure());
-        setActiveInitialTunnelSnapshotId(getActiveTunnelByStruct(getSelectedStructure()));
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+
+        Tunnel tunnel = getActiveTunnelByStruct(structure);
+        if (tunnel == null) {
+            return;
+        }
+
+        // Set initial snapshot IDs
+        setActiveInitialStructureSnapshotIdFromModeTraj(structure);
+        setActiveInitialTunnelSnapshotId(tunnel);
+
+        // Apply datasets for the active tunnel
+        LOG_NMA.debug("Tunnel set changed event - applying datasets for: "
+                + tunnel.getName());
+        applyDatasetForTunnelContext(structure, tunnel, false);  // Single mode
+        applyDatasetForTunnelContext(structure, tunnel, true);   // Combined mode
+        updateChartsIfNeeded(structure);
     }
 
     @Override
@@ -13948,23 +14164,99 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Optional.ofNullable(explorationMap.get(structure));
     }
 
-    public ModeExploration getOrCreateModeExploration(Structure struct, boolean isCombine) {
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-
-        if (ntc != null) {
-            ntc.setGUIEnabled(true, false, false);
+    /**
+     * Ensures a dataset is valid and complete before applying to UI
+     */
+    private boolean isDatasetValidForDisplay(NMADataset dataset) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            return false;
         }
 
-        Optional<ModeExploration> existingModeExploration = getLatestModeExploration(struct, isCombine);
+        // Check if essential properties exist
+        boolean hasSphereIdProperty = false;
 
-        if (existingModeExploration.isPresent()) {
-            // Update existing ModeExploration with current GUI settings
-            ModeExploration updatedModeExpl = updateModeExplorationFromGUI(existingModeExploration.get(), isCombine);
-            putLatestModeExploration(struct, updatedModeExpl, isCombine);
-            return updatedModeExpl;
+        QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
+
+        hasSphereIdProperty = dataset.getDataItems().stream()
+                .anyMatch(item -> item.getProperties().contains(propertySpheres));
+
+        return hasSphereIdProperty;
+    }
+
+    /**
+     * Get or create a ModeExploration with the correct tunnel reference
+     */
+    public ModeExploration getOrCreateModeExploration(Structure structure, boolean isCombined) {
+        if (structure == null) {
+            LOG_NMA.warn("Cannot create ModeExploration for null structure");
+            return null;
+        }
+
+        // Get the active tunnel for this structure
+        Tunnel currentTunnel = getActiveTunnelByStruct(structure);
+        if (currentTunnel == null) {
+            LOG_NMA.warn("No active tunnel for structure: " + structure.getName());
+            return null;
+        }
+
+        LOG_NMA.debug("Creating/retrieving ModeExploration for structure: "
+                + structure.getName() + ", tunnel: " + currentTunnel.getName()
+                + " (ID:" + currentTunnel.getInternalId() + ")");
+
+        // Look for existing ModeExploration
+        Map<Structure, ModeExploration> modeMap = isCombined
+                ? combinedModeExplorationByStruct : singleModeExplorationByStruct;
+
+        ModeExploration modeExpl = modeMap.get(structure);
+
+        if (modeExpl != null) {
+            // Check if the tunnel reference is correct
+            Tunnel oldTunnel = modeExpl.getTunnel();
+            if (oldTunnel == null || oldTunnel.getInternalId() != currentTunnel.getInternalId()) {
+                LOG_NMA.info("Tunnel mismatch in ModeExploration - old: "
+                        + (oldTunnel != null ? oldTunnel.getName() + " (ID:"
+                                + oldTunnel.getInternalId() + ")" : "null")
+                        + ", current: " + currentTunnel.getName()
+                        + " (ID:" + currentTunnel.getInternalId() + ")");
+
+                // Create a new ModeExploration with the correct tunnel
+                ModeExploration newModeExpl = new ModeExploration.Builder(structure, currentTunnel)
+                        .amplitude(modeExpl.getAmplitude())
+                        .modeRange(modeExpl.getModeRange())
+                        .isCombined(modeExpl.isIsCombined())
+                        .currentInitialTunnelSnapshot(
+                                currentTunnel.getTunnelSnapshotById(
+                                        getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel)))
+                        .chains(modeExpl.getChains())
+                        .build();
+
+                // Replace the old ModeExploration with the new one
+                modeMap.put(structure, newModeExpl);
+                LOG_NMA.info("Replaced ModeExploration for structure: "
+                        + structure.getName() + ", isCombined: " + isCombined);
+
+                return newModeExpl;
+            }
+
+            LOG_NMA.debug("Using existing ModeExploration with tunnel: "
+                    + currentTunnel.getName() + " (ID:" + currentTunnel.getInternalId() + ")");
+            return modeExpl;
         } else {
-            // Create new ModeExploration
-            return testModeExploration(struct, isCombine);
+            // Create a new ModeExploration with the current tunnel
+            ModeExploration newModeExpl = new ModeExploration.Builder(structure, currentTunnel)
+                    .amplitude(getAmplitude2SliderValue())
+                    .modeRange(getModeSliderValue())
+                    .isCombined(isCombined)
+                    .currentInitialTunnelSnapshot(
+                            currentTunnel.getTunnelSnapshotById(
+                                    getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel)))
+                    .build();
+
+            modeMap.put(structure, newModeExpl);
+            LOG_NMA.info("Added new ModeExploration for structure: "
+                    + structure.getName() + ", isCombined: " + isCombined);
+
+            return newModeExpl;
         }
     }
 
@@ -14649,9 +14941,84 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Sets a new active tunnel.
-     *
-     * @param tunnel the new tunnel
+     * Applies the appropriate dataset for a given tunnel context
+     */
+    private void applyDatasetForTunnelContext(Structure structure, Tunnel tunnel, boolean forceRefresh) {
+        if (structure == null || tunnel == null) {
+            LOG_NMA.debug("Cannot apply dataset for null structure or tunnel");
+            return;
+        }
+
+        LOG_NMA.debug("Searching for dataset for tunnel: " + tunnel.getName()
+                + " (ID:" + tunnel.getInternalId() + "), isCombined: false");
+
+        // First look for single mode dataset
+        boolean foundSingleModeDataset = false;
+        for (TunnelChartResult key : tunnelPrecomputedDatasets.keySet()) {
+            if (key.getStructure().equals(structure)
+                    && key.getTunnel() != null
+                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+
+                NMADataset dataset = tunnelPrecomputedDatasets.get(key);
+                if (dataset != null && !dataset.getDataItems().isEmpty() && hasRequiredProperties(dataset)) {
+                    LOG_NMA.info("Applying single mode dataset for tunnel: " + tunnel.getName()
+                            + " (ID:" + tunnel.getInternalId() + ") with " + dataset.getDataItems().size() + " items");
+                    setDataset(NMADataType.NMA, dataset);
+                    foundSingleModeDataset = true;
+
+                    // Request chart repaint
+                    dataset.repaintJFreeChart();
+                    LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()
+                            + " and tunnel: " + tunnel.getName());
+                    break;
+                }
+            }
+        }
+
+        if (!foundSingleModeDataset) {
+            LOG_NMA.debug("No valid dataset found for tunnel: " + tunnel.getName()
+                    + " (ID:" + tunnel.getInternalId() + "), isCombined: false");
+            setDataset(NMADataType.NMA, null);
+            LOG_NMA.info("Cleared single mode dataset for tunnel: " + tunnel.getName()
+                    + " as no valid data was found");
+        }
+
+        // Then look for combined mode dataset
+        LOG_NMA.debug("Searching for dataset for tunnel: " + tunnel.getName()
+                + " (ID:" + tunnel.getInternalId() + "), isCombined: true");
+
+        boolean foundCombinedModeDataset = false;
+        for (TunnelChartResult key : combinationPrecomputedDatasets.keySet()) {
+            if (key.getStructure().equals(structure)
+                    && key.getTunnel() != null
+                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+
+                NMADataset dataset = combinationPrecomputedDatasets.get(key);
+                if (dataset != null && !dataset.getDataItems().isEmpty() && hasRequiredProperties(dataset)) {
+                    setDataset(NMADataType.COMBINE, dataset);
+                    foundCombinedModeDataset = true;
+
+                    // Request chart repaint
+                    dataset.repaintJFreeChart();
+                    break;
+                }
+            }
+        }
+
+        if (!foundCombinedModeDataset) {
+            LOG_NMA.debug("No valid dataset found for tunnel: " + tunnel.getName()
+                    + " (ID:" + tunnel.getInternalId() + "), isCombined: true");
+            setDataset(NMADataType.COMBINE, null);
+            LOG_NMA.info("Cleared combined mode dataset for tunnel: " + tunnel.getName()
+                    + " as no valid data was found");
+        }
+
+        // Verify final state
+        verifyTunnelDatasetPresence(structure, tunnel);
+    }
+
+    /**
+     * Sets a new active tunnel with improved dataset context management.
      */
     public void setActiveTunnel(Tunnel tunnel, Boolean isSetActiveTunnel) {
         if (tunnel == null) {
@@ -14660,48 +15027,42 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         Structure tunnelStructure = tunnel.getStructure();
-        LOG_NMA.debug("Setting active tunnel: " + tunnel.getName() + " for structure: " + tunnelStructure.getName());
-
-        Optional<ModeExploration> activeModeExplorationByStruct = getLatestModeExploration(tunnelStructure, false);
-        Optional<ModeExploration> activeModeExplorationCombineByStruct = getLatestModeExploration(tunnelStructure, true);
-
-        Tunnel currentActiveTunnel = getActiveTunnelByStruct(tunnelStructure);
-
-        if (currentActiveTunnel != null && activeModeExplorationByStruct.isPresent()
-                && tunnelStructure.equals(getSelectedStructure())) {
-            TunnelChartResult singleChartResult = getTunnelChartResult(activeModeExplorationByStruct.get());
-            if (singleChartResult != null && activeModeExplorationByStruct.get().getTunnel() == tunnel) {
-                setDataset(NMADataType.NMA, tunnelPrecomputedDatasets.get(singleChartResult));
-            } else {
-                Optional<TunnelChartResult> memoizedResult = getTunnelChartResultFromTunnelPrecomputedMap(tunnel);
-                if (memoizedResult != null && memoizedResult.isPresent()) {
-                    setDataset(NMADataType.NMA, tunnelPrecomputedDatasets.get(memoizedResult.get()));
-                } else {
-                    clearDataset(NMADataType.NMA);
-                }
-            }
-
-            if (!combinationPrecomputedDatasets.isEmpty() && activeModeExplorationCombineByStruct.isPresent()
-                    && activeModeExplorationCombineByStruct.get().getTunnel() == tunnel) {
-                TunnelChartResult combineChartResult = getTunnelChartResult(activeModeExplorationCombineByStruct.get());
-                setDataset(NMADataType.COMBINE, combinationPrecomputedDatasets.get(combineChartResult));
-            } else {
-                clearDataset(NMADataType.COMBINE);
-            }
-        } else {
-            clearDataset(NMADataType.NMA);
-            clearDataset(NMADataType.COMBINE);
+        if (tunnelStructure == null) {
+            LOG_NMA.warn("Tunnel has no associated structure: " + tunnel.getName());
+            return;
         }
 
+        LOG_NMA.debug("Setting active tunnel: " + tunnel.getName()
+                + " (ID:" + tunnel.getInternalId() + ") for structure: "
+                + tunnelStructure.getName());
+
+        // Store previous tunnel for comparison
+        Tunnel previousTunnel = getActiveTunnelByStruct(tunnelStructure);
+        boolean tunnelChanged = previousTunnel == null
+                || previousTunnel.getInternalId() != tunnel.getInternalId();
+
+        // Store the tunnel in the active map
         this.activeTunnelByStruct.put(tunnelStructure, tunnel);
 
+        // Only apply dataset if this is for the selected structure
+        if (tunnelStructure.equals(getSelectedStructure())) {
+            // Apply datasets for single mode view
+            applyDatasetForTunnelContext(tunnelStructure, tunnel, false);
+
+            // Apply datasets for combination mode view
+            applyDatasetForTunnelContext(tunnelStructure, tunnel, true);
+        }
+
+        // Invoke tunnel controller if requested
         if (isSetActiveTunnel) {
             SwingUtilities.invokeLater(() -> {
                 tunnelController.setActiveTunnel(tunnel);
-                LOG_NMA.debug("Invoked setActiveTunnel on tunnelController for tunnel: " + tunnel.getName());
+                LOG_NMA.debug("Invoked setActiveTunnel on tunnelController for tunnel: "
+                        + tunnel.getName());
             });
         }
 
+        // Final verification and update
         verifyDatasetState(tunnelStructure);
         updateChartsIfNeeded(tunnelStructure);
     }
@@ -14954,6 +15315,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public void setModeSliderValue(int modeSliderValue) {
         this.modeSliderValue = modeSliderValue;
+    }
+
+    public Integer getModeSliderValue() {
+        return this.modeSliderValue;
     }
 
     public void setModeRangeSliderValue(Structure structure, int modeSliderValueLower, int modeSliderValueUpper) {

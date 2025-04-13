@@ -64,6 +64,33 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
     }
 
     /**
+     * Safe legend rendering method that handles exceptions
+     */
+    protected void drawLegendSafely(Graphics2D g2d, RectangleEdge edge, Rectangle2D legendArea) {
+        if (dataset == null || dataset.getZProperty() == null) {
+            return;
+        }
+
+        try {
+            dataset.getZProperty().drawLegend(g2d, edge, legendArea, dataset);
+        } catch (IllegalArgumentException ex) {
+            // Property not present in dataset, draw a placeholder
+            g2d.setColor(new Color(240, 240, 240));
+            g2d.fill(legendArea);
+            g2d.setColor(Color.GRAY);
+            g2d.draw(legendArea);
+
+            g2d.setColor(Color.DARK_GRAY);
+            g2d.setFont(g2d.getFont().deriveFont(10f));
+            g2d.drawString("Data still loading...",
+                    (float) (legendArea.getX() + 5),
+                    (float) (legendArea.getY() + legendArea.getHeight() / 2));
+        } catch (Exception ex) {
+            //LOG.warn("Error drawing legend: " + ex.getMessage());
+        }
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -95,7 +122,7 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
         if (dataset == null || dataset.getZProperty() == null) {
             int a = 0;
         }
-        dataset.getZProperty().drawLegend(g2d, RectangleEdge.LEFT, legend, dataset);
+        drawLegendSafely(g2d, RectangleEdge.LEFT, legend);
 
         // updates the area explucing the legend
         area.setFrame(area.getX(), area.getY(), area.getWidth() - LEGEND_WIDHT, area.getHeight());
@@ -182,8 +209,8 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
             }
             i++;
         }
-        }
-    
+    }
+
     public boolean isIsNormalModeView() {
         return isNormalModeView;
     }

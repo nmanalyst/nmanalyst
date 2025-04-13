@@ -522,133 +522,133 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
         // Disable GUI components BEFORE starting computation
-    setGUIEnabled(false, false);
-    
-    // Create reference to progress handle for proper cleanup in all cases
-    final ProgressHandle[] progressHandleRef = new ProgressHandle[1];
-    
-    try {
-        // Validate structure selection
-        Structure selectedStructure = getSelectedStructure();
-        if (selectedStructure == null) {
-            throw new IllegalArgumentException("No structure selected");
-        }
-        
-        // Set up mode exploration
-        nmaController.testModeExploration(selectedStructure, false);
-        nmaController.setBoolSR(true);
-        
-        // Create a progress handle with cancellation support
-        ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
-                "Computing Sphere Chart", 
-                () -> {
-                    // Cancel handler
-                    log.info("User cancelled sphere chart computation");
-                    nmaController.cancelCurrentOperation();
-                    return true;
+        setGUIEnabled(false, false);
+
+        // Create reference to progress handle for proper cleanup in all cases
+        final ProgressHandle[] progressHandleRef = new ProgressHandle[1];
+
+        try {
+            // Validate structure selection
+            Structure selectedStructure = getSelectedStructure();
+            if (selectedStructure == null) {
+                throw new IllegalArgumentException("No structure selected");
+            }
+
+            // Set up mode exploration
+            nmaController.testModeExploration(selectedStructure, false);
+            nmaController.setBoolSR(true);
+
+            // Create a progress handle with cancellation support
+            ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
+                    "Computing Sphere Chart",
+                    () -> {
+                        // Cancel handler
+                        log.info("User cancelled sphere chart computation");
+                        nmaController.cancelCurrentOperation();
+                        return true;
+                    });
+            progressHandleRef[0] = progressHandle;
+            progressHandle.start();
+
+            // Validate NMA result availability
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+            if (!nmaResult.isPresent()) {
+                throw new IllegalArgumentException("No normal mode analysis result available. Please compute normal modes first.");
+            }
+
+            // Validate tunnel selection
+            Tunnel tunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
+            if (tunnel == null) {
+                throw new IllegalArgumentException("No active tunnel found. Please select a tunnel first.");
+            }
+
+            // Execute computation with proper error handling
+            nmaController.computeLocalSpheresChart(
+                    nmaResult.get(),
+                    tunnel,
+                    nmaController.isIsWholeSet(),
+                    nmaController.isIsMassWeighted(),
+                    nmaController.isIsRawModes(),
+                    nmaController.isIsOnlyCalphas(),
+                    nmaController.isIsNmVecNormalized()
+            ).whenComplete((r, error) -> {
+                // Always finish progress handle
+                if (progressHandleRef[0] != null) {
+                    progressHandleRef[0].finish();
+                }
+
+                // Process result
+                if (error != null) {
+                    // Handle errors with proper unwrapping
+                    final String errorMessage;
+                    if (error instanceof CancellationException) {
+                        log.info("Sphere chart computation was cancelled");
+                        errorMessage = "Computation was cancelled.";
+                    } else {
+                        // Extract root cause for better error reporting
+                        Throwable rootCause = error;
+                        while (rootCause.getCause() != null) {
+                            rootCause = rootCause.getCause();
+                        }
+
+                        String rootMessage = rootCause.getMessage() != null
+                                ? rootCause.getMessage()
+                                : "Unknown error occurred";
+
+                        log.error("Error computing sphere chart: " + rootMessage, error);
+                        errorMessage = "Error computing sphere chart: " + rootMessage;
+                    }
+
+                    // Show error to user in EDT thread
+                    final String finalMessage = errorMessage;
+                    SwingUtilities.invokeLater(() -> {
+                        if (!(error instanceof CancellationException)) {
+                            JOptionPane.showMessageDialog(
+                                    null,
+                                    finalMessage,
+                                    "Computation Error",
+                                    JOptionPane.ERROR_MESSAGE
+                            );
+                        }
+                    });
+                } else {
+                    log.info("Sphere chart computation completed successfully");
+                }
+
+                // Update chart if dataset exists
+                NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
+                if (dataset != null) {
+                    dataset.repaintJFreeChart();
+                }
+
+                // Always re-enable GUI components in EDT thread
+                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    setGUIEnabled(true, false);
+                    // Move refresh() here to update UI AFTER computation completes
+                    refresh();
                 });
-        progressHandleRef[0] = progressHandle;
-        progressHandle.start();
-        
-        // Validate NMA result availability
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-        if (!nmaResult.isPresent()) {
-            throw new IllegalArgumentException("No normal mode analysis result available. Please compute normal modes first.");
-        }
-        
-        // Validate tunnel selection
-        Tunnel tunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
-        if (tunnel == null) {
-            throw new IllegalArgumentException("No active tunnel found. Please select a tunnel first.");
-        }
-        
-        // Execute computation with proper error handling
-        nmaController.computeLocalSpheresChart(
-                nmaResult.get(),
-                tunnel,
-                nmaController.isIsWholeSet(),
-                nmaController.isIsMassWeighted(),
-                nmaController.isIsRawModes(),
-                nmaController.isIsOnlyCalphas(),
-                nmaController.isIsNmVecNormalized()
-        ).whenComplete((r, error) -> {
-            // Always finish progress handle
+            });
+        } catch (Exception ex) {
+            // Handle setup errors
+            log.error("Error setting up sphere chart computation: " + ex.getMessage(), ex);
+
+            // Clean up progress handle if created
             if (progressHandleRef[0] != null) {
                 progressHandleRef[0].finish();
             }
-            
-            // Process result
-            if (error != null) {
-                // Handle errors with proper unwrapping
-                final String errorMessage;
-                if (error instanceof CancellationException) {
-                    log.info("Sphere chart computation was cancelled");
-                    errorMessage = "Computation was cancelled.";
-                } else {
-                    // Extract root cause for better error reporting
-                    Throwable rootCause = error;
-                    while (rootCause.getCause() != null) {
-                        rootCause = rootCause.getCause();
-                    }
-                    
-                    String rootMessage = rootCause.getMessage() != null 
-                            ? rootCause.getMessage() 
-                            : "Unknown error occurred";
-                    
-                    log.error("Error computing sphere chart: " + rootMessage, error);
-                    errorMessage = "Error computing sphere chart: " + rootMessage;
-                }
-                
-                // Show error to user in EDT thread
-                final String finalMessage = errorMessage;
-                SwingUtilities.invokeLater(() -> {
-                    if (!(error instanceof CancellationException)) {
-                        JOptionPane.showMessageDialog(
-                                null,
-                                finalMessage,
-                                "Computation Error",
-                                JOptionPane.ERROR_MESSAGE
-                        );
-                    }
-                });
-            } else {
-                log.info("Sphere chart computation completed successfully");
-            }
-            
-            // Update chart if dataset exists
-            NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
-            if (dataset != null) {
-                dataset.repaintJFreeChart();
-            }
-            
-            // Always re-enable GUI components in EDT thread
-            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                setGUIEnabled(true, false);
-                // Move refresh() here to update UI AFTER computation completes
-                refresh();
-            });
-        });
-    } catch (Exception ex) {
-        // Handle setup errors
-        log.error("Error setting up sphere chart computation: " + ex.getMessage(), ex);
-        
-        // Clean up progress handle if created
-        if (progressHandleRef[0] != null) {
-            progressHandleRef[0].finish();
+
+            // Show error dialog with user-friendly message
+            String message = ex.getMessage() != null ? ex.getMessage() : "Unknown error setting up computation";
+            JOptionPane.showMessageDialog(
+                    null,
+                    "Error setting up computation: " + message,
+                    "Setup Error",
+                    JOptionPane.ERROR_MESSAGE
+            );
+
+            // Always re-enable GUI
+            setGUIEnabled(true, false);
         }
-        
-        // Show error dialog with user-friendly message
-        String message = ex.getMessage() != null ? ex.getMessage() : "Unknown error setting up computation";
-        JOptionPane.showMessageDialog(
-                null,
-                "Error setting up computation: " + message,
-                "Setup Error",
-                JOptionPane.ERROR_MESSAGE
-        );
-        
-        // Always re-enable GUI
-        setGUIEnabled(true, false);
-    }
     }//GEN-LAST:event_spheresButtonActionPerformed
 
     private void nmaSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSlider2StateChanged

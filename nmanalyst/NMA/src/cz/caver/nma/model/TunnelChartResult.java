@@ -8,8 +8,9 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- *
- * @author pierreb
+ * Improved TunnelChartResult with better tunnel differentiation. This enhances
+ * the equals and hashCode methods to properly distinguish between different
+ * tunnels.
  */
 public class TunnelChartResult {
 
@@ -39,22 +40,42 @@ public class TunnelChartResult {
         if (!(o instanceof TunnelChartResult)) {
             return false;
         }
+
         TunnelChartResult that = (TunnelChartResult) o;
+
+        // First compare tunnel IDs precisely - this is crucial
+        if (tunnel != null && that.tunnel != null) {
+            if (tunnel.getInternalId() != that.tunnel.getInternalId()) {
+                return false; // Different tunnels, must be different results
+            }
+        } else if (tunnel != null || that.tunnel != null) {
+            return false; // One tunnel is null, the other isn't
+        }
+
+        // Now compare the other fields
         return Double.compare(that.amplitude, amplitude) == 0
                 && isCombined == that.isCombined
                 && modeRange == that.modeRange
                 && Objects.equals(structure, that.structure)
-                && Objects.equals(tunnel, that.tunnel)
                 && Objects.equals(chainIds, that.chainIds);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(structure, tunnel, amplitude, isCombined, modeRange, chainIds);
+        // Include tunnel ID in hash code calculation
+        int tunnelId = tunnel != null ? tunnel.getInternalId() : 0;
+        return Objects.hash(structure, tunnelId, amplitude, isCombined, modeRange, chainIds);
     }
 
-    public Tunnel getTunnel() {
-        return tunnel;
+    @Override
+    public String toString() {
+        return "TunnelChartResult{"
+                + "structure=" + (structure != null ? structure.getName() : "null")
+                + ", tunnel=" + (tunnel != null ? tunnel.getName() + "(ID:" + tunnel.getInternalId() + ")" : "null")
+                + ", amplitude=" + amplitude
+                + ", isCombined=" + isCombined
+                + ", modeRange=" + modeRange
+                + "}";
     }
 
     public boolean isModeExplorationEqual(ModeExploration modeTraj) {
@@ -77,4 +98,15 @@ public class TunnelChartResult {
         return chainIds;
     }
 
+    public Tunnel getTunnel() {
+        return tunnel;
+    }
+
+    public boolean getIsCombined() {
+        return isCombined;
+    }
+
+    public int getModeRange() {
+        return modeRange;
+    }
 }

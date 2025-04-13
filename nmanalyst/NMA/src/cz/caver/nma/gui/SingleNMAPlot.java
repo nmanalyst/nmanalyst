@@ -1,5 +1,7 @@
 package cz.caver.nma.gui;
 
+import com.caversoft.log.Log;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
@@ -9,12 +11,15 @@ import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
+import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.Shape;
@@ -35,6 +40,8 @@ import org.openide.util.Lookup;
 public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     private final NMAController nmaController;
+
+    private static final Log LOG = new Log(Functions.class);
 
     /**
      * The domain axis.
@@ -66,7 +73,96 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     }
 
     /**
-     * {@inheritDoc}
+     * Check if a property exists in the dataset and has valid values
+     */
+    private boolean isPropertyAvailableInDataset(NMADataset dataset, GenericProperty property) {
+        if (dataset == null || property == null || dataset.getDataItems().isEmpty()) {
+            return false;
+        }
+
+        return dataset.getDataItems().stream()
+                .anyMatch(item -> {
+                    return item.getProperties().contains(property);
+                });
+    }
+
+    /**
+     * Draws a message when the dataset is empty
+     */
+    private void drawEmptyDatasetMessage(Graphics2D g2d, Rectangle2D area) {
+        // Use a slightly larger, bold font for better visibility
+        g2d.setColor(Color.DARK_GRAY);
+        g2d.setFont(new Font("Dialog", Font.BOLD, 16));
+
+        String message = "No chart data available";
+        FontMetrics fm = g2d.getFontMetrics();
+        int messageWidth = fm.stringWidth(message);
+
+        // Center the message in the area
+        float x = (float) (area.getX() + (area.getWidth() - messageWidth) / 2);
+        float y = (float) (area.getY() + area.getHeight() / 2);
+
+        g2d.drawString(message, x, y);
+
+        // Add a smaller hint below
+        g2d.setFont(new Font("Dialog", Font.PLAIN, 12));
+        String hintMessage = "Compute sphere chart to visualize data";
+        int hintWidth = g2d.getFontMetrics().stringWidth(hintMessage);
+        float hintX = (float) (area.getX() + (area.getWidth() - hintWidth) / 2);
+        float hintY = y + 25;
+
+        g2d.drawString(hintMessage, hintX, hintY);
+    }
+
+    /**
+     * Safely draws property legends with error handling
+     */
+    private void drawPropertyLegendSafely(Graphics2D g2d, Rectangle2D legend, NMADataset datasetNMA) {
+        try {
+            if (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null) {
+                QuantitativeProperty_OLD<IDataItem_OLD> property
+                        = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK);
+
+                if (isPropertyAvailableInDataset(datasetNMA, property)) {
+                    Range range = new Range(0, 1);
+                    NumberAxis axis = property.getAxis(range);
+
+                    DecimalFormat formater = new DecimalFormat();
+                    formater.setMaximumFractionDigits(0);
+                    formater.setMinimumFractionDigits(0);
+                    axis.setNumberFormatOverride(formater);
+                    axis.setTickUnit(new NumberTickUnit(0));
+
+                    property.drawLegend(g2d, RectangleEdge.TOP, legend, axis.getRange());
+                } else {
+                    // Draw placeholder legend
+                    drawPlaceholderLegend(g2d, legend, "Legend unavailable");
+                }
+            }
+        } catch (Exception ex) {
+            LOG.warn("Error drawing property legend: " + ex.getMessage());
+            drawPlaceholderLegend(g2d, legend, "Legend unavailable");
+        }
+    }
+
+    /**
+     * Draw a placeholder legend when the real one can't be drawn
+     */
+    private void drawPlaceholderLegend(Graphics2D g2d, Rectangle2D area, String message) {
+        g2d.setColor(new Color(240, 240, 240));
+        g2d.fill(area);
+        g2d.setColor(Color.GRAY);
+        g2d.draw(area);
+
+        g2d.setColor(Color.DARK_GRAY);
+        g2d.setFont(new Font("Dialog", Font.PLAIN, 11));
+        float x = (float) (area.getX() + 5);
+        float y = (float) (area.getY() + area.getHeight() / 2);
+        g2d.drawString(message, x, y);
+    }
+
+    /**
+     * Overridden draw method with robust property checking
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
@@ -75,17 +171,39 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         }
 
         NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
-        //QuantitativeProperty_OLD<IDataItem_OLD> propertyModes = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE);
-        //double maxModes = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertyModes, false).getUpperBound() - 5d;
+        if (datasetNMA == null || datasetNMA.getDataItems().isEmpty()) {
+            drawEmptyDatasetMessage(g2d, area);
+            return;
+        }
+
+        double maxSpheres = 1d;
         double maxModes = nmaController.getSingleNMAPlotMaxModes();
-        QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
-        double maxSpheres = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<IDataItem_OLD>) propertySpheres, false).getUpperBound() + 1d;
+
+        try {
+            QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres
+                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
+
+            if (isPropertyAvailableInDataset(datasetNMA, propertySpheres)) {
+                try {
+                    Range range = datasetNMA.getPropertyValuesRange(propertySpheres, false);
+                    if (range != null) {
+                        maxSpheres = range.getUpperBound() + 1d;
+                    }
+                } catch (Exception ex) {
+                    LOG.debug("Error getting sphere range: " + ex.getMessage());
+                }
+            } else {
+                LOG.debug("No items with SPHERE_ID property found, using default value");
+            }
+        } catch (Exception ex) {
+            LOG.warn("Error getting property ranges: " + ex.getMessage());
+        }
 
         double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
         double LEGEND_WIDTH = area.getWidth() - x;
         Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
 
-        // Recompute area for cursorVertLeft drawing
+        // Recompute area for cursor drawing
         Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
                 TOP_AXIS_SIZE + 2 * 5 + area.getY(),
                 BLOCK_WIDTH * maxModes + area.getX() - 2,
@@ -103,58 +221,46 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         rangeAxis.setTickUnit(new NumberTickUnit(0));
 
         if (BLOCK_WIDTH > 0d) {
-            if (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null) {
-                QuantitativeProperty_OLD<IDataItem_OLD> property = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK);
+            // Draw property legend safely
+            drawPropertyLegendSafely(g2d, legend, datasetNMA);
 
-                Range range = new Range(0, 1);
-                NumberAxis axis = property.getAxis(range);
-
-                axis.setNumberFormatOverride(formater);
-                axis.setTickUnit(new NumberTickUnit(0));
-
-                property.drawLegend(g2d, RectangleEdge.TOP, legend, axis.getRange());
-            }
             domainAxis.setRange(area.getX(), BLOCK_WIDTH * maxModes + area.getX() - 2);
             rangeAxis.setRange(TOP_AXIS_SIZE + 2 * 5 + area.getY(), BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
         }
 
-        // Reserves space for range axis.
-        //AxisSpace axisSpace = new AxisSpace();
-        //axisSpace = domainAxis.reserveSpace(g2d, this, cursorArea, domainAxisOrientation, axisSpace);
-        //axisSpace = rangeAxis.reserveSpace(g2d, this, cursorArea, rangeAxisOrientation, axisSpace);
-        //Rectangle2D dataArea = integerise(axisSpace.shrink(cursorArea, null));
         Rectangle2D dataArea = cursorArea;
-
-        //cursorsPlotArea.setRect(cursorArea);
         cursorsPlotArea.setRect(dataArea);
 
         super.setIsNormalModeView(true);
-        super.draw(g2d, area);
+
+        try {
+            super.draw(g2d, area);
+        } catch (Exception ex) {
+            LOG.warn("Error in super.draw: " + ex.getMessage());
+        }
+
         areaOffsetX = area.getX();
         areaOffsetY = area.getY();
 
         cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
         cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
 
-        //double pixelsDown = domainAxis.valueToJava2D(cursorHorizontalDown.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        //double pixelsLeft = domainAxis.valueToJava2D(cursorVertLeft.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        g2d.setStroke(new BasicStroke(1.2f,
-                BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        //double pixelsUp = domainAxis.valueToJava2D(cursorHorizontalUp.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-        //double pixelsRight = domainAxis.valueToJava2D(cursorVertRight.getValue(), cursorsPlotArea, RectangleEdge.TOP);
-
+        g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g2d.setColor(Color.black);
+
+        // Draw cursors
         if (cursorVertLeft.getValue() < cursorsPlotArea.getWidth() && cursorVertRight.getValue() > BLOCK_WIDTH) {
-            g2d.draw(new Line2D.Double(cursorVertLeft.getValue(), cursorsPlotArea.getY(), cursorVertLeft.getValue(), cursorsPlotArea.getHeight()));
-            g2d.draw(new Line2D.Double(cursorVertRight.getValue(), cursorsPlotArea.getY(), cursorVertRight.getValue(), cursorsPlotArea.getHeight()));
-            //g2d.draw(new Line2D.Double(pixelsLeft, cursorsPlotArea.getY(), pixelsLeft, cursorsPlotArea.getHeight()));
-            //g2d.draw(new Line2D.Double(pixelsRight, cursorsPlotArea.getY(), pixelsRight, cursorsPlotArea.getHeight()));
+            g2d.draw(new Line2D.Double(cursorVertLeft.getValue(), cursorsPlotArea.getY(),
+                    cursorVertLeft.getValue(), cursorsPlotArea.getHeight()));
+            g2d.draw(new Line2D.Double(cursorVertRight.getValue(), cursorsPlotArea.getY(),
+                    cursorVertRight.getValue(), cursorsPlotArea.getHeight()));
         }
-        if (/*cursorHorizontalDown.getValue() < cursorArea.getHeight() && cursorHorizontalUp.getValue() <= cursorArea.getHeight()
-                &&*/cursorHorizontalUp.getValue() >= TOP_AXIS_SIZE + 2 * 5 + area.getY()) {
-            g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalDown.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalDown.getValue()));
-            g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalUp.getValue(), cursorsPlotArea.getWidth(), cursorHorizontalUp.getValue()));
-            //g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), pixelsUp, cursorsPlotArea.getWidth(), pixelsUp));
+
+        if (cursorHorizontalUp.getValue() >= TOP_AXIS_SIZE + 2 * 5 + area.getY()) {
+            g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalDown.getValue(),
+                    cursorsPlotArea.getWidth(), cursorHorizontalDown.getValue()));
+            g2d.draw(new Line2D.Double(cursorsPlotArea.getX(), cursorHorizontalUp.getValue(),
+                    cursorsPlotArea.getWidth(), cursorHorizontalUp.getValue()));
         }
     }
 
