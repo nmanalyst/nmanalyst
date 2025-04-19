@@ -12,7 +12,6 @@ import java.util.Set;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.collections.NestedHashMap;
-import java.util.Collections;
 
 /**
  * The default implementation of the {@link IMatixDataset}
@@ -23,14 +22,16 @@ import java.util.Collections;
 public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends DefaultDataset<T> implements IMatrixDataset<T> {
 
     /**
-     * The lookup table for the data items using the pair of keys (order of keys: row, colum).
+     * The lookup table for the data items using the pair of keys (order of
+     * keys: row, colum).
      */
     private NestedHashMap<PropertyValue_OLD, PropertyValue_OLD, T> lookupTable;
 
     /**
      * Constructs a new dataset from the specified collection of data items.
      *
-     * @param data the collection of data items that will be stored in this dataset
+     * @param data the collection of data items that will be stored in this
+     * dataset
      *
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
@@ -38,10 +39,19 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
         super(Assert.nonNullArgument(data, "data"));
     }
 
+    public NestedHashMap<PropertyValue_OLD, PropertyValue_OLD, T> getLookupTable() {
+        return lookupTable;
+    }
+
+    public void setLookupTable(NestedHashMap<PropertyValue_OLD, PropertyValue_OLD, T> lookupTable) {
+        this.lookupTable = lookupTable;
+    }
+
     /**
      * {@inheritDoc}
      * <p>
-     * This implementation is called from addDataItems so it solves the lookup table also when adding all data items.
+     * This implementation is called from addDataItems so it solves the lookup
+     * table also when adding all data items.
      */
     @Override
     public boolean addDataItem(T item, boolean updateAndNotify) {

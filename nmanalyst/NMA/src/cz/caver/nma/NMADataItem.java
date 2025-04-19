@@ -1,18 +1,24 @@
 package cz.caver.nma;
 
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
+import cz.caver.gui.functions.Functions;
 import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.properties.GenericProperty;
+import cz.caver.visualization.properties.PropertyController_OLD;
+import cz.caver.visualization.properties.PropertyValue_OLD;
+import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.visitlab.visualization.properties.IPropertyID;
-import java.awt.Color;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Optional;
 import javax.vecmath.Vector4f;
 import org.openide.util.Lookup;
@@ -35,6 +41,21 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     protected HashMap<Vector4f, Double> sphereO = new HashMap<>();
     protected HashMap<Vector4f, Double> sphereD = new HashMap<>();
     protected HashMap<Vector4f, Double> sphereF = new HashMap<>();
+
+    private final Map<String, Double> sphereOStringMap = new HashMap<>();
+    private final Map<String, Double> sphereRStringMap = new HashMap<>();
+    private final Map<String, Double> sphereDStringMap = new HashMap<>();
+    private final Map<String, Double> sphereFStringMap = new HashMap<>();
+
+    /**
+     * Direct property values for backup access when HashMap lookups fail
+     */
+    private double directOverlap = 0.0;
+    private double directRadius = 0.0;
+    private double directRadiusChange = 0.0;
+    private double directFluctuation = 0.0;
+
+    private static final Log LOG = new Log(Functions.class);
 
     private final NMAController nmaController;
 
@@ -110,6 +131,249 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         }
     }
 
+    public double getDirectOverlap() {
+        return directOverlap;
+    }
+
+    public double getDirectRadius() {
+        return directRadius;
+    }
+
+    public double getDirectRadiusChange() {
+        return directRadiusChange;
+    }
+
+    public double getDirectFluctuation() {
+        return directFluctuation;
+    }
+
+    public void setDirectOverlap(double directOverlap) {
+        this.directOverlap = directOverlap;
+    }
+
+    public void setDirectRadius(double directRadius) {
+        this.directRadius = directRadius;
+    }
+
+    public void setDirectRadiusChange(double directRadiusChange) {
+        this.directRadiusChange = directRadiusChange;
+    }
+
+    public void setDirectFluctuation(double directFluctuation) {
+        this.directFluctuation = directFluctuation;
+    }
+
+    public Map<String, Double> getSphereOStringMap() {
+        return sphereOStringMap;
+    }
+
+    public Map<String, Double> getSphereRStringMap() {
+        return sphereRStringMap;
+    }
+
+    public Map<String, Double> getSphereDStringMap() {
+        return sphereDStringMap;
+    }
+
+    public Map<String, Double> getSphereFStringMap() {
+        return sphereFStringMap;
+    }
+
+    /**
+     * Converts a Vector4f to a consistent string key This is more reliable than
+     * Vector4f as map keys
+     */
+    public String vectorToStringKey(Vector4f vec) {
+        if (vec == null) {
+            return "";
+        }
+        // Format with fixed precision to avoid floating point comparison issues
+        return String.format("%.3f,%.3f,%.3f,%.3f", vec.x, vec.y, vec.z, vec.w);
+    }
+
+    /**
+     * Enhanced setter that stores in both Vector4f map and string map
+     */
+    public void setSphereO(SimpleEntry<Vector4f, Double> entry) {
+        if (entry != null && entry.getKey() != null && entry.getValue() != null) {
+            Vector4f key = entry.getKey();
+            Double value = entry.getValue();
+
+            // Store in both maps
+            this.sphereO.put(key, value);
+            this.sphereOStringMap.put(vectorToStringKey(key), value);
+
+            // Also store in direct field
+            this.directOverlap = value;
+        }
+    }
+
+    /**
+     * Similarly update other setters for R, D, and F maps
+     */
+    public void setSphereR(SimpleEntry<Vector4f, Double> entry) {
+        if (entry != null && entry.getKey() != null && entry.getValue() != null) {
+            Vector4f key = entry.getKey();
+            Double value = entry.getValue();
+
+            this.sphereR.put(key, value);
+            this.sphereRStringMap.put(vectorToStringKey(key), value);
+
+            this.directRadius = value;
+        }
+    }
+
+    public void setSphereD(SimpleEntry<Vector4f, Double> entry) {
+        if (entry != null && entry.getKey() != null && entry.getValue() != null) {
+            Vector4f key = entry.getKey();
+            Double value = entry.getValue();
+
+            this.sphereD.put(key, value);
+            this.sphereDStringMap.put(vectorToStringKey(key), value);
+
+            this.directRadiusChange = value;
+        }
+    }
+
+    public void setSphereF(SimpleEntry<Vector4f, Double> entry) {
+        if (entry != null && entry.getKey() != null && entry.getValue() != null) {
+            Vector4f key = entry.getKey();
+            Double value = entry.getValue();
+
+            this.sphereF.put(key, value);
+            this.sphereFStringMap.put(vectorToStringKey(key), value);
+
+            this.directFluctuation = value;
+        }
+    }
+
+    /**
+     * Enhanced getter that tries string map first, then Vector4f map, then
+     * direct field
+     */
+    @Override
+    public double getSphereOverlap() {
+        //if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
+        // Try string-based lookup first (most reliable)
+        String key = vectorToStringKey(this.sphere);
+        Double stringValue = sphereOStringMap.get(key);
+        if (stringValue != null && stringValue != 0.0) {
+            return stringValue;
+        }
+
+        // Try coordinate-based lookup as fallback
+        Double coordValue = findByCoordinates(sphereO, this.sphere);
+        if (coordValue != null && coordValue != 0.0) {
+            return coordValue;
+        }
+
+        // Last resort - direct field
+        if (directOverlap != 0.0) {
+            return directOverlap;
+        }
+        //}
+        return 0d;
+    }
+
+    /**
+     * Similarly enhance other getters
+     */
+    @Override
+    public double getSphereRadius() {
+        //if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
+        String key = vectorToStringKey(this.sphere);
+        Double stringValue = sphereRStringMap.get(key);
+        if (stringValue != null && stringValue != 0.0) {
+            return stringValue;
+        }
+
+        Double coordValue = findByCoordinates(sphereR, this.sphere);
+        if (coordValue != null && coordValue != 0.0) {
+            return coordValue;
+        }
+
+        if (directRadius != 0.0) {
+            return directRadius;
+        }
+        //}
+        return 0d;
+    }
+
+    @Override
+    public double getSphereRadiusChange() {
+        //if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
+        String key = vectorToStringKey(this.sphere);
+        Double stringValue = sphereDStringMap.get(key);
+        if (stringValue != null) { // RadiusChange can legitimately be 0
+            return stringValue;
+        }
+
+        Double coordValue = findByCoordinates(sphereD, this.sphere);
+        if (coordValue != null) {
+            return coordValue;
+        }
+
+        return directRadiusChange;
+        //}
+        //return 0d;
+    }
+
+    @Override
+    public double getSphereFluctuation() {
+        //if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
+        String key = vectorToStringKey(this.sphere);
+        Double stringValue = sphereFStringMap.get(key);
+        if (stringValue != null && stringValue != 0.0) {
+            return stringValue;
+        }
+
+        Double coordValue = findByCoordinates(sphereF, this.sphere);
+        if (coordValue != null && coordValue != 0.0) {
+            return coordValue;
+        }
+
+        if (directFluctuation != 0.0) {
+            return directFluctuation;
+        }
+        //}
+        return 0d;
+    }
+
+    /**
+     * Enhanced helper method to find values in Vector4f-keyed maps by
+     * coordinate comparison This resolves issues with Vector4f objects not
+     * properly working as HashMap keys
+     */
+    private <T> T findByCoordinates(Map<Vector4f, T> map, Vector4f target) {
+        if (map == null || target == null || map.isEmpty()) {
+            return null;
+        }
+
+        // Try direct lookup first (fast path)
+        T directResult = map.get(target);
+        if (directResult != null) {
+            return directResult;
+        }
+
+        // Fall back to coordinate comparison
+        float epsilon = 0.0001f; // Tolerance for floating point comparison
+        for (Map.Entry<Vector4f, T> entry : map.entrySet()) {
+            Vector4f key = entry.getKey();
+            if (key == null) {
+                continue;
+            }
+
+            // Compare coordinates directly rather than using equals()
+            if (Math.abs(key.x - target.x) < epsilon
+                    && Math.abs(key.y - target.y) < epsilon
+                    && Math.abs(key.z - target.z) < epsilon
+                    && Math.abs(key.w - target.w) < epsilon) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     public HashMap<Tunnel, Double> getBottleR() {
         return bottleR;
     }
@@ -128,6 +392,58 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     public HashMap<Vector4f, Double> getSphereD() {
         return sphereD;
+    }
+
+    /**
+     * Override getPropertyValue to use our direct property access methods
+     */
+    @Override
+    public PropertyValue_OLD getPropertyValue(GenericProperty property) {
+        // Skip complex validation - just check if property exists in our properties
+        if (!getProperties().contains(property)) {
+            throw new IllegalArgumentException("The data item does not possess the specified property: " + property.getName());
+        }
+
+        IPropertyID propertyID = PropertyController_OLD.getDefault().getIdentifier(property);
+
+        if (propertyID == NMAPropertyID.SPHERE_OVERLAP) {
+            return new PropertyValue_OLD(getSphereOverlap());
+        } else if (propertyID == NMAPropertyID.SPHERE_RADIUS) {
+            return new PropertyValue_OLD(getSphereRadius());
+        } else if (propertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {
+            return new PropertyValue_OLD(getSphereRadiusChange());
+        } else if (propertyID == NMAPropertyID.SPHERE_FLUCTUATION) {
+            return new PropertyValue_OLD(getSphereFluctuation());
+        }
+
+        // For other properties, call super
+        return super.getPropertyValue(property);
+    }
+
+    /**
+     * Override quantitative property access method to use our direct access
+     * methods
+     */
+    @Override
+    public double getPropertyValue(QuantitativeProperty_OLD<IDataItem_OLD> property) {
+        if (!getProperties().contains(property)) {
+            throw new IllegalArgumentException("The data item does not possess the specified property: " + property.getName());
+        }
+
+        IPropertyID propertyID = PropertyController_OLD.getDefault().getIdentifier(property);
+
+        if (propertyID == NMAPropertyID.SPHERE_OVERLAP) {
+            return getSphereOverlap();
+        } else if (propertyID == NMAPropertyID.SPHERE_RADIUS) {
+            return getSphereRadius();
+        } else if (propertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {
+            return getSphereRadiusChange();
+        } else if (propertyID == NMAPropertyID.SPHERE_FLUCTUATION) {
+            return getSphereFluctuation();
+        }
+
+        // For standard properties, use caching mechanism
+        return super.getPropertyValue(property);
     }
 
     public void setMode(NMA mode) {
@@ -152,22 +468,6 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     public void setTunnelR(SimpleEntry<Tunnel, Double> br) {
         this.tunnelR.put(br.getKey(), br.getValue());
-    }
-
-    public void setSphereR(SimpleEntry<Vector4f, Double> sr) {
-        sphereR.put(sr.getKey(), sr.getValue());
-    }
-
-    public void setSphereO(SimpleEntry<Vector4f, Double> sr) {
-        sphereO.put(sr.getKey(), sr.getValue());
-    }
-
-    public void setSphereD(SimpleEntry<Vector4f, Double> sr) {
-        sphereD.put(sr.getKey(), sr.getValue());
-    }
-
-    public void setSphereF(SimpleEntry<Vector4f, Double> sr) {
-        sphereF.put(sr.getKey(), sr.getValue());
     }
 
     @Override
@@ -206,56 +506,52 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     @Override
-    public double getSphereRadius() {
-        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
-                && sphereR.containsKey(this.sphere)) {
-            double test = sphereR.get(this.sphere);
-            return test;
-        } else {
-            return 0d;
-        }
-    }
-
-    @Override
-    public double getSphereRadiusChange() {
-        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
-                && sphereD.containsKey(this.sphere)) {
-            double test = sphereD.get(this.sphere);
-            return test;
-        } else {
-            return 0d;
-        }
-    }
-
-    @Override
-    public double getSphereOverlap() {
-        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
-                && sphereO.containsKey(this.sphere)) {
-            double test = sphereO.get(this.sphere);
-            return test;
-        } else {
-            return 0d;
-        }
-    }
-
-    @Override
-    public double getSphereFluctuation() {
-        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null
-                && sphereF.containsKey(this.sphere)) {
-            double test = sphereF.get(this.sphere);
-            return test;
-        } else {
-            return 0d;
-        }
-    }
-
-    @Override
     public double getModeNumber() {
-        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
-            return (double) this.mode.getNumber();
-        } else {
+        // First check for direct mode object access
+        if (mode == null) {
             return 0d;
         }
+
+        // Use direct number from mode object rather than context-dependent lookup
+        // This ensures consistent behavior during loading
+        return (double) this.mode.getNumber();
     }
 
+    /**
+     * Debug helper to dump the contents of map keys and values
+     */
+    public void dumpMapContents() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("==== Property Map Contents ====\n");
+
+        sb.append("Sphere: ").append(vectorToStringKey(this.sphere)).append("\n");
+
+        // Sphere Overlap
+        sb.append("sphereO Map (").append(sphereO.size()).append(" entries):\n");
+        for (Map.Entry<Vector4f, Double> entry : sphereO.entrySet()) {
+            sb.append("  Key: ").append(vectorToStringKey(entry.getKey()))
+                    .append(" Value: ").append(entry.getValue()).append("\n");
+        }
+
+        sb.append("sphereO String Map (").append(sphereOStringMap.size()).append(" entries):\n");
+        for (Map.Entry<String, Double> entry : sphereOStringMap.entrySet()) {
+            sb.append("  Key: ").append(entry.getKey())
+                    .append(" Value: ").append(entry.getValue()).append("\n");
+        }
+
+        // Sphere Radius
+        sb.append("sphereR Map (").append(sphereR.size()).append(" entries):\n");
+        for (Map.Entry<Vector4f, Double> entry : sphereR.entrySet()) {
+            sb.append("  Key: ").append(vectorToStringKey(entry.getKey()))
+                    .append(" Value: ").append(entry.getValue()).append("\n");
+        }
+
+        sb.append("sphereR String Map (").append(sphereRStringMap.size()).append(" entries):\n");
+        for (Map.Entry<String, Double> entry : sphereRStringMap.entrySet()) {
+            sb.append("  Key: ").append(entry.getKey())
+                    .append(" Value: ").append(entry.getValue()).append("\n");
+        }
+
+        LOG.debug(sb.toString());
+    }
 }

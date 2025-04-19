@@ -553,6 +553,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                                         nmaController.addModeInActiveCombinationOrCreate(struct, tempSingleList);
                                         nmaController.removeModeInActiveModeStructMap(struct, true);
                                     } else if (nmaController.getActiveModeByStruct(struct) == null
+                                            && activeNmaListSel != null
                                             && nmaController.getActiveCombinationByStruct(struct).getNmaSet().size() == activeNmaListSel.size()) {
                                         if (activeNmaListSel.contains(mode)) {
                                             HashSet<Integer> tempIntSet = new HashSet<>();

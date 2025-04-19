@@ -2927,28 +2927,53 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @param message The status message to display
      */
     public void updateProgressBar(int percentage, String message) {
-        // Ensure we're on the EDT
+        // ensure we run on the EDT
         if (!SwingUtilities.isEventDispatchThread()) {
             SwingUtilities.invokeLater(() -> updateProgressBar(percentage, message));
             return;
         }
 
-        // Create or update progress handle
-        if (progressHandle == null) {
-            progressHandle = ProgressHandleFactory.createHandle(message);
-            progressHandle.start(100); // 0-100 percent
+        /* ---------- task‑boundary detection ---------- */
+        boolean newTask
+                = percentage == 0 // explicit restart
+                || percentage < lastPercentage // counter reset
+                || !java.util.Objects.equals(message, lastMessage); // different label
+
+        if (newTask && progressHandle != null) {
+            progressHandle.finish();
+            progressHandle = null;
+            lastPercentage = -1;
+            lastMessage = null;
         }
 
-        // Update progress and message
-        progressHandle.progress(message, percentage);
+        /* ---------- (re)create handle if needed ---------- */
+        if (progressHandle == null) {
+            progressHandle = ProgressHandleFactory.createHandle(message);
+            progressHandle.start(100);
+        }
 
-        // Complete if done
+        /* ---------- update progress ---------- */
+        progressHandle.progress(message, percentage);
+        lastPercentage = percentage;
+        lastMessage = message;
+
+        /* ---------- auto‑finish ---------- */
         if (percentage >= 100) {
             progressHandle.finish();
             progressHandle = null;
+            lastPercentage = -1;
+            lastMessage = null;
         }
     }
 
+    /**
+     * last percentage sent to the current ProgressHandle (–1 = none yet)
+     */
+    private int lastPercentage = -1;
+    /**
+     * last message associated with the current ProgressHandle
+     */
+    private String lastMessage = null;
     /**
      * Add this field to NMATopComponent class for progress tracking.
      */

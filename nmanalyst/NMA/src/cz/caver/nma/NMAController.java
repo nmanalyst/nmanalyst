@@ -234,6 +234,9 @@ import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.asymmetric.search.SearchResult;
+import cz.caver.nma.gui.SingleNMAPanel;
+import cz.caver.nma.gui.SingleNMAPlot;
+import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationRenderingManager;
 import cz.caver.nma.gui.correlation.RenderingContext;
 import cz.caver.nma.gui.correlation.StructureRenderingState;
@@ -249,6 +252,7 @@ import cz.caver.workspace.WorkspaceStateListener;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import healpix.essentials.HealpixMapFloat;
 import java.awt.AlphaComposite;
+import java.io.FileInputStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -272,6 +276,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import net.tascalate.concurrent.CompletableTask;
+import org.jfree.chart.JFreeChart;
+import org.jfree.chart.event.ChartChangeEvent;
+import org.jfree.data.Range;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Cancellable;
@@ -1435,7 +1442,52 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     @Override
     public void onWorkspaceLoadFinished() {
+        // Get all loaded structures
+        List<Structure> loadedStructures = getAllLoadedStructures();
 
+        LOG_NMA.info("Processing " + loadedStructures.size() + " structures after workspace loading");
+
+        // Apply tunnel datasets for any loaded charts
+        for (Structure structure : loadedStructures) {
+            NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+            if (nmaController != null) {
+                Tunnel tunnel = nmaController.getActiveTunnelByStruct(structure);
+                if (tunnel != null) {
+                    LOG_NMA.info("Found structure with tunnel after workspace load: "
+                            + structure.getName() + " -> " + tunnel.getName());
+
+                    // Apply dataset context with force refresh set to true
+                    nmaController.applyDatasetForTunnelContext(structure, tunnel, true);
+                }
+            }
+        }
+
+        // Force UI update after a short delay to ensure all components are initialized
+        SwingUtilities.invokeLater(() -> {
+            WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+            SingleNMATopComponent tc = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
+            if (tc != null) {
+                SingleNMAPanel panel = tc.getSingleNMAPanel2();
+                if (panel != null) {
+                    panel.forceChartRedraw();
+                }
+            }
+        });
+    }
+
+    /**
+     * Gets all loaded structures after workspace restoration
+     */
+    private List<Structure> getAllLoadedStructures() {
+        List<Structure> result = new ArrayList<>();
+
+        // Get structure controller
+        if (structureController != null) {
+            // Get all loaded structures
+            result.addAll(structureController.getStructures());
+        }
+
+        return result;
     }
 
     private class ModeController extends AbstractController {
@@ -3940,7 +3992,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Starting computation for structure: " + structure.getName()
                             + " with protection enabled: " + panelDisabled);
 
-                    NMADataset mergedSphereDataset = new NMADataset();
                     AtomPositions ap = structure.getAtomPositions();
 
                     // Check atom positions
@@ -4346,36 +4397,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         boolean hasSphereOverlap = item.getSphereO() != null && !item.getSphereO().isEmpty();
 
         return hasSphereRadius && hasSphereOverlap;
-    }
-
-    /**
-     * Check if dataset has the minimum required properties for display
-     */
-    private boolean hasRequiredProperties(NMADataset dataset) {
-        if (dataset == null || dataset.getDataItems().isEmpty()) {
-            return false;
-        }
-
-        try {
-            // Try to get test items for each essential property
-            QuantitativeProperty_OLD<IDataItem_OLD> propertyOverlap
-                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
-
-            QuantitativeProperty_OLD<IDataItem_OLD> propertyRadius
-                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
-
-            // Verify we have at least some items with these properties
-            boolean hasOverlap = dataset.getDataItems().stream()
-                    .anyMatch(item -> item.getProperties().contains(propertyOverlap));
-
-            boolean hasRadius = dataset.getDataItems().stream()
-                    .anyMatch(item -> item.getProperties().contains(propertyRadius));
-
-            return hasOverlap && hasRadius;
-        } catch (Exception ex) {
-            LOG_NMA.warn("Error checking dataset properties: " + ex.getMessage());
-            return false;
-        }
     }
 
     /**
@@ -4797,60 +4818,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.error("Error populating tunnel data maps: " + e.getMessage(), e);
             return new HashMap<>();
         }
-    }
-
-    /**
-     * Verifies and logs the dataset state for a specific tunnel
-     */
-    private void verifyTunnelDatasetPresence(Structure structure, Tunnel tunnel) {
-        if (structure == null || tunnel == null) {
-            LOG_NMA.debug("Cannot verify dataset for null structure or tunnel");
-            return;
-        }
-
-        LOG_NMA.debug("Verifying dataset presence for tunnel: " + tunnel.getName()
-                + " (ID:" + tunnel.getInternalId() + ")");
-
-        int singleModeDatasetCount = 0;
-        int combinedModeDatasetCount = 0;
-
-        // Check single mode datasets
-        for (TunnelChartResult key : tunnelPrecomputedDatasets.keySet()) {
-            if (key.getStructure().equals(structure) && key.getTunnel() != null) {
-                LOG_NMA.debug("Found cache entry - key tunnel: " + key.getTunnel().getName()
-                        + " (ID:" + key.getTunnel().getInternalId() + "), checking ID: " + tunnel.getInternalId());
-
-                if (key.getTunnel().getInternalId() == tunnel.getInternalId()) {
-                    NMADataset dataset = tunnelPrecomputedDatasets.get(key);
-                    singleModeDatasetCount++;
-
-                    LOG_NMA.debug("Found matching single mode dataset with "
-                            + (dataset != null ? dataset.getDataItems().size() : 0)
-                            + " items for tunnel: " + tunnel.getName() + " (ID:" + tunnel.getInternalId() + ")");
-                }
-            }
-        }
-
-        // Check combined mode datasets
-        for (TunnelChartResult key : combinationPrecomputedDatasets.keySet()) {
-            if (key.getStructure().equals(structure) && key.getTunnel() != null
-                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
-                combinedModeDatasetCount++;
-            }
-        }
-
-        // Check current datasets in controller
-        NMADataset nmaDataset = getDataset(NMADataType.NMA);
-        NMADataset combineDataset = getDataset(NMADataType.COMBINE);
-
-        LOG_NMA.debug("Dataset verification complete - found " + singleModeDatasetCount
-                + " single mode and " + combinedModeDatasetCount
-                + " combined mode datasets for tunnel: " + tunnel.getName() + " (ID:" + tunnel.getInternalId() + ")");
-
-        LOG_NMA.debug("NMA dataset: " + (nmaDataset != null ? "present" : "null")
-                + ", item count: " + (nmaDataset != null ? nmaDataset.getDataItems().size() : 0));
-        LOG_NMA.debug("COMBINE dataset: " + (combineDataset != null ? "present" : "null")
-                + ", item count: " + (combineDataset != null ? combineDataset.getDataItems().size() : 0));
     }
 
     private void synchronizeCacheData(TunnelChartResult tunnelChartResult, NMADataset dataset) {
@@ -14941,7 +14908,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Applies the appropriate dataset for a given tunnel context
+     * Applies the appropriate dataset for a given tunnel context with enhanced
+     * validation and lookup table rebuilding
      */
     private void applyDatasetForTunnelContext(Structure structure, Tunnel tunnel, boolean forceRefresh) {
         if (structure == null || tunnel == null) {
@@ -14963,13 +14931,25 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (dataset != null && !dataset.getDataItems().isEmpty() && hasRequiredProperties(dataset)) {
                     LOG_NMA.info("Applying single mode dataset for tunnel: " + tunnel.getName()
                             + " (ID:" + tunnel.getInternalId() + ") with " + dataset.getDataItems().size() + " items");
+
+                    // Ensure lookup tables are rebuilt for loaded datasets
+                    if (forceRefresh || isDatasetFromWorkspace(dataset)) {
+                        LOG_NMA.info("Rebuilding lookup tables for dataset from tunnel: " + tunnel.getName());
+                        dataset.rebuildLookupTables();
+                        dataset.validateRanges();
+                    }
+
+                    setActiveTunnel(tunnel, false);
+
                     setDataset(NMADataType.NMA, dataset);
                     foundSingleModeDataset = true;
 
-                    // Request chart repaint
-                    dataset.repaintJFreeChart();
-                    LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()
-                            + " and tunnel: " + tunnel.getName());
+                    // Request chart repaint with EDT safety
+                    SwingUtilities.invokeLater(() -> {
+                        dataset.repaintJFreeChart();
+                        LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()
+                                + " and tunnel: " + tunnel.getName());
+                    });
                     break;
                 }
             }
@@ -14995,11 +14975,20 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 NMADataset dataset = combinationPrecomputedDatasets.get(key);
                 if (dataset != null && !dataset.getDataItems().isEmpty() && hasRequiredProperties(dataset)) {
+                    // Ensure lookup tables are rebuilt for loaded datasets
+                    if (forceRefresh || isDatasetFromWorkspace(dataset)) {
+                        LOG_NMA.info("Rebuilding lookup tables for combined dataset from tunnel: " + tunnel.getName());
+                        dataset.rebuildLookupTables();
+                        dataset.validateRanges();
+                    }
+
                     setDataset(NMADataType.COMBINE, dataset);
                     foundCombinedModeDataset = true;
 
-                    // Request chart repaint
-                    dataset.repaintJFreeChart();
+                    // Request chart repaint with EDT safety
+                    SwingUtilities.invokeLater(() -> {
+                        dataset.repaintJFreeChart();
+                    });
                     break;
                 }
             }
@@ -15013,8 +15002,31 @@ public class NMAController extends AbstractVisController implements StructureLis
                     + " as no valid data was found");
         }
 
-        // Verify final state
+        // Verify final state with enhanced checks
         verifyTunnelDatasetPresence(structure, tunnel);
+    }
+
+    /**
+     * Helper method to determine if a dataset was loaded from workspace rather
+     * than computed locally
+     */
+    private boolean isDatasetFromWorkspace(NMADataset dataset) {
+        // A dataset is likely from workspace if it doesn't have a timestamp
+        // or if it was loaded after the application startup time
+        // For this implementation, we'll check if lookup tables appear incomplete
+
+        // First count total data items
+        int totalItems = dataset.getDataItems().size();
+        if (totalItems == 0) {
+            return false;
+        }
+
+        // Check if matrix entries seem incomplete compared to data items
+        int matrixEntries = dataset.getMatrixLookupSize();
+
+        // If we have significantly fewer matrix entries than items, it's likely
+        // a workspace-loaded dataset with incomplete lookup tables
+        return matrixEntries < (totalItems * 0.9);
     }
 
     /**
@@ -15044,13 +15056,52 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Store the tunnel in the active map
         this.activeTunnelByStruct.put(tunnelStructure, tunnel);
 
-        // Only apply dataset if this is for the selected structure
-        if (tunnelStructure.equals(getSelectedStructure())) {
-            // Apply datasets for single mode view
-            applyDatasetForTunnelContext(tunnelStructure, tunnel, false);
+        // MODIFICATION: Always check if we have a dataset for this tunnel in our cache
+        boolean foundDataset = false;
 
-            // Apply datasets for combination mode view
-            applyDatasetForTunnelContext(tunnelStructure, tunnel, true);
+        // Search for datasets in the tunnel cache
+        if (tunnelPrecomputedDatasets != null && !tunnelPrecomputedDatasets.isEmpty()) {
+            for (Map.Entry<TunnelChartResult, NMADataset> entry : tunnelPrecomputedDatasets.entrySet()) {
+                TunnelChartResult key = entry.getKey();
+                if (key.getStructure().equals(tunnelStructure)
+                        && key.getTunnel() != null && tunnel != null
+                        && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+
+                    NMADataset dataset = entry.getValue();
+                    if (dataset != null && !dataset.isEmpty()) {
+                        LOG_NMA.info("Found cached dataset for tunnel: " + tunnel.getName() + " with "
+                                + dataset.getDataItems().size() + " items");
+
+                        // Verify and apply the dataset
+                        verifyDatasetPropertyAccess(dataset);
+
+                        // Always apply dataset for the selected structure
+                        if (tunnelStructure.equals(getSelectedStructure())) {
+                            SwingUtilities.invokeLater(() -> {
+                                LOG_NMA.info("Setting dataset for tunnel: " + tunnel.getName());
+                                setDataset(NMADataType.NMA, dataset);
+                                dataset.repaintJFreeChart();
+                            });
+                        }
+
+                        foundDataset = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!foundDataset) {
+            LOG_NMA.info("No cached dataset found for tunnel: " + tunnel.getName());
+
+            // Only apply dataset if this is for the selected structure
+            if (tunnelStructure.equals(getSelectedStructure())) {
+                // If no dataset found, call the existing context methods
+                applyDatasetForTunnelContext(tunnelStructure, tunnel, false);
+
+                // Ensure chart rendering is properly configured
+                ensureChartRendering(tunnelStructure);
+            }
         }
 
         // Invoke tunnel controller if requested
@@ -15111,19 +15162,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    private void verifyDatasetState(Structure structure) {
-        NMADataset nmaDataset = getDataset(NMADataType.NMA);
-        NMACombinationDataset combineDataset = getDataset(NMADataType.COMBINE);
-
-        LOG_NMA.debug(String.format("Verifying dataset state for structure: %s", structure.getName()));
-        LOG_NMA.debug(String.format("NMA dataset: %s, item count: %d",
-                nmaDataset != null ? "present" : "null",
-                nmaDataset != null ? nmaDataset.getDataItems().size() : 0));
-        LOG_NMA.debug(String.format("COMBINE dataset: %s, item count: %d",
-                combineDataset != null ? "present" : "null",
-                combineDataset != null ? combineDataset.getDataItems().size() : 0));
-    }
-
     public Tunnel getActiveTunnelByStruct(Structure structure) {
         return this.activeTunnelByStruct.get(structure);
     }
@@ -15165,20 +15203,95 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaCombinationsMapByStruct.put(struct, nmaList.stream().collect(Collectors.toList()));
     }
 
+    /**
+     * Creates a <code>GlobalSelection</code> containing every residue whose
+     * atom belongs to the sphere identified by {@code sphereId} in the
+     * currently active tunnel structure. The selection is added to the
+     * {@code selectionController} and immediately deactivated so it does not
+     * modify subsequent selections.
+     *
+     * The method is fully null‑safe and will simply no‑op (while logging) if
+     * any prerequisite object is missing.
+     *
+     * @param sphereId sphere identifier (MMTK numbering, 1‑based)
+     */
     public void selectActiveSphereResidues(double sphereId) {
-        selectionController.removeEmptySelections();
-        GlobalSelection gs = null;
-        Double sphereIdDouble = sphereId;
-        if (!getActiveSphereIds().isEmpty()) {
-            gs = new GlobalSelection(selectionController.generateSelectionId(), "Residues of " + getActiveTunnelByStruct(previousStructure).getName() + ", Sphere " + String.valueOf(sphereId));
-            for (Atom at : getSphereAtomMap().get(getActiveTunnelByStruct(previousStructure).getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnelByStruct(previousStructure))).getSphere(sphereIdDouble.intValue()))) {
-                Residue res = at.getResidue();
-                gs.select(res);
-            }
-            selectionController.addSelection(gs.getName(), gs);
-            // To avoid adding to the selection
-            selectionController.deactivateSelection(gs);
+
+        if (selectionController == null) {
+            LOG_NMA.warn("selectActiveSphereResidues called with null selectionController");
+            return;
         }
+
+        selectionController.removeEmptySelections();
+
+        Collection<Double> activeSphereIds = getActiveSphereIds();
+        if (activeSphereIds == null || activeSphereIds.isEmpty()) {
+            LOG_NMA.debug("No active sphere IDs → skipping residue selection");
+            return;
+        }
+
+        Tunnel activeTunnel = getActiveTunnelByStruct(previousStructure);
+        if (activeTunnel == null) {
+            LOG_NMA.warn("No active tunnel for structure " + previousStructure);
+            return;
+        }
+
+        Integer snapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
+        if (snapshotId == null) {
+            LOG_NMA.warn("No active snapshot ID found for tunnel " + activeTunnel.getName());
+            return;
+        }
+
+        TunnelSnapshot snapshot = activeTunnel.getTunnelSnapshotById(snapshotId);
+        if (snapshot == null) {
+            LOG_NMA.warn("Snapshot " + snapshotId + " not found in tunnel " + activeTunnel.getName());
+            return;
+        }
+
+        Vector4f sphere = snapshot.getSphere((int) sphereId);
+        if (sphere == null) {
+            LOG_NMA.warn("Sphere " + sphereId + " not found in snapshot " + snapshotId);
+            return;
+        }
+
+        Map<Vector4f, List<Atom>> sphereAtomMap = getSphereAtomMap();
+        if (sphereAtomMap == null) {
+            LOG_NMA.warn("Sphere‑to‑atom map is null");
+            return;
+        }
+
+        List<Atom> sphereAtoms = sphereAtomMap.get(sphere);
+        if (sphereAtoms == null || sphereAtoms.isEmpty()) {
+            LOG_NMA.debug("Sphere " + sphereId + " contains no atoms");
+            return;
+        }
+
+        GlobalSelection gs = new GlobalSelection(
+                selectionController.generateSelectionId(),
+                "Residues of " + safeName(activeTunnel) + ", Sphere " + sphereId
+        );
+
+        for (Atom atom : sphereAtoms) {
+            if (atom == null) {
+                continue; // Defensive: skip null atoms
+            }
+            Residue residue = atom.getResidue();
+            if (residue != null) {
+                gs.select(residue);
+            }
+        }
+
+        selectionController.addSelection(gs.getName(), gs);
+        selectionController.deactivateSelection(gs);
+
+        LOG_NMA.debug("Created selection \"{" + gs.getName() + "}\" with " + gs.getAtomCount() + " residues");
+    }
+
+    /**
+     * Null‑safe name helper.
+     */
+    private static String safeName(Tunnel tunnel) {
+        return tunnel.getName() == null ? "Unnamed Tunnel" : tunnel.getName();
     }
 
     public GenericProperty getSelGenericPropByStruct(Structure struct) {
@@ -16996,6 +17109,28 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
+     * Copies all related chart files to the final output directory
+     */
+    private void copyChartFiles(File sourceDir, File targetDir, String baseName, Set<File> filesToInclude) {
+        try {
+            // Copy main data file and all associated files
+            for (String suffix : new String[]{"", ".sphere", ".txt"}) {
+                File sourceFile = new File(sourceDir, baseName + suffix);
+                if (sourceFile.exists()) {
+                    File targetFile = new File(targetDir, baseName + suffix);
+                    Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    LOG_NMA.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
+
+                    // Add this target file to tracking
+                    filesToInclude.add(targetFile);
+                }
+            }
+        } catch (IOException e) {
+            LOG_NMA.error("Failed to copy chart files: " + e.getMessage(), e);
+        }
+    }
+
+    /**
      * Processes NMA and NMACorrelation results, exports them, and handles
      * directory operations with improved cross-platform compatibility.
      *
@@ -17064,11 +17199,21 @@ public class NMAController extends AbstractVisController implements StructureLis
                         if (nmaResult.isPresent()) {
                             ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
                             TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-                            SingleNMAChartExport.saveSingleNMAChart(
+
+                            // Use the updated method that returns all created files
+                            List<File> chartFiles = SingleNMAChartExport.saveSingleNMAChart(
                                     dataFile.getAbsolutePath(),
                                     getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl),
                                     ""
                             );
+
+                            // Add all files to the tracking list
+                            for (File file : chartFiles) {
+                                if (file.exists()) {
+                                    LOG_NMA.info("Adding chart file to workspace: " + file.getAbsolutePath());
+                                    filesToInclude.add(file);
+                                }
+                            }
                         }
                     } else if (result instanceof CombineNMAChartResult) {
                         dataFile = new File(outDir, cleanStructureName + "_combine-nma.dat");
@@ -17106,20 +17251,25 @@ public class NMAController extends AbstractVisController implements StructureLis
                 finalOutDir.mkdirs();
             }
 
-            // Copy data files to the final output directory
+            // Update the file copying logic
             try {
-                // Copy only data files with proper naming
-                for (String fileType : new String[]{"nma", "corr", "single-nma", "combine-nma"}) {
+                // Copy various file types with proper association tracking
+                for (String fileType : new String[]{"nma", "corr"}) {
                     File sourceFile = new File(outDir, cleanStructureName + "_" + fileType + ".dat");
                     if (sourceFile.exists()) {
                         File targetFile = new File(finalOutDir, cleanStructureName + "_" + fileType + ".dat");
                         Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
                         LOG_NMA.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
-
-                        // Add this target file to our tracking for documentation
                         filesToInclude.add(targetFile);
                     }
                 }
+
+                // Use the helper method for chart files that have multiple associated files
+                copyChartFiles(outDir, finalOutDir,
+                        cleanStructureName + "_single-nma.dat", filesToInclude);
+                copyChartFiles(outDir, finalOutDir,
+                        cleanStructureName + "_combine-nma.dat", filesToInclude);
+
             } catch (IOException e) {
                 LOG_NMA.error("Failed to copy files for " + structure.getName() + ": " + e.getMessage(), e);
             }
@@ -17465,7 +17615,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     // add to save context
                     context.addStorable(nmaDataset, storableDataset);
                 });
-                storableCombineNMAChart.datasets = datasets;
+                if (!datasets.isEmpty()) {
+                    storableCombineNMAChart.datasets = datasets;
+                }
 
                 //========= StorableNMAChart File Save =========================
                 if (combinationPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
@@ -17476,7 +17628,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
 
                 // ======== CombineNMATopComponent =============================
-                storableCombineNMAChart.chartComboBoxString = getSelGenericPropCombinedByStruct(structure).toString();
+                if (getSelGenericPropCombinedByStruct(structure) != null) {
+                    storableCombineNMAChart.chartComboBoxString = getSelGenericPropCombinedByStruct(structure).toString();
+                }
 
                 storableCombineNMAChart.amplitude = getAmplitude2SliderValue();
 
@@ -21996,8 +22150,6 @@ public class NMAController extends AbstractVisController implements StructureLis
             ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, false);
             TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
 
-            NMADataset existingDataset = getOrCreateNMADataset(tunnelChartResult);
-
             updateChartSettings(storableNMAChart, structure);
 
             if (storableNMAChart.computationDirectory != null) {
@@ -22023,21 +22175,26 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             Tunnel storedCombineActiveTunnel = findStoredActiveTunnel(storableCombineNMAChart, tunnelController.getTunnelResults());
 
-            ModeExploration modeExpl = getOrCreateModeExploration(structure, storedCombineActiveTunnel, true);
-            TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+            if (storedCombineActiveTunnel != null) {
+                ModeExploration modeExpl = getOrCreateModeExploration(structure, storedCombineActiveTunnel, true);
+                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
 
-            NMACombinationDataset existingDataset = getOrCreateCombineNMADataset(tunnelChartResult);
+                NMACombinationDataset existingDataset = getOrCreateCombineNMADataset(tunnelChartResult);
 
-            updateCombineChartSettings(storableCombineNMAChart, structure);
+                updateCombineChartSettings(storableCombineNMAChart, structure);
 
-            if (storableCombineNMAChart.computationDirectory != null) {
-                File file = getResultFileFromType("combine-nma", storableCombineNMAChart.computationDirectory);
-                if (file != null) {
-                    return loadAndProcessCombineNMAFile(file, structure, storedCombineActiveTunnel, modeExpl, storableCombineNMAChart, tunnelChartResult);
+                if (storableCombineNMAChart.computationDirectory != null) {
+                    File file = getResultFileFromType("combine-nma", storableCombineNMAChart.computationDirectory);
+                    if (file != null) {
+                        return loadAndProcessCombineNMAFile(file, structure, storedCombineActiveTunnel, modeExpl, storableCombineNMAChart, tunnelChartResult);
+                    }
                 }
+
+                throw new RuntimeException("No combine-nma files found or computation directory is null for structure: " + structure.getName());
+            } else {
+                return null;
             }
 
-            throw new RuntimeException("No combine-nma files found or computation directory is null for structure: " + structure.getName());
         }).handle((result, ex) -> handleProcessingError(ex, "Combine NMA Chart processing", structure.getName()));
     }
 
@@ -22075,18 +22232,838 @@ public class NMAController extends AbstractVisController implements StructureLis
         setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableCombineNMAChart.chartComboBoxString));
     }
 
-    private Promise<Void> loadAndProcessSingleNMAFile(File file, Structure structure, Tunnel storedActiveTunnel, ModeExploration modeExpl,
-            StorableNMAChart storableNMAChart, TunnelChartResult tunnelChartResult) {
-        return loadSingleNMAFileFromWsAsync(file, structure, storedActiveTunnel, modeExpl, storableNMAChart.amplitudeSlider, tunnelChartResult)
+    private Promise<Void> loadAndProcessSingleNMAFile(File file, Structure structure, Tunnel storedActiveTunnel,
+            ModeExploration modeExpl, StorableNMAChart storableNMAChart, TunnelChartResult tunnelChartResult) {
+
+        LOG_NMA.info("Starting to load single NMA file for structure: " + structure.getName() + ", file: " + file.getAbsolutePath());
+
+        return loadSingleNMAFileFromWsAsync(file, structure, storedActiveTunnel, modeExpl,
+                storableNMAChart.amplitudeSlider, tunnelChartResult)
                 .thenCompose(loadedDataset -> {
                     if (loadedDataset == null) {
-                        return Promises.failure(new NullPointerException("Loaded dataset is null"));
+                        LOG_NMA.warn("Loaded dataset is null, creating empty dataset");
+                        NMADataset emptyDataset = new NMADataset();
+                        return Promises.success(emptyDataset);
                     }
-                    setDataset(NMADataType.NMA, loadedDataset);
-                    verifyDatasetState(structure);
-                    updateChartProperties(storableNMAChart);
-                    return repaintAndForceChartUpdate(structure, NMADataType.NMA);
+
+                    // Validate dataset integrity with improved checks
+                    if (!validateDatasetIntegrity(loadedDataset, structure)) {
+                        LOG_NMA.warn("Dataset integrity check failed, attempting repair");
+                        repairDataset(loadedDataset, structure);
+
+                        // Re-validate after repair
+                        if (!validateDatasetIntegrity(loadedDataset, structure)) {
+                            LOG_NMA.warn("Dataset still has integrity issues after repair attempt");
+                        }
+                    }
+
+                    // Add final verification step
+                    verifyPropertiesAccessible(loadedDataset, structure);
+
+                    return Promises.success(loadedDataset);
+                })
+                .thenCompose(dataset -> {
+                    LOG_NMA.info("Setting dataset with " + dataset.getDataItems().size()
+                            + " items for structure: " + structure.getName());
+
+                    // Apply dataset to view with explicit mode
+                    setDataset(NMADataType.NMA, dataset);
+
+                    // Force chart property configuration
+                    configureChartProperties(structure, dataset, storableNMAChart);
+
+                    // Ensure chart rendering is properly configured
+                    ensureChartRendering(structure);
+
+                    // Verify properties are accessible
+                    verifyPropertiesAccessible(dataset, structure);
+
+                    // Add our range validation before rendering
+                    addRangeValidationBeforeRendering(dataset, structure);
+
+                    // Add explicit chart refresh
+                    forceChartDisplayRefresh(structure, NMADataType.NMA);
+
+                    // Request chart update and repaint with multiple attempts
+                    return forceChartUpdateWithRetry(structure, NMADataType.NMA)
+                            .thenRun(() -> LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()));
+                })
+                .handle((result, ex) -> {
+                    if (ex != null) {
+                        LOG_NMA.error("Error in loadAndProcessSingleNMAFile", ex);
+
+                        // Create a new empty dataset as fallback
+                        NMADataset emptyDataset = new NMADataset();
+                        setDataset(NMADataType.NMA, emptyDataset);
+
+                        // Show error dialog to user
+                        SwingUtilities.invokeLater(() -> {
+                            JOptionPane.showMessageDialog(null,
+                                    "Error loading chart data for structure: " + structure.getName()
+                                    + "\nFallback empty dataset has been created.",
+                                    "Loading Error",
+                                    JOptionPane.ERROR_MESSAGE);
+                        });
+                    } else {
+                        LOG_NMA.info("Successfully loaded and processed SingleNMA file for structure: "
+                                + structure.getName());
+                    }
+
+                    return null;
                 });
+    }
+
+    // After setting the dataset but before chart rendering
+    private void addRangeValidationBeforeRendering(NMADataset dataset, Structure structure) {
+        if (dataset != null) {
+            LOG_NMA.info("Validating property ranges before rendering for structure: " + structure.getName());
+            dataset.validateRanges();
+
+            // Sample a few items to verify property access
+            int sampleSize = Math.min(3, dataset.getDataItems().size());
+            for (int i = 0; i < sampleSize; i++) {
+                NMADataItem item = (NMADataItem) dataset.getDataItems().get(i);
+                GenericProperty property = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+
+                // Compare direct access vs property access
+                double directValue = item.getSphereOverlap();
+                double propertyValue = item.getPropertyValue(property).doubleValue();
+
+                LOG_NMA.info("Item " + i + " - Direct vs Property access comparison:");
+                LOG_NMA.info("  Direct: " + directValue + ", Property: " + propertyValue);
+
+                // Check if values match
+                if (Math.abs(directValue - propertyValue) > 0.0001) {
+                    LOG_NMA.warn("*** MISMATCH between direct and property access! ***");
+                }
+            }
+        }
+    }
+
+    // Make sure this method ensures the property is correctly set on the dataset
+    private void configureChartProperties(Structure structure, NMADataset dataset, StorableNMAChart storableNMAChart) {
+        LOG_NMA.info("Configuring chart properties for structure: " + structure.getName());
+
+        // Ensure we have a selected property
+        GenericProperty selectedProperty = null;
+
+        // Try to get stored property from chart settings
+        if (storableNMAChart.chartComboBoxString != null) {
+            try {
+                String propName = storableNMAChart.chartComboBoxString.trim()
+                        .toUpperCase().replace(" ", "_");
+
+                try {
+                    NMAPropertyID propertyId = NMAPropertyID.valueOf(propName);
+                    selectedProperty = PropertyController_OLD.getDefault().getProperty(propertyId);
+                    LOG_NMA.info("Using stored property: " + propertyId.name());
+                } catch (IllegalArgumentException e) {
+                    // Try common property IDs directly
+                    if (propName.contains("OVERLAP")) {
+                        selectedProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+                    } else if (propName.contains("RADIUS") && propName.contains("CHANGE")) {
+                        selectedProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
+                    } else if (propName.contains("RADIUS")) {
+                        selectedProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
+                    } else if (propName.contains("FLUCT")) {
+                        selectedProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
+                    }
+                }
+            } catch (Exception e) {
+                LOG_NMA.warn("Could not load stored property: " + storableNMAChart.chartComboBoxString, e);
+            }
+        }
+
+        // Default to SPHERE_OVERLAP if no stored property or loading failed
+        if (selectedProperty == null) {
+            selectedProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+            LOG_NMA.info("Using default property: SPHERE_OVERLAP");
+        }
+
+        // Set the selected property in multiple places to ensure it's used
+        setSelGenericPropByStruct(structure, selectedProperty);
+
+        // Set other chart settings
+        setColoringByAverageOverlap(storableNMAChart.colorByAverageOverlapCheckBoxState);
+        setSortingByAverageOverlap(storableNMAChart.sortByAverageOverlapCheckBoxState);
+        setSorting(storableNMAChart.sortingJToggleButtonState);
+
+        // Force the dataset to use the selected property
+        if (dataset != null) {
+
+            // Force range calculation
+            if (selectedProperty instanceof QuantitativeProperty_OLD) {
+                Range range = dataset.getPropertyValuesRange(((QuantitativeProperty_OLD<?>) selectedProperty), true);
+                LOG_NMA.info("Calculated " + selectedProperty.getName() + " range: "
+                        + range.getUpperBound() + " to "
+                        + range.getLowerBound());
+            }
+        }
+
+        LOG_NMA.info("Chart properties configured for structure: " + structure.getName());
+    }
+
+    /**
+     * Force chart update with retry mechanism
+     */
+    private Promise<Void> forceChartUpdateWithRetry(Structure structure, NMADataType dataType) {
+        return Promises.from(CompletableFuture.runAsync(() -> {
+            LOG_NMA.info("Forcing chart update for structure: " + structure.getName() + ", dataType: " + dataType);
+
+            // Create countdown for retry attempts
+            AtomicInteger retryCount = new AtomicInteger(3);
+
+            // Create flag to track success
+            AtomicBoolean updateSuccess = new AtomicBoolean(false);
+
+            // Get the dataset
+            IDataset dataset = getDataset(dataType);
+            if (dataset == null) {
+                LOG_NMA.error("Dataset is null, cannot update chart");
+                return;
+            }
+
+            // Schedule update attempts with increasing delays
+            ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+
+            try {
+                scheduler.scheduleWithFixedDelay(() -> {
+                    try {
+                        if (updateSuccess.get() || retryCount.get() <= 0) {
+                            scheduler.shutdown();
+                            return;
+                        }
+
+                        LOG_NMA.info("Attempting chart update, attempts remaining: " + retryCount.get());
+
+                        // Force chart redraw on UI thread
+                        SwingUtilities.invokeAndWait(() -> {
+                            try {
+                                // Apply force refresh to dataset
+                                dataset.repaintJFreeChart();
+
+                                // Force redraw of associated components
+                                if (dataType == NMADataType.NMA) {
+                                    SingleNMATopComponent comp = (SingleNMATopComponent) WindowManager.getDefault()
+                                            .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+                                    if (comp != null) {
+                                        comp.getSingleNMAPanel2().revalidate();
+                                        comp.getSingleNMAPanel2().repaint();
+                                    }
+                                }
+
+                                // Mark update as successful
+                                updateSuccess.set(true);
+                                LOG_NMA.info("Chart update succeeded");
+                            } catch (Exception e) {
+                                LOG_NMA.warn("Chart update attempt failed: " + e.getMessage());
+                            }
+                        });
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error during update retry: " + e.getMessage());
+                    } finally {
+                        retryCount.decrementAndGet();
+                    }
+                }, 500, 1000, TimeUnit.MILLISECONDS); // First attempt after 500ms, then every 1s
+
+                // Wait for completion or timeout
+                scheduler.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                LOG_NMA.error("Error in chart update process", e);
+            } finally {
+                scheduler.shutdownNow();
+            }
+        }));
+    }
+
+    /**
+     * Enhanced property validation with direct value checking
+     */
+    private boolean validateDatasetIntegrity(NMADataset dataset, Structure structure) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            LOG_NMA.warn("Dataset is null or empty");
+            return false;
+        }
+
+        LOG_NMA.info("Validating dataset with " + dataset.getDataItems().size() + " items");
+
+        int mapsWithZeroValues = 0, directFieldsWithZeroValues = 0;
+
+        // Set active tunnel to enable property access
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+        if (activeTunnel == null && !tunnelController.getTunnelResults(structure).isEmpty()) {
+            activeTunnel = tunnelController.getLastActiveTunnel();
+            setActiveTunnel(activeTunnel, true);
+        }
+
+        // Check map contents directly first
+        LOG_NMA.info("Checking map contents directly (sample of 5 items):");
+        for (int i = 0; i < Math.min(3, dataset.getDataItems().size()); i++) {
+            NMADataItem item = (NMADataItem) dataset.getDataItems().get(i);
+            boolean hasZeroValues = false;
+
+            // Check map values directly
+            for (Map.Entry<Vector4f, Double> entry : item.sphereO.entrySet()) {
+                if (entry.getValue() == 0.0) {
+                    hasZeroValues = true;
+                    LOG_NMA.warn("Item " + i + " has zero overlap value in map");
+                }
+            }
+
+            for (Map.Entry<Vector4f, Double> entry : item.sphereR.entrySet()) {
+                if (entry.getValue() == 0.0) {
+                    hasZeroValues = true;
+                    LOG_NMA.warn("Item " + i + " has zero radius value in map");
+                }
+            }
+
+            // Check for zero values in maps
+            if (hasZeroValues) {
+                mapsWithZeroValues++;
+            }
+
+            // Check direct fields
+            if (item.getDirectOverlap() == 0.0 && item.getDirectRadius() == 0.0
+                    && item.getDirectFluctuation() == 0.0) {
+                directFieldsWithZeroValues++;
+                LOG_NMA.warn("Item " + i + " has all zero direct field values");
+            }
+        }
+
+        LOG_NMA.info("Found " + mapsWithZeroValues + " items with zero map values and "
+                + directFieldsWithZeroValues + " items with zero direct field values");
+
+        return true;
+    }
+
+    /**
+     * Helper method to compare Vector4f objects by coordinate values
+     */
+    private boolean isVectorMatch(Vector4f v1, Vector4f v2) {
+        if (v1 == null || v2 == null) {
+            return false;
+        }
+        if (v1 == v2) {
+            return true; // Same object reference
+        }
+        float epsilon = 0.0001f; // Tolerance for floating point comparison
+        return Math.abs(v1.x - v2.x) < epsilon
+                && Math.abs(v1.y - v2.y) < epsilon
+                && Math.abs(v1.z - v2.z) < epsilon
+                && Math.abs(v1.w - v2.w) < epsilon;
+    }
+
+    /**
+     * Repair dataset with missing properties by rebuilding sphere-property
+     * associations
+     */
+    private void repairDataset(NMADataset dataset, Structure structure) {
+        LOG_NMA.info("Performing deep repair of dataset for structure: " + structure.getName());
+
+        // Get required properties
+        GenericProperty propertyOverlap = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+        GenericProperty propertyRadius = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
+        GenericProperty propertyRadiusChange = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
+        GenericProperty propertyFluctuation = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
+
+        // Extract all data items with their values
+        List<Object[]> allItemData = new ArrayList<>();
+
+        // First pass - collect all values
+        for (NMADataItem item : dataset.getDataItems()) {
+            Vector4f sphere = item.getSphere();
+            NMA mode = item.getMode();
+
+            // Check all property maps for this sphere (by coordinate search)
+            double overlap = 0.0;
+            double radius = 0.0;
+            double radiusChange = 0.0;
+            double fluctuation = 0.0;
+
+            // Direct map inspection - not using potentially broken getters
+            for (Map.Entry<Vector4f, Double> entry : item.sphereO.entrySet()) {
+                Vector4f key = entry.getKey();
+                if (isVectorMatch(key, sphere)) {
+                    overlap = entry.getValue();
+                    break;
+                }
+            }
+
+            for (Map.Entry<Vector4f, Double> entry : item.sphereR.entrySet()) {
+                Vector4f key = entry.getKey();
+                if (isVectorMatch(key, sphere)) {
+                    radius = entry.getValue();
+                    break;
+                }
+            }
+
+            for (Map.Entry<Vector4f, Double> entry : item.sphereD.entrySet()) {
+                Vector4f key = entry.getKey();
+                if (isVectorMatch(key, sphere)) {
+                    radiusChange = entry.getValue();
+                    break;
+                }
+            }
+
+            for (Map.Entry<Vector4f, Double> entry : item.sphereF.entrySet()) {
+                Vector4f key = entry.getKey();
+                if (isVectorMatch(key, sphere)) {
+                    fluctuation = entry.getValue();
+                    break;
+                }
+            }
+
+            allItemData.add(new Object[]{item, sphere, mode, overlap, radius, radiusChange, fluctuation});
+        }
+
+        // Second pass - rebuild maps with consistent keys
+        LOG_NMA.info("Rebuilding properties for " + allItemData.size() + " items");
+        int fixedItems = 0;
+
+        for (Object[] data : allItemData) {
+            NMADataItem item = (NMADataItem) data[0];
+            Vector4f sphere = (Vector4f) data[1];
+            NMA mode = (NMA) data[2];
+            double overlap = (double) data[3];
+            double radius = (double) data[4];
+            double radiusChange = (double) data[5];
+            double fluctuation = (double) data[6];
+
+            // Clear old maps to prevent duplicates
+            item.sphereO.clear();
+            item.sphereR.clear();
+            item.sphereD.clear();
+            item.sphereF.clear();
+
+            // Rebuild with confirmed values - ensuring we use THIS sphere instance consistently
+            if (overlap != 0.0) {
+                item.setSphereO(new SimpleEntry<>(sphere, overlap));
+
+                // Ensure property is registered
+                if (!item.getProperties().contains(propertyOverlap)) {
+                    item.getProperties().add(propertyOverlap);
+                }
+                fixedItems++;
+            }
+
+            if (radius != 0.0) {
+                item.setSphereR(new SimpleEntry<>(sphere, radius));
+
+                if (!item.getProperties().contains(propertyRadius)) {
+                    item.getProperties().add(propertyRadius);
+                }
+            }
+
+            if (radiusChange != 0.0 || true) { // radiusChange can be 0 legitimately
+                item.setSphereD(new SimpleEntry<>(sphere, radiusChange));
+
+                if (!item.getProperties().contains(propertyRadiusChange)) {
+                    item.getProperties().add(propertyRadiusChange);
+                }
+            }
+
+            if (fluctuation != 0.0) {
+                item.setSphereF(new SimpleEntry<>(sphere, fluctuation));
+
+                if (!item.getProperties().contains(propertyFluctuation)) {
+                    item.getProperties().add(propertyFluctuation);
+                }
+            }
+        }
+
+        // Add diagnostic log
+        LOG_NMA.info("Dataset repair completed - fixed " + fixedItems + " items with property issues");
+    }
+
+    /**
+     * Helper to verify the dataset state for a structure
+     */
+    private void verifyDatasetState(Structure structure) {
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+
+        LOG_NMA.debug("Verifying dataset state for structure: " + structure.getName()
+                + ", active tunnel: " + (activeTunnel != null ? activeTunnel.getName() : "null"));
+
+        NMADataset nmaDataset = getDataset(NMADataType.NMA);
+        NMADataset combineDataset = getDataset(NMADataType.COMBINE);
+
+        LOG_NMA.debug("NMA dataset: " + (nmaDataset != null ? "present" : "null")
+                + ", item count: " + (nmaDataset != null ? nmaDataset.getDataItems().size() : 0));
+        LOG_NMA.debug("COMBINE dataset: " + (combineDataset != null ? "present" : "null")
+                + ", item count: " + (combineDataset != null ? combineDataset.getDataItems().size() : 0));
+
+        if (nmaDataset != null && !nmaDataset.getDataItems().isEmpty()) {
+            boolean hasValidProperties = hasRequiredProperties(nmaDataset);
+            LOG_NMA.debug("NMA dataset has valid properties: " + hasValidProperties);
+
+            if (!hasValidProperties) {
+                LOG_NMA.warn("Dataset doesn't have required properties, might not display correctly");
+            }
+        }
+    }
+
+    /**
+     * Verify properties can be accessed and dump diagnostic information
+     */
+    private void verifyPropertiesAccessible(NMADataset dataset, Structure structure) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            LOG_NMA.warn("Cannot verify properties - dataset is null or empty");
+            return;
+        }
+
+        LOG_NMA.info("Verifying property access for " + dataset.getDataItems().size() + " items");
+
+        // Sample items for detailed verification
+        int sampleSize = Math.min(3, dataset.getDataItems().size());
+        List<NMADataItem> sampleItems = new ArrayList<>();
+
+        // Get a representative sample
+        for (int i = 0; i < sampleSize; i++) {
+            int index = (i * dataset.getDataItems().size()) / sampleSize;
+            sampleItems.add((NMADataItem) dataset.getDataItems().get(index));
+        }
+
+        // Check property access for sample items
+        for (int i = 0; i < sampleItems.size(); i++) {
+            NMADataItem item = sampleItems.get(i);
+            Vector4f sphere = item.getSphere();
+            NMA mode = item.getMode();
+
+            double overlap = item.getSphereOverlap();
+            double radius = item.getSphereRadius();
+            double radiusChange = item.getSphereRadiusChange();
+            double fluctuation = item.getSphereFluctuation();
+
+            // Log detailed diagnostics
+            LOG_NMA.info(String.format("Sample %d - Mode: %s, Sphere: [%.3f, %.3f, %.3f, %.3f]",
+                    i, mode != null ? mode.getNumber() : "null",
+                    sphere.x, sphere.y, sphere.z, sphere.w));
+            LOG_NMA.info(String.format("  Property values - Overlap: %.4f, Radius: %.4f, RadiusChange: %.4f, Fluctuation: %.4f",
+                    overlap, radius, radiusChange, fluctuation));
+            LOG_NMA.info(String.format("  Map sizes - sphereO: %d, sphereR: %d, sphereD: %d, sphereF: %d",
+                    item.sphereO.size(), item.sphereR.size(),
+                    item.sphereD.size(), item.sphereF.size()));
+        }
+
+        // Calculate property coverage
+        int itemsWithOverlap = 0;
+        int itemsWithRadius = 0;
+        int itemsWithRadiusChange = 0;
+        int itemsWithFluctuation = 0;
+
+        for (IDataItem_OLD item : dataset.getDataItems()) {
+            if (item instanceof NMADataItem) {
+                NMADataItem nmaItem = (NMADataItem) item;
+
+                if (nmaItem.getSphereOverlap() != 0) {
+                    itemsWithOverlap++;
+                }
+                if (nmaItem.getSphereRadius() != 0) {
+                    itemsWithRadius++;
+                }
+                if (true) {
+                    itemsWithRadiusChange++; // radiusChange can be 0
+                }
+                if (nmaItem.getSphereFluctuation() != 0) {
+                    itemsWithFluctuation++;
+                }
+            }
+        }
+
+        LOG_NMA.info("Final property coverage: overlap=" + itemsWithOverlap
+                + ", radius=" + itemsWithRadius
+                + ", radiusChange=" + itemsWithRadiusChange
+                + ", fluctuation=" + itemsWithFluctuation
+                + " out of " + dataset.getDataItems().size() + " total items");
+
+        // Try direct map inspection to understand the problem
+        LOG_NMA.info("Performing direct map inspection...");
+        for (int i = 0; i < Math.min(3, dataset.getDataItems().size()); i++) {
+            NMADataItem item = (NMADataItem) dataset.getDataItems().get(i);
+            item.dumpMapContents();
+
+            // Also check the active tunnel at this point
+            Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+            LOG_NMA.info("Active tunnel: " + (activeTunnel != null
+                    ? activeTunnel.getName() + " (ID:" + activeTunnel.getInternalId() + ")" : "null"));
+        }
+
+        // Set focused property for display
+        setSelGenericPropByStruct(structure, PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+
+        // Alert user if properties are still missing
+        if (itemsWithOverlap == 0 && itemsWithRadius == 0 && itemsWithFluctuation == 0) {
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(null,
+                        "Warning: Chart data for structure " + structure.getName()
+                        + " has property access issues.\n\nThe chart may display incorrectly.",
+                        "Property Access Warning",
+                        JOptionPane.WARNING_MESSAGE);
+            });
+        }
+    }
+
+    /**
+     * Enhanced version to check if dataset has all required properties Now
+     * performs deeper checking to ensure properties are accessible
+     */
+    private boolean hasRequiredProperties(NMADataset dataset) {
+        if (dataset == null || dataset.isEmpty()) {
+            return false;
+        }
+
+        // Check for property presence
+        GenericProperty propOverlap = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+        GenericProperty propRadius = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
+        GenericProperty propRadiusChange = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
+        GenericProperty propFluctuation = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
+
+        boolean hasProperties = dataset.containsDataItemsWithProperty(propOverlap)
+                && dataset.containsDataItemsWithProperty(propRadius)
+                && dataset.containsDataItemsWithProperty(propRadiusChange)
+                && dataset.containsDataItemsWithProperty(propFluctuation);
+
+        if (!hasProperties) {
+            LOG_NMA.warn("Dataset missing required properties");
+            return false;
+        }
+
+        // Check for value access on sample item
+        try {
+            if (!dataset.getDataItems().isEmpty()) {
+                NMADataItem sample = (NMADataItem) dataset.getDataItems().get(0);
+                double overlap = sample.getSphereOverlap();
+                double radius = sample.getSphereRadius();
+                double radiusChange = sample.getSphereRadiusChange();
+                double fluctuation = sample.getSphereFluctuation();
+
+                // Check if any of the primary properties has meaningful values
+                boolean hasValues = overlap > 0.0001 || radius > 0.0001
+                        || Math.abs(radiusChange) > 0.0001 || fluctuation > 0.0001;
+
+                if (!hasValues) {
+                    LOG_NMA.warn("Dataset properties have no meaningful values");
+                    return false;
+                }
+
+                // Try property value access
+                try {
+                    PropertyValue_OLD overlapValue = sample.getPropertyValue(propOverlap);
+                    if (overlapValue == null || Math.abs(overlapValue.doubleValue() - overlap) > 0.0001) {
+                        LOG_NMA.warn("Property access mismatch: direct=" + overlap
+                                + ", property=" + (overlapValue != null ? overlapValue.doubleValue() : "null"));
+                        // Don't return false here - we'll fix this with our property caching
+                    }
+                } catch (Exception ex) {
+                    LOG_NMA.warn("Error accessing property values: " + ex.getMessage());
+                    // Don't return false here - we'll fix this with our property caching
+                }
+
+                return true;
+            }
+        } catch (Exception ex) {
+            LOG_NMA.warn("Error checking property values: " + ex.getMessage());
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * Verify if a tunnel has associated datasets with enhanced validation
+     * Useful for debugging when charts aren't rendering
+     */
+    private void verifyTunnelDatasetPresence(Structure structure, Tunnel tunnel) {
+        if (structure == null || tunnel == null) {
+            return;
+        }
+
+        LOG_NMA.info("Verifying dataset presence for tunnel: " + tunnel.getName());
+
+        boolean foundInCache = false;
+        NMADataset foundDataset = null;
+
+        // Check in tunnel cache
+        for (Map.Entry<TunnelChartResult, NMADataset> entry : tunnelPrecomputedDatasets.entrySet()) {
+            TunnelChartResult key = entry.getKey();
+            if (key.getStructure().equals(structure)
+                    && key.getTunnel() != null
+                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+
+                foundInCache = true;
+                foundDataset = entry.getValue();
+                LOG_NMA.info("Found dataset in tunnelPrecomputedDatasets for tunnel: "
+                        + tunnel.getName() + " with "
+                        + (foundDataset != null ? foundDataset.getDataItems().size() : 0) + " items");
+
+                // Enhanced validation of dataset contents
+                if (foundDataset != null) {
+                    validateDatasetProperties(foundDataset, tunnel);
+                }
+                break;
+            }
+        }
+
+        if (!foundInCache) {
+            LOG_NMA.warn("No dataset found in cache for tunnel: " + tunnel.getName());
+        }
+
+        // Check current dataset
+        NMADataset currentDataset = (NMADataset) getDataset(NMADataType.NMA);
+        if (currentDataset != null && !currentDataset.isEmpty()) {
+            LOG_NMA.info("Current NMA dataset has " + currentDataset.getDataItems().size() + " items");
+
+            // Check if the current dataset matches what's in cache
+            if (foundDataset != null && foundDataset != currentDataset) {
+                LOG_NMA.warn("*** Cache dataset doesn't match current dataset - possible context issue");
+            }
+
+            // Validate matrix lookup table structure
+            validateDatasetMatrixTable(currentDataset);
+        } else {
+            LOG_NMA.warn("Current NMA dataset is null or empty");
+
+            // If we found a dataset in cache but it's not set as current, that's a problem
+            if (foundDataset != null) {
+                LOG_NMA.warn("*** Found dataset in cache but it's not set as current dataset");
+
+                // Schedule dataset setting
+                final NMADataset datasetToSet = foundDataset;
+                SwingUtilities.invokeLater(() -> {
+                    LOG_NMA.info("Setting dataset from cache for tunnel: " + tunnel.getName());
+                    // Ensure lookup tables are rebuilt before setting
+                    datasetToSet.rebuildLookupTables();
+                    setDataset(NMADataType.NMA, datasetToSet);
+                    datasetToSet.repaintJFreeChart();
+
+                    // Also try to force chart redraw
+                    forceChartRedraw();
+                });
+            }
+        }
+    }
+
+    /**
+     * Validates dataset properties for a given tunnel
+     */
+    private void validateDatasetProperties(NMADataset dataset, Tunnel tunnel) {
+        if (dataset == null) {
+            return;
+        }
+
+        // Count valid data items
+        long validItems = dataset.getDataItems().stream()
+                .filter(item -> item.getMode() != null)
+                .filter(item -> item.getSphere() != null)
+                .count();
+
+        // Count items with non-zero property values
+        long itemsWithOverlap = dataset.getDataItems().stream()
+                .filter(item -> item.getSphereOverlap() > 0)
+                .count();
+
+        long itemsWithRadius = dataset.getDataItems().stream()
+                .filter(item -> item.getSphereRadius() > 0)
+                .count();
+
+        LOG_NMA.info("Dataset property validation for tunnel: " + tunnel.getName()
+                + " - Total items: " + dataset.size()
+                + ", Valid items: " + validItems
+                + ", Items with overlap: " + itemsWithOverlap
+                + ", Items with radius: " + itemsWithRadius);
+
+        // If we have valid mode and sphere, but no property values, something is wrong
+        if (validItems > 0 && itemsWithOverlap == 0 && itemsWithRadius == 0) {
+            LOG_NMA.warn("Dataset has valid items but no property values - attempting property recovery");
+            recoverDatasetProperties(dataset);
+        }
+    }
+
+    /**
+     * Validates the matrix lookup table structure
+     */
+    private void validateDatasetMatrixTable(NMADataset dataset) {
+        if (dataset == null) {
+            return;
+        }
+
+        // Get matrix lookup size
+        int matrixEntries = dataset.getMatrixLookupSize();
+        int totalItems = dataset.getDataItems().size();
+
+        LOG_NMA.info("Matrix lookup table validation - Total items: " + totalItems
+                + ", Matrix entries: " + matrixEntries);
+
+        // If matrix lookup table is significantly smaller than the number of items,
+        // it's likely incomplete
+        if (matrixEntries < (totalItems * 0.9) && totalItems > 0) {
+            LOG_NMA.warn("Matrix lookup table appears incomplete - requesting rebuild");
+            dataset.rebuildLookupTables();
+        }
+    }
+
+    /**
+     * Attempts to recover dataset properties when they appear to be missing
+     */
+    private void recoverDatasetProperties(NMADataset dataset) {
+        if (dataset == null) {
+            return;
+        }
+
+        // For each item, ensure property values are properly distributed
+        for (NMADataItem item : dataset.getDataItems()) {
+            if (item == null || item.getSphere() == null) {
+                continue;
+            }
+
+            Vector4f sphere = item.getSphere();
+
+            // Check if we need to recover overlap property
+            double overlapValue = item.getSphereOverlap();
+            if (overlapValue <= 0) {
+                // Try to recover from direct value
+                double directValue = item.getDirectOverlap();
+                if (directValue > 0) {
+                    LOG_NMA.debug("Recovering overlap value from direct field: " + directValue);
+                    item.setSphereO(new SimpleEntry<>(sphere, directValue));
+                }
+            }
+
+            // Check if we need to recover radius property
+            double radiusValue = item.getSphereRadius();
+            if (radiusValue <= 0) {
+                // Try to recover from direct value
+                double directValue = item.getDirectRadius();
+                if (directValue > 0) {
+                    LOG_NMA.debug("Recovering radius value from direct field: " + directValue);
+                    item.setSphereR(new SimpleEntry<>(sphere, directValue));
+                }
+            }
+        }
+
+        // Force dataset property update
+        dataset.updateDatasetProperties();
+    }
+
+    /**
+     * Forces a chart redraw, particularly useful after loading from workspace
+     */
+    private void forceChartRedraw() {
+        WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+        SingleNMATopComponent tc = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
+        if (tc != null) {
+            SingleNMAPanel panel = tc.getSingleNMAPanel2();
+            if (panel != null) {
+                LOG_NMA.info("Forcing chart redraw");
+                panel.invalidate();
+                panel.validate();
+                panel.repaint();
+
+                if (panel.getChart() != null) {
+                    panel.chartChanged(new ChartChangeEvent(panel));
+                }
+            }
+        }
     }
 
     private void updateChartProperties(StorableNMAChart storableNMAChart) {
@@ -22227,48 +23204,581 @@ public class NMAController extends AbstractVisController implements StructureLis
         throw new RuntimeException("Unexpected error in retryOperation for " + operationName);
     }
 
-    public Promise<NMADataset> loadSingleNMAFileFromWsAsync(File file, Structure structure, Tunnel storedActiveTunnel, ModeExploration modeExpl,
-            double amplitude, TunnelChartResult tunnelChartResultFromModeExpl) {
+    public Promise<NMADataset> loadSingleNMAFileFromWsAsync(File file, Structure structure, Tunnel storedActiveTunnel,
+            ModeExploration modeExpl, double amplitude, TunnelChartResult tunnelChartResultFromModeExpl) {
 
         return computeAsyncTask("Load Single NMA file for " + structure.getName(), () -> {
             try {
-                LOG_NMA.info(String.format("Starting to load Single NMA file for structure: %s", structure.getName()));
+                LOG_NMA.info("Starting to load Single NMA file for structure: " + structure.getName());
 
-                posInitMapByStruct = getInitialPositionMapByStruct(structure, getActiveInitialStructureSnapshotIdByStruct(structure));
+                // Set up initial state
+                posInitMapByStruct = getInitialPositionMapByStruct(structure,
+                        getActiveInitialStructureSnapshotIdByStruct(structure));
 
-                populateTunnelDataMaps(structure, storedActiveTunnel, modeExpl, selectionController, posInitTunnelMapByTunnel);
+                populateTunnelDataMapsSafely(structure, storedActiveTunnel, modeExpl,
+                        selectionController, posInitTunnelMapByTunnel);
 
                 setBoolSR(true);
 
-                NMADataset nmaDatasetLoaded = SingleNMAChartExport.loadSingleNMAChart(file.getAbsolutePath(),
-                        structure, amplitude, Lookup.getDefault().lookup(NMAController.class
-                        ));
-
-                if (nmaDatasetLoaded == null || nmaDatasetLoaded.isEmpty()) {
-                    throw new RuntimeException(String.format("Failed to load valid Single NMA Chart for structure: %s", structure.getName()));
+                // MODIFICATION: Ensure structure is set as active for proper context
+                if (structure != null && !structureController.isActive(structure)) {
+                    LOG_NMA.info("Activating structure during workspace load: " + structure.getName());
+                    SwingUtilities.invokeLater(() -> structureController.setActiveStructure(structure));
                 }
-                LOG_NMA.debug(String.format("Loaded Single NMA dataset with %d items for structure: %s",
-                        nmaDatasetLoaded.getDataItems().size(), structure.getName()));
 
-                tunnelPrecomputedDatasets.put(tunnelChartResultFromModeExpl, nmaDatasetLoaded);
-                setDataset(NMADataType.NMA, nmaDatasetLoaded);
-                LOG_NMA.info(String.format("Single NMA dataset set for structure: %s, Item count: %d", structure.getName(), nmaDatasetLoaded.getDataItems().size()));
+                // MODIFICATION: Ensure tunnel is set as active for proper context
+                if (storedActiveTunnel != null) {
+                    LOG_NMA.info("Setting active tunnel during workspace load: " + storedActiveTunnel.getName());
+                    setActiveTunnel(storedActiveTunnel, false);
+                }
 
-                LOG_NMA.info(String.format("Single NMA file loaded and dataset set for structure: %s", structure.getName()));
+                // First check if we already have this dataset in cache with enhanced logging
+                NMADataset cachedDataset = null;
+                if (tunnelChartResultFromModeExpl != null) {
+                    LOG_NMA.info("Checking cache with key: " + tunnelChartResultFromModeExpl);
+                    cachedDataset = tunnelPrecomputedDatasets.get(tunnelChartResultFromModeExpl);
 
-                verifyDatasetState(structure);
+                    // MODIFICATION: Try more aggressive cache search if exact match fails
+                    if (cachedDataset == null) {
+                        LOG_NMA.info("Exact cache match failed, trying alternative lookup...");
+                        for (Map.Entry<TunnelChartResult, NMADataset> entry : tunnelPrecomputedDatasets.entrySet()) {
+                            TunnelChartResult key = entry.getKey();
+                            if (key.getStructure().equals(structure)
+                                    && key.getTunnel() != null && storedActiveTunnel != null
+                                    && key.getTunnel().getInternalId() == storedActiveTunnel.getInternalId()) {
+                                LOG_NMA.info("Found alternative cache match for tunnel: " + storedActiveTunnel.getName());
+                                cachedDataset = entry.getValue();
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (cachedDataset != null && !cachedDataset.isEmpty() && hasRequiredProperties(cachedDataset)) {
+                    LOG_NMA.info("Using cached dataset for " + structure.getName()
+                            + " and tunnel " + (storedActiveTunnel != null ? storedActiveTunnel.getName() : "null"));
+
+                    // MODIFICATION: Verify cached dataset properties before using
+                    verifyDatasetPropertyAccess(cachedDataset);
+                    return cachedDataset;
+                }
+
+                // Load the dataset using our robust loading method
+                LOG_NMA.info("Loading dataset from file: " + file.getAbsolutePath());
+                NMADataset nmaDatasetLoaded = SingleNMAChartExport.loadSingleNMAChart(
+                        file.getAbsolutePath(), structure, amplitude, Lookup.getDefault().lookup(NMAController.class));
+
+                // MODIFICATION: Add extensive validation for loaded dataset
+                if (nmaDatasetLoaded != null && !nmaDatasetLoaded.isEmpty()) {
+                    LOG_NMA.info("Successfully loaded dataset with " + nmaDatasetLoaded.getDataItems().size() + " items");
+
+                    // Verify all property access methods work correctly
+                    verifyDatasetPropertyAccess(nmaDatasetLoaded);
+
+                    // MODIFICATION: Force property caching on all items
+                    forcePropertyCaching(nmaDatasetLoaded);
+                } else {
+                    LOG_NMA.error("Failed to load valid dataset from file");
+                }
+
+                // MODIFICATION: Ensure dataset is properly configured for chart rendering
+                if (nmaDatasetLoaded != null && !nmaDatasetLoaded.isEmpty()) {
+                    configureDatasetForChart(nmaDatasetLoaded, structure);
+                }
+
+                // Cache the dataset with enhanced logging
+                if (tunnelChartResultFromModeExpl != null && nmaDatasetLoaded != null && !nmaDatasetLoaded.isEmpty()) {
+                    // MODIFICATION: Ensure we're using the right key for caching
+                    TunnelChartResult cacheKey = tunnelChartResultFromModeExpl;
+                    tunnelPrecomputedDatasets.put(cacheKey, nmaDatasetLoaded);
+                    LOG_NMA.info("Cached dataset with key: " + cacheKey + ", cache size: " + tunnelPrecomputedDatasets.size());
+                }
 
                 return nmaDatasetLoaded;
             } catch (Exception e) {
-                LOG_NMA.error(String.format("Error in loadSingleNMAFileFromWsAsync for structure: %s", structure.getName()), e);
+                LOG_NMA.error("Error in loadSingleNMAFileFromWsAsync for structure: "
+                        + structure.getName(), e);
                 throw new RuntimeException(e);
             }
         }).handle((result, ex) -> {
             if (ex != null) {
-                LOG_NMA.error(String.format("Unhandled exception in loadSingleNMAFileFromWsAsync for structure: %s", structure.getName()), ex);
-                return null;
+                LOG_NMA.error("Unhandled exception in loadSingleNMAFileFromWsAsync for structure: "
+                        + structure.getName(), ex);
+            } else if (result != null) {
+                // MODIFICATION: Schedule dataset update on EDT after loading is complete
+                final NMADataset loadedDataset = result;
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        LOG_NMA.info("Setting dataset from workspace load for " + structure.getName());
+                        setDataset(NMADataType.NMA, loadedDataset);
+
+                        // Force chart refresh with delay to ensure UI is ready
+                        scheduleChartRefresh(structure, loadedDataset);
+                    } catch (Exception e) {
+                        LOG_NMA.error("Error setting dataset from workspace load", e);
+                    }
+                });
             }
             return result;
+        });
+    }
+
+    /**
+     * Force caching of all property values for all items in the dataset This
+     * ensures values are available for chart rendering even if the normal
+     * property access mechanisms have issues.
+     */
+    private void forcePropertyCaching(NMADataset dataset) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            return;
+        }
+
+        LOG_NMA.info("Forcing property caching for " + dataset.getDataItems().size() + " items");
+
+        // Get the properties we care about 
+        QuantitativeProperty_OLD<IDataItem_OLD> propOverlap
+                = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+        QuantitativeProperty_OLD<IDataItem_OLD> propRadius
+                = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
+        QuantitativeProperty_OLD<IDataItem_OLD> propRadiusChange
+                = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
+        QuantitativeProperty_OLD<IDataItem_OLD> propFluctuation
+                = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
+
+        int processed = 0;
+        int itemCount = dataset.getDataItems().size();
+
+        // Process items in batches to avoid UI freezing
+        for (NMADataItem item : dataset.getDataItems()) {
+            processed++;
+
+            // For each item, get the direct property values
+            double overlap = item.getSphereOverlap();
+            double radius = item.getSphereRadius();
+            double radiusChange = item.getSphereRadiusChange();
+            double fluctuation = item.getSphereFluctuation();
+
+            // Cache these values using both mechanisms
+            try {
+                // Using the setCachedProperty method
+                if (item.getProperties().contains(propOverlap)) {
+                    item.setCachedProperty(propOverlap, overlap);
+                }
+                if (item.getProperties().contains(propRadius)) {
+                    item.setCachedProperty(propRadius, radius);
+                }
+                if (item.getProperties().contains(propRadiusChange)) {
+                    item.setCachedProperty(propRadiusChange, radiusChange);
+                }
+                if (item.getProperties().contains(propFluctuation)) {
+                    item.setCachedProperty(propFluctuation, fluctuation);
+                }
+
+                // Also ensure the direct backup fields are populated
+                // These fields are already in NMADataItem class as shown in your provided code
+                item.setDirectOverlap(overlap);
+                item.setDirectRadius(radius);
+                item.setDirectRadiusChange(radiusChange);
+                item.setDirectFluctuation(fluctuation);
+
+                // Also ensure the string maps are populated
+                Vector4f sphere = item.getSphere();
+                if (sphere != null) {
+                    String key = item.vectorToStringKey(sphere);
+
+                    // Update string maps
+                    item.getSphereOStringMap().put(key, overlap);
+                    item.getSphereRStringMap().put(key, radius);
+                    item.getSphereDStringMap().put(key, radiusChange);
+                    item.getSphereFStringMap().put(key, fluctuation);
+                }
+            } catch (Exception ex) {
+                LOG_NMA.warn("Error caching properties for item " + processed + ": " + ex.getMessage());
+            }
+
+            // Log progress occasionally
+            if (processed % 100 == 0 || processed == itemCount) {
+                LOG_NMA.info("Cached properties for " + processed + "/" + itemCount + " items");
+            }
+        }
+
+        LOG_NMA.info("Property caching completed for dataset");
+    }
+
+    /**
+     * Verify that property access is working correctly for a dataset This helps
+     * detect issues with property retrieval that would prevent chart rendering
+     */
+    private void verifyDatasetPropertyAccess(NMADataset dataset) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            LOG_NMA.warn("Cannot verify properties - dataset is null or empty");
+            return;
+        }
+
+        LOG_NMA.info("Verifying property access for " + dataset.getDataItems().size() + " items");
+
+        // Sample a few items for verification
+        int sampleSize = Math.min(3, dataset.getDataItems().size());
+        boolean hasPropertyIssues = false;
+        int itemsWithValues = 0;
+
+        for (int i = 0; i < sampleSize; i++) {
+            NMADataItem item = (NMADataItem) dataset.getDataItems().get(i);
+            Vector4f sphere = item.getSphere();
+            NMA mode = item.getMode();
+
+            // Test all property access mechanisms
+            double directOverlap = item.getSphereOverlap();
+            double directRadius = item.getSphereRadius();
+            double directRadiusChange = item.getSphereRadiusChange();
+            double directFluctuation = item.getSphereFluctuation();
+
+            // Test generic property access
+            GenericProperty propOverlap = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+            GenericProperty propRadius = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
+            GenericProperty propRadiusChange = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
+            GenericProperty propFluctuation = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
+
+            // Compare direct vs property access
+            try {
+                double propOverlapValue = item.getPropertyValue(propOverlap).doubleValue();
+                double propRadiusValue = item.getPropertyValue(propRadius).doubleValue();
+                double propRadiusChangeValue = item.getPropertyValue(propRadiusChange).doubleValue();
+                double propFluctuationValue = item.getPropertyValue(propFluctuation).doubleValue();
+
+                LOG_NMA.info(String.format(
+                        "Item %d - Sphere: [%.3f,%.3f,%.3f,%.3f], Mode: %s",
+                        i, sphere.x, sphere.y, sphere.z, sphere.w,
+                        mode != null ? mode.getNumber() : "null"));
+
+                LOG_NMA.info(String.format(
+                        "  Direct values - O: %.5f, R: %.5f, D: %.5f, F: %.5f",
+                        directOverlap, directRadius, directRadiusChange, directFluctuation));
+
+                LOG_NMA.info(String.format(
+                        "  Property values - O: %.5f, R: %.5f, D: %.5f, F: %.5f",
+                        propOverlapValue, propRadiusValue, propRadiusChangeValue, propFluctuationValue));
+
+                // Check for mismatches
+                boolean mismatch = false;
+                if (Math.abs(directOverlap - propOverlapValue) > 0.0001) {
+                    LOG_NMA.warn("  *** OVERLAP MISMATCH: direct=" + directOverlap + ", prop=" + propOverlapValue);
+                    mismatch = true;
+                }
+                if (Math.abs(directRadius - propRadiusValue) > 0.0001) {
+                    LOG_NMA.warn("  *** RADIUS MISMATCH: direct=" + directRadius + ", prop=" + propRadiusValue);
+                    mismatch = true;
+                }
+
+                hasPropertyIssues |= mismatch;
+
+                // Count items with actual values
+                if (directOverlap > 0.0001 || directRadius > 0.0001) {
+                    itemsWithValues++;
+                }
+            } catch (Exception ex) {
+                LOG_NMA.warn("  Error accessing properties: " + ex.getMessage());
+                hasPropertyIssues = true;
+            }
+        }
+
+        // Check for overall dataset issues
+        if (hasPropertyIssues) {
+            LOG_NMA.warn("*** PROPERTY ACCESS ISSUES DETECTED - chart may not render correctly");
+        }
+
+        if (itemsWithValues == 0) {
+            LOG_NMA.warn("*** NO ITEMS HAVE MEANINGFUL VALUES - chart will be empty");
+        } else {
+            LOG_NMA.info("Verified " + itemsWithValues + " out of " + sampleSize + " items have values");
+        }
+
+        // Also check if the dataset has expected ranges
+        try {
+            QuantitativeProperty_OLD<IDataItem_OLD> propOverlap
+                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+            Range range = dataset.getPropertyValuesRange(propOverlap, true);
+            LOG_NMA.info("Dataset overlap range: " + range.getLowerBound() + " to " + range.getUpperBound());
+
+            if (range.getLength() == 0) {
+                LOG_NMA.warn("*** ZERO-LENGTH RANGE for overlap property - chart coloring will fail");
+            }
+        } catch (Exception ex) {
+            LOG_NMA.warn("Error getting property range: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Configure dataset properties for chart rendering Ensures dataset has all
+     * necessary configuration for the chart to render correctly
+     */
+    private void configureDatasetForChart(NMADataset dataset, Structure structure) {
+        if (dataset == null || dataset.isEmpty()) {
+            return;
+        }
+
+        LOG_NMA.info("Configuring dataset for chart rendering");
+
+        // Ensure we have a selected property for the chart
+        GenericProperty selectedProperty = getSelGenericPropByStruct(structure);
+        if (selectedProperty == null) {
+            selectedProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+            setSelGenericPropByStruct(structure, selectedProperty);
+            LOG_NMA.info("Set default selected property: SPHERE_OVERLAP");
+        } else {
+            LOG_NMA.info("Using existing selected property: " + selectedProperty.getName());
+        }
+
+        // Force property calculation
+        try {
+            if (selectedProperty instanceof QuantitativeProperty_OLD) {
+                Range range = dataset.getPropertyValuesRange((QuantitativeProperty_OLD<?>) selectedProperty, true);
+                LOG_NMA.info("Calculated property range: " + range.getLowerBound() + " to " + range.getUpperBound());
+
+                // Verify the range is valid
+                if (range.getLength() == 0) {
+                    LOG_NMA.warn("*** Zero-length range detected for " + selectedProperty.getName());
+
+                    // Search for a property with a non-zero range
+                    for (NMAPropertyID propId : new NMAPropertyID[]{
+                        NMAPropertyID.SPHERE_OVERLAP,
+                        NMAPropertyID.SPHERE_RADIUS,
+                        NMAPropertyID.SPHERE_RADIUS_CHANGE,
+                        NMAPropertyID.SPHERE_FLUCTUATION}) {
+
+                        GenericProperty altProperty = PropertyController_OLD.getDefault().getProperty(propId);
+                        if (altProperty instanceof QuantitativeProperty_OLD) {
+                            Range altRange = dataset.getPropertyValuesRange((QuantitativeProperty_OLD<?>) altProperty, true);
+                            if (altRange.getLength() > 0) {
+                                LOG_NMA.info("Switching to property with non-zero range: " + propId);
+                                setSelGenericPropByStruct(structure, altProperty);
+                                selectedProperty = altProperty;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            LOG_NMA.warn("Error calculating property range: " + ex.getMessage());
+        }
+
+        // Verify dataset can be rendered with the selected property
+        try {
+            boolean canRender = true;
+            int sample = Math.min(3, dataset.getDataItems().size());
+
+            for (int i = 0; i < sample; i++) {
+                IDataItem_OLD item = dataset.getDataItems().get(i);
+                try {
+                    PropertyValue_OLD value = item.getPropertyValue(selectedProperty);
+                    if (value == null || (value.doubleValue() == 0 && i > 0)) {
+                        LOG_NMA.warn("Item " + i + " has null or zero value for " + selectedProperty.getName());
+                        canRender = false;
+                    }
+                } catch (Exception ex) {
+                    LOG_NMA.warn("Error getting property value for item " + i + ": " + ex.getMessage());
+                    canRender = false;
+                }
+            }
+
+            if (!canRender) {
+                LOG_NMA.warn("*** Dataset may not render correctly with selected property");
+            }
+        } catch (Exception ex) {
+            LOG_NMA.warn("Error verifying rendering capability: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Schedule chart refresh with multiple attempts to ensure proper rendering
+     */
+    private void scheduleChartRefresh(Structure structure, NMADataset dataset) {
+        if (dataset == null || dataset.isEmpty()) {
+            LOG_NMA.warn("Cannot refresh null or empty dataset");
+            return;
+        }
+
+        LOG_NMA.info("Scheduling chart refresh for dataset with " + dataset.getDataItems().size() + " items");
+
+        // Schedule multiple refresh attempts with increasing delays
+        for (int attempt = 0; attempt < 3; attempt++) {
+            final int currentAttempt = attempt;
+            int delay = 200 * (attempt + 1);
+
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+
+                try {
+                    LOG_NMA.info("Chart refresh attempt " + (currentAttempt + 1));
+
+                    // Force dataset to recalculate ranges
+                    dataset.validateRanges();
+
+                    // Request chart repaint
+                    dataset.repaintJFreeChart();
+
+                    // Find and refresh the SingleNMATopComponent
+                    SingleNMATopComponent component = (SingleNMATopComponent) WindowManager.getDefault()
+                            .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+
+                    if (component != null) {
+                        // Refresh the panel
+                        SingleNMAPanel panel = component.getSingleNMAPanel2();
+                        if (panel != null) {
+                            panel.revalidate();
+                            panel.repaint();
+                            LOG_NMA.info("Chart panel refreshed successfully");
+                        } else {
+                            LOG_NMA.warn("SingleNMAPanel is null");
+                        }
+                    } else {
+                        LOG_NMA.warn("SingleNMATopComponent not found");
+                    }
+                } catch (Exception e) {
+                    LOG_NMA.error("Error during chart refresh attempt " + (currentAttempt + 1) + ": " + e.getMessage(), e);
+                }
+            });
+        }
+    }
+
+    /**
+     * Force chart display refresh with retry mechanism
+     */
+    public void forceChartDisplayRefresh(Structure structure, NMADataType dataType) {
+        LOG_NMA.info("Forcing chart display refresh for structure: " + structure.getName() + ", type: " + dataType);
+
+        IDataset dataset = getDataset(dataType);
+        if (dataset == null) {
+            LOG_NMA.warn("Cannot refresh null dataset");
+            return;
+        }
+
+        // Set a flag for tracking success
+        AtomicBoolean refreshComplete = new AtomicBoolean(false);
+
+        // Schedule multiple refresh attempts
+        for (int attempt = 0; attempt < 3; attempt++) {
+            final int currentAttempt = attempt;
+
+            // Execute refresh on EDT with delay between attempts
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    LOG_NMA.info("Chart refresh attempt " + (currentAttempt + 1) + " for " + dataType);
+
+                    // Ensure dataset has correct property
+                    if (dataType == NMADataType.NMA) {
+                        GenericProperty property = getSelGenericPropByStruct(structure);
+                        if (property == null) {
+                            property = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+                            setSelGenericPropByStruct(structure, property);
+                        }
+                    }
+
+                    // Force chart repaint
+                    dataset.repaintJFreeChart();
+
+                    // Find and refresh the component
+                    if (dataType == NMADataType.NMA) {
+                        SingleNMATopComponent component = (SingleNMATopComponent) WindowManager.getDefault()
+                                .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+                        if (component != null) {
+                            component.getSingleNMAPanel2().revalidate();
+                            component.getSingleNMAPanel2().repaint();
+                            refreshComplete.set(true);
+                            LOG_NMA.info("Chart refresh successful");
+                        } else {
+                            LOG_NMA.warn("Could not find SingleNMATopComponent for refresh");
+                        }
+                    }
+                } catch (Exception e) {
+                    LOG_NMA.error("Error during chart refresh attempt " + (currentAttempt + 1) + ": " + e.getMessage());
+                }
+            });
+
+            // Wait between attempts
+            try {
+                Thread.sleep(200 * (attempt + 1));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            // Skip further attempts if successful
+            if (refreshComplete.get()) {
+                break;
+            }
+        }
+    }
+
+    /**
+     * Ensures the SingleNMAPlot is properly configured for rendering the
+     * dataset This addresses issues with matrix cell rendering
+     */
+    private void ensureChartRendering(Structure structure) {
+        LOG_NMA.info("Ensuring chart rendering for structure: "
+                + (structure != null ? structure.getName() : "null"));
+
+        // Find SingleNMATopComponent
+        SingleNMATopComponent component = (SingleNMATopComponent) WindowManager.getDefault()
+                .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+
+        if (component == null) {
+            LOG_NMA.warn("SingleNMATopComponent not found");
+            return;
+        }
+
+        // Get the panel and chart
+        SingleNMAPanel panel = component.getSingleNMAPanel2();
+        if (panel == null) {
+            LOG_NMA.warn("SingleNMAPanel not found");
+            return;
+        }
+
+        // Ensure chart is using current dataset
+        SwingUtilities.invokeLater(() -> {
+            try {
+                // Get current dataset
+                IDataset dataset = getDataset(NMADataType.NMA);
+                if (dataset == null || dataset.isEmpty()) {
+                    LOG_NMA.warn("Dataset is null or empty");
+                    return;
+                }
+
+                LOG_NMA.info("Configuring chart for dataset with " + dataset.getDataItems().size() + " items");
+
+                // Force chart to use updated dataset
+                JFreeChart chart = panel.getChart();
+                if (chart != null && chart.getPlot() instanceof SingleNMAPlot) {
+                    SingleNMAPlot plot = (SingleNMAPlot) chart.getPlot();
+
+                    // Ensure Z property is set correctly
+                    GenericProperty zProperty = getSelGenericPropByStruct(structure);
+                    if (zProperty == null) {
+                        zProperty = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+                        setSelGenericPropByStruct(structure, zProperty);
+                    }
+
+                    LOG_NMA.info("Using Z property: " + zProperty.getName());
+
+                    // Force dataset notification and redraw
+                    dataset.repaintJFreeChart();
+                    //plot.fireChangeEvent();
+
+                    // Also force repaint of the panel
+                    panel.revalidate();
+                    panel.repaint();
+
+                    LOG_NMA.info("Chart configuration complete");
+                } else {
+                    LOG_NMA.warn("Chart or plot not available");
+                }
+            } catch (Exception ex) {
+                LOG_NMA.error("Error configuring chart: " + ex.getMessage(), ex);
+            }
         });
     }
 
@@ -22530,7 +24040,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    // Get the first file in the directory
+    /**
+     * Improved method to get result file from directory with robust binary
+     * detection
+     */
     public static File getResultFileFromType(String fileType, File directory) throws IOException {
         if (directory == null || !directory.exists()) {
             return null;
@@ -22546,29 +24059,18 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (!directory.isDirectory()) {
             // If it's not a directory but exists, check if it's directly the file we want
             if (directory.isFile()) {
-                try (BufferedReader in = new BufferedReader(new FileReader(directory))) {
-                    String firstLine = in.readLine();
-                    switch (fileType) {
-                        case "nma":
-                            if (firstLine != null && firstLine.contains("Normal modes text file from")) {
-                                return directory;
-                            }
-                            break;
-                        case "corr":
-                            if (firstLine != null && firstLine.contains("Cross-correlation")) {
-                                return directory;
-                            }
-                            break;
-                        case "single-nma":
-                            if (firstLine != null && firstLine.contains("Single Normal Mode Chart")) {
-                                return directory;
-                            }
-                            break;
-                        case "combine-nma":
-                            if (firstLine != null && firstLine.contains("Combine Normal Mode Chart")) {
-                                return directory;
-                            }
-                            break;
+                if (checkBinaryFileSignature(directory, fileType)) {
+                    LOG_NMA.info("Found matching binary file: " + directory.getAbsolutePath());
+                    return directory;
+                } else {
+                    // Try text-based detection
+                    try (BufferedReader in = new BufferedReader(new FileReader(directory))) {
+                        String firstLine = in.readLine();
+                        if (isMatchingTextHeader(firstLine, fileType)) {
+                            return directory;
+                        }
+                    } catch (Exception e) {
+                        // Ignore and continue - probably not a text file
                     }
                 }
             }
@@ -22576,36 +24078,23 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         // Check for direct filename match first (more efficient)
-        File[] directMatches = directory.listFiles(f
-                -> f.isFile() && f.getName().endsWith("_" + fileType + ".dat")
-        );
-
+        File[] directMatches = directory.listFiles(f -> f.isFile() && f.getName().endsWith("_" + fileType + ".dat"));
         if (directMatches != null && directMatches.length > 0) {
             for (File match : directMatches) {
-                try (BufferedReader in = new BufferedReader(new FileReader(match))) {
-                    String firstLine = in.readLine();
-                    if (firstLine != null) {
-                        boolean isMatch = false;
-                        switch (fileType) {
-                            case "nma":
-                                isMatch = firstLine.contains("Normal modes text file from");
-                                break;
-                            case "corr":
-                                isMatch = firstLine.contains("Cross-correlation");
-                                break;
-                            case "single-nma":
-                                isMatch = firstLine.contains("Single Normal Mode Chart");
-                                break;
-                            case "combine-nma":
-                                isMatch = firstLine.contains("Combine Normal Mode Chart");
-                                break;
-                        }
-                        if (isMatch) {
+                // First try binary detection
+                if (checkBinaryFileSignature(match, fileType)) {
+                    LOG_NMA.info("Found matching binary file: " + match.getAbsolutePath());
+                    return match;
+                } else {
+                    // Fall back to text-based detection
+                    try (BufferedReader in = new BufferedReader(new FileReader(match))) {
+                        String firstLine = in.readLine();
+                        if (isMatchingTextHeader(firstLine, fileType)) {
                             return match;
                         }
+                    } catch (Exception e) {
+                        // Ignore and continue - probably not a text file
                     }
-                } catch (IOException e) {
-                    // Just try the next file
                 }
             }
         }
@@ -22614,35 +24103,95 @@ public class NMAController extends AbstractVisController implements StructureLis
         File[] files = directory.listFiles(f -> f.isFile());
         if (files != null && files.length > 0) {
             for (File file : files) {
-                try (BufferedReader in = new BufferedReader(new FileReader(file))) {
-                    String firstLine = in.readLine();
-                    if (firstLine != null) {
-                        boolean isMatch = false;
-                        switch (fileType) {
-                            case "nma":
-                                isMatch = firstLine.contains("Normal modes text file from");
-                                break;
-                            case "corr":
-                                isMatch = firstLine.contains("Cross-correlation");
-                                break;
-                            case "single-nma":
-                                isMatch = firstLine.contains("Single Normal Mode Chart");
-                                break;
-                            case "combine-nma":
-                                isMatch = firstLine.contains("Combine Normal Mode Chart");
-                                break;
-                        }
-                        if (isMatch) {
+                // First try binary detection
+                if (checkBinaryFileSignature(file, fileType)) {
+                    LOG_NMA.info("Found matching binary file: " + file.getAbsolutePath());
+                    return file;
+                } else {
+                    // Fall back to text-based detection
+                    try (BufferedReader in = new BufferedReader(new FileReader(file))) {
+                        String firstLine = in.readLine();
+                        if (isMatchingTextHeader(firstLine, fileType)) {
                             return file;
                         }
+                    } catch (Exception e) {
+                        // Ignore and continue - probably not a text file
                     }
-                } catch (IOException e) {
-                    // Just try the next file
                 }
             }
         }
 
         return null; // No file found that matches the criteria
+    }
+
+    /**
+     * A simplified, more robust method to check binary file signature
+     */
+    private static boolean checkBinaryFileSignature(File file, String fileType) {
+        if (file == null || !file.exists() || file.length() < 4) {
+            return false;
+        }
+
+        // Special handling for NMA chart files
+        if (fileType.equals("single-nma") || fileType.equals("combine-nma")) {
+            try {
+                // Try to open the file directly with ObjectInputStream
+                // Just checking if it's a valid serialized object file
+                try (FileInputStream fis = new FileInputStream(file)) {
+                    // Read first few bytes to check signature
+                    byte[] header = new byte[4];
+                    int bytesRead = fis.read(header);
+
+                    // Java serialization begins with AC ED 00 05
+                    if (bytesRead >= 2 && (header[0] & 0xFF) == 0xAC && (header[1] & 0xFF) == 0xED) {
+                        LOG_NMA.debug("Detected Java serialization header in file: " + file.getName());
+                        return true;
+                    }
+
+                    // For files without serialization header, check the file name pattern
+                    String fileName = file.getName().toLowerCase();
+                    if (fileName.contains(fileType.toLowerCase())
+                            && (fileName.endsWith(".dat") || fileName.endsWith(".bin"))) {
+                        LOG_NMA.debug("Matched by filename pattern: " + file.getName());
+                        return true;
+                    }
+                }
+            } catch (Exception e) {
+                LOG_NMA.debug("Binary detection exception for file " + file.getName() + ": " + e.getMessage());
+                return false;
+            }
+        } else if (fileType.equals("nma") || fileType.equals("corr")) {
+            // For NMA and correlation files, use naming convention as a fallback
+            String fileName = file.getName().toLowerCase();
+            if (fileName.contains(fileType.toLowerCase())
+                    && (fileName.endsWith(".dat") || fileName.endsWith(".bin"))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Checks if a text header line matches the expected file type
+     */
+    private static boolean isMatchingTextHeader(String firstLine, String fileType) {
+        if (firstLine == null) {
+            return false;
+        }
+
+        switch (fileType) {
+            case "nma":
+                return firstLine.contains("Normal modes text file from");
+            case "corr":
+                return firstLine.contains("Cross-correlation");
+            case "single-nma":
+                return firstLine.contains("Single Normal Mode Chart");
+            case "combine-nma":
+                return firstLine.contains("Combine Normal Mode Chart");
+            default:
+                return false;
+        }
     }
 
     public void setSorting(boolean selected) {

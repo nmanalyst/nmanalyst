@@ -3,7 +3,6 @@ package cz.caver.nma;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
@@ -17,10 +16,8 @@ import java.io.IOException;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.regex.Matcher;
@@ -122,6 +119,7 @@ public class Loading implements AutoCloseable {
 
     public NMAs readMMTKModes() throws IOException, InterruptedException,
             IncompleteDataException, ExecutionException, StackOverflowError {
+
         if (in == null) {
             throw new IllegalStateException("Reader was closed");
         }
@@ -130,28 +128,28 @@ public class Loading implements AutoCloseable {
         int lineCount = 0;
 
         while ((modeLine = in.readLine()) != null) {
-            // check for cancellation
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
 
-            lineCount++;  // increment line count
+            lineCount++;
+            String trimmed = modeLine.trim();
 
-            // process eigenvalues on line 5
             if (lineCount == 5) {
-                processEigenvalueLine(modeLine.trim());
+                processEigenvalueLine(trimmed);
                 nmaResult.getNMAs().setModesFile(this.file);
                 nmaController.setNmaListByStruct(struct, modeList);
-            } // process amino acid sequence on line 6
-            else if (lineCount == 6) {
-                processAaLine(modeLine.trim());
-            } // process mode vectors from line 7 onwards
-            else if (lineCount >= 7) {
-                processModeValues(modeLine.trim(), lineCount - 7);
+            } else if (lineCount == 6) {
+                processAaLine(trimmed);
+            } else if (lineCount >= 7) {
+                processModeValues(trimmed, lineCount - 7);
             }
         }
 
-        // computing mass data after loading the normal mode file
+        if (lineCount < 7) {
+            throw new IncompleteDataException("File too short: missing mode vectors or header lines");
+        }
+
         nmaController.getMassesDataByStruct(struct);
 
         return nmaResult.getNMAs();
@@ -271,18 +269,39 @@ public class Loading implements AutoCloseable {
         }
     }
 
-    private void processModeValues(String modeLine, int lineCount) throws IncompleteDataException {
-        if (modeLine.isEmpty()) {
-            throw new IllegalArgumentException("Loaded with empty mode file!");
+    private void processModeValues(String modeLine, int lineIndex) throws IncompleteDataException {
+        if (modeLine == null || modeLine.isEmpty()) {
+            throw new IncompleteDataException("Empty mode line at index " + lineIndex);
         }
 
         String[] modeValues = modeLine.trim().split("\\s+");
-        int modeIndex = lineCount % 3;
-        int atomIndex = lineCount / 3;
+        int modeIndex = lineIndex % 3;
+        int atomIndex = lineIndex / 3;
 
-        for (int i = 0; i < modeValues.length; i++) {
-            NMA n = nmaResult.getNMAs().getNMAList().get(i);
-            float value = Float.parseFloat(modeValues[i]);
+        List<NMA> nmaList = nmaResult.getNMAs().getNMAList();
+
+        if (nmaList == null || nmaList.isEmpty()) {
+            throw new IncompleteDataException("No NMA modes initialized before line " + (lineIndex + 7));
+        }
+
+        if (modeValues.length != nmaList.size()) {
+            throw new IncompleteDataException(
+                    "Mismatch at line " + (lineIndex + 7) + ": "
+                    + "Expected " + nmaList.size() + " values, but found " + modeValues.length
+            );
+        }
+
+        for (int i = 0; i < nmaList.size(); i++) {
+            float value;
+            try {
+                value = Float.parseFloat(modeValues[i]);
+            } catch (NumberFormatException e) {
+                throw new IncompleteDataException(
+                        "Invalid float at line " + (lineIndex + 7) + ", column " + i + ": " + modeValues[i]
+                );
+            }
+
+            NMA n = nmaList.get(i);
             switch (modeIndex) {
                 case 0:
                     n.setX(atomIndex, value);
@@ -294,7 +313,6 @@ public class Loading implements AutoCloseable {
                     n.setZ(atomIndex, value);
                     break;
                 default:
-                    // Should never reach here
                     throw new IllegalStateException("Invalid mode index: " + modeIndex);
             }
         }
