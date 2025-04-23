@@ -25,26 +25,31 @@ import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.SpecialPropertyID;
 
 /**
- * The implementation of {@link IDataItem_OLD} interface that can be used as a base class for all data items.
+ * The implementation of {@link IDataItem_OLD} interface that can be used as a
+ * base class for all data items.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implements IDataItem_OLD {
 
     /**
-     * The set of quantitative properties describing this data item together with cached values if requested.
+     * The set of quantitative properties describing this data item together
+     * with cached values if requested.
      */
     protected final Map<QuantitativeProperty_OLD<IDataItem_OLD>, Double> quantitativeProperties = new HashMap<>();
     /**
-     * The set of categorical properties describing this data item together with cached values if requested.
+     * The set of categorical properties describing this data item together with
+     * cached values if requested.
      */
     protected final Map<CategoricalProperty_OLD<IDataItem_OLD>, String> categoricalProperties = new HashMap<>();
     /**
-     * The flag that controls whether or not this data item should be drawn in a visualization.
+     * The flag that controls whether or not this data item should be drawn in a
+     * visualization.
      */
     protected boolean visible = true;
     /**
-     * The flag determining whether this {@code AbstractDataItemShape} is selected or not.
+     * The flag determining whether this {@code AbstractDataItemShape} is
+     * selected or not.
      */
     private boolean selected = false;
 
@@ -56,11 +61,13 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     }
 
     /**
-     * Constructs a new data item that will be described by specified collection of properties.
+     * Constructs a new data item that will be described by specified collection
+     * of properties.
      *
      * @param propertyIDs the collection of properties describing this data item
      *
-     * @throws IllegalArgumentException if the any of the {@code propertyIDs} is {@code null}
+     * @throws IllegalArgumentException if the any of the {@code propertyIDs} is
+     * {@code null}
      */
     public DefaultDataItem_OLD(IPropertyID... propertyIDs) throws IllegalArgumentException {
         // Obtains the specified properties from property controller.
@@ -167,10 +174,15 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     }
 
     /**
-     * The local method for checking the consistency when setting and obtaining property values. This method throws all necessary exceptions.
+     * The local method for checking the consistency when setting and obtaining
+     * property values. This method throws all necessary exceptions.
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or the property was not defined via constructor as the one describing this item
-     * @throws UnsupportedOperationException if (@code property) is not instance of either {@link QuantitativeProperty_OLD} or {@link CategoricalProperty_OLD}
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * the property was not defined via constructor as the one describing this
+     * item
+     * @throws UnsupportedOperationException if (@code property) is not instance
+     * of either {@link QuantitativeProperty_OLD} or
+     * {@link CategoricalProperty_OLD}
      */
     private void checkConsistency(GenericProperty property) throws IllegalArgumentException, UnsupportedOperationException {
         Assert.nonNullArgument(property, "property");
@@ -194,8 +206,10 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public void setCachedProperty(QuantitativeProperty_OLD<IDataItem_OLD> property, Double value) throws IllegalArgumentException, UnsupportedOperationException {
@@ -206,8 +220,10 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException for details see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException for details see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException for details see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException for details see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public void setCachedProperty(CategoricalProperty_OLD<IDataItem_OLD> property, String value) throws IllegalArgumentException, UnsupportedOperationException {
@@ -218,8 +234,10 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException for details see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException for details see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException for details see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException for details see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public Double getCachedProperty(QuantitativeProperty_OLD<IDataItem_OLD> property) throws IllegalArgumentException, UnsupportedOperationException {
@@ -230,8 +248,10 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException for details see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException for details see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException for details see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException for details see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public String getCachedProperty(CategoricalProperty_OLD<IDataItem_OLD> property) throws IllegalArgumentException, UnsupportedOperationException {
@@ -270,15 +290,17 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public PropertyValue_OLD getPropertyValue(IPropertyID propertyID) throws IllegalArgumentException {
-         Assert.nonNullArgument(propertyID, "propertyID");
+        Assert.nonNullArgument(propertyID, "propertyID");
         return getPropertyValue(PropertyController_OLD.getDefault().getProperty(propertyID));
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException for details see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException for details see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException for details see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException for details see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public PropertyValue_OLD getPropertyValue(GenericProperty property) throws IllegalArgumentException, UnsupportedOperationException {
@@ -297,10 +319,13 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      * <p>
-     * If the property is cacheable this method will return the cached value or make sure it will be cached next time.
+     * If the property is cacheable this method will return the cached value or
+     * make sure it will be cached next time.
      *
-     * @throws IllegalArgumentException for details see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException for details see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException for details see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException for details see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public double getPropertyValue(QuantitativeProperty_OLD<IDataItem_OLD> property) throws IllegalArgumentException, UnsupportedOperationException {
@@ -319,10 +344,13 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      * <p>
-     * If the property is cacheable this method will return the cached value or make sure it will be cached next time.
+     * If the property is cacheable this method will return the cached value or
+     * make sure it will be cached next time.
      *
-     * @throws IllegalArgumentException for details see {@link #checkConsistency(GenericProperty)}
-     * @throws UnsupportedOperationException for details see {@link #checkConsistency(GenericProperty)}
+     * @throws IllegalArgumentException for details see
+     * {@link #checkConsistency(GenericProperty)}
+     * @throws UnsupportedOperationException for details see
+     * {@link #checkConsistency(GenericProperty)}
      */
     @Override
     public String getPropertyValue(CategoricalProperty_OLD<IDataItem_OLD> property) throws IllegalArgumentException, UnsupportedOperationException {
@@ -343,12 +371,13 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * <p>
      * The method internally calls {@link #getColor(GenericProperty, Range)}
      *
-     * @throws IllegalArgumentException if {@code propertyID} or {@code dataset} is {@code null}
+     * @throws IllegalArgumentException if {@code propertyID} or {@code dataset}
+     * is {@code null}
      */
     @Override
     public Color getColor(IPropertyID propertyID, IDataset<? extends IDataItem_OLD> dataset) throws IllegalArgumentException {
-         Assert.nonNullArgument(propertyID, "propertyID");
-         Assert.nonNullArgument(dataset, "dataset");
+        Assert.nonNullArgument(propertyID, "propertyID");
+        Assert.nonNullArgument(dataset, "dataset");
 
         // Throws exception if the property ID is not registerd.
         GenericProperty property = PropertyController_OLD.getDefault().getDefault().getProperty(propertyID);
@@ -364,15 +393,16 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} or {@code dataset} is {@code null}
+     * @throws IllegalArgumentException if {@code property} or {@code dataset}
+     * is {@code null}
      *
      * @deprecated use {@link #getColor(IPropertyID, AbstractVisDataset) instead - this method will be removed soon
      */
     @Deprecated
     @Override
     public Color getColor(GenericProperty property, IDataset<? extends IDataItem_OLD> dataset) throws IllegalArgumentException {
-         Assert.nonNullArgument(property, "property");
-         Assert.nonNullArgument(dataset, "dataset");
+        Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(dataset, "dataset");
 
         return getColor(PropertyController_OLD.getDefault().getDefault().getIdentifier(property), dataset);
     }
@@ -380,13 +410,16 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code propertyID} or {@code range} is {@code null}
-     * @throws UnsupportedOperationException if (@code property) is not instance of either {@link QuantitativeProperty_OLD} or {@link CategoricalProperty_OLD}
+     * @throws IllegalArgumentException if {@code propertyID} or {@code range}
+     * is {@code null}
+     * @throws UnsupportedOperationException if (@code property) is not instance
+     * of either {@link QuantitativeProperty_OLD} or
+     * {@link CategoricalProperty_OLD}
      */
     @Override
     public Color getColor(IPropertyID propertyID, Range range) throws IllegalArgumentException, UnsupportedOperationException {
-         Assert.nonNullArgument(propertyID, "propertyID");
-         Assert.nonNullArgument(range, "range");
+        Assert.nonNullArgument(propertyID, "propertyID");
+        Assert.nonNullArgument(range, "range");
 
         // Throws exception if the property ID is not registerd.
         GenericProperty property = PropertyController_OLD.getDefault().getDefault().getProperty(propertyID);
@@ -405,25 +438,30 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} or {@code range} is {@code null}
-     * @throws UnsupportedOperationException if (@code property) is not instance of either {@link QuantitativeProperty_OLD} or {@link CategoricalProperty_OLD}
+     * @throws IllegalArgumentException if {@code property} or {@code range} is
+     * {@code null}
+     * @throws UnsupportedOperationException if (@code property) is not instance
+     * of either {@link QuantitativeProperty_OLD} or
+     * {@link CategoricalProperty_OLD}
      *
      * @deprecated use {@link #getColor(IPropertyID, Range) instead - this method will be removed soon
      */
     @Deprecated
     @Override
     public Color getColor(GenericProperty property, Range range) throws IllegalArgumentException, UnsupportedOperationException {
-         Assert.nonNullArgument(property, "property");
-         Assert.nonNullArgument(range, "range");
+        Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(range, "range");
 
         return getColor(PropertyController_OLD.getDefault().getDefault().getIdentifier(property), range);
 
     }
 
     /**
-     * Notifies all registered listeners that visibility of this data item has changed.
+     * Notifies all registered listeners that visibility of this data item has
+     * changed.
      * <p>
-     * It also fires the onDataItemChanged event by calling {@link #fireDataItemChangedEvent()}
+     * It also fires the onDataItemChanged event by calling
+     * {@link #fireDataItemChangedEvent()}
      */
     protected void fireDataItemVisibilityChangedEvent() {
         if (canBroadcast()) {
@@ -435,9 +473,11 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     }
 
     /**
-     * Notifies all registered listeners that the selection flag of this data item has changed.
+     * Notifies all registered listeners that the selection flag of this data
+     * item has changed.
      * <p>
-     * It also fires the onDataItemChanged event by calling {@link #fireDataItemChangedEvent()}
+     * It also fires the onDataItemChanged event by calling
+     * {@link #fireDataItemChangedEvent()}
      */
     protected void fireDataItemSelectionChangedEvent() {
         if (canBroadcast()) {
@@ -449,9 +489,11 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     }
 
     /**
-     * Notifies all registered listeners that a property of data item was modified.
+     * Notifies all registered listeners that a property of data item was
+     * modified.
      * <p>
-     * It also fires the onDataItemChanged event by calling {@link #fireDataItemChangedEvent()}
+     * It also fires the onDataItemChanged event by calling
+     * {@link #fireDataItemChangedEvent()}
      */
     public void fireDataItemPropertyChanged() {
         if (canBroadcast()) {
@@ -473,7 +515,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      * <p>
-     * All registered listeners will be notified in case that the visibility was indeed changed.
+     * All registered listeners will be notified in case that the visibility was
+     * indeed changed.
      */
     @Override
     public boolean setVisibility(boolean visible) {
@@ -496,7 +539,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      * <p>
-     * All registered listeners will be notified in case that the selection state was indeed changed.
+     * All registered listeners will be notified in case that the selection
+     * state was indeed changed.
      * <p>
      * Internally calls {@link #setSelected(boolean, boolean)}.
      *
@@ -509,7 +553,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      * <p>
-     * All registered listeners will be notified in case that the selection state was indeed changed.
+     * All registered listeners will be notified in case that the selection
+     * state was indeed changed.
      */
     public boolean setSelected(boolean selected, boolean suppressSelectionEvents) {
         if (this.selected != selected) {
@@ -577,7 +622,8 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
     /**
      * {@inheritDoc}
      * <p>
-     * The implementation assumes the same order of properties in the string as in the given list.
+     * The implementation assumes the same order of properties in the string as
+     * in the given list.
      */
     @Override
     public void importFromString(String string, List<GenericProperty> properties) {
@@ -627,6 +673,39 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
             } else if (property instanceof CategoricalProperty_OLD) {
                 setCachedProperty((CategoricalProperty_OLD) property, value);
             }
+        }
+    }
+
+    /**
+     * Pre-computes and caches all cacheable properties in bulk.
+     */
+    public void precacheAllProperties() {
+        try {
+            // Process all quantitative properties
+            for (QuantitativeProperty_OLD<IDataItem_OLD> property : getQuantitativeProperties()) {
+                try {
+                    if (property.isCacheable() && getCachedProperty(property) == null) {
+                        double value = property.computeValue(this);
+                        setCachedProperty(property, value);
+                    }
+                } catch (Exception ex) {
+                    // Skip this property on error
+                }
+            }
+
+            // Process all categorical properties
+            for (CategoricalProperty_OLD<IDataItem_OLD> property : getCategoricalProperties()) {
+                try {
+                    if (property.isCacheable() && getCachedProperty(property) == null) {
+                        String value = property.computeValue(this);
+                        setCachedProperty(property, value);
+                    }
+                } catch (Exception ex) {
+                    // Skip this property on error
+                }
+            }
+        } catch (Exception ex) {
+            // Ensure any exception is caught
         }
     }
 }

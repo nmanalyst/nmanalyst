@@ -12,17 +12,18 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem> {
 
-    private HashMap<Double, PropertyValue_OLD> rowCache;
-    private HashMap<Double, PropertyValue_OLD> columnCache;
-    private HashMap<Double, ResidueDataItem> rowResidueCache;
-    private HashMap<Double, ResidueDataItem> columnResidueCache;
+    private final Map<Double, PropertyValue_OLD> rowCache = new ConcurrentHashMap<>();
+    private final Map<Double, PropertyValue_OLD> columnCache = new ConcurrentHashMap<>();
+    private final Map<Double, ResidueDataItem> rowResidueCache = new ConcurrentHashMap<>();
+    private final Map<Double, ResidueDataItem> columnResidueCache = new ConcurrentHashMap<>();
 
     private int minSeq;
     private int maxSeq;
@@ -36,6 +37,10 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
 
     public CorrelationDataset(Collection<CorrelationDataItem> data) throws IllegalArgumentException {
         super(data);
+        if (isEmpty()) {
+            minSeq = Integer.MAX_VALUE;
+            maxSeq = Integer.MIN_VALUE;
+        }
     }
 
     @Override
@@ -60,25 +65,12 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
 
     @Override
     public boolean addDataItem(CorrelationDataItem item, boolean updateAndNotify) {
-        if (columnCache == null) {
-            columnCache = new HashMap<>();
-        }
-        if (rowCache == null) {
-            rowCache = new HashMap<>();
-        }
 
         double seqNbCol = (double) item.getColumnResidue().getResidue().resolveResidueSequenceChainNumber();
         double seqNbRow = (double) item.getRowResidue().getResidue().resolveResidueSequenceChainNumber();
 
         columnCache.put(seqNbCol, item.getColumnResidue().getPropertyValue(getXProperty()));
         rowCache.put(seqNbRow, item.getRowResidue().getPropertyValue(getYProperty()));
-
-        if (columnResidueCache == null) {
-            columnResidueCache = new HashMap<>();
-        }
-        if (rowResidueCache == null) {
-            rowResidueCache = new HashMap<>();
-        }
 
         columnResidueCache.put(seqNbCol, item.getColumnResidue());
         rowResidueCache.put(seqNbRow, item.getRowResidue());
@@ -98,9 +90,27 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
     public List<PropertyValue_OLD> getColumnKeys() {
         Set<PropertyValue_OLD> values = new HashSet<>();
         for (CorrelationDataItem item : getVisibleItems()) {
-            values.add(getColumnKey(item));
+            PropertyValue_OLD v = getColumnKey(item);
+            if (v != null) {                     //   guard against null
+                values.add(v);
+            }
         }
-        ArrayList<PropertyValue_OLD> result = new ArrayList(values);
+        ArrayList<PropertyValue_OLD> result = new ArrayList<>(values);
+        result.sort(Comparator.<PropertyValue_OLD>naturalOrder());
+        Collections.reverse(result);
+        return result;
+    }
+
+    @Override
+    public List<PropertyValue_OLD> getRowKeys() {
+        Set<PropertyValue_OLD> values = new HashSet<>();
+        for (CorrelationDataItem item : getVisibleItems()) {
+            PropertyValue_OLD v = getRowKey(item);
+            if (v != null) {                     //  guard against null
+                values.add(v);
+            }
+        }
+        ArrayList<PropertyValue_OLD> result = new ArrayList<>(values);
         result.sort(Comparator.<PropertyValue_OLD>naturalOrder());
         Collections.reverse(result);
         return result;
@@ -108,12 +118,76 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
 
     @Override
     public PropertyValue_OLD getColumnKey(CorrelationDataItem item) {
-        return columnCache.get((double) item.getColumnResidue().getResidue().resolveResidueSequenceChainNumber());
+
+        if (item == null || item.getColumnResidue() == null
+                || item.getColumnResidue().getResidue() == null) {
+            return null;
+        }
+
+        try {
+            double key = (double) item.getColumnResidue().getResidue().resolveResidueSequenceChainNumber();
+            return columnCache.get(key);
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     @Override
     public PropertyValue_OLD getRowKey(CorrelationDataItem item) {
-        return rowCache.get((double) item.getRowResidue().getResidue().resolveResidueSequenceChainNumber());
+
+        if (item == null || item.getRowResidue() == null
+                || item.getRowResidue().getResidue() == null) {
+            return null;
+        }
+
+        try {
+            double key = (double) item.getRowResidue().getResidue().resolveResidueSequenceChainNumber();
+            return rowCache.get(key);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Override to ensure caches are initialized before batch processing
+     */
+    @Override
+    protected void preProcessBatchItems(Collection<? extends CorrelationDataItem> items) {
+        // First call parent implementation for property caching
+        super.preProcessBatchItems(items);
+
+        // Then initialize our caches
+        if (isEmpty()) {
+            minSeq = Integer.MAX_VALUE;
+            maxSeq = Integer.MIN_VALUE;
+        }
+    }
+
+    /**
+     * Override to update specialized caches during batch processing
+     */
+    @Override
+    protected void processItemInBatch(CorrelationDataItem item) {
+        // Update all our cache collections - copied from addDataItem logic
+        if (item != null && item.getRowResidue() != null && item.getColumnResidue() != null) {
+            try {
+                double seqNbCol = (double) item.getColumnResidue().getResidue().resolveResidueSequenceChainNumber();
+                double seqNbRow = (double) item.getRowResidue().getResidue().resolveResidueSequenceChainNumber();
+
+                columnCache.put(seqNbCol, item.getColumnResidue().getPropertyValue(getXProperty()));
+                rowCache.put(seqNbRow, item.getRowResidue().getPropertyValue(getYProperty()));
+
+                columnResidueCache.put(seqNbCol, item.getColumnResidue());
+                rowResidueCache.put(seqNbRow, item.getRowResidue());
+
+                minSeq = (int) Math.min(minSeq, Math.min(item.getRowResidue().getSequenceChainNumber(),
+                        item.getColumnResidue().getSequenceChainNumber()));
+                maxSeq = (int) Math.max(maxSeq, Math.max(item.getRowResidue().getSequenceChainNumber(),
+                        item.getColumnResidue().getSequenceChainNumber()));
+            } catch (Exception ex) {
+                System.err.println("Error updating cache for correlation item: " + ex.getMessage());
+            }
+        }
     }
 
     @Override

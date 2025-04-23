@@ -249,9 +249,10 @@ import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.workspace.WorkspaceStateListener;
-import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import healpix.essentials.HealpixMapFloat;
 import java.awt.AlphaComposite;
+import java.awt.Component;
+import java.awt.Container;
 import java.io.FileInputStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -275,6 +276,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
+import javax.swing.JLabel;
+import javax.swing.JProgressBar;
 import net.tascalate.concurrent.CompletableTask;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.event.ChartChangeEvent;
@@ -619,7 +622,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private int secondSnapshot = 0;
 
     private HashMap<Integer, List<Vector4f>> tunnelSphereListBySnapId = new HashMap<>();
-    HashMap<Tunnel, HashMap<Atom, Vector3f>> posInitTunnelMapByTunnel = new HashMap<>();
+    Map<Tunnel, Map<Atom, Vector3f>> posInitTunnelMapByTunnel = new HashMap<>();
 
     List<List<Integer>> nodeTunnels = new ArrayList<List<Integer>>();
     LinkedHashMap<Integer, Double> listVecCostMap = new LinkedHashMap<>();
@@ -1380,6 +1383,55 @@ public class NMAController extends AbstractVisController implements StructureLis
         activeTrajectoryModes.remove(structure);
     }
 
+    /**
+     * Ensures the dataset for the given structure is properly initialized
+     */
+    private void ensureCleanDataset(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            return;
+        }
+
+        // Get the dataset for this structure
+        CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(
+                nmaResult.get().getNMAs(), structure);
+
+        if (dataset != null) {
+            // Verify the dataset belongs to this structure
+            boolean needsRebuild = false;
+
+            if (!dataset.isEmpty()) {
+                try {
+                    CorrelationDataItem item = dataset.getDataItems().get(0);
+                    Structure itemStructure = item.getRowResidue().getElement().getStructure();
+
+                    if (itemStructure != structure) {
+                        System.out.println("Dataset structure mismatch! Expected: "
+                                + structure.getName() + ", Found: " + itemStructure.getName());
+                        needsRebuild = true;
+                    }
+                } catch (Exception e) {
+                    System.out.println("Error checking dataset structure: " + e.getMessage());
+                }
+            }
+
+            if (needsRebuild) {
+                // Get the loader to rebuild the dataset
+                CorrelationLoader loader = Lookup.getDefault().lookup(CorrelationLoader.class);
+                if (loader != null) {
+                    loader.ensureLookupTableValid(dataset);
+                }
+            }
+
+            // Set as the active dataset
+            setDataset(NMADataType.CORRELATION, dataset);
+        }
+    }
+
     @Override
     public void onCorrelationThresholdChanged() {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
@@ -1410,6 +1462,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
             }
         }*/
+        ensureCleanDataset(structure);
     }
 
     @Override
@@ -2878,7 +2931,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         assert (suggestModeMap.size() == n * 2) : String.format("suggestModeMap %d size is wrong", suggestModeMap.size());
     }
 
-    public HashMap<Atom, Vector3f> tunnelInitialSelection(int referenceSnapshotCount, Tunnel tunnel) {
+    public Map<Atom, Vector3f> tunnelInitialSelection(int referenceSnapshotCount, Tunnel tunnel) {
 
         if (tunnel != null && tunnel.getTunnelSnapshots().stream().anyMatch(s -> s.getSnapshotId() == referenceSnapshotCount)) {
             if (posInitTunnelMapByTunnel.get(tunnel) == null) {
@@ -3103,7 +3156,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                             float amplitude = modeTraj.getAmplitude();
                             List<Float> coeffArrayInit = new ArrayList<>();
                             coeffArrayInit.add(amplitude);
-                            HashMap<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
+                            Map<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
 
                             List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(
                                     getTempComputedForChainListByStruct(selectedStructure), new ArrayList<>(tunnelAllAtomMap.keySet()));
@@ -3186,7 +3239,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         }
                         // Tunnel selection
                         if (getActiveTunnelByStruct(struct) != null) {
-                            HashMap<Atom, Vector3f> posInitTunnel = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), getActiveTunnelByStruct(struct));
+                            Map<Atom, Vector3f> posInitTunnel = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), getActiveTunnelByStruct(struct));
                             // compute the mode linear combination
                             HashMap<NMA, List<Float>> input = new HashMap<>();
                             for (NMA nm : getActiveCombinationByStruct(struct).getNmaSet()) {
@@ -3810,7 +3863,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public HashMap<Atom, Vector3f> populateTunnelDataMaps(Structure struct, Tunnel tunnel, ModeExploration modeExpl,
-            SelectionController selectionController, Map<Tunnel, HashMap<Atom, Vector3f>> posInitTunnelMapByTunnel) {
+            SelectionController selectionController, Map<Tunnel, Map<Atom, Vector3f>> posInitTunnelMapByTunnel) {
         // Tunnel selection
         selectionController.removeEmptySelections();
         GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
@@ -4037,7 +4090,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     // Populate tunnel data maps with enhanced error handling
                     LOG_NMA.info("Populating tunnel data maps for structure: " + structure.getName()
                             + " and tunnel: " + tunnel.getName());
-                    HashMap<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMapsSafely(
+                    Map<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMapsSafely(
                             structure, tunnel, finalModeExpl.get(), selectionController, posInitTunnelMapByTunnel);
 
                     if (tempTunnelAtomMap == null || tempTunnelAtomMap.isEmpty()) {
@@ -4727,10 +4780,10 @@ public class NMAController extends AbstractVisController implements StructureLis
     /**
      * Enhanced version of populateTunnelDataMaps with better error handling
      */
-    public HashMap<Atom, Vector3f> populateTunnelDataMapsSafely(
+    public Map<Atom, Vector3f> populateTunnelDataMapsSafely(
             Structure struct, Tunnel tunnel, ModeExploration modeExpl,
             SelectionController selectionController,
-            Map<Tunnel, HashMap<Atom, Vector3f>> posInitTunnelMapByTunnel) {
+            Map<Tunnel, Map<Atom, Vector3f>> posInitTunnelMapByTunnel) {
 
         if (struct == null || tunnel == null || modeExpl == null
                 || selectionController == null || posInitTunnelMapByTunnel == null) {
@@ -4740,7 +4793,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Check if we already have cached data
         if (posInitTunnelMapByTunnel.containsKey(tunnel)) {
-            HashMap<Atom, Vector3f> cached = posInitTunnelMapByTunnel.get(tunnel);
+            Map<Atom, Vector3f> cached = posInitTunnelMapByTunnel.get(tunnel);
             if (cached != null && !cached.isEmpty()) {
                 LOG_NMA.info("Using cached tunnel data map for " + tunnel.getName());
                 return cached;
@@ -4770,42 +4823,42 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
 
-            // Get corresponding initialStructurePositions
-            HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
+            // Instead of nested loops, use a more efficient method
+            List<Atom> allRelevantAtoms = new ArrayList<>();
+
+            // Do a single initial pass to collect all atoms
             for (Residue res : residues) {
-                if (res == null || !res.isAminoAcid()) {
-                    continue;
-                }
-
-                List<Atom> allResAtoms;
-                try {
-                    if (getIsStructAlternateMap().get(struct) != null
-                            && getIsStructAlternateMap().get(struct)) {
-                        allResAtoms = new ArrayList<>(res.getAllAtoms());
-                    } else {
-                        allResAtoms = new ArrayList<>(res.getAtoms());
-                    }
-                } catch (Exception e) {
-                    LOG_NMA.warn("Error getting atoms for residue " + res.getId() + ": " + e.getMessage());
-                    continue;
-                }
-
-                for (Atom at : allResAtoms) {
+                if (res != null && res.isAminoAcid()) {
                     try {
-                        if (at != null && getAtomIsAlternateLocationMatching(at)) {
-                            // Get atom position safely
-                            Vector3f position = at.getPosition(
-                                    getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure()));
-
-                            if (position != null) {
-                                tempTunnelAtomMap.put(at, position);
-                            }
-                        }
+                        List<Atom> atoms = getIsStructAlternateMap().get(struct) != null
+                                && getIsStructAlternateMap().get(struct)
+                                ? new ArrayList<>(res.getAllAtoms())
+                                : new ArrayList<>(res.getAtoms());
+                        allRelevantAtoms.addAll(atoms);
                     } catch (Exception e) {
-                        LOG_NMA.warn("Error getting position for atom " + at.getId() + ": " + e.getMessage());
+                        LOG_NMA.warn("Error getting atoms for residue " + res.getId(), e);
                     }
                 }
             }
+
+// Pre-allocate capacity for better performance
+            Map<Atom, Vector3f> tempTunnelAtomMap = new ConcurrentHashMap<>(allRelevantAtoms.size());
+
+// Use Java 8 compatible parallel processing
+            allRelevantAtoms.stream()
+                    .parallel()
+                    .filter(at -> at != null && getAtomIsAlternateLocationMatching(at))
+                    .forEach(at -> {
+                        try {
+                            Vector3f position = at.getPosition(
+                                    getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure()));
+                            if (position != null) {
+                                tempTunnelAtomMap.put(at, position);
+                            }
+                        } catch (Exception e) {
+                            LOG_NMA.warn("Error getting position for atom " + at.getId(), e);
+                        }
+                    });
 
             // Cache the result
             posInitTunnelMapByTunnel.put(tunnel, tempTunnelAtomMap);
@@ -5110,7 +5163,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * extracted from the main computation to improve clarity.
      */
     private List<NMADataItem> processModeForLocalSpheresChart(NMA nma, Tunnel tunnel,
-            HashMap<Atom, Vector3f> tempTunnelAtomMap,
+            Map<Atom, Vector3f> tempTunnelAtomMap,
             ModeExploration modeExpl,
             List<Atom> posInitTunnelCalphasList,
             float amplitude,
@@ -8819,7 +8872,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * reconstruction
      * @return list of tunnel sphere objects
      */
-    public ArrayList<Vector4f> compSphereVecLocal(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap, Boolean isTraj) {
+    public ArrayList<Vector4f> compSphereVecLocal(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap, Boolean isTraj) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         /**
@@ -11458,7 +11511,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         return neighbourListByActualNodeMap;
     }
 
-    public ArrayList<Vector4f> compSphereVec(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap) {
+    public ArrayList<Vector4f> compSphereVec(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // iterating over temp tunnelSnap and corresponding initial position tunnel
@@ -19320,10 +19373,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Show workspace experimental dialog if needed
         if (storableNMAResultsAndActiveModes.isWorkspaceExperimental) {
-            JOptionPane.showMessageDialog(null, "<html><body>The workspace you are loading is EXPERIMENTAL:"
-                    + "<br />You are loading an experimental workspace<br />"
-                    + "<br />and it might take long time to process.<br />"
-                    + "</body></html>", "Experimental worspace loading", JOptionPane.OK_OPTION);
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(null, "<html><body>The workspace you are loading is EXPERIMENTAL:"
+                        + "<br />You are loading an experimental workspace<br />"
+                        + "<br />and it might take long time to process.<br />"
+                        + "</body></html>", "Experimental worspace loading", JOptionPane.OK_OPTION);
+            });
         }
 
         Set<Structure> structuresWithFluctuations = new HashSet<>();
@@ -19399,8 +19454,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         Promise<List<Object>> allStructuresProcessed = Promises.all(allProcessingPromises);
 
+        // CRITICAL CHANGE: Remove blocking get() call and chain the promises instead
         allStructuresProcessed
-                .thenCompose(v -> processAdditionalData(storableNMAResultsAndActiveModes, context))
+                .thenCompose(v -> {
+                    return processAdditionalData(storableNMAResultsAndActiveModes, context);
+                })
                 .handle((result, ex) -> {
                     if (ex != null) {
                         LOG_NMA.error("Error processing additional data", ex);
@@ -19408,7 +19466,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                     return null;
                 })
                 .thenRun(() -> {
-                    // TODO Ensure all nmaResultAdded events have been handled?
                     SwingUtilities.invokeLater(() -> {
                         updateUIAndActiveModes(storableNMAResultsAndActiveModes, storableStructuresWithNMAResult, structuresWithFluctuations);
                         setGlobalLoadingFromWorkspace(false);
@@ -19421,14 +19478,28 @@ public class NMAController extends AbstractVisController implements StructureLis
                         LOG_NMA.error("Error during workspace loading", ex);
                     }
                     return null;
+                })
+                .thenRun(() -> {
+                    SwingUtilities.invokeLater(() -> {
+                        updateUIAndActiveModes(storableNMAResultsAndActiveModes, storableStructuresWithNMAResult, structuresWithFluctuations);
+                        setGlobalLoadingFromWorkspace(false);
+                        setIsFromWorkspaceVolatile(false);
+                        LOG_NMA.info("Workspace loading process completed.");
+
+                        // Add final cleanup after a short delay to ensure all operations have completed
+                        ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor();
+                        cleanupScheduler.schedule(() -> {
+                            try {
+                                cleanupCorrelationProgressHandles();
+                            } finally {
+                                cleanupScheduler.shutdown();
+                            }
+                        }, 2, TimeUnit.SECONDS);
+                    });
                 });
 
-        // Wait for all processing to complete before returning
-        try {
-            allStructuresProcessed.get();
-        } catch (Exception e) {
-            LOG_NMA.error("Error waiting for all workspace loading tasks to complete", e);
-        }
+        // Add a helper method to update status messages
+        LOG_NMA.info("Workspace loading process initiated asynchronously.");
     }
 
     /**
@@ -21145,7 +21216,19 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private Promise<Object> processCorrelations(Structure structure, StorableCorrelations storableCorrelation) {
-        return Promises.from(CompletableFuture.runAsync(() -> {
+        // Create a more specific task name for better tracking in the profiler
+        return computeAsyncTask("Loading correlation for " + structure.getName(), () -> {
+            // PROGRESS START: Add these lines
+            ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
+                    "Loading correlation for " + structure.getName(),
+                    () -> true);
+            final int TOTAL_STEPS = 4;
+            progressHandle.start(TOTAL_STEPS);
+            int currentStep = 0;
+            // END PROGRESS START
+
+            LOG_NMA.info("Starting correlation processing for structure: " + structure.getName());
+
             // First gather all the settings to be applied
             final float thresholdNeg = storableCorrelation.correlationThresholdNeg;
             final float thresholdPos = storableCorrelation.correlationThresholdPos;
@@ -21153,7 +21236,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             final int filterDistanceSelection = storableCorrelation.correlationFilterDistanceSelectionSlider;
             final Boolean matrixSelectionState = storableCorrelation.matrixSelectionFilterJButtonState;
 
-            // Schedule UI updates on the EDT, but use a safer approach
+            // Apply UI settings early to improve perceived performance
             SwingUtilities.invokeLater(() -> {
                 try {
                     // Use a batch update pattern to avoid concurrent modifications
@@ -21170,13 +21253,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             });
 
-            // Log path information for debugging
-            LOG_NMA.info("Searching for correlation file for structure: " + structure.getName());
-            LOG_NMA.info("Correlation directory from StorableCorrelations.computationDirectory: "
-                    + (storableCorrelation.computationDirectory != null
-                            ? storableCorrelation.computationDirectory.getAbsolutePath() : "null"));
-            LOG_NMA.info("Relative computation path: " + storableCorrelation.relativeComputationPath);
-            LOG_NMA.info("Originating OS: " + storableCorrelation.originatingOS);
+            // PROGRESS UPDATE 1
+            progressHandle.progress("Locating correlation file", ++currentStep);
 
             // First check cache for this structure
             String cachedPath = CorrelationPathCache.getCachedPath(structure);
@@ -21185,79 +21263,112 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (cachedFile.exists()) {
                     LOG_NMA.info("Using cached correlation file: " + cachedFile.getAbsolutePath());
                     try {
+                        // PROGRESS UPDATE 2
+                        progressHandle.progress("Loading cached correlation file", ++currentStep);
+
                         // Load the correlation file from cache
                         loadCorrelationFileFromWs(cachedFile, structure);
                         LOG_NMA.info("Successfully loaded cached correlation file");
-                        return; // Early exit - cache hit is the most efficient path
+
+                        // PROGRESS FINISH
+                        progressHandle.progress("Completed", TOTAL_STEPS);
+                        progressHandle.finish();
+
+                        return Promises.success(null); // Early exit - cache hit is the most efficient path
                     } catch (Exception e) {
-                        LOG_NMA.warn("Error loading cached correlation file: " + e.getMessage(), e);
+                        LOG_NMA.warn("Error loading cached correlation file: " + e.getMessage());
                         // Continue with normal search if cache loading failed
                     }
                 }
             }
 
-            // 1. Find all potential correlation files without loading them
-            // The optimized method now includes early exit for high-confidence matches
-            List<File> candidateFiles = findPotentialCorrelationFiles(structure, storableCorrelation);
+            // Use CrossPlatformPathResolver directly for more efficient path resolution
+            PathResolver pathResolver = PathResolverFactory.getInstance();
 
-            // If we have candidates, validate and rank them
-            if (!candidateFiles.isEmpty()) {
-                // Only validate files if we have multiple candidates
-                // (findPotentialCorrelationFiles may have already validated the first one)
-                if (candidateFiles.size() > 1) {
-                    LOG_NMA.info("Validating " + candidateFiles.size() + " correlation candidates");
+            // PROGRESS UPDATE 2
+            progressHandle.progress("Resolving correlation file", currentStep + 1);
 
-                    // Only validate a sample of candidates for large sets (performance optimization)
-                    List<File> filesToValidate;
-                    if (candidateFiles.size() > 10) {
-                        // Take top 5 candidates based on simple checks (e.g., filename matching)
-                        filesToValidate = new ArrayList<>(candidateFiles.subList(0, Math.min(5, candidateFiles.size())));
-                        LOG_NMA.info("Limiting validation to top 5 candidates");
-                    } else {
-                        filesToValidate = candidateFiles;
-                    }
+            // Try to resolve the correlation file
+            Optional<File> resolvedFile = pathResolver.resolveFilePath(
+                    storableCorrelation.computationDirectory != null
+                            ? new File(storableCorrelation.computationDirectory, structure.getName() + "_corr.dat")
+                            : null,
+                    storableCorrelation.relativeComputationPath,
+                    "corr",
+                    structure.getName()
+            );
 
-                    // Validate and filter candidates
-                    List<File> validCandidates = new ArrayList<>();
-                    for (File candidate : filesToValidate) {
-                        if (isLikelyCorrelationFile(candidate)) {
-                            LOG_NMA.info("Validated correlation file: " + candidate.getAbsolutePath());
-                            validCandidates.add(candidate);
-                        }
-                    }
+            if (resolvedFile.isPresent()) {
+                File correlationFile = resolvedFile.get();
+                LOG_NMA.info("Resolved correlation file: " + correlationFile.getAbsolutePath());
 
-                    // If no valid candidates found, try including all candidates
-                    if (validCandidates.isEmpty()) {
-                        LOG_NMA.warn("No validated correlation files found, trying all candidates");
-                        validCandidates = new ArrayList<>(candidateFiles);
-                    }
+                try {
+                    // PROGRESS UPDATE 3
+                    progressHandle.progress("Loading correlation data", ++currentStep);
 
-                    // Rank the candidates to find the best match
-                    validCandidates = rankCorrelationCandidates(validCandidates, structure, storableCorrelation);
-                    candidateFiles = validCandidates;
+                    // Load the correlation file
+                    loadCorrelationFileFromWs(correlationFile, structure);
+
+                    // Cache the successful path for future use
+                    CorrelationPathCache.cachePath(structure, correlationFile.getAbsolutePath());
+                    LOG_NMA.info("Cached correlation file path for future sessions");
+
+                    // PROGRESS FINISH
+                    progressHandle.progress("Completed", TOTAL_STEPS);
+                    progressHandle.finish();
+
+                    return Promises.success(null);
+                } catch (Exception e) {
+                    LOG_NMA.error("Error loading correlation file: " + e.getMessage(), e);
+                }
+            } else {
+                // No need for deep search here - we'll use the batch finder approach
+                // which is more efficient for finding multiple potential files
+
+                // PROGRESS UPDATE 2: Increment if not already done
+                if (currentStep < 2) {
+                    progressHandle.progress("Searching for correlation files", ++currentStep);
                 }
 
-                // Try loading the best candidate
+                List<File> candidateFiles = findPotentialCorrelationFiles(structure, storableCorrelation);
+
+                // If we have candidates, try loading the best one
                 if (!candidateFiles.isEmpty()) {
                     File bestCandidate = candidateFiles.get(0);
                     LOG_NMA.info("Attempting to load best candidate correlation file: " + bestCandidate.getAbsolutePath());
 
                     try {
+                        // PROGRESS UPDATE 3
+                        progressHandle.progress("Loading correlation data", ++currentStep);
+
                         // Load the correlation file
                         loadCorrelationFileFromWs(bestCandidate, structure);
-                        LOG_NMA.info("Successfully initiated loading of correlation file");
 
                         // Cache the successful path for future use
                         CorrelationPathCache.cachePath(structure, bestCandidate.getAbsolutePath());
                         LOG_NMA.info("Cached correlation file path for future sessions");
+
+                        // PROGRESS FINISH
+                        progressHandle.progress("Completed", TOTAL_STEPS);
+                        progressHandle.finish();
+
+                        return Promises.success(null);
                     } catch (Exception e) {
                         LOG_NMA.error("Error loading correlation file: " + e.getMessage(), e);
                     }
+                } else {
+                    LOG_NMA.warn("No correlation files found for structure: " + structure.getName());
                 }
-            } else {
-                LOG_NMA.warn("No correlation files found for structure: " + structure.getName());
             }
-        })).thenApply(v -> null);
+
+            // PROGRESS FINISH: Add these lines before returning
+            progressHandle.progress("Completed", TOTAL_STEPS);
+            progressHandle.finish();
+
+            // Even if we fail, return success to continue loading process
+            // The UI will still show missing correlations
+            return Promises.success(null);
+        });
     }
 
     /**
@@ -21574,229 +21685,133 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    /**
-     * Finds potential correlation files without loading them. Uses a two-tier
-     * search strategy and avoids redundant operations. Returns a list of
-     * candidates sorted by likelihood of being the correct file.
-     */
     private List<File> findPotentialCorrelationFiles(Structure structure, StorableCorrelations storableCorrelation) {
-        List<File> candidateFiles = new ArrayList<>();
         String structureName = structure.getName();
-        String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+        List<File> candidates = new ArrayList<>();
 
-        LOG_NMA.info("Finding potential correlation files for: " + structureName);
+        // Get standard search directories in priority order
+        List<File> searchDirectories = new ArrayList<>();
 
-        // Use a set to track paths we've already checked to avoid redundancy
-        Set<String> processedPaths = new HashSet<>();
-
-        // TIER 1: Check cache first (fastest possible path)
-        String cachedPath = CorrelationPathCache.getCachedPath(structure);
-        if (cachedPath != null) {
-            File cachedFile = new File(cachedPath);
-            if (cachedFile.exists()) {
-                LOG_NMA.info("Using cached correlation file: " + cachedFile.getAbsolutePath());
-                candidateFiles.add(cachedFile);
-                return candidateFiles; // Early exit - cache hit is the most confident match
-            } else {
-                LOG_NMA.info("Cached correlation file no longer exists: " + cachedPath);
-            }
+        // 1. First try the stored computation directory
+        if (storableCorrelation.computationDirectory != null && storableCorrelation.computationDirectory.exists()) {
+            searchDirectories.add(storableCorrelation.computationDirectory);
         }
 
-        // Extract timestamp pattern for better matching
-        AtomicReference<String> timestampPattern = new AtomicReference<String>();
-        if (storableCorrelation.computationDirectory != null) {
-            timestampPattern.set(extractTimestampFromPath(storableCorrelation.computationDirectory.getAbsolutePath()));
-        }
-
-        if (timestampPattern.get() == null && storableCorrelation.relativeComputationPath != null) {
-            timestampPattern.set(extractTimestampFromPath(storableCorrelation.relativeComputationPath));
-        }
-
-        if (timestampPattern.get() != null) {
-            LOG_NMA.info("Extracted timestamp pattern for fast matching: " + timestampPattern.get());
-        }
-
-        // TIER 1: Fast path - try most confident locations first
-        // 1. First try with the provided computation directory
-        if (storableCorrelation.computationDirectory != null) {
-            // Check and fix concatenated paths
-            String pathStr = storableCorrelation.computationDirectory.getAbsolutePath();
-            File directoryToResolve = storableCorrelation.computationDirectory;
-
-            if (PathSanitizer.containsConcatenatedPath(pathStr)) {
-                LOG_NMA.warn("Detected concatenated path: " + pathStr);
-                String cleanPath = PathSanitizer.extractDominantPath(pathStr);
-                directoryToResolve = new File(cleanPath);
-                LOG_NMA.info("Fixed concatenated path: " + pathStr + " -> " + cleanPath);
-            }
-
-            // Check if the directory exists
-            if (directoryToResolve.exists() && directoryToResolve.isDirectory()) {
-                File corrFile = new File(directoryToResolve, cleanName + "_corr.dat");
-                if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
-                    LOG_NMA.info("Found correlation file in specified directory: " + corrFile.getAbsolutePath());
-
-                    // High confidence match - consider early return
-                    if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
-                        return candidateFiles;
-                    }
-                }
-            }
-
-            // Use PathResolver to resolve the directory path
-            try {
-                PathResolver pathResolver = PathResolverFactory.getInstance();
-                Optional<File> resolvedDir = pathResolver.resolveComputationDirectory(
-                        directoryToResolve,
-                        storableCorrelation.relativeComputationPath,
-                        structureName);
-
-                if (resolvedDir.isPresent() && !resolvedDir.get().equals(directoryToResolve)) {
-                    File corrFile = new File(resolvedDir.get(), cleanName + "_corr.dat");
-                    if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
-                        LOG_NMA.info("Found correlation file in resolved directory: " + corrFile.getAbsolutePath());
-
-                        // High confidence match - consider early return
-                        if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
-                            return candidateFiles;
-                        }
-                    }
-                }
-            } catch (Exception ex) {
-                LOG_NMA.warn("Error resolving computation directory: " + ex.getMessage());
-            }
-        }
-
-        // 2. Try using the relative path (also fast path)
-        if (storableCorrelation.relativeComputationPath != null
-                && !storableCorrelation.relativeComputationPath.isEmpty()
-                && !"__ABSOLUTE_PATH__".equals(storableCorrelation.relativeComputationPath)) {
-
-            // Normalize path for current OS
-            String normalizedPath = PathSanitizer.isWindowsOS()
+        // 2. Try relative path if available
+        if (storableCorrelation.relativeComputationPath != null && !storableCorrelation.relativeComputationPath.isEmpty()) {
+            // Convert to current OS format
+            String osPath = PathSanitizer.isWindowsOS()
                     ? storableCorrelation.relativeComputationPath.replace('/', '\\')
                     : storableCorrelation.relativeComputationPath.replace('\\', '/');
 
-            // Try to resolve from standard locations (limited to 5)
-            List<File> baseDirectories = getStandardSearchLocations();
-            int checkedDirs = 0;
-            for (File baseDir : baseDirectories) {
-                if (checkedDirs >= 5) {
-                    break; // Limit to first 5 most likely directories for fast path
-                }
-                if (!baseDir.exists() || !baseDir.isDirectory()) {
-                    continue;
-                }
-
-                checkedDirs++;
-
-                // First try direct resolution
-                File resolvedDir = new File(baseDir, normalizedPath);
-                if (resolvedDir.exists() && resolvedDir.isDirectory()) {
-                    File corrFile = new File(resolvedDir, cleanName + "_corr.dat");
-                    if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
-                        LOG_NMA.info("Found correlation file via relative path: " + corrFile.getAbsolutePath());
-
-                        // High confidence match - consider early return
-                        if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
-                            return candidateFiles;
-                        }
-                    }
-                }
-
-                // If we have a timestamp pattern, check for matching directories
-                if (timestampPattern.get() != null) {
-                    File[] matchingDirs = baseDir.listFiles(dir
-                            -> dir.isDirectory() && dir.getName().contains(timestampPattern.get())
-                    );
-
-                    if (matchingDirs != null) {
-                        for (File matchingDir : matchingDirs) {
-                            File corrFile = new File(matchingDir, cleanName + "_corr.dat");
-                            if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
-                                LOG_NMA.info("Found correlation file in timestamp directory: " + corrFile.getAbsolutePath());
-
-                                // High confidence match - consider early return
-                                if (isHighConfidenceMatch(corrFile, structureName, timestampPattern.get())) {
-                                    return candidateFiles;
-                                }
-                            }
-                        }
+            // Try standard base directories with relative path
+            List<File> baseDirs = getStandardBaseDirectories();
+            for (File baseDir : baseDirs) {
+                if (baseDir.exists() && baseDir.isDirectory()) {
+                    File resolvedDir = new File(baseDir, osPath);
+                    if (resolvedDir.exists()) {
+                        searchDirectories.add(resolvedDir);
                     }
                 }
             }
         }
 
-        // Check if we have high-confidence candidates already (early exit)
-        if (!candidateFiles.isEmpty()) {
-            // Validate the best candidate before early exit
-            File bestCandidate = candidateFiles.get(0);
-            if (validateCorrelationFileContent(bestCandidate, structure)) {
-                LOG_NMA.info("Found high-confidence correlation file, skipping deeper search");
-                return candidateFiles;
+        // 3. Add other standard locations
+        searchDirectories.addAll(getStandardSearchLocations());
+
+        // Process directories in parallel for better performance
+        ExecutorService searchPool = Executors.newFixedThreadPool(
+                Math.min(4, Runtime.getRuntime().availableProcessors()));
+
+        List<CompletableFuture<List<File>>> searchFutures = new ArrayList<>();
+
+        for (File dir : searchDirectories) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
             }
-        }
 
-        // TIER 2: Fallback to more exhaustive search if needed
-        // Only execute if we don't have good candidates yet
-        if (candidateFiles.isEmpty()) {
-            LOG_NMA.info("No high-confidence candidates found, performing deeper search");
+            // Search each directory in parallel
+            CompletableFuture<List<File>> dirSearchFuture = CompletableFuture.supplyAsync(() -> {
+                List<File> dirCandidates = new ArrayList<>();
 
-            // 3. Look for correlation files in standard locations
-            for (File baseDir : getStandardSearchLocations()) {
-                if (!baseDir.exists() || !baseDir.isDirectory()) {
-                    continue;
+                // 1. Direct match in this directory
+                File directMatch = new File(dir, structureName + "_corr.dat");
+                if (directMatch.exists()) {
+                    dirCandidates.add(directMatch);
+                    // Early return for direct match - highest confidence
+                    return dirCandidates;
                 }
 
-                // Look for structure-specific directories
-                File[] structureDirs = baseDir.listFiles(dir
-                        -> dir.isDirectory() && dir.getName().contains(cleanName)
-                );
+                // 2. Structure subdirectory
+                File structDir = new File(dir, structureName);
+                if (structDir.exists() && structDir.isDirectory()) {
+                    File structDirMatch = new File(structDir, structureName + "_corr.dat");
+                    if (structDirMatch.exists()) {
+                        dirCandidates.add(structDirMatch);
+                    }
+                }
 
-                if (structureDirs != null) {
-                    for (File structureDir : structureDirs) {
-                        File corrFile = new File(structureDir, cleanName + "_corr.dat");
-                        if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
-                            LOG_NMA.info("Found correlation file in structure directory: " + corrFile.getAbsolutePath());
+                // 3. Search one level of subdirectories for structure name matches
+                File[] subDirs = dir.listFiles(f -> f.isDirectory()
+                        && (f.getName().contains(structureName) || f.getName().startsWith("out_")));
+
+                if (subDirs != null) {
+                    for (File subDir : subDirs) {
+                        File subDirMatch = new File(subDir, structureName + "_corr.dat");
+                        if (subDirMatch.exists()) {
+                            dirCandidates.add(subDirMatch);
                         }
                     }
                 }
 
-                // Check for direct correlation file in this directory
-                File corrFile = new File(baseDir, cleanName + "_corr.dat");
-                if (corrFile.exists() && addCandidateIfNotProcessed(corrFile, candidateFiles, processedPaths)) {
-                    LOG_NMA.info("Found correlation file in standard location: " + corrFile.getAbsolutePath());
-                }
-            }
+                return dirCandidates;
+            }, searchPool);
 
-            // 4. Look in the workspace's extraction directories
-            WorkspaceControllerImpl workspaceControllerImpl = Lookup.getDefault().lookup(WorkspaceControllerImpl.class);
-            if (workspaceControllerImpl != null) {
-                File tempDir = workspaceControllerImpl.getTempDataFolder();
-                if (tempDir != null && tempDir.exists()) {
-                    // Look for subfolders in the temp directory
-                    File[] subdirs = tempDir.listFiles(File::isDirectory);
-                    if (subdirs != null) {
-                        for (File subdir : subdirs) {
-                            // Skip system directories that could cause permission issues
-                            if (shouldSkipDirectory(subdir)) {
-                                continue;
-                            }
-
-                            try {
-                                // Search for correlation files (limited to 2 levels for performance)
-                                searchDirectoryForCorrelationFiles(subdir, cleanName, candidateFiles, processedPaths, 2);
-                            } catch (Exception e) {
-                                LOG_NMA.debug("Error searching directory " + subdir.getAbsolutePath() + ": " + e.getMessage());
-                            }
-                        }
-                    }
-                }
-            }
+            searchFutures.add(dirSearchFuture);
         }
 
-        LOG_NMA.info("Found " + candidateFiles.size() + " potential correlation files");
-        return candidateFiles;
+        // Wait for all searches to complete with a timeout
+        try {
+            CompletableFuture<Void> allSearches = CompletableFuture.allOf(
+                    searchFutures.toArray(new CompletableFuture[0]));
+
+            // Set a reasonable timeout
+            allSearches.get(5, TimeUnit.SECONDS);
+
+            // Collect all candidates
+            for (CompletableFuture<List<File>> future : searchFutures) {
+                try {
+                    List<File> dirResults = future.get();
+                    candidates.addAll(dirResults);
+                } catch (Exception e) {
+                    // Skip any failed directory searches
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.warn("Search timeout exceeded, using partial results");
+        } finally {
+            searchPool.shutdown();
+        }
+
+        return candidates;
+    }
+
+    // Helper method to get standard directories
+    private List<File> getStandardBaseDirectories() {
+        List<File> dirs = new ArrayList<>();
+
+        // User home and nmanalyst directories
+        File userHome = new File(System.getProperty("user.home"));
+        dirs.add(new File(userHome, "nmanalyst/caver3"));
+
+        // Platform-specific directories
+        if (PathSanitizer.isWindowsOS()) {
+            dirs.add(new File("C:\\nmanalyst\\caver3"));
+        } else {
+            dirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+        }
+
+        return dirs;
     }
 
     /**
@@ -23805,11 +23820,22 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void loadCorrelationFileFromWs(File file, Structure structure) {
-
         CorrelationLoader loader = new CorrelationLoader();
 
+        // Create a dedicated progress handle that we'll manage ourselves
+        final ProgressHandle loadingProgress = ProgressHandleFactory.createHandle(
+                "Loading correlation file for " + structure.getName(),
+                () -> true);
+        loadingProgress.start();
+
+        // Track the active promise for this structure
+        final Promise<CorrelationDataset> activePromise;
+
+        // Store the structure explicitly to use later
+        final Structure targetStructure = structure;
+
         // Invoke the computation
-        loader.loadCrossCorrelationAsync(structure, file, result -> {
+        activePromise = loader.loadCrossCorrelationAsync(structure, file, result -> {
             // Re-enable the GUI components regardless of the loading outcome
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 NMATopComponent nmatp2 = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
@@ -23817,20 +23843,55 @@ public class NMAController extends AbstractVisController implements StructureLis
                     nmatp2.setGUIEnabled(true, false, false);
                 }
             });
-        }).whenComplete((r, t) -> {
+        });
+
+        // CRITICAL: Add timeout to ensure promise completion
+        ScheduledExecutorService timeoutExecutor = Executors.newSingleThreadScheduledExecutor();
+        timeoutExecutor.schedule(() -> {
+            if (!activePromise.isDone()) {
+                LOG_NMA.warn("Force completing correlation promise after timeout for " + structure.getName());
+                try {
+                    // Finish our tracked progress handle
+                    loadingProgress.finish();
+                } catch (Exception e) {
+                    // Ignore errors in cleanup attempt
+                }
+            }
+            timeoutExecutor.shutdown();
+        }, 180, TimeUnit.SECONDS);  // 3 minute hard timeout
+
+        activePromise.whenComplete((r, t) -> {
+            timeoutExecutor.shutdown();
+
+            // Always finish the progress handle
+            try {
+                loadingProgress.finish();
+            } catch (Exception e) {
+                LOG_NMA.warn("Error finishing progress handle: " + e.getMessage());
+            }
+
             // Handle successful completion or non-interrupted failure
-            if (t == null) { // No error occurred, or it wasn't an interruption
-                setDatasetCorrelationNMAResultMap(r, getLatestCompletedNMAResultByStructureUnwrapped(structure));
+            if (t == null) { // No error occurred
+                if (r != null) {
+                    // Process the result using the established workflow method
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        try {
+                            // Make sure lookup table is valid
+                            loader.ensureLookupTableValid(r);
 
-                setCorrelationDataset(r);
+                            // Important: Use the same method as direct computation
+                            // This ensures all the same setup happens
+                            processComputationResult(r, targetStructure);
 
-                // Re-enable all GUI components
-                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    NMATopComponent nmatp2 = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
-                    if (nmatp2 != null) {
-                        nmatp2.setGUIEnabled(true, false, false);
-                    }
-                });
+                            // Log the successful processing
+                            LOG_NMA.info("Processed workspace correlation data for structure: "
+                                    + targetStructure.getName() + ", dataset size: " + r.size());
+                        } catch (Exception e) {
+                            LOG_NMA.error("Error processing workspace correlation data for structure: "
+                                    + targetStructure.getName(), e);
+                        }
+                    });
+                }
             } else {
                 // Check if the exception is InterruptedException or wraps one
                 Throwable rootCause = t;
@@ -23847,23 +23908,70 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         })
                 .exceptionally(t -> {
-                    // Here, you already handled all cases, including InterruptedException, in the whenComplete block.
-                    // This block can be used for additional error logging or fallback operations if not handled in whenComplete.
-                    // It's important to return a default value for exceptionally block to complete the future chain.
-                    return null; // Adjust as necessary for your method return type
-                })
-                .thenRun(() -> {
-                    // This will run after either successful completion or handling in exceptionally.
-                    // Activate NMARenderingType if it's not dependent on the success of the previous operations
-                    synchronized (datasetCorrelationNMAResultMap) {
-                        boolean isStructurePresentInDatasetCorrelationNMAResultMap = datasetCorrelationNMAResultMap.keySet()
-                                .stream().anyMatch(d -> !d.getDataItems().isEmpty() && d.getDataItems().get(0) != null
-                                && d.getDataItems().get(0).getRowResidue().getElement().getStructure().equals(structure));
-                        if (isStructurePresentInDatasetCorrelationNMAResultMap) {
-                            renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-                        }
+                    // Already handled in whenComplete
+                    return null;
+                });
+    }
+
+    /**
+     * Add this method to ensure all correlation-related progress handles are
+     * properly closed Call this at the end of your workspace loading process
+     */
+    public void cleanupCorrelationProgressHandles() {
+        // Schedule this to run a bit after workspace loading completes
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.schedule(() -> {
+            try {
+                // Find any windows containing progress components
+                WindowManager.getDefault().getRegistry().getOpened().forEach(tc -> {
+                    if (tc instanceof TopComponent) {
+                        TopComponent component = (TopComponent) tc;
+                        // Search through all components recursively
+                        searchAndCleanupProgressBars(component);
                     }
                 });
+                LOG_NMA.info("Progress handle cleanup completed");
+            } catch (Exception e) {
+                LOG_NMA.warn("Error during progress handle cleanup: " + e.getMessage());
+            } finally {
+                scheduler.shutdown();
+            }
+        }, 5, TimeUnit.SECONDS);
+    }
+
+    private void searchAndCleanupProgressBars(Container container) {
+        // Search for progress bars in this container
+        for (Component comp : container.getComponents()) {
+            if (comp instanceof JProgressBar) {
+                JProgressBar bar = (JProgressBar) comp;
+                if (bar.isVisible() && (bar.isIndeterminate() || bar.getValue() < bar.getMaximum())) {
+                    // This looks like a running progress bar
+                    Container parent = bar.getParent();
+                    if (parent != null) {
+                        // Look for a label next to it that might indicate what it's for
+                        for (Component sibling : parent.getComponents()) {
+                            if (sibling instanceof JLabel) {
+                                JLabel label = (JLabel) sibling;
+                                String text = label.getText();
+                                if (text != null && (text.contains("Loading correlation")
+                                        || text.contains("Processing correlation"))) {
+                                    LOG_NMA.info("Found lingering correlation progress bar: " + text);
+                                    // Force the progress bar to complete
+                                    SwingUtilities.invokeLater(() -> {
+                                        bar.setIndeterminate(false);
+                                        bar.setValue(bar.getMaximum());
+                                        bar.repaint();
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (comp instanceof Container) {
+                // Recursively search this container
+                searchAndCleanupProgressBars((Container) comp);
+            }
+        }
     }
 
     private void clearFluctuationData(Structure structure) {

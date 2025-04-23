@@ -26,7 +26,6 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import org.apache.commons.io.FilenameUtils;
 import org.jfree.data.Range;
@@ -44,6 +43,7 @@ import cz.visitlab.core.assertion.Assert;
 import cz.visitlab.core.collections.CollectionUtils;
 import cz.visitlab.visualization.properties.IPropertyID;
 import cz.visitlab.visualization.properties.values.PropertyValue;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The default implementation of {@link IDataset} interface.
@@ -62,7 +62,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     public static String ALTERNATIVE_EXPORT_DELIMETER = ",";
     /**
-     * Storage buffer for the data. Note that this has to be a list since the ordering of the data items might be important.
+     * Storage buffer for the data. Note that this has to be a list since the
+     * ordering of the data items might be important.
      */
     protected final CopyOnWriteArrayList<T> data = new CopyOnWriteArrayList<>();
     /**
@@ -90,13 +91,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     private SortedSet<GenericProperty> sortingProperties = new TreeSet<>();
     /**
-     * The map of all properties that are used to represent data items stored in this dataset.
+     * The map of all properties that are used to represent data items stored in
+     * this dataset.
      * <p>
-     * Note that the key set has to be ordered due to the use in {@link AbstractXYDataset} and also for exporting the set.
+     * Note that the key set has to be ordered due to the use in
+     * {@link AbstractXYDataset} and also for exporting the set.
      */
     private final TreeMap<GenericProperty, DatasetPropertyValues> datasetProperties = new TreeMap<>();
     /**
-     * Flag that defines whether this dataset should or should not be auto sorted every time a new data items is added.
+     * Flag that defines whether this dataset should or should not be auto
+     * sorted every time a new data items is added.
      * <p>
      * TODO: This is not yet implemented.
      */
@@ -112,14 +116,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * Constructs a new dataset from a specified collection of data items.
      * <p>
-     * Note that if the specified collection is not a list a new ArrayList will be generated.
+     * Note that if the specified collection is not a list a new ArrayList will
+     * be generated.
      *
-     * @param data the collection of data items that will be stored in this dataset
+     * @param data the collection of data items that will be stored in this
+     * dataset
      *
      * @throws IllegalArgumentException if {@code data} is {@code null}
      */
     public DefaultDataset(Collection<T> data) throws IllegalArgumentException {
-         Assert.nonNullArgument(data, "data");
+        Assert.nonNullArgument(data, "data");
         addDataItems(data);
         // Sorts the data if autosort is on.
         if (autosort) {
@@ -178,10 +184,13 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      * <p>
      * The data item is added if and only if it was not in the dataset already.
      * <p>
-     * The data item is added into the set of visible/selected items if appropriate flags are set (no flags on item are changed) and the lookup table
-     * is updated. After that this dataset will be registered as a listener for all events fired by the data item.
+     * The data item is added into the set of visible/selected items if
+     * appropriate flags are set (no flags on item are changed) and the lookup
+     * table is updated. After that this dataset will be registered as a
+     * listener for all events fired by the data item.
      * <p>
-     * Note that every time when an item is added the dataset properties will be recomputed. If you want to add multiple items please use
+     * Note that every time when an item is added the dataset properties will be
+     * recomputed. If you want to add multiple items please use
      * {@link #addDataItems(Collection)} as it will be faster.
      */
     @Override
@@ -209,33 +218,234 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The data items are added if and only if they were not in the dataset already.
+     * The data items are added if and only if they were not in the dataset
+     * already.
      * <p>
-     * All the data items are added into the set of visible/selected items if appropriate flags are set (no flags on items are changed) and the lookup
-     * table is updated. After that this dataset will be registered as a listener for all events fired by these data items. Once they are all added
-     * the dataset properties will be also recomputed.
+     * All the data items are added into the set of visible/selected items if
+     * appropriate flags are set (no flags on items are changed) and the lookup
+     * table is updated. After that this dataset will be registered as a
+     * listener for all events fired by these data items. Once they are all
+     * added the dataset properties will be also recomputed.
+     */
+    /**
+     * Optimized implementation for addDataItems in DefaultDataset
+     */
+    /**
+     * Modified version of addDataItems that defers property updates
      */
     @Override
     public void addDataItems(Collection<? extends T> items) {
-        AtomicBoolean changed = new AtomicBoolean(false);
+        if (items == null || items.isEmpty()) {
+            return;
+        }
 
-        items.stream()
-                .forEach(item -> {
-                    changed.set(addDataItem(item, false) || changed.get()); // WARNING: lazy evaluation
-                });
+        AtomicBoolean changed = new AtomicBoolean(false);
+        List<T> addedItems = new ArrayList<>();
+
+        // Pre-process items - precache properties
+        preProcessBatchItems(items);
+
+        // Process each item, tracking which ones are added
+        for (T item : items) {
+            if (!contains(item)) {
+                // Add to main collection
+                data.add(item);
+                if (item.isVisible()) {
+                    visibleItems.add(item);
+                }
+                if (item.isSelected()) {
+                    selectedItems.add(item);
+                }
+                item.registerListener(this);
+                addedItems.add(item);
+
+                // Call hook for specialized subclass handling
+                processItemInBatch(item);
+
+                changed.set(true);
+            }
+        }
 
         if (changed.get()) {
-            updateDatasetProperties();
-            updateLookupTable(items, true);
-            fireDatasetModifiedEvent(items, false);
+            // Update lookup table
+            updateLookupTable(addedItems, true);
+
+            // Final batch processing hook
+            postProcessBatch(addedItems);
+
+            // CRITICAL CHANGE: DON'T update properties automatically
+            // We'll do this once at the end of all batches
+            // Fire event without property update
+            fireDatasetModifiedEvent(addedItems, false);
         }
+    }
+
+    /**
+     * Hook method for pre-processing all items before batch addition Subclasses
+     * can override this to implement specialized behavior
+     */
+    protected void preProcessBatchItems(Collection<? extends T> items) {
+        // Default implementation: precache properties if possible
+        if (!items.isEmpty() && items.iterator().next() instanceof DefaultDataItem_OLD) {
+            for (T item : items) {
+                try {
+                    if (item instanceof DefaultDataItem_OLD) {
+                        ((DefaultDataItem_OLD) item).precacheAllProperties();
+                    }
+                } catch (Exception ex) {
+                    // Ignore errors in pre-processing
+                }
+            }
+        }
+    }
+
+    /**
+     * Hook method for processing each item during batch addition Subclasses can
+     * override this to implement specialized behavior
+     */
+    protected void processItemInBatch(T item) {
+        // Default implementation does nothing
+    }
+
+    /**
+     * Hook method for post-processing after all items are added in batch
+     * Subclasses can override this to implement specialized behavior
+     */
+    protected void postProcessBatch(Collection<T> addedItems) {
+        // Default implementation does nothing
+    }
+
+    /**
+     * Updates dataset properties in batches for better performance. Add this to
+     * DefaultDataset class.
+     */
+    public void updateDatasetPropertiesInBatches() {
+        datasetProperties.clear();
+
+        // First gather all unique properties in one pass
+        Set<GenericProperty> uniqueProperties = new HashSet<>();
+        int totalItems = data.size();
+        int batchSize = Math.min(2000, totalItems / 10);
+
+        for (int i = 0; i < totalItems; i += batchSize) {
+            int end = Math.min(i + batchSize, totalItems);
+            for (int j = i; j < end; j++) {
+                IDataItem_OLD dataItem = data.get(j);
+                uniqueProperties.addAll(dataItem.getProperties());
+            }
+
+            // Yield occasionally
+            if (i > 0 && i % 10000 == 0) {
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+
+        // Now process each property
+        uniqueProperties.forEach((property) -> {
+            DatasetPropertyValues datasetPropertyValues = new DatasetPropertyValues(property);
+            datasetProperties.put(property, datasetPropertyValues);
+
+            if (property instanceof QuantitativeProperty_OLD) {
+                datasetPropertyValues.range = getPropertyValuesRangeInBatches(
+                        PropertyController_OLD.getDefault().getIdentifier(property), false);
+                datasetPropertyValues.rangeFilter = new Range(
+                        datasetPropertyValues.range.getLowerBound(),
+                        datasetPropertyValues.range.getUpperBound());
+            } else if (property instanceof CategoricalProperty_OLD) {
+                datasetPropertyValues.categoricalValues = getPropertyCategoricalValuesInBatches(
+                        PropertyController_OLD.getDefault().getIdentifier(property), false);
+                datasetPropertyValues.categoricalFilter = new HashSet<>(
+                        datasetPropertyValues.categoricalValues);
+            }
+        });
+    }
+
+    /**
+     * Optimized version of getPropertyValuesRange that processes in batches.
+     * Add this to DefaultDataset class.
+     */
+    public Range getPropertyValuesRangeInBatches(IPropertyID propertyID, boolean visibleOnly) {
+        QuantitativeProperty_OLD<? extends IDataItem_OLD> property
+                = PropertyController_OLD.getDefault().getQuantitativeProperty(propertyID);
+
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+
+        int totalItems = data.size();
+        if (totalItems == 0 || (visibleOnly && !hasVisibleItems())) {
+            return new Range(0, 0);
+        }
+
+        int batchSize = Math.min(2000, totalItems / 10);
+
+        for (int i = 0; i < totalItems; i += batchSize) {
+            int end = Math.min(i + batchSize, totalItems);
+            for (int j = i; j < end; j++) {
+                T dataItem = data.get(j);
+                if (!visibleOnly || dataItem.isVisible()) {
+                    if (dataItem.getProperties().contains(property)) {
+                        try {
+                            double value = dataItem.getPropertyValue(property).doubleValue();
+                            min = Math.min(min, value);
+                            max = Math.max(max, value);
+                        } catch (Exception e) {
+                            // Skip on error
+                        }
+                    }
+                }
+            }
+        }
+
+        return min < max ? new Range(min, max) : new Range(0, 0);
+    }
+
+    /**
+     * Optimized version of getPropertyCategoricalValues that processes in
+     * batches. Add this to DefaultDataset class.
+     */
+    public Set<String> getPropertyCategoricalValuesInBatches(IPropertyID propertyID, boolean visibleOnly) {
+        CategoricalProperty_OLD<? extends IDataItem_OLD> property
+                = PropertyController_OLD.getDefault().getCategoricalProperty(propertyID);
+
+        Set<String> categoricalValues = new HashSet<>();
+
+        int totalItems = data.size();
+        if (totalItems == 0 || (visibleOnly && !hasVisibleItems())) {
+            return categoricalValues;
+        }
+
+        int batchSize = Math.min(2000, totalItems / 10);
+
+        for (int i = 0; i < totalItems; i += batchSize) {
+            int end = Math.min(i + batchSize, totalItems);
+            for (int j = i; j < end; j++) {
+                T dataItem = data.get(j);
+                if (!visibleOnly || dataItem.isVisible()) {
+                    if (dataItem.getProperties().contains(property)) {
+                        try {
+                            categoricalValues.add(dataItem.getPropertyValue(property).stringValue());
+                        } catch (Exception e) {
+                            // Skip on error
+                        }
+                    }
+                }
+            }
+        }
+
+        return categoricalValues;
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * The item is also removed from visible and selected sets (but no flags on item are changed) and the lookup table is updated. When the item is
-     * removed the dataset stops receiving events from it. The dataset properties are also updated accordingly.
+     * The item is also removed from visible and selected sets (but no flags on
+     * item are changed) and the lookup table is updated. When the item is
+     * removed the dataset stops receiving events from it. The dataset
+     * properties are also updated accordingly.
      *
      * @param item the data item to remove
      */
@@ -255,7 +465,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The visible and selected sets as well as the lookup table are cleared. When the items are removed the dataset stops receiving events from them.
+     * The visible and selected sets as well as the lookup table are cleared.
+     * When the items are removed the dataset stops receiving events from them.
      * The dataset properties are also updated accordingly (i.e. cleared).
      */
     @Override
@@ -275,7 +486,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * Updates the lookup table based on the modified (added or removed) data items.
+     * Updates the lookup table based on the modified (added or removed) data
+     * items.
      */
     private void updateLookupTable(Collection<? extends IDataItem_OLD> items, boolean added) {
         if (added) {
@@ -306,7 +518,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * This method is internally using the lookup table to find if the item is present.
+     * This method is internally using the lookup table to find if the item is
+     * present.
      */
     @Override
     public boolean contains(T item) {
@@ -377,7 +590,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * Internally implemented by calling {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
+     * Internally implemented by calling
+     * {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
      */
     @Override
     public boolean selectDataItems() {
@@ -387,7 +601,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * Internally implemented by calling {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
+     * Internally implemented by calling
+     * {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
      */
     @Override
     public boolean deselectDataItems() {
@@ -397,7 +612,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * Internally implemented by calling {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
+     * Internally implemented by calling
+     * {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
      */
     @Override
     public boolean selectDataItems(GenericProperty property, PropertyValue_OLD value) {
@@ -407,7 +623,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * Internally implemented by calling {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
+     * Internally implemented by calling
+     * {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
      */
     @Override
     public boolean deselectDataItems(GenericProperty property, PropertyValue_OLD value) {
@@ -417,7 +634,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * Internally implemented by calling {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
+     * Internally implemented by calling
+     * {@link #modifyFlags(boolean, boolean, boolean, GenericProperty, PropertyValue)}.
      */
     @Override
     public boolean showSelectedItems() {
@@ -427,17 +645,23 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * The actual implementation for {@link #showDataItems()},
      * {@link #hideDataItems()}, {@link #selectDataItems()},
-     * {@link #deselectDataItems()}, {@link #selectDataItems(GenericProperty,PropertyValue)}, and
-     * {@link #deselectDataItems(GenericProperty,PropertyValue)} methods.
+     * {@link #deselectDataItems()}, {@link #selectDataItems(GenericProperty,PropertyValue)},
+     * and {@link #deselectDataItems(GenericProperty,PropertyValue)} methods.
      * <p>
-     * Note that the method suppresses cascading of notifications. The individual data items notification will still be fired but will not propagate
-     * outside this dataset. Instead a summary notification will be fired at the end if anything was changed.
+     * Note that the method suppresses cascading of notifications. The
+     * individual data items notification will still be fired but will not
+     * propagate outside this dataset. Instead a summary notification will be
+     * fired at the end if anything was changed.
      *
-     * @param visibility if {@code true} the visibility flag will be modified; otherwise the selection flag will be modified
+     * @param visibility if {@code true} the visibility flag will be modified;
+     * otherwise the selection flag will be modified
      * @param value the new value for the flag
-     * @param sync if {@code true} the passed {@code value} will be ignored and instead the selection and visibility flags will be synchronized
-     * @param property the property that will be used to filter data items; if {@code null} no filtering will be done
-     * @param propertyValue the property value that will be used to filter data items; if {@code null} no filtering will be done
+     * @param sync if {@code true} the passed {@code value} will be ignored and
+     * instead the selection and visibility flags will be synchronized
+     * @param property the property that will be used to filter data items; if
+     * {@code null} no filtering will be done
+     * @param propertyValue the property value that will be used to filter data
+     * items; if {@code null} no filtering will be done
      */
     private boolean modifyFlags(boolean visibility, boolean value, boolean sync, GenericProperty property, PropertyValue_OLD propertyValue) {
         // Suppresses the notifications on the dataset.
@@ -476,7 +700,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void sort(GenericProperty property) {
-         Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(property, "property");
 
         SortedSet<GenericProperty> set = new TreeSet();
         set.add(property);
@@ -491,7 +715,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     @Deprecated
     @Override
     public void sort(SortedSet<GenericProperty> properties) {
-        sortingProperties =  Assert.nonNullArgument(properties, "properties");
+        sortingProperties = Assert.nonNullArgument(properties, "properties");
 
         data.sort(new PropertyValueComparator(sortingProperties));
         repaintJFreeChart();
@@ -499,7 +723,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * This method is invoked when the dataset is sorted by a property. By default there is no reaction to this event.
+     * This method is invoked when the dataset is sorted by a property. By
+     * default there is no reaction to this event.
      */
     public void onSorted() {
     }
@@ -520,7 +745,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * Updates the set of all properties that are used to represent data items stored in this dataset.
+     * Updates the set of all properties that are used to represent data items
+     * stored in this dataset.
      * <p>
      * When the set is updated all cached values will be discarded as well.
      */
@@ -565,12 +791,13 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property
      */
     @Override
     public DatasetPropertyValues getDatasetPropertyValues(GenericProperty property) throws IllegalArgumentException {
-         Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(property, "property");
         if (!datasetProperties.keySet().contains(property)) {
             throw new IllegalArgumentException("Not a single data item in the dataset posses the specified property (" + property.getName() + ").");
         }
@@ -593,8 +820,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public double getNormalizedPropertyValue(QuantitativeProperty_OLD<IDataItem_OLD> property, IDataItem_OLD item) throws IllegalArgumentException {
-         Assert.nonNullArgument(property, "property");
-         Assert.nonNullArgument(item, "item");
+        Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(item, "item");
 
         double value = item.getPropertyValue(property);
         Range propertyRange = getPropertyValuesRange(property, false);
@@ -608,8 +835,9 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc }
      *
-     * @throws IllegalArgumentException if the {@code property} is {@code null} or there is not a single data item in the dataset which would posses
-     * such property
+     * @throws IllegalArgumentException if the {@code property} is {@code null}
+     * or there is not a single data item in the dataset which would posses such
+     * property
      */
     @Override
     public Range getPropertyValuesRange(QuantitativeProperty_OLD<? extends IDataItem_OLD> property, boolean visibleOnly) throws IllegalArgumentException {
@@ -658,7 +886,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc }
      *
-     * @throws IllegalArgumentException if the property registered with the given ID is not instance of {@link QuantitativeProperty_OLD}
+     * @throws IllegalArgumentException if the property registered with the
+     * given ID is not instance of {@link QuantitativeProperty_OLD}
      */
     @Override
     public Range getPropertyValuesRange(IPropertyID propertyID, boolean visibleOnly) throws IllegalArgumentException {
@@ -668,8 +897,9 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc }
      *
-     * @throws IllegalArgumentException if the {@code property} is {@code null} or there is not a single data item in the dataset which would posses
-     * such property
+     * @throws IllegalArgumentException if the {@code property} is {@code null}
+     * or there is not a single data item in the dataset which would posses such
+     * property
      */
     @Override
     public Set<String> getPropertyCategoricalValues(CategoricalProperty_OLD<IDataItem_OLD> property, boolean visibleOnly) throws IllegalArgumentException {
@@ -709,7 +939,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if the property registered with the given ID is not instance of {@link CategoricalProperty_OLD}
+     * @throws IllegalArgumentException if the property registered with the
+     * given ID is not instance of {@link CategoricalProperty_OLD}
      */
     @Override
     public Set<String> getPropertyCategoricalValues(IPropertyID propertyID, boolean visibleOnly) throws IllegalArgumentException {
@@ -719,7 +950,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property.
      */
     @Override
@@ -733,7 +965,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property
      * @throws IllegalArgumentException if {@code range} is {@code null}
      */
@@ -741,7 +974,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     public void setRangeFilter(GenericProperty property, Range range) throws IllegalArgumentException {
         // Takes care of throwing exceptions.
         DatasetPropertyValues datasetPropertyValues = getDatasetPropertyValues(property);
-         Assert.nonNullArgument(range, "range");
+        Assert.nonNullArgument(range, "range");
 
         // Makes sure we can used this property as a filter.
         datasetPropertyValues.isFilter = true;
@@ -754,7 +987,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property
      */
     @Override
@@ -767,9 +1001,11 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property
-     * @throws IllegalArgumentException if {@code value} is {@code null} or an empty string
+     * @throws IllegalArgumentException if {@code value} is {@code null} or an
+     * empty string
      */
     @Override
     public void setCategoricalFilter(CategoricalProperty_OLD<? extends IDataItem_OLD> property, String value, boolean valid) {
@@ -796,7 +1032,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property
      */
     @Override
@@ -811,7 +1048,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException if {@code property} is {@code null} or there is not a single data item in the dataset which would posses such
+     * @throws IllegalArgumentException if {@code property} is {@code null} or
+     * there is not a single data item in the dataset which would posses such
      * property
      */
     @Override
@@ -823,7 +1061,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * Updates the visibility of data items based on the current settings of filter thresholds for all properties. An item will be visible only if it
+     * Updates the visibility of data items based on the current settings of
+     * filter thresholds for all properties. An item will be visible only if it
      * passes all test.
      */
     protected void updateVisibilityBasedOnFilters() {
@@ -875,14 +1114,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
-     * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
+     * The notification happens only if the {@link #canBroadcast()} returns
+     * {@code true}) and the {@code items} was not empty. The method also fires
+     * the {@code JFreeChart} "dataset changed event" to ensure that registered
+     * plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
      */
     @Override
     public void fireDatasetModifiedEvent(Collection<? extends IDataItem_OLD> items, boolean removed) throws IllegalArgumentException {
-         Assert.nonNullArgument(items, "items");
+        Assert.nonNullArgument(items, "items");
 
         if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class).forEach((listener) -> {
@@ -895,20 +1136,22 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
-     * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
+     * The notification happens only if the {@link #canBroadcast()} returns
+     * {@code true}) and the {@code items} was not empty. The method also fires
+     * the {@code JFreeChart} "dataset changed event" to ensure that registered
+     * plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
      */
     @Override
     public void fireDatasetItemsVisibilityModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
-         Assert.nonNullArgument(items, "items");
+        Assert.nonNullArgument(items, "items");
 
         if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class)
                     .forEach((listener) -> {
-                listener.onDatasetItemsVisibilityModified(this, items);
-            });
+                        listener.onDatasetItemsVisibilityModified(this, items);
+                    });
             repaintJFreeChart();
         }
     }
@@ -916,14 +1159,16 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #canBroadcast()} returns {@code true}) and the {@code items} was not empty. The method also fires the
-     * {@code JFreeChart} "dataset changed event" to ensure that registered plots will be repainted.
+     * The notification happens only if the {@link #canBroadcast()} returns
+     * {@code true}) and the {@code items} was not empty. The method also fires
+     * the {@code JFreeChart} "dataset changed event" to ensure that registered
+     * plots will be repainted.
      *
      * @throws IllegalArgumentException if {@code items} is {@code null}
      */
     @Override
     public void fireDatasetItemsSelectionModifiedEvent(Collection<? extends IDataItem_OLD> items) throws IllegalArgumentException {
-         Assert.nonNullArgument(items, "items");
+        Assert.nonNullArgument(items, "items");
 
         if (canBroadcast() && !items.isEmpty()) {
             getSpecificListeners(DatasetEventListener.class
@@ -937,7 +1182,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The notification happens only if the {@link #canBroadcast()} returns {@code true}).
+     * The notification happens only if the {@link #canBroadcast()} returns
+     * {@code true}).
      */
     @Override
     public void repaintJFreeChart() {
@@ -982,7 +1228,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * Generates a string that will serve as a header in the final file after this datasets is exported.
+     * Generates a string that will serve as a header in the final file after
+     * this datasets is exported.
      *
      * @param properties the set of properties to be included in the header
      * @return the formated header line
@@ -1014,7 +1261,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * The importing was implemented only for purpose of freegidization project and needs to be updated
+     * The importing was implemented only for purpose of freegidization project
+     * and needs to be updated
      */
     @Override
     public void importCSV(File file) {
@@ -1044,7 +1292,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * TODO JavaDoc The importing was implemented only for purpose of freegidization project and needs to be updated
+     * TODO JavaDoc The importing was implemented only for purpose of
+     * freegidization project and needs to be updated
      */
     protected T importDataItemCSV(String string, List<GenericProperty> properties) {
         throw new UnsupportedOperationException("If you want to use the import/export your dataset needs to override 'importDataItemCSV' method.");
@@ -1058,8 +1307,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      */
     @Override
     public void synchronize(DefaultDataset<? extends IDataItem_OLD> dataset, GenericProperty property) throws IllegalArgumentException, IllegalStateException {
-         Assert.nonNullArgument(dataset, "dataset");
-         Assert.nonNullArgument(property, "property");
+        Assert.nonNullArgument(dataset, "dataset");
+        Assert.nonNullArgument(property, "property");
 
         Map<PropertyValue_OLD, Boolean> visibilityLookupTable = new HashMap<>();
         Map<PropertyValue_OLD, Boolean> selectionLookupTable = new HashMap<>();
@@ -1164,7 +1413,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the set of selected items will be updated and all listener will be notified that the selection of a data item in this dataset was
+     * When invoked the set of selected items will be updated and all listener
+     * will be notified that the selection of a data item in this dataset was
      * modified.
      */
     @Override
@@ -1181,8 +1431,9 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     /**
      * {@inheritDoc}
      * <p>
-     * When fired the item is removed from visible items and the cached value of the visible range is discarded. All listener will be notified that
-     * the visibility of a data item in this dataset was modified.
+     * When fired the item is removed from visible items and the cached value of
+     * the visible range is discarded. All listener will be notified that the
+     * visibility of a data item in this dataset was modified.
      */
     @Override
     public void onDataItemVisibilityChanged(IDataItem_OLD item) {
@@ -1225,7 +1476,8 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     }
 
     /**
-     * Returns a new instance of a default data item that will be used when loading dataset from the workspace.
+     * Returns a new instance of a default data item that will be used when
+     * loading dataset from the workspace.
      *
      * @param propertyIDs the collection of properties describing this data item
      * @return the new instance of a default data item

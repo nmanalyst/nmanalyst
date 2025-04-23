@@ -15,12 +15,15 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Residue;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAsCorrelationChartResult;
+import cz.caver.nma.util.PromiseConfig;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
+import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
+import cz.caver.visualization.properties.PropertyValue_OLD;
+import cz.visitlab.core.collections.NestedHashMap;
 import cz.visitlab.core.controller.AbstractController;
 import cz.visitlab.visualization.properties.PropertyID;
 import java.io.BufferedReader;
@@ -35,26 +38,33 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.Callable;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 
 import javax.swing.SwingUtilities;
 import net.tascalate.concurrent.Promise;
+import net.tascalate.concurrent.Promises;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.NotifyDescriptor;
 import org.openide.util.Lookup;
 
 public class CorrelationLoader extends AbstractController {
 
-    private static final Log LOG_NMA = new Log(Functions.class);
+    private static final Log LOG_NMA = new Log(CorrelationLoader.class);
 
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
 
-    private IdentityHashMap<Residue, ResidueDataItem> residueItems = new IdentityHashMap<>();
+    private final Map<Structure, Map<Residue, ResidueDataItem>> structureResidueItemsMap = new HashMap<>();
 
     // Add these maps to store the active tasks and completed results
     private final Map<Structure, Promise<CorrelationDataset>> activeNMACorrelationResultStructPromiseSetMap = new ConcurrentHashMap<>();
@@ -75,11 +85,8 @@ public class CorrelationLoader extends AbstractController {
             return existingTask;
         }
 
-        // Define the asynchronous computation as a Callable
-        Callable<CorrelationDataset> computation = () -> loadCorrelationFile(structure, file);
-
-        // Start a new computation task using the computeAsyncTask method from AbstractController
-        Promise<CorrelationDataset> task = computeAsyncTask("Loading Cross-Correlation Data", computation);
+        // Since loadCorrelationFile now directly returns a Promise, we can use it directly
+        Promise<CorrelationDataset> task = loadCorrelationFile(structure, file);
 
         task.thenAccept(corrDataset -> {
             if (corrDataset != null) {
@@ -98,7 +105,6 @@ public class CorrelationLoader extends AbstractController {
     }
 
     private void updateState(NMACorrelationResult result) {
-        // Implement your state update logic here
         // Example: update UI or internal state based on the result
     }
 
@@ -113,72 +119,155 @@ public class CorrelationLoader extends AbstractController {
      * @return The loaded CorrelationDataset.
      * @throws InterruptedException If the thread is interrupted.
      */
-    public CorrelationDataset loadCorrelationFile(Structure structure, File file) throws InterruptedException {
+    /**
+     * Modified loadCorrelationFile method with improved error handling and
+     * progress bar management
+     */
+    public Promise<CorrelationDataset> loadCorrelationFile(Structure structure, File file) {
+        // Create progress handle
+        final ProgressHandle progress = ProgressHandleFactory.createHandle(
+                "Loading correlation file for " + structure.getName(),
+                () -> true);
+        progress.start();
+        progress.progress("Checking file integrity");
 
-        if (Thread.currentThread().isInterrupted()) {
-            throw new InterruptedException("Thread was interrupted, exiting gracefully...");
-        }
+        // CRITICAL: Reset caches for this structure before loading
+        resetCaches(structure);
+        // CRITICAL: Keep track of whether progress has been finished
+        final AtomicBoolean progressFinished = new AtomicBoolean(false);
 
-        try {
-            if (!checkInputCorrelationFileIntegrity(file)) {
-                Dialogs.showMessageDialog("<html><body>No cross-correlation data found due to one of the following reasons:<br />   - selected file type is wrong<br />Please, try again.</body></html>",
-                        "Cross-Correlation Computation",
-                        NotifyDescriptor.ERROR_MESSAGE);
-                return null;
+        // Helper method to safely finish progress
+        Runnable finishProgress = () -> {
+            if (!progressFinished.getAndSet(true)) {
+                try {
+                    progress.finish();
+                    LOG_NMA.debug("Finished progress handle for: " + structure.getName());
+                } catch (Exception ex) {
+                    LOG_NMA.warn("Error finishing progress handle: " + ex.getMessage());
+                }
             }
-        } catch (IOException ex) {
-            LOG_NMA.error("Loading Cross-Correlation Data failed", ex);
-            Dialogs.showMessageDialog("<html><body>No cross-correlation data found due to one of the following reasons:<br />   - selected file type is wrong<br />Please, try again.</body></html>",
-                    "Cross-Correlation Computation",
-                    NotifyDescriptor.ERROR_MESSAGE);
-            return null;
+        };
+
+        // Prepare a mapping from residue ID to Residue
+        Map<Integer, Residue> idToResidue = new HashMap<>();
+        for (Residue residue : structure.getResidues()) {
+            idToResidue.put(residue.getId(), residue);
+
+            // Debug: print some sample mappings
+            if (residue.getId() < 10 || (residue.getId() % 50) == 0) {
+                LOG_NMA.debug(String.format("Residue ID mapping: ID=%d, SeqNum=%d, PDB=%s",
+                        residue.getId(), residue.getSequenceNumber(), residue.getIdentifier()));
+            }
         }
 
-        System.err.println("\n\n ======= FILE LOADED ========");
-        files.put(structure, file);
+        // Pre-create ResidueDataItems for efficiency
+        Map<Integer, ResidueDataItem> residueDataItems = new HashMap<>();
 
-        structureController.lockStructureWrite(structure);
+        return computeAsyncTask("Loading correlation file for " + structure.getName(), () -> {
+            try {
+                // First validate the file
+                if (!checkInputCorrelationFileIntegrity(file)) {
+                    finishProgress.run();
+                    SwingUtilities.invokeLater(() -> {
+                        Dialogs.showMessageDialog("<html><body>No cross-correlation data found due to one of the following reasons:<br />"
+                                + "   - selected file type is wrong<br />Please, try again.</body></html>",
+                                "Cross-Correlation Computation",
+                                NotifyDescriptor.ERROR_MESSAGE);
+                    });
+                    return null;
+                }
 
-        CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
+                LOG_NMA.info("File passed integrity check: " + file.getAbsolutePath());
+                files.put(structure, file);
 
-        try {
+                // Create container for parsing results
+                ParseResult result = new ParseResult();
+                result.structure = structure;
 
-            HashSet<CorrelationDataItem> items = new HashSet<>();
+                // Lock structure for thread safety
+                structureController.lockStructureWrite(structure);
 
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-            NMAsCorrelationChartResult nmasCorrelationChartResult = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
+                try {
+                    // Setup correlation structures
+                    Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                    if (!nmaResult.isPresent()) {
+                        LOG_NMA.error("No NMA result available for structure: " + structure.getName());
+                        finishProgress.run();
+                        return null;
+                    }
 
-            // Handle Correlation Map by Structure
-            Map<Residue, Map<Residue, Double>> tempCorrMap = nmaController.getCorrMap().computeIfAbsent(nmasCorrelationChartResult, key -> new ConcurrentHashMap<>());
-            nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
+                    NMAsCorrelationChartResult nmasCorrelationChartResult
+                            = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
 
-            try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                    // Initialize data structures
+                    Map<Residue, Map<Residue, Double>> tempCorrMap = nmaController.getCorrMap()
+                            .computeIfAbsent(nmasCorrelationChartResult, key -> new ConcurrentHashMap<>());
+                    nmaController.getCorrMap().put(nmasCorrelationChartResult, tempCorrMap);
 
-                String line;
-                boolean isHeader = true;
-                List<Float> subListCorrValuesPos = new ArrayList<>();
-                List<Float> subListCorrValuesNeg = new ArrayList<>();
+                    List<Float> subListCorrValuesPos = new ArrayList<>();
+                    List<Float> subListCorrValuesNeg = new ArrayList<>();
 
-                while ((line = reader.readLine()) != null) {
-                    if (isHeader) {
-                        if (line.trim().startsWith("# Format: Residue1 Residue2 CorrelationValue within8Angstroms")) {
-                            isHeader = false;
-                        }
-                    } else {
-                        String[] tokens = line.split("\\s+");
-                        if (tokens.length == 4) {
-                            int residueId1 = Integer.parseInt(tokens[0]);
-                            int residueId2 = Integer.parseInt(tokens[1]);
-                            double correlationValue = Double.parseDouble(tokens[2]);
-                            boolean within8Angstroms = Boolean.parseBoolean(tokens[3]);
+                    progress.progress("Parsing correlation file");
 
-                            if (within8Angstroms) {
-                                // TODO: Is getResidueByID slow??
-                                Residue res1 = structure.getResiduesById(residueId1);
-                                Residue res2 = structure.getResiduesById(residueId2);
-                                if (res1 != null && res2 != null) {
+                    // Create dataset and collection for items
+                    CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
+                    Set<CorrelationDataItem> allItems = new HashSet<>();
 
-                                    CodeUtils.putToMapOfConcurrentHashMaps(nmaController.getCorrMap().get(nmasCorrelationChartResult), res1, res2, correlationValue);
+                    // Parse file and collect all items
+                    try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+                        String line;
+                        boolean isHeader = true;
+                        int lineCount = 0;
+                        int validItems = 0;
+
+                        // Process file in smaller chunks with progress updates
+                        while ((line = reader.readLine()) != null) {
+                            if (Thread.currentThread().isInterrupted()) {
+                                throw new InterruptedException("Thread was interrupted during file parsing");
+                            }
+
+                            lineCount++;
+                            if (lineCount % 10000 == 0) {
+                                progress.progress("Parsing correlation file: " + lineCount + " lines");
+                            }
+
+                            if (isHeader) {
+                                if (line.trim().startsWith("# Format: Residue1 Residue2 CorrelationValue within8Angstroms")) {
+                                    isHeader = false;
+                                }
+                            } else {
+                                String[] tokens = line.split("\\s+");
+                                if (tokens.length == 4) {
+                                    int residueId1 = Integer.parseInt(tokens[0]);
+                                    int residueId2 = Integer.parseInt(tokens[1]);
+                                    double correlationValue = Double.parseDouble(tokens[2]);
+                                    boolean within8Angstroms = Boolean.parseBoolean(tokens[3]);
+
+                                    if (!within8Angstroms) {
+                                        continue;
+                                    }
+
+                                    // Get the residues by ID
+                                    Residue res1 = idToResidue.get(residueId1);
+                                    Residue res2 = idToResidue.get(residueId2);
+
+                                    if (res1 == null || res2 == null) {
+                                        continue;
+                                    }
+
+                                    // Debug logging to verify correct mappings
+                                    if (lineCount % 10000 == 0) {
+                                        LOG_NMA.debug(String.format("Mapping residues %d-%d with value %.6f for structure %s",
+                                                res1.resolveResidueSequenceChainNumber(),
+                                                res2.resolveResidueSequenceChainNumber(),
+                                                correlationValue,
+                                                structure.getName()));
+                                    }
+
+                                    // Update correlation maps
+                                    CodeUtils.putToMapOfConcurrentHashMaps(
+                                            nmaController.getCorrMap().get(nmasCorrelationChartResult),
+                                            res1, res2, correlationValue);
 
                                     if (correlationValue > 0) {
                                         subListCorrValuesPos.add((float) correlationValue);
@@ -188,111 +277,492 @@ public class CorrelationLoader extends AbstractController {
                                         nmaController.getCorrListNegMap().put(nmasCorrelationChartResult, subListCorrValuesNeg);
                                     }
 
-                                    CorrelationDataItem item = new CorrelationDataItem(getOrCreateResidueItem(res1), getOrCreateResidueItem(res2), (float) correlationValue);
-                                    items.add(item);
+                                    // Get or create ResidueDataItems
+                                    ResidueDataItem rdi1 = residueDataItems.computeIfAbsent(residueId1,
+                                            id -> new ResidueDataItem(res1, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER));
+                                    ResidueDataItem rdi2 = residueDataItems.computeIfAbsent(residueId2,
+                                            id -> new ResidueDataItem(res2, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER));
 
+                                    // Create item and add to collection
+                                    CorrelationDataItem item = new CorrelationDataItem(
+                                            rdi1,
+                                            rdi2,
+                                            (float) correlationValue);
+
+                                    allItems.add(item);
+                                    validItems++;
                                 }
                             }
                         }
-                    }
-                }
 
-                nmaController.getCorrListPosMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
-                nmaController.getCorrListNegMap().get(nmasCorrelationChartResult).sort(Comparator.comparingDouble(Math::abs));
+                        LOG.log(Level.INFO, "Completed file parsing: {0} lines, {1} valid items", new Object[]{lineCount, validItems});
 
-                // Define ExecutorService for asynchronous task execution
-                ExecutorService executor = Executors.newSingleThreadExecutor();
-                Future<?> addDataItemsFuture = null; // Future to manage the asynchronous operation
+                        // Sort correlation lists
+                        if (!nmaController.getCorrListPosMap().isEmpty() && nmaController.getCorrListPosMap().get(nmasCorrelationChartResult) != null) {
+                            nmaController.getCorrListPosMap().get(nmasCorrelationChartResult)
+                                    .sort(Comparator.comparingDouble(Math::abs));
+                        }
 
-                try {
-                    if (!nmaController.getCorrListPosMap().isEmpty()) {
-                        Boolean CorrelationStickBoolean = nmaController.getCorrelationStickBooleanStructMap().get(structure);
-                        if (CorrelationStickBoolean != null && CorrelationStickBoolean) {
+                        if (!nmaController.getCorrListNegMap().isEmpty() && nmaController.getCorrListNegMap().get(nmasCorrelationChartResult) != null) {
+                            nmaController.getCorrListNegMap().get(nmasCorrelationChartResult)
+                                    .sort(Comparator.comparingDouble(Math::abs));
+                        }
+
+                        // Set correlation stick state
+                        Boolean correlationStickBoolean = nmaController.getCorrelationStickBooleanStructMap().get(structure);
+                        if (correlationStickBoolean != null && correlationStickBoolean) {
                             nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
                         }
 
-                        // Prepare the asynchronous task for adding data items
-                        Callable<Void> addDataItemsTask = () -> {
-                            mergedCorrelationDataset.addDataItems(items);
-                            return null; // Callable must return a value; return null for Void
-                        };
+                        // Ensure we have valid items before returning
+                        LOG_NMA.info("File parsing complete, found " + allItems.size() + " items for " + structure.getName());
 
-                        // Execute the task asynchronously
-                        addDataItemsFuture = executor.submit(addDataItemsTask);
+                        // Create the ParseResult object to pass to the next stage
+                        result.structure = structure;
+                        result.nmasCorrelationChartResult = nmasCorrelationChartResult;
+                        result.dataset = mergedCorrelationDataset;
+                        result.allItems = allItems;
+                        result.progress = progress;
+                        return result;
 
-                        // Periodically check for interruption while the asynchronous task is running
-                        while (!addDataItemsFuture.isDone()) {
-                            if (Thread.currentThread().isInterrupted()) {
-                                // Cancel the asynchronous operation
-                                addDataItemsFuture.cancel(true);
-                                // Perform cleanup
-                                nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
-                                mergedCorrelationDataset.removeDataItems();
-                                throw new InterruptedException("Operation was cancelled during addDataItems execution.");
-                            }
-                            // Optional: Sleep a bit to reduce busy waiting
-                            try {
-                                if (Thread.currentThread().isInterrupted()) {
-                                    // Cancel the asynchronous operation
-                                    addDataItemsFuture.cancel(true);
-                                    // Perform cleanup
-                                    nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
-                                    mergedCorrelationDataset.removeDataItems();
-                                    throw new InterruptedException("Operation was cancelled during addDataItems execution.");
-                                }
-
-                                Thread.sleep(50); // Adjust the sleep duration as needed
-
-                                if (Thread.currentThread().isInterrupted()) {
-                                    // Cancel the asynchronous operation
-                                    addDataItemsFuture.cancel(true);
-                                    // Perform cleanup
-                                    nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
-                                    mergedCorrelationDataset.removeDataItems();
-                                    throw new InterruptedException("Operation was cancelled during addDataItems execution.");
-                                }
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt(); // Re-interrupt the thread
-                                // Cleanup due to interruption during sleep
-                                nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
-                                mergedCorrelationDataset.removeDataItems();
-                                throw e; // Rethrow to handle the interruption properly
-                            }
-                        }
-
-                        // Post-execution steps remain unchanged
-                        nmaController.getPrecomputedCorrelationDatasetMap().put(nmasCorrelationChartResult, mergedCorrelationDataset);
-                        nmaController.notifyListeners(nmasCorrelationChartResult, structure); // Assuming this is refactored into a method
+                    } catch (IOException ex) {
+                        LOG_NMA.error("Error reading correlation file: " + ex.getMessage(), ex);
+                        return null;
                     }
-                    // Final interruption check before method returns
-                    if (Thread.currentThread().isInterrupted()) {
-                        nmaController.cleanupCorrelationData(nmasCorrelationChartResult);
-                        mergedCorrelationDataset.removeDataItems();
-                        throw new InterruptedException("Thread was interrupted after addDataItems completion.");
-                    }
-
-                    return mergedCorrelationDataset;
                 } finally {
-                    executor.shutdownNow(); // Ensure executor service is properly shutdown
+                    structureController.unlockStructureWrite(structure);
                 }
+            } catch (Exception e) {
+                LOG_NMA.error("Error processing correlation file: " + e.getMessage(), e);
+                return null;
+            } finally {
+                // Ensure progress is finished in all cases
+                finishProgress.run();
+            }
+        }).thenCompose(parseResult -> {
+            // Second step: process the items in chunks
+            if (parseResult == null || parseResult.allItems.isEmpty()) {
+                LOG_NMA.warn("No correlation items found to process or parsing failed");
+                finishProgress.run();
+                return Promises.success(null);
+            }
 
-            } catch (IOException ex) {
-                LOG_NMA.error("Loading Cross-Correlation Data failed", ex);
-                Dialogs.showMessageDialog("<html><body>No cross-correlation data found due to one of the following reasons:<br />   - selected file type is wrong<br />Please, try again.</body></html>",
-                        "Cross-Correlation Computation",
-                        NotifyDescriptor.ERROR_MESSAGE);
+            LOG_NMA.info("Starting chunked processing of " + parseResult.allItems.size() + " correlation items");
+            return processItemsInChunks(
+                    parseResult.structure,
+                    parseResult.dataset,
+                    parseResult.allItems,
+                    parseResult.nmasCorrelationChartResult);
+        }).handle((result, ex) -> {
+            // Ensure progress is finished in case of exceptions
+            if (ex != null) {
+                LOG_NMA.error("Error in correlation processing: " + ex.getMessage(), ex);
+                finishProgress.run();
                 return null;
             }
-        } finally {
-            structureController.unlockStructureWrite(structure);
+
+            return result;
+        });
+    }
+
+    // Helper class to pass data between promises
+    private static class ParseResult {
+
+        Structure structure;
+        NMAsCorrelationChartResult nmasCorrelationChartResult;
+        CorrelationDataset dataset;
+        Set<CorrelationDataItem> allItems;
+        ProgressHandle progress;
+    }
+
+    /**
+     * Modified processItemsInChunks with proper lookup table initialization
+     */
+    private Promise<CorrelationDataset> processItemsInChunks(
+            Structure structure,
+            CorrelationDataset dataset,
+            Set<CorrelationDataItem> allItems,
+            NMAsCorrelationChartResult nmasCorrelationChartResult) {
+
+        // Create a completion future to be returned
+        CompletableFuture<CorrelationDataset> resultFuture = new CompletableFuture<>();
+
+        // Calculate chunk size based on total item count
+        final int totalItems = allItems.size();
+        final int CHUNK_SIZE = Math.min(2000, Math.max(500, totalItems / 10));
+
+        // Create progress handler for chunk processing
+        ProgressHandle progress = ProgressHandleFactory.createHandle(
+                "Processing correlation data for " + structure.getName(),
+                () -> {
+                    resultFuture.cancel(true);
+                    return true;
+                });
+
+        progress.start(totalItems);
+        progress.progress("Starting correlation processing", 0);
+
+        // Setup for chunked processing
+        List<CorrelationDataItem> itemsList = new ArrayList<>(allItems);
+        final int[] processedCount = {0};
+
+        // CRITICAL: Initialize the lookup table if it's null
+        if (dataset.getLookupTable() == null) {
+            LOG_NMA.info("Initializing lookup table for dataset: " + structure.getName());
+            dataset.setLookupTable(new NestedHashMap<>());
+        }
+
+        // Create a worker to process chunks
+        Runnable processNextChunk = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    // Check if we're done or cancelled
+                    if (processedCount[0] >= totalItems || Thread.currentThread().isInterrupted()) {
+                        finishProcessing();
+                        return;
+                    }
+
+                    // Calculate chunk bounds
+                    int start = processedCount[0];
+                    int end = Math.min(start + CHUNK_SIZE, totalItems);
+                    int chunkSize = end - start;
+
+                    // Process this chunk
+                    List<CorrelationDataItem> chunk = itemsList.subList(start, end);
+
+                    // Pre-cache properties
+                    for (CorrelationDataItem item : chunk) {
+                        if (item instanceof DefaultDataItem_OLD) {
+                            ((DefaultDataItem_OLD) item).precacheAllProperties();
+                        }
+                    }
+
+                    // Add to dataset 
+                    dataset.addDataItems(chunk);
+
+                    // CRITICAL: Manually update lookup table if necessary
+                    // We do this explicitly because the lookupTable might not be properly
+                    // updated in the addDataItems method of some implementations
+                    if (dataset.getLookupTable() != null) {
+                        for (CorrelationDataItem item : chunk) {
+                            PropertyValue_OLD rowKey = dataset.getRowKey(item);
+                            PropertyValue_OLD columnKey = dataset.getColumnKey(item);
+                            if (rowKey != null && columnKey != null) {
+                                dataset.getLookupTable().put(rowKey, columnKey, item);
+                            }
+                        }
+                    }
+
+                    // Update counters
+                    processedCount[0] += chunkSize;
+
+                    // Update progress
+                    progress.progress("Processed " + processedCount[0] + " of " + totalItems + " items", processedCount[0]);
+
+                    // Schedule next chunk with UI update in between
+                    SwingUtilities.invokeLater(() -> {
+                        // Allow UI to update, then schedule next chunk on worker thread
+                        if (!resultFuture.isCancelled()) {
+                            PromiseConfig.getIoExecutor().execute(this);
+                        }
+                    });
+                } catch (Exception e) {
+                    LOG_NMA.error("Error processing correlation chunk", e);
+                    finishProcessing();
+                }
+            }
+
+            private void finishProcessing() {
+                // Complete the dataset
+                if (dataset != null && !dataset.isEmpty()) {
+                    // Apply optimized property update ONCE at the end
+                    try {
+                        LOG_NMA.info("Starting property update for " + structure.getName());
+
+                        // Call updateDatasetPropertiesInBatches directly
+                        dataset.updateDatasetPropertiesInBatches();
+                        LOG_NMA.info("Completed property update for " + structure.getName());
+                    } catch (Exception e) {
+                        LOG_NMA.error("Error updating dataset properties: " + e.getMessage(), e);
+                    }
+
+                    // CRITICAL: Validate lookup table before completing
+                    if (dataset.getLookupTable() == null || dataset.getLookupTable().isEmpty()) {
+                        LOG_NMA.warn("Lookup table is null or empty for dataset: " + structure.getName());
+                        // Fix the lookup table directly here
+                        rebuildLookupTable(dataset);
+                    }
+
+                    // Finalize dataset
+                    SwingUtilities.invokeLater(() -> {
+                        try {
+                            // Store dataset and notify
+                            nmaController.getPrecomputedCorrelationDatasetMap().put(nmasCorrelationChartResult, dataset);
+                            nmaController.notifyListeners(nmasCorrelationChartResult, structure);
+                            LOG_NMA.info("Completed processing " + processedCount[0] + " correlation items");
+
+                            // Complete the future
+                            resultFuture.complete(dataset);
+                        } catch (Exception e) {
+                            LOG_NMA.error("Error finalizing correlation dataset", e);
+                            resultFuture.completeExceptionally(e);
+                        } finally {
+                            // CRITICAL: Always finish progress in finally block
+                            progress.finish();
+                        }
+                    });
+                } else {
+                    // CRITICAL: Always finish progress in finally block
+                    progress.finish();
+                    resultFuture.complete(null);
+                }
+            }
+        };
+
+        // Start processing first chunk
+        PromiseConfig.getIoExecutor().execute(processNextChunk);
+
+        // REPLACE the old timeout code with this more efficient completion guarantee:
+        final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
+        final ScheduledFuture<?> timeoutTask = scheduler.schedule(() -> {
+            if (!resultFuture.isDone()) {
+                LOG_NMA.warn("Timeout reached for processing correlation items for " + structure.getName());
+                progress.finish();
+                resultFuture.complete(dataset);
+            }
+            scheduler.shutdown();
+        }, 30, TimeUnit.SECONDS);
+
+        // Add this immediately after creating the timeout task to ensure cleanup:
+        resultFuture.whenComplete((result, ex) -> {
+            timeoutTask.cancel(false);
+            scheduler.shutdown();
+        });
+
+        // Return promise linked to the completion future
+        return Promises.from(resultFuture);
+    }
+
+    /**
+     * Public method to ensure the dataset has a valid lookup table
+     */
+    public void ensureLookupTableValid(CorrelationDataset dataset) {
+        if (dataset == null || dataset.isEmpty()) {
+            LOG_NMA.warn("Cannot rebuild lookup table for empty dataset");
+            return;
+        }
+
+        try {
+            // Get a sample item to identify the structure
+            CorrelationDataItem sampleItem = dataset.getDataItems().get(0);
+            Structure structure = sampleItem.getRowResidue().getElement().getStructure();
+
+            LOG_NMA.info("Validating lookup table for structure: " + structure.getName() + " with " + dataset.size() + " items");
+
+            // Check if lookup table needs rebuilding
+            if (dataset.getLookupTable() == null || dataset.getLookupTable().isEmpty()) {
+                rebuildLookupTable(dataset);
+            } else {
+                LOG_NMA.info("Lookup table for " + structure.getName() + " appears valid with "
+                        + dataset.getLookupTable().size() + " entries");
+
+                // Verify the lookup table has entries for key pairs
+                int missingEntries = 0;
+                List<PropertyValue_OLD> sampleRowKeys = dataset.getRowKeys().subList(0, Math.min(3, dataset.getRowKeys().size()));
+                List<PropertyValue_OLD> sampleColKeys = dataset.getColumnKeys().subList(0, Math.min(3, dataset.getColumnKeys().size()));
+
+                for (PropertyValue_OLD rowKey : sampleRowKeys) {
+                    for (PropertyValue_OLD colKey : sampleColKeys) {
+                        if (dataset.getPair(rowKey, colKey) == null) {
+                            missingEntries++;
+                        }
+                    }
+                }
+
+                if (missingEntries > 0) {
+                    LOG_NMA.warn("Lookup table contains " + missingEntries + " missing entries in sample check. Rebuilding...");
+                    rebuildLookupTable(dataset);
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.error("Error validating lookup table: " + e.getMessage(), e);
+            // Try to rebuild anyway
+            rebuildLookupTable(dataset);
+        }
+
+        // Add this validation to ensure structure-specific consistency:
+        try {
+            if (!dataset.isEmpty()) {
+                CorrelationDataItem firstItem = dataset.getDataItems().get(0);
+                Structure itemStructure = firstItem.getRowResidue().getElement().getStructure();
+
+                // Sample additional items to verify structure consistency
+                for (int i = 1; i < Math.min(dataset.size(), 100); i += 20) {
+                    CorrelationDataItem item = dataset.getDataItems().get(i);
+                    Structure s1 = item.getRowResidue().getElement().getStructure();
+                    Structure s2 = item.getColumnResidue().getElement().getStructure();
+
+                    if (s1 != itemStructure || s2 != itemStructure) {
+                        LOG_NMA.warn("Structure mismatch detected in correlation dataset! "
+                                + "Expected: " + itemStructure.getName()
+                                + ", Found: " + s1.getName() + "/" + s2.getName());
+
+                        // Reset caches and rebuild lookup table
+                        resetCaches(itemStructure);
+                        rebuildLookupTable(dataset);
+                        break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.warn("Error during structure consistency validation: " + e.getMessage());
         }
     }
 
-    private ResidueDataItem getOrCreateResidueItem(Residue residue) {
+    /**
+     * Add to CorrelationLoader to help diagnose residue mapping issues
+     */
+    protected void debugResidueMapping(Structure structure) {
+        LOG_NMA.info("===== RESIDUE MAPPING DEBUG FOR " + structure.getName() + " =====");
+
+        // Sample first 10 residues
+        List<Residue> residues = structure.getResidues().subList(0,
+                Math.min(10, structure.getResidues().size()));
+
+        for (Residue res : residues) {
+            LOG_NMA.info(String.format("Residue: ID=%d, SequenceNumber=%d, PDB=%s, Insertion=%c",
+                    res.getId(),
+                    res.getSequenceNumber(),
+                    res.getIdentifier(),
+                    res.getInsertionCode()));
+        }
+
+        // Test residue lookup by ID
+        for (int i = 1; i <= 5; i++) {
+            Residue res = structure.getResiduesById(i);
+            if (res != null) {
+                LOG_NMA.info(String.format("Lookup by ID %d -> Found: ID=%d, SequenceNumber=%d, PDB=%s",
+                        i, res.getId(), res.getSequenceNumber(), res.getIdentifier()));
+            } else {
+                LOG_NMA.info("Lookup by ID " + i + " -> Not found");
+            }
+        }
+
+        LOG_NMA.info("=================================================");
+    }
+
+    /**
+     * Internal method to rebuild the lookup table
+     */
+    protected void rebuildLookupTable(CorrelationDataset dataset) {
+        if (dataset == null || dataset.isEmpty()) {
+            LOG_NMA.warn("Cannot rebuild lookup table for empty dataset");
+            return;
+        }
+
+        // Get a sample item to identify the structure
+        CorrelationDataItem sampleItem = dataset.getDataItems().get(0);
+        Structure structure = sampleItem.getRowResidue().getElement().getStructure();
+
+        LOG_NMA.info("Rebuilding lookup table for structure: " + structure.getName() + " with " + dataset.size() + " items");
+
+        // Create a new lookup table if needed
+        NestedHashMap<PropertyValue_OLD, PropertyValue_OLD, CorrelationDataItem> lookupTable
+                = dataset.getLookupTable() != null ? dataset.getLookupTable() : new NestedHashMap<>();
+
+        // Clear existing entries if any
+        lookupTable.clear();
+
+        // Process in batches to avoid memory issues
+        List<CorrelationDataItem> items = dataset.getDataItems();
+        int batchSize = Math.min(2000, items.size() / 10);
+        int processed = 0;
+
+        for (int i = 0; i < items.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, items.size());
+            for (int j = i; j < end; j++) {
+                CorrelationDataItem item = items.get(j);
+
+                int rowSeq = item.getRowResidue().getSequenceChainNumber();
+                int colSeq = item.getColumnResidue().getSequenceChainNumber();
+
+                // Create keys using sequence numbers
+                PropertyValue_OLD rowKey = new PropertyValue_OLD(rowSeq);
+                PropertyValue_OLD columnKey = new PropertyValue_OLD(colSeq);
+                //PropertyValue_OLD rowKey = dataset.getRowKey(item);
+                //PropertyValue_OLD columnKey = dataset.getColumnKey(item);
+
+                if (rowKey != null && columnKey != null) {
+                    lookupTable.put(rowKey, columnKey, item);
+                    processed++;
+                }
+
+                // Debug sample entries
+                if (processed <= 5 || processed % 50000 == 0) {
+                    LOG_NMA.debug(String.format("Added to lookup table: Row=%d, Col=%d, Value=%.5f",
+                            rowSeq, colSeq, item.getCorrelation()));
+                }
+            }
+
+            // Log progress for large datasets
+            if (items.size() > 10000 && i % 10000 == 0) {
+                LOG_NMA.info("Processed " + i + " of " + items.size() + " items for lookup table");
+            }
+        }
+
+        // Set the rebuilt lookup table
+        dataset.setLookupTable(lookupTable);
+        LOG_NMA.info("Lookup table rebuild complete for " + structure.getName() + ". Processed " + processed + " items");
+    }
+
+    /**
+     * Enhanced version of getOrCreateResidueItem that uses structure-specific
+     * caches
+     */
+    protected ResidueDataItem getOrCreateResidueItem(Residue residue) {
+        if (residue == null) {
+            LOG_NMA.warn("Null residue provided to getOrCreateResidueItem");
+            return null;
+        }
+
+        // Get the structure for this residue
+        Structure structure = residue.getStructure();
+        if (structure == null) {
+            LOG_NMA.warn("Residue has no associated structure");
+            return null;
+        }
+
+        // Get or create the cache for this structure
+        Map<Residue, ResidueDataItem> residueItems = structureResidueItemsMap.computeIfAbsent(
+                structure, k -> new IdentityHashMap<>());
+
+        // Get or create the residue item
         if (!residueItems.containsKey(residue)) {
+            LOG_NMA.debug("Creating new ResidueDataItem for residue " + residue.getIdentifier()
+                    + " (" + residue.resolveResidueSequenceChainNumber() + ") in structure " + structure.getName());
             residueItems.put(residue, new ResidueDataItem(residue, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER));
         }
+
         return residueItems.get(residue);
+    }
+
+    /**
+     * Reset caches for a specific structure
+     */
+    public void resetCaches(Structure structure) {
+        if (structure != null) {
+            LOG_NMA.info("Clearing residue caches for structure: " + structure.getName());
+            structureResidueItemsMap.remove(structure);
+        }
+    }
+
+    /**
+     * Reset all caches
+     */
+    public void resetAllCaches() {
+        LOG_NMA.info("Clearing all residue caches");
+        structureResidueItemsMap.clear();
     }
 
     private boolean checkInputCorrelationFileIntegrity(File file) throws IOException {
@@ -301,22 +771,6 @@ public class CorrelationLoader extends AbstractController {
             String firstLine = reader.readLine();
             return firstLine != null && firstLine.contains("Cross-correlation matrix of normal modes from");
         }
-    }
-
-    private Map<Residue, Map<Residue, Double>> matrixToCorrelationMap(Structure structure, double[][] matrix) {
-        // Convert the matrix to a nested map structure
-        Map<Residue, Map<Residue, Double>> corrMap = new HashMap<>();
-        List<Residue> residues = structure.getResidues();
-        for (int i = 0; i < matrix.length; i++) {
-            Residue res1 = residues.get(i);
-            Map<Residue, Double> innerMap = new HashMap<>();
-            for (int j = 0; j < matrix[i].length; j++) {
-                Residue res2 = residues.get(j);
-                innerMap.put(res2, matrix[i][j]);
-            }
-            corrMap.put(res1, innerMap);
-        }
-        return corrMap;
     }
 
     /**
