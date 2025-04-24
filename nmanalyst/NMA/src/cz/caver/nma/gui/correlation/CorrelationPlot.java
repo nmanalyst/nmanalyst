@@ -12,6 +12,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
@@ -247,8 +248,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // 5. Rendering is incomplete (< 95%)
         boolean forceRendering
                 = nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, Boolean.FALSE)
-                || renderingState.getStatus() == StructureRenderingState.RenderingStatus.CANCELLED
-                || renderingState.getStatus() == StructureRenderingState.RenderingStatus.ERROR
+                || renderingState.getStatus() == RenderingStatus.CANCELLED
+                || renderingState.getStatus() == RenderingStatus.ERROR
                 || (renderingState.getBuffer() != null && !renderingState.hasCompletedBuffer())
                 || renderingState.getCompletionPercentage() < 95;
 
@@ -260,22 +261,15 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     + ", completion: " + renderingState.getCompletionPercentage() + "%");
 
             // Reset state to ensure clean rendering
-            if (renderingState.getStatus() != StructureRenderingState.RenderingStatus.RENDERING) {
-                renderingState.setStatus(StructureRenderingState.RenderingStatus.IDLE);
+            if (renderingState.getStatus() != RenderingStatus.RENDERING) {
+                renderingState.setStatus(RenderingStatus.IDLE);
             }
         } else {
-            // Normal rendering decision logic:
-            // 1. Not already rendering
-            // 2. Not already completed with valid buffer
+            // Normal rendering decision logic
             boolean hasCompletedRendering = renderingState.hasCompletedBuffer();
             boolean isCurrentlyRendering = renderingState.isRendering();
 
             needRendering = !isCurrentlyRendering && !hasCompletedRendering;
-
-            /*if (!needRendering && hasCompletedRendering) {
-            LOG.info("Using existing buffer for structure: " + structure.getName()
-            + " (status: " + renderingState.getStatus() + ")");
-            }*/
         }
 
         // Get the current correlation dataset

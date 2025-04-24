@@ -1483,6 +1483,12 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void onWorkspaceSaveFinished() {
         // Save cache after workspace is saved
         saveCorrelationCache();
+
+        // Notify rendering manager that loading is complete
+        CorrelationRenderingManager renderingManager = Lookup.getDefault().lookup(CorrelationRenderingManager.class);
+        if (renderingManager != null) {
+            renderingManager.handleWorkspaceLoaded();
+        }
     }
 
     @Override
@@ -1491,6 +1497,12 @@ public class NMAController extends AbstractVisController implements StructureLis
         trajectoryLoadStatus.clear();
         pendingTrajectories.clear();
         externalTrajectoryInfo.clear();
+
+        // Notify rendering manager to suppress rendering during loading
+        CorrelationRenderingManager renderingManager = Lookup.getDefault().lookup(CorrelationRenderingManager.class);
+        if (renderingManager != null) {
+            renderingManager.handleWorkspaceLoading();
+        }
     }
 
     @Override
@@ -1799,7 +1811,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             return Promises.from(CompletableFuture.completedFuture(null));
         }
 
-        // Use provided context or create a new one if not provided
+        // Use provided context or create a new one
         final RenderingContext context = renderContext != null ? renderContext
                 : new RenderingContext(
                         currentStructure,
@@ -1809,222 +1821,163 @@ public class NMAController extends AbstractVisController implements StructureLis
                         offscreenArea
                 );
 
-        // Check that we have a rendering manager
+        // Validate rendering manager
         if (renderingManager == null) {
             LOG.severe("Rendering manager not available");
             return Promises.from(CompletableFuture.completedFuture(null));
         }
 
-        // Get the rendering state to track progress
+        // Get rendering state for progress tracking
         final StructureRenderingState renderingState = renderingManager.getState(currentStructure);
 
+        // Get the UI component if available (but don't require it)
         CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
                 .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
 
-        // Initialize progress reporting
-        LOG_NMA.info("Starting correlation matrix rendering for: " + currentStructure.getName());
+        // Start progress reporting
+        LOG.info("Starting correlation matrix rendering for: " + currentStructure.getName());
         fireProgress(0, "Starting correlation matrix rendering");
 
+        // Create a properly encapsulated rendering task
         ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() {
                 try {
-                    // Check for interruption immediately
+                    // Check for early interruption
                     if (Thread.currentThread().isInterrupted()) {
                         LOG.warning("Rendering task was cancelled before starting");
-                        return; // Exit gracefully without throwing
+                        return;
                     }
 
                     // Get the plot panel for rendering
-                    CorrelationPlot plotFromPanel = null;
-                    if (ctc != null) {
-                        CorrelationPanel cPanel = ctc.getCorrelationPanel1();
-                        if (cPanel != null) {
-                            plotFromPanel = cPanel.getPlotFromPanel();
-                        }
-                    }
-
+                    CorrelationPlot plotFromPanel = getCorrelationPlotFromTopComponent(ctc);
                     if (plotFromPanel == null) {
                         LOG.warning("No correlation plot available for rendering");
-                        return; // Exit gracefully if components aren't available
+                        return;
                     }
 
                     // Clear the buffer before rendering
                     Graphics2D g2d = context.getGraphics();
-                    g2d.setComposite(AlphaComposite.Clear);
-                    g2d.fillRect(0, 0, context.getBuffer().getWidth(null),
-                            context.getBuffer().getHeight(null));
-                    g2d.setComposite(AlphaComposite.SrcOver);
+                    clearGraphicsBuffer(g2d, context.getBuffer());
 
-                    // Report progress - initialization complete
+                    // Report initial progress
                     fireProgress(5, "Preparing rendering data");
                     renderingState.setCompletionPercentage(5);
 
-                    // Check for interruption and structure validity after preparation
-                    if (Thread.currentThread().isInterrupted()
-                            || !context.isValidForStructure(getSelectedStructure())) {
-                        LOG.warning("Rendering task was cancelled during preparation or structure changed");
-                        return; // Exit gracefully without throwing
+                    // Check for interruption after preparation
+                    if (Thread.currentThread().isInterrupted()) {
+                        LOG.warning("Rendering task was cancelled during preparation");
+                        return;
                     }
 
-                    // Retrieve row and column keys from the dataset in the context
+                    // Get dataset keys and validate
                     CorrelationDataset contextDataset = context.getDataset();
                     List<PropertyValue_OLD> rowKeys = contextDataset.getRowKeys();
                     List<PropertyValue_OLD> columnKeys = contextDataset.getColumnKeys();
 
                     if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
-                        LOG.warning("Empty dataset encountered for structure: " + currentStructure.getName());
+                        LOG.warning("Empty dataset for structure: " + currentStructure.getName());
                         fireProgress(100, "No data to render");
                         return;
                     }
 
-                    // Report progress - data retrieved
+                    // Report progress before rendering
                     fireProgress(10, "Starting matrix rendering");
                     renderingState.setCompletionPercentage(10);
 
-                    // Calculate cell dimensions
+                    // Rendering parameters
                     Rectangle2D area = context.getRenderArea();
                     double BLOCK_WIDTH = area.getWidth() / columnKeys.size();
                     double BLOCK_HEIGHT = area.getHeight() / rowKeys.size();
 
-                    // Calculate total cells and determine batch size
+                    // Process cells in batches with yield points
                     int totalCells = rowKeys.size() * columnKeys.size();
-                    int batchSize = Math.max(100, totalCells / 10); // Process in 10 batches minimum
+                    int batchSize = calculateOptimalBatchSize(totalCells);
                     int totalBatches = (int) Math.ceil((double) totalCells / batchSize);
 
                     int cellsProcessed = 0;
                     int lastProgressReported = 10; // Start at 10% as we've already reported that
-
-                    // Track start time for performance analysis
                     long startTime = System.currentTimeMillis();
 
-                    // Process in batches with yield points
+                    // Main rendering loop with batching
                     for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
-                        // Check for interruption and structure validity at each batch
+                        // Check for interruption at batch boundaries
                         if (Thread.currentThread().isInterrupted()) {
-                            LOG.warning("Rendering task was cancelled during batch processing");
-                            return; // Exit gracefully without throwing
+                            LOG.warning("Rendering cancelled during batch processing");
+                            return;
                         }
-
-                        // CRITICAL FIX: Allow background rendering to continue regardless of active structure
-                        // We'll just check if the rendering task has been explicitly cancelled
-                        if (Thread.currentThread().isInterrupted()) {
-                            LOG.warning("Rendering task was cancelled during batch processing");
-                            return; // Exit gracefully without throwing
-                        }
-                        // Note: we completely removed the structure validity check here
 
                         // Process one batch
                         int startCell = batchIndex * batchSize;
                         int endCell = Math.min(startCell + batchSize, totalCells);
+                        processCellBatch(
+                                contextDataset, plotFromPanel, g2d, area,
+                                rowKeys, columnKeys, BLOCK_WIDTH, BLOCK_HEIGHT,
+                                startCell, endCell
+                        );
 
-                        for (int cellIndex = startCell; cellIndex < endCell; cellIndex++) {
-                            // Check only for interruption at more frequent intervals
-                            if (cellIndex % 100 == 0 && Thread.currentThread().isInterrupted()) {
-                                LOG.warning("Rendering task was cancelled during cell processing");
-                                return; // Exit gracefully without throwing
-                            }
-
-                            int i = (cellIndex / rowKeys.size()) + 1;
-                            int j = (cellIndex % rowKeys.size()) + 1;
-
-                            if (i <= columnKeys.size() && j <= rowKeys.size()) {
-                                PropertyValue_OLD columnKey = columnKeys.get(i - 1);
-                                PropertyValue_OLD rowKey = rowKeys.get(j - 1);
-
-                                // Render each cell
-                                IDataItem_OLD pair = contextDataset.getPair(rowKey, columnKey);
-                                Rectangle2D itemArea = new Rectangle2D.Double(
-                                        area.getMaxX() - i * BLOCK_WIDTH,
-                                        area.getMaxY() - j * BLOCK_HEIGHT,
-                                        BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
-
-                                if (pair != null && pair.isVisible()) {
-                                    SimpleDataItemShape<? extends Shape> itemShape
-                                            = plotFromPanel.getDataItemShape(pair, itemArea);
-                                    plotFromPanel.registerDataItemShape(itemShape);
-                                    itemShape.setRenderingStyle(true, true);
-                                    itemShape.draw(g2d);
-                                } else {
-                                    g2d.setColor(new com.caversoft.color.Color(230, 230, 230).toColor());
-                                    g2d.fill(itemArea);
-                                }
-                            }
-
-                            cellsProcessed++;
-                        }
+                        cellsProcessed += (endCell - startCell);
 
                         // Report progress after each batch - scale from 10% to 95%
                         int scaledProgress = 10 + (cellsProcessed * 85) / totalCells;
                         if (scaledProgress > lastProgressReported) {
                             lastProgressReported = scaledProgress;
                             fireProgress(scaledProgress, "Rendering matrix: " + scaledProgress + "% complete");
-
-                            // CRITICAL: Update completion percentage in the rendering state
                             renderingState.setCompletionPercentage(scaledProgress);
                         }
 
-                        // For very large structures, yield to UI thread occasionally
+                        // Yield to UI thread occasionally for very large datasets
                         if (totalCells > 10000 && batchIndex % 3 == 0) {
-                            try {
-                                Thread.sleep(10); // Brief pause to let UI thread run
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                                LOG.warning("Rendering task was interrupted during sleep");
-                                return; // Exit gracefully without throwing
-                            }
+                            Thread.yield();
                         }
                     }
 
-                    // Final progress report - post-processing
+                    // Final progress updates
                     fireProgress(95, "Finalizing rendering");
                     renderingState.setCompletionPercentage(95);
 
-                    // Final validation before completing
-                    // Always complete rendering regardless of active structure
-                    // The buffer and state will be properly managed by the rendering manager
-                    // Just verify we haven't been interrupted
+                    // Final interruption check
                     if (Thread.currentThread().isInterrupted()) {
-                        LOG.warning("Rendering task was interrupted before completion");
-                        return; // Exit without marking as complete
+                        LOG.warning("Rendering was interrupted before completion");
+                        return;
                     }
 
-                    // Set final completion percentage
+                    // Complete the rendering
                     renderingState.setCompletionPercentage(100);
 
                     // Log performance data
                     long endTime = System.currentTimeMillis();
-                    LOG_NMA.info("Rendering successfully completed for: " + currentStructure.getName()
+                    LOG.info("Rendering completed for: " + currentStructure.getName()
                             + " (" + totalCells + " cells in " + (endTime - startTime) + "ms)");
 
-                    // Final progress report - completed
                     fireProgress(100, "Rendering completed");
 
                 } catch (Exception e) {
-                    // Handle all errors - log but don't throw
-                    LOG.severe("Error during correlation matrix rendering: " + e.getMessage());
+                    LOG.severe("Error during matrix rendering: " + e.getMessage());
                     fireProgress(100, "Rendering error: " + e.getMessage());
                 }
             }
         };
 
-        // Register the rendering task with the manager
+        // Create the rendering task with proper error handling
         Promise<Void> renderTask = computeAsyncTask(
                 "Rendering correlation matrix for " + currentStructure.getName(),
                 runnable
         ).thenApply(r -> null);
 
-        // Notify the rendering manager of task completion to handle buffer persistence correctly
+        // Set up completion handling
         renderTask.whenComplete((r, t) -> {
             SwingUtilities.invokeLater(() -> {
                 boolean success = t == null;
-
-                // Use the saved context to ensure we're referencing the right objects
-                renderingManager.completeRendering(currentStructure, context, success);
+                try {
+                    renderingManager.completeRendering(currentStructure, context, success);
+                } catch (InterruptedException ex) {
+                    Exceptions.printStackTrace(ex);
+                }
             });
         });
 
-        // Register task with rendering manager
+        // Register with rendering manager
         boolean started = renderingManager.startRendering(
                 currentStructure,
                 (CorrelationDataset) dataset,
@@ -2033,11 +1986,102 @@ public class NMAController extends AbstractVisController implements StructureLis
         );
 
         if (!started) {
-            LOG.warning("Could not start rendering for " + currentStructure.getName()
-                    + " - renderingManager.startRendering returned false");
+            LOG.warning("Could not start rendering for " + currentStructure.getName());
         }
 
         return renderTask;
+    }
+
+    /**
+     * Helper method to clear a graphics buffer
+     */
+    private void clearGraphicsBuffer(Graphics2D g2d, Image buffer) {
+        g2d.setComposite(AlphaComposite.Clear);
+        g2d.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
+        g2d.setComposite(AlphaComposite.SrcOver);
+    }
+
+    /**
+     * Helper method to get CorrelationPlot from TopComponent
+     */
+    private CorrelationPlot getCorrelationPlotFromTopComponent(CorrelationTopComponent ctc) {
+        if (ctc == null) {
+            return null;
+        }
+        CorrelationPanel cPanel = ctc.getCorrelationPanel1();
+        return cPanel != null ? cPanel.getPlotFromPanel() : null;
+    }
+
+    /**
+     * Calculate optimal batch size based on dataset size
+     */
+    private int calculateOptimalBatchSize(int totalCells) {
+        // For small datasets, process in fewer, larger batches
+        if (totalCells < 1000) {
+            return Math.max(100, totalCells / 5);
+        }
+
+        // For medium datasets, use moderate batching
+        if (totalCells < 10000) {
+            return Math.max(500, totalCells / 10);
+        }
+
+        // For large datasets, use smaller batches for more frequent progress updates
+        return Math.max(1000, totalCells / 20);
+    }
+
+    /**
+     * Process a batch of cells with interruption checking
+     */
+    private void processCellBatch(
+            CorrelationDataset dataset, CorrelationPlot plot, Graphics2D g2d,
+            Rectangle2D area, List<PropertyValue_OLD> rowKeys, List<PropertyValue_OLD> columnKeys,
+            double BLOCK_WIDTH, double BLOCK_HEIGHT, int startCell, int endCell) {
+
+        for (int cellIndex = startCell; cellIndex < endCell; cellIndex++) {
+            // Check for interruption occasionally
+            if (cellIndex % 500 == 0 && Thread.currentThread().isInterrupted()) {
+                throw new RuntimeException(new InterruptedException("Rendering cancelled"));
+            }
+
+            int i = (cellIndex / rowKeys.size()) + 1;
+            int j = (cellIndex % rowKeys.size()) + 1;
+
+            if (i <= columnKeys.size() && j <= rowKeys.size()) {
+                PropertyValue_OLD columnKey = columnKeys.get(i - 1);
+                PropertyValue_OLD rowKey = rowKeys.get(j - 1);
+
+                // Render single cell
+                IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
+                Rectangle2D itemArea = new Rectangle2D.Double(
+                        area.getMaxX() - i * BLOCK_WIDTH,
+                        area.getMaxY() - j * BLOCK_HEIGHT,
+                        BLOCK_WIDTH - 1, BLOCK_HEIGHT - 1);
+
+                if (pair != null && pair.isVisible()) {
+                    try {
+                        // Get shape and render it
+                        SimpleDataItemShape<? extends Shape> itemShape
+                                = plot.getDataItemShape(pair, itemArea);
+
+                        if (itemShape != null) {
+                            plot.registerDataItemShape(itemShape);
+                            itemShape.setRenderingStyle(true, true);
+                            itemShape.draw(g2d);
+                        }
+                    } catch (Exception e) {
+                        // Handle exceptions for individual cells without failing entire rendering
+                        LOG.warning("Error rendering cell [" + i + "," + j + "]: " + e.getMessage());
+                        g2d.setColor(java.awt.Color.GRAY);
+                        g2d.fill(itemArea);
+                    }
+                } else {
+                    // Empty cell
+                    g2d.setColor(new java.awt.Color(230, 230, 230));
+                    g2d.fill(itemArea);
+                }
+            }
+        }
     }
 
     /**

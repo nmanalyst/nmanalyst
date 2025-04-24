@@ -4,11 +4,15 @@ import com.caversoft.structure.Structure;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus;
-import java.awt.GraphicsConfiguration;
-import java.awt.Image;
-import java.awt.Transparency;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.lang.ref.SoftReference;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.SwingUtilities;
@@ -16,23 +20,179 @@ import net.tascalate.concurrent.Promise;
 import org.openide.util.Lookup;
 
 /**
- * Enhanced CorrelationRenderingManager with improved structure switching and
- * rendering task management.
+ * Enhanced CorrelationRenderingManager with request management and debouncing.
  */
 public class CorrelationRenderingManager {
 
     private static final Logger LOG = Logger.getLogger(CorrelationRenderingManager.class.getName());
 
-    private final Map<Structure, StructureRenderingState> renderingStates = new ConcurrentHashMap<>();
-    private final Map<Structure, Long> structureSwitchTimestamps = new ConcurrentHashMap<>();
-    private final Object renderingLock = new Object();
+    // Constants for rendering management
+    private static final long DEBOUNCE_INTERVAL_MS = 500;
+    private static final int MAX_BUFFER_CACHE_SIZE = 5;
+    private static final int MINIMUM_VALID_COMPLETION = 95;
+    private static final int QUICK_RENDER_THRESHOLD = 50000;
+    private static final int QUICK_RENDER_SAMPLE_FACTOR = 4;
 
-    // Debounce settings for structure switching
-    private static final long DEBOUNCE_INTERVAL_MS = 500; // Debounce time for rapid switches
-    private static final int MAX_BUFFER_CACHE_SIZE = 5;   // Maximum number of buffers to keep in memory
+    // Workspace loading flag
+    private final AtomicBoolean workspaceLoading = new AtomicBoolean(false);
 
-    private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+    // Thread-safe collections for state management
+    private final ConcurrentMap<Structure, StructureRenderingState> renderingStates = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Structure, Long> structureSwitchTimestamps = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Structure, ReentrantLock> structureLocks = new ConcurrentHashMap<>();
+
+    // Error tracking
+    private final Map<Structure, List<RenderingError>> errorHistory = new ConcurrentHashMap<>();
+    private final int MAX_ERRORS_PER_STRUCTURE = 3;
+
+    // Request queue management
+    private final PriorityBlockingQueue<RenderRequest> renderQueue
+            = new PriorityBlockingQueue<>(10, Comparator.comparing(RenderRequest::getPriority).reversed());
+    private final ScheduledExecutorService scheduledExecutor
+            = Executors.newSingleThreadScheduledExecutor(new DaemonThreadFactory("RenderScheduler"));
+
+    // Buffer pooling for memory efficiency
+    private final ConcurrentLinkedQueue<SoftReference<BufferedImage>> bufferPool
+            = new ConcurrentLinkedQueue<>();
+
+    // Progress management
     private final RenderingProgressManager progressManager = new RenderingProgressManager();
+
+    // Reference to NMAController
+    private final NMAController nmaController;
+
+    /**
+     * Tracks rendering errors with context
+     */
+    private static class RenderingError {
+
+        final long timestamp;
+        final String message;
+        final int completionPercentage;
+
+        RenderingError(String message, int completionPercentage) {
+            this.timestamp = System.currentTimeMillis();
+            this.message = message;
+            this.completionPercentage = completionPercentage;
+        }
+    }
+
+    /**
+     * Request record class to manage render operations
+     */
+    private static class RenderRequest {
+
+        final Structure structure;
+        final long timestamp;
+        final int priority;
+
+        RenderRequest(Structure structure, int priority) {
+            this.structure = structure;
+            this.timestamp = System.currentTimeMillis();
+            this.priority = priority;
+        }
+
+        int getPriority() {
+            return priority;
+        }
+    }
+
+    /**
+     * Constructor that initializes the request processor
+     */
+    public CorrelationRenderingManager() {
+        this.nmaController = Lookup.getDefault().lookup(NMAController.class);
+
+        // Start a periodic task to check for and process queued render requests
+        scheduledExecutor.scheduleWithFixedDelay(
+                this::processRenderQueue, 100, 100, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Process any pending render requests
+     */
+    private void processRenderQueue() {
+        if (renderQueue.isEmpty() || workspaceLoading.get()) {
+            return;
+        }
+
+        try {
+            RenderRequest request = renderQueue.poll();
+            if (request == null) {
+                return;
+            }
+
+            Structure structure = request.structure;
+
+            // Skip if this is a stale request (older than debounce interval)
+            if (System.currentTimeMillis() - request.timestamp > DEBOUNCE_INTERVAL_MS * 2) {
+                LOG.info("Skipping stale render request for: " + structure.getName());
+                return;
+            }
+
+            StructureRenderingState state = getState(structure);
+
+            // Skip if already rendering or recently completed
+            if (state.isRendering() || state.shouldPreventRerender()) {
+                return;
+            }
+
+            // Otherwise, prepare for rendering (actual rendering happens elsewhere)
+            LOG.info("Processing queued render request for: " + structure.getName());
+
+            // Notify NMAController to start rendering if this is still the active structure
+            Structure activeStructure = nmaController.getSelectedStructure();
+            if (structure.equals(activeStructure)) {
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
+                    } catch (Exception e) {
+                        LOG.log(Level.WARNING, "Error requesting render after queue processing", e);
+                    }
+                });
+            }
+
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Error processing render queue", e);
+        }
+    }
+
+    /**
+     * Queues a render request with appropriate debouncing
+     */
+    public void queueRenderRequest(Structure structure, int priority) {
+        if (structure == null || workspaceLoading.get()) {
+            return;
+        }
+
+        // Get the lock for this structure
+        ReentrantLock lock = structureLocks.computeIfAbsent(structure, k -> new ReentrantLock());
+
+        if (lock.tryLock()) {
+            try {
+                // Check if we already have a recent timestamp
+                Long lastRequest = structureSwitchTimestamps.get(structure);
+                long now = System.currentTimeMillis();
+
+                if (lastRequest != null && now - lastRequest < DEBOUNCE_INTERVAL_MS) {
+                    LOG.info("Debouncing render request for: " + structure.getName());
+                    return;
+                }
+
+                // Update timestamp
+                structureSwitchTimestamps.put(structure, now);
+
+                // Queue the request
+                renderQueue.offer(new RenderRequest(structure, priority));
+                LOG.info("Queued render request for: " + structure.getName());
+
+            } finally {
+                lock.unlock();
+            }
+        } else {
+            LOG.info("Skipping render request due to lock contention: " + structure.getName());
+        }
+    }
 
     /**
      * Gets the progress manager for rendering operations.
@@ -56,144 +216,7 @@ public class CorrelationRenderingManager {
     }
 
     /**
-     * Starts rendering a correlation matrix for a structure with improved
-     * context isolation and state management to prevent corruption during
-     * structure switching.
-     *
-     * @param structure The structure
-     * @param dataset The correlation dataset
-     * @param renderContext The isolated rendering context
-     * @param renderTask The promise representing the rendering task
-     * @return true if rendering was started, false if already in progress
-     */
-    public boolean startRendering(Structure structure,
-            CorrelationDataset dataset,
-            RenderingContext renderContext,
-            Promise<?> renderTask) {
-        if (structure == null || dataset == null || renderContext == null || renderTask == null) {
-            LOG.warning("Cannot start rendering with null parameters");
-            return false;
-        }
-
-        StructureRenderingState state = getState(structure);
-
-        synchronized (renderingLock) {
-            // Check if memory pressure is high before starting a new rendering task
-            if (checkMemoryPressure()) {
-                LOG.warning("Delaying rendering due to high memory pressure");
-                return false;
-            }
-
-            // If already rendering, don't start a new rendering task
-            if (state.isRendering()) {
-                LOG.info("Rendering already in progress for structure: " + structure.getName());
-                return false;
-            }
-
-            // Try to load from disk cache first - but only if we don't already have a valid buffer
-            if (!state.hasCompletedBuffer() && state.loadBufferFromDisk()) {
-                // If loaded successfully with valid buffer, we don't need to render
-                SwingUtilities.invokeLater(() -> {
-                    if (structure.equals(nmaController.getSelectedStructure())) {
-                        try {
-                            nmaController.getDataset(NMADataType.CORRELATION).repaintJFreeChart();
-                        } catch (Exception e) {
-                            LOG.log(Level.WARNING, "Error requesting repaint after loading buffer: " + e.getMessage(), e);
-                        }
-                    }
-                });
-                return false;
-            }
-
-            // Update state to rendering
-            state.setStatus(RenderingStatus.RENDERING);
-            state.setRenderingTask(renderTask);
-
-            // Set buffer in state - this doesn't mark it as valid yet
-            state.setBuffer(renderContext.getBuffer());
-
-            // Initialize progress reporting with cancellation support
-            progressManager.createProgressHandle(structure, () -> {
-                return state.cancelRendering();
-            });
-
-            // Manage buffer cache to limit memory usage
-            manageBufferCache();
-
-            LOG.info("Started rendering correlation matrix for structure: " + structure.getName()
-                    + " with dataset size: " + dataset.size());
-            return true;
-        }
-    }
-
-    /**
-     * Completes the rendering process for a structure with enhanced validation.
-     * Modified to support background rendering completion.
-     *
-     * @param structure The structure
-     * @param renderContext The rendering context
-     * @param success Whether the rendering completed successfully
-     */
-    public void completeRendering(Structure structure, RenderingContext renderContext, boolean success) {
-        if (structure == null) {
-            return;
-        }
-
-        StructureRenderingState state = renderingStates.get(structure);
-        if (state == null) {
-            return;
-        }
-
-        synchronized (renderingLock) {
-            if (success) {
-                // Get completion percentage for validation
-                int completionPercentage = state.getCompletionPercentage();
-
-                // Only complete if the rendering has sufficient progress
-                if (state.getStatus() == RenderingStatus.RENDERING
-                        && renderContext != null && renderContext.getBuffer() != null
-                        && completionPercentage >= 99) {  // Must be at least 95% complete
-
-                    // Now it's safe to mark as completed
-                    state.setStatus(RenderingStatus.COMPLETED);
-
-                    // Save buffer to disk for potential later reuse - only if valid
-                    state.saveBufferToDisk();
-
-                    // Log rendering performance information
-                    long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
-                    boolean isActiveStructure = structure.equals(NMAController.getDefault().getSelectedStructure());
-
-                    LOG.info(String.format("Completed %srendering for structure %s in %.2f seconds (completion: %d%%)",
-                            isActiveStructure ? "" : "background ",
-                            structure.getName(), duration / 1000.0, completionPercentage));
-
-                    // If this is not the active structure, we don't need any UI updates
-                    if (!isActiveStructure) {
-                        LOG.info("Background rendering completed for " + structure.getName()
-                                + " - buffer saved and ready for when structure becomes active");
-                    }
-                } else {
-                    // Not enough progress was made - mark as cancelled instead
-                    LOG.warning("Cannot complete rendering for " + structure.getName()
-                            + " - insufficient progress (status: " + state.getStatus()
-                            + ", completion: " + completionPercentage + "%)");
-                    state.setStatus(RenderingStatus.CANCELLED);
-                }
-            } else {
-                // Set appropriate failure state
-                state.setStatus(RenderingStatus.ERROR);
-                LOG.warning("Rendering failed for structure: " + structure.getName());
-            }
-
-            // Complete the progress reporting
-            progressManager.completeProgress(structure);
-        }
-    }
-
-    /**
-     * Handles structure switching with debouncing for rapid switches. Prevents
-     * excessive rerendering when quickly toggling between structures.
+     * Handles structure switching with debouncing for rapid switches.
      *
      * @param previousStructure The previously active structure
      * @param newStructure The newly active structure
@@ -204,36 +227,155 @@ public class CorrelationRenderingManager {
             return false;
         }
 
+        // Record structure switch timestamp
         long now = System.currentTimeMillis();
-        Long lastSwitch = structureSwitchTimestamps.get(newStructure);
+        Long lastSwitch = structureSwitchTimestamps.put(newStructure, now);
 
-        // Update timestamp for this structure
-        structureSwitchTimestamps.put(newStructure, now);
-
-        // Standard structure switch handling logic
+        // Standard handling (preserve background rendering)
         handleStructureSwitch(previousStructure, newStructure);
 
-        // Decide if we should trigger a rerender (if not recently switched)
-        boolean shouldRerender = lastSwitch == null
-                || (now - lastSwitch > DEBOUNCE_INTERVAL_MS);
+        // Determine if we should rerender based on debounce interval
+        boolean shouldRerender = lastSwitch == null || (now - lastSwitch > DEBOUNCE_INTERVAL_MS);
 
         if (!shouldRerender) {
-            LOG.info("Debouncing rendering request for structure " + newStructure.getName()
-                    + " - last switched " + (now - lastSwitch) + "ms ago");
+            LOG.info("Debouncing rendering for structure: " + newStructure.getName());
         }
 
         return shouldRerender;
     }
 
     /**
-     * Handles structure switching by ensuring the previous rendering state is
-     * preserved and the new rendering state is properly initialized. Modified
-     * to allow background rendering to continue.
-     *
-     * @param previousStructure The previously active structure
-     * @param newStructure The newly active structure
+     * Enhanced structure switching with improved debouncing and handling of
+     * rapid switches between multiple structures
      */
-    public void handleStructureSwitch(Structure previousStructure, Structure newStructure) {
+    public boolean handleMultiStructureSwitch(List<Structure> previousStructures, Structure newStructure) {
+        if (newStructure == null) {
+            return false;
+        }
+
+        // Record timestamp of this structure being selected
+        long now = System.currentTimeMillis();
+
+        // Get timestamps of previous selections of this structure
+        Long lastSwitch = structureSwitchTimestamps.put(newStructure, now);
+
+        // Handle standard switching of render state
+        handleStructureSwitch(previousStructures.isEmpty() ? null : previousStructures.get(0), newStructure);
+
+        // Check rapid oscillation between structures
+        if (previousStructures.size() >= 3) {
+            // Calculate how many unique structures were selected in the last few switches
+            long uniqueStructures = previousStructures.stream().distinct().count();
+
+            // If user is rapidly toggling between multiple structures, use stronger debouncing
+            if (uniqueStructures >= 3) {
+                LOG.info("Detected rapid structure switching - applying extended debounce");
+                return lastSwitch == null || (now - lastSwitch > DEBOUNCE_INTERVAL_MS * 3);
+            }
+        }
+
+        // Normal debouncing
+        boolean shouldRerender = lastSwitch == null || (now - lastSwitch > DEBOUNCE_INTERVAL_MS);
+
+        if (!shouldRerender) {
+            LOG.info("Debouncing rendering for structure: " + newStructure.getName()
+                    + " - last switch " + (now - lastSwitch) + "ms ago");
+        }
+
+        return shouldRerender;
+    }
+
+    /**
+     * Records a rendering error and determines recovery action
+     *
+     * @return true if rendering should be retried, false otherwise
+     */
+    public boolean handleRenderingError(Structure structure, Exception error, int completionPercentage) {
+        if (structure == null) {
+            return false;
+        }
+
+        // Get current error list for this structure
+        List<RenderingError> errors = errorHistory.computeIfAbsent(
+                structure, k -> new ArrayList<>());
+
+        // Add the new error
+        String message = error != null ? error.getMessage() : "Unknown error";
+        errors.add(new RenderingError(message, completionPercentage));
+
+        // Trim old errors (keep only recent ones)
+        long now = System.currentTimeMillis();
+        errors.removeIf(e -> now - e.timestamp > 3600000); // Older than 1 hour
+
+        // Log detailed error information
+        LOG.warning("Rendering error for " + structure.getName()
+                + ": " + message + " at " + completionPercentage + "% completion");
+
+        // Determine if we should retry based on error pattern
+        int recentErrorCount = errors.size();
+
+        // If we have too many recent errors, stop retrying
+        if (recentErrorCount >= MAX_ERRORS_PER_STRUCTURE) {
+            LOG.severe("Too many rendering errors for " + structure.getName()
+                    + " (" + recentErrorCount + "). Stopping retries.");
+            return false;
+        }
+
+        // For nearly complete renders, retry once
+        if (completionPercentage >= 80) {
+            return recentErrorCount <= 1;
+        }
+
+        // For early failures, retry a few times with reduced quality
+        return recentErrorCount <= 2;
+    }
+
+    /**
+     * Attempts to create a partial visualization from incomplete rendering
+     */
+    public Image createRecoveryVisualization(Structure structure, StructureRenderingState state) {
+        Image buffer = state.getBuffer();
+        if (buffer == null) {
+            return null;
+        }
+
+        try {
+            // Create a new buffer for the recovery visualization
+            BufferedImage recoveryBuffer = new BufferedImage(
+                    buffer.getWidth(null), buffer.getHeight(null), BufferedImage.TYPE_INT_ARGB);
+
+            Graphics2D g2d = recoveryBuffer.createGraphics();
+
+            // Draw the partial buffer (what we have so far)
+            g2d.drawImage(buffer, 0, 0, null);
+
+            // Add a semi-transparent overlay with error information
+            g2d.setColor(new Color(255, 255, 255, 180));
+            g2d.fillRect(0, 0, recoveryBuffer.getWidth(), recoveryBuffer.getHeight());
+
+            g2d.setColor(Color.RED);
+            g2d.setFont(new Font("SansSerif", Font.BOLD, 16));
+
+            String message = "Partial rendering (" + state.getCompletionPercentage() + "% complete)";
+            int textWidth = g2d.getFontMetrics().stringWidth(message);
+
+            g2d.drawString(message,
+                    (recoveryBuffer.getWidth() - textWidth) / 2,
+                    recoveryBuffer.getHeight() / 2);
+
+            g2d.dispose();
+
+            return recoveryBuffer;
+        } catch (Exception e) {
+            LOG.warning("Failed to create recovery visualization: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Handles structure switching without cancelling background rendering
+     */
+    private void handleStructureSwitch(Structure previousStructure, Structure newStructure) {
         if (newStructure == null) {
             return;
         }
@@ -242,27 +384,15 @@ public class CorrelationRenderingManager {
                 + (previousStructure != null ? previousStructure.getName() : "null")
                 + " to " + newStructure.getName());
 
-        // CRITICAL FIX: Do NOT cancel rendering for the previous structure!
-        // Instead, just let it continue in the background
-        if (previousStructure != null && !previousStructure.equals(newStructure)) {
-            StructureRenderingState prevState = renderingStates.get(previousStructure);
-            if (prevState != null && prevState.isRendering()) {
-                LOG.info("Structure switched - allowing background rendering to continue for: "
-                        + previousStructure.getName() + " (progress: " + prevState.getCompletionPercentage() + "%)");
-
-                // No cancellation here - just log that we're continuing in background
-            }
-        }
-
-        // Ensure the new structure has a rendering state
+        // Don't cancel previous structure's rendering - let it continue in background
+        // Ensure new structure has rendering state
         StructureRenderingState newState = getState(newStructure);
 
-        // Try to load from disk if we don't have a valid buffer
+        // Try to load from disk if no valid buffer
         if (!newState.hasCompletedBuffer()) {
             boolean loaded = newState.loadBufferFromDisk();
             if (loaded) {
-                LOG.info("Successfully loaded buffer from disk after structure switch to "
-                        + newStructure.getName());
+                LOG.info("Loaded buffer from disk for: " + newStructure.getName());
             }
         }
     }
@@ -270,39 +400,61 @@ public class CorrelationRenderingManager {
     /**
      * Determines the optimal buffer size based on structure complexity and
      * available memory.
-     *
-     * @param structure The structure to render
-     * @return The recommended buffer size
      */
     public int determineOptimalBufferSize(Structure structure) {
         // Base size
         int baseSize = 2048;
 
-        // Adjust based on structure complexity and available memory
+        // Get structure complexity metrics
         int residueCount = structure.getResidues().size();
+        int aminoAcidCount = structure.getAminoAcidResidues().size();
+
+        // Get current memory state
         Runtime runtime = Runtime.getRuntime();
         long maxMemory = runtime.maxMemory();
         long allocatedMemory = runtime.totalMemory();
         long freeMemory = runtime.freeMemory();
         long availableMemory = maxMemory - allocatedMemory + freeMemory;
 
-        // Scale down for very large structures or low memory conditions
-        if (residueCount > 5000 || availableMemory < 100_000_000) {
-            return 1024;
-        } else if (residueCount > 2000 || availableMemory < 200_000_000) {
-            return 1536;
+        // Log memory status for diagnostics
+        LOG.fine("Memory status: max=" + (maxMemory / 1048576) + "MB, used="
+                + ((allocatedMemory - freeMemory) / 1048576) + "MB, available="
+                + (availableMemory / 1048576) + "MB");
+
+        // Adapt buffer size based on structure size and available memory
+        if (availableMemory < 100 * 1024 * 1024) { // Less than 100MB available
+            LOG.warning("Low memory condition detected, using minimal buffer");
+            return 512; // Minimum viable size
+        } else if (residueCount > 5000 || availableMemory < 200 * 1024 * 1024) {
+            return 1024; // Reduced size for large structures or constrained memory
+        } else if (residueCount > 2000 || availableMemory < 500 * 1024 * 1024) {
+            return 1536; // Medium size for moderate structures
         }
 
+        // For smaller structures with ample memory, use the base size
         return baseSize;
     }
 
     /**
-     * Prepares a new buffer for rendering a structure's correlation matrix.
-     *
-     * @param structure The structure
-     * @param gc The graphics configuration to use for creating the buffer
-     * @param size The size of the buffer
-     * @return The prepared buffer
+     * Creates a memory-efficient buffer with appropriate transparency.
+     */
+    private Image createCompatibleBuffer(GraphicsConfiguration gc, int size) {
+        // Use BufferedImage.TYPE_INT_RGB for cases where transparency isn't needed
+        // to reduce memory consumption
+        BufferedImage buffer = gc.createCompatibleImage(
+                size, size, Transparency.TRANSLUCENT);
+
+        // Initialize buffer with transparent background
+        Graphics2D g2d = buffer.createGraphics();
+        g2d.setComposite(AlphaComposite.Clear);
+        g2d.fillRect(0, 0, size, size);
+        g2d.dispose(); // Important: dispose graphics context to free resources
+
+        return buffer;
+    }
+
+    /**
+     * Prepares a buffer for rendering a structure's correlation matrix.
      */
     public Image prepareBuffer(Structure structure, GraphicsConfiguration gc, int size) {
         StructureRenderingState state = getState(structure);
@@ -314,7 +466,7 @@ public class CorrelationRenderingManager {
                 || currentBuffer.getHeight(null) != size) {
 
             // Create buffer with transparency support
-            Image buffer = gc.createCompatibleImage(size, size, Transparency.TRANSLUCENT);
+            Image buffer = createCompatibleBuffer(gc, size);
             state.setBuffer(buffer);
             return buffer;
         }
@@ -323,40 +475,188 @@ public class CorrelationRenderingManager {
     }
 
     /**
-     * Manages buffer memory usage by implementing an LRU-style cache to limit
-     * the number of stored buffers for rarely used structures.
+     * Safely starts a new rendering operation with proper validation
+     *
+     * @return true if rendering was started, false otherwise
      */
-    private void manageBufferCache() {
-        // If we have more than a certain number of buffers, remove the least recently used
-        if (renderingStates.size() > MAX_BUFFER_CACHE_SIZE) {
-            synchronized (renderingLock) {
-                // Find least recently used structures that aren't currently rendering
-                renderingStates.entrySet().stream()
-                        .filter(entry -> !entry.getValue().isRendering())
-                        .sorted((e1, e2) -> Long.compare(
-                        e1.getValue().getLastUpdateTimestamp(),
-                        e2.getValue().getLastUpdateTimestamp()
-                ))
-                        .limit(renderingStates.size() - MAX_BUFFER_CACHE_SIZE)
-                        .forEach(entry -> {
-                            // Save buffer to disk before removing from memory
-                            entry.getValue().saveBufferToDisk();
+    public boolean startRendering(Structure structure,
+            CorrelationDataset dataset,
+            RenderingContext renderContext,
+            Promise<?> renderTask) {
 
-                            LOG.info("Removing cached buffer for structure: "
-                                    + entry.getKey().getName());
-                            entry.getValue().setBuffer(null);
-                            renderingStates.remove(entry.getKey());
-                        });
+        if (structure == null || dataset == null || renderContext == null || renderTask == null) {
+            LOG.warning("Cannot start rendering with null parameters");
+            return false;
+        }
+
+        if (workspaceLoading.get()) {
+            LOG.info("Skipping render during workspace loading: " + structure.getName());
+            return false;
+        }
+
+        StructureRenderingState state = getState(structure);
+        ReentrantLock lock = structureLocks.computeIfAbsent(structure, k -> new ReentrantLock());
+
+        // Try to acquire lock with timeout
+        boolean lockAcquired = false;
+        try {
+            lockAcquired = lock.tryLock(500, TimeUnit.MILLISECONDS);
+            if (!lockAcquired) {
+                LOG.warning("Could not acquire lock for: " + structure.getName());
+                return false;
+            }
+
+            // Check for debouncing
+            if (state.shouldPreventRerender()) {
+                return false;
+            }
+
+            // Check if already rendering
+            if (state.isRendering()) {
+                LOG.info("Rendering already in progress for: " + structure.getName());
+                return false;
+            }
+
+            // Try to load from disk if available
+            if (!state.hasCompletedBuffer() && state.loadBufferFromDisk()) {
+                LOG.info("Loaded buffer from disk for: " + structure.getName());
+
+                // Schedule UI update on EDT
+                SwingUtilities.invokeLater(() -> {
+                    if (structure.equals(NMAController.getDefault().getSelectedStructure())) {
+                        try {
+                            NMAController.getDefault().getDataset(NMADataType.CORRELATION)
+                                    .repaintJFreeChart();
+                        } catch (Exception e) {
+                            LOG.log(Level.WARNING, "Error requesting repaint", e);
+                        }
+                    }
+                });
+                return false;
+            }
+
+            // Check memory availability
+            if (checkMemoryPressure()) {
+                LOG.warning("Delaying rendering due to high memory pressure for: " + structure.getName());
+                return false;
+            }
+
+            // Update state to rendering
+            state.setStatus(RenderingStatus.RENDERING);
+            state.setRenderingTask(renderTask);
+            state.setBuffer(renderContext.getBuffer());
+
+            // Setup progress reporting
+            progressManager.createProgressHandle(structure, () -> state.cancelRendering());
+
+            // Manage cache size
+            manageBufferCache();
+
+            // Check if this is a large dataset that could benefit from progressive rendering
+            if (dataset.size() > QUICK_RENDER_THRESHOLD) {
+                LOG.info("Large dataset detected for " + structure.getName()
+                        + " (" + dataset.size() + " items) - using progressive rendering");
+            }
+
+            LOG.info("Started rendering for structure: " + structure.getName()
+                    + " with dataset size: " + dataset.size());
+            return true;
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.warning("Interrupted while starting rendering: " + e.getMessage());
+            return false;
+        } finally {
+            if (lockAcquired) {
+                lock.unlock();
             }
         }
     }
 
     /**
-     * Checks if we're already rendering for a structure.
+     * Completes the rendering process with proper validation
      */
-    public boolean isRendering(Structure structure) {
+    public void completeRendering(Structure structure, RenderingContext renderContext, boolean success) throws InterruptedException {
+        if (structure == null) {
+            return;
+        }
+
         StructureRenderingState state = renderingStates.get(structure);
-        return state != null && state.isRendering();
+        if (state == null) {
+            return;
+        }
+
+        ReentrantLock lock = structureLocks.computeIfAbsent(structure, k -> new ReentrantLock());
+        boolean lockAcquired = false;
+
+        try {
+            lockAcquired = lock.tryLock(500, TimeUnit.MILLISECONDS);
+            if (!lockAcquired) {
+                LOG.warning("Could not acquire lock to complete rendering: " + structure.getName());
+                return;
+            }
+
+            if (success) {
+                int completionPercentage = state.getCompletionPercentage();
+
+                if (state.getStatus() == RenderingStatus.RENDERING
+                        && renderContext != null && renderContext.getBuffer() != null
+                        && completionPercentage >= MINIMUM_VALID_COMPLETION) {
+
+                    // Mark as completed and save buffer
+                    state.setStatus(RenderingStatus.COMPLETED);
+                    state.saveBufferToDisk();
+
+                    // Log performance info
+                    long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
+                    boolean isActiveStructure = structure.equals(
+                            NMAController.getDefault().getSelectedStructure());
+
+                    LOG.info(String.format("Completed %srendering for structure %s in %.2f seconds (completion: %d%%)",
+                            isActiveStructure ? "" : "background ",
+                            structure.getName(), duration / 1000.0, completionPercentage));
+
+                } else {
+                    LOG.warning("Cannot complete rendering for " + structure.getName()
+                            + " - insufficient progress (status: " + state.getStatus()
+                            + ", completion: " + completionPercentage + "%)");
+                    state.setStatus(RenderingStatus.CANCELLED);
+                }
+            } else {
+                state.setStatus(RenderingStatus.ERROR);
+                LOG.warning("Rendering failed for structure: " + structure.getName());
+            }
+
+            // Complete progress reporting
+            progressManager.completeProgress(structure);
+
+        } finally {
+            if (lockAcquired) {
+                lock.unlock();
+            }
+        }
+    }
+
+    /**
+     * Manages buffer cache size to limit memory usage
+     */
+    private void manageBufferCache() {
+        if (renderingStates.size() <= MAX_BUFFER_CACHE_SIZE) {
+            return;
+        }
+
+        // Find least recently used states that aren't rendering
+        renderingStates.entrySet().stream()
+                .filter(entry -> !entry.getValue().isRendering())
+                .sorted(Comparator.comparingLong(e -> e.getValue().getLastUpdateTimestamp()))
+                .limit(renderingStates.size() - MAX_BUFFER_CACHE_SIZE)
+                .forEach(entry -> {
+                    // Save to disk before removing
+                    entry.getValue().saveBufferToDisk();
+                    LOG.info("Removing cached buffer for: " + entry.getKey().getName());
+                    entry.getValue().setBuffer(null);
+                    renderingStates.remove(entry.getKey());
+                });
     }
 
     /**
@@ -374,7 +674,7 @@ public class CorrelationRenderingManager {
             LOG.warning("High memory pressure detected - performing emergency cleanup");
 
             // Clear all non-essential buffers
-            synchronized (renderingLock) {
+            synchronized (renderingStates) {
                 Structure activeStructure = nmaController.getSelectedStructure();
 
                 for (StructureRenderingState state : renderingStates.values()) {
@@ -396,5 +696,47 @@ public class CorrelationRenderingManager {
         }
 
         return false;
+    }
+
+    /**
+     * Specially handles a workspace loading event to prevent spurious rendering
+     */
+    public void handleWorkspaceLoading() {
+        // Clean states to prepare for potentially new structures
+        renderingStates.clear();
+        structureSwitchTimestamps.clear();
+
+        // Block new renders during loading
+        workspaceLoading.set(true);
+
+        LOG.info("Workspace loading - rendering suppressed");
+    }
+
+    /**
+     * Handles workspace loading completion
+     */
+    public void handleWorkspaceLoaded() {
+        workspaceLoading.set(false);
+        LOG.info("Workspace loaded - rendering enabled");
+    }
+
+    /**
+     * Daemon thread factory for background tasks
+     */
+    private static class DaemonThreadFactory implements ThreadFactory {
+
+        private final AtomicInteger count = new AtomicInteger(0);
+        private final String prefix;
+
+        DaemonThreadFactory(String prefix) {
+            this.prefix = prefix;
+        }
+
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread thread = new Thread(r, prefix + "-" + count.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        }
     }
 }
