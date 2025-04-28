@@ -1672,8 +1672,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             } else {
                 dataFiles.add(exported == null ? s.getSources() : Arrays.asList(exported));
             }
-
-            return dataFiles;
         }
 
         return dataFiles;

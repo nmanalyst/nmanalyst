@@ -97,7 +97,7 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
      * Note that the key set has to be ordered due to the use in
      * {@link AbstractXYDataset} and also for exporting the set.
      */
-    private final TreeMap<GenericProperty, DatasetPropertyValues> datasetProperties = new TreeMap<>();
+    protected final TreeMap<GenericProperty, DatasetPropertyValues> datasetProperties = new TreeMap<>();
     /**
      * Flag that defines whether this dataset should or should not be auto
      * sorted every time a new data items is added.
@@ -131,6 +131,10 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         if (autosort) {
             // this.sort(controller.getSortProperty());
         }
+    }
+
+    public TreeMap<GenericProperty, DatasetPropertyValues> getDatasetProperties() {
+        return datasetProperties;
     }
 
     ////////////////////////////////////////////////////////////////////////////

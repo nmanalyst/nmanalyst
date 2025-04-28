@@ -75,17 +75,34 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     }
 
     /**
-     * Check if a property exists in the dataset and has valid values
+     * Check if a property exists in the dataset and has valid values Enhanced
+     * to check registration rather than just property access
      */
     private boolean isPropertyAvailableInDataset(NMADataset dataset, GenericProperty property) {
         if (dataset == null || property == null || dataset.getDataItems().isEmpty()) {
             return false;
         }
 
-        return dataset.getDataItems().stream()
-                .anyMatch(item -> {
-                    return item.getProperties().contains(property);
-                });
+        // First check the properties map directly (fast path)
+        if (dataset.getDatasetProperties() != null && dataset.getDatasetProperties().containsKey(property)) {
+            return true;
+        }
+
+        // Then check data items for property registration
+        for (int i = 0; i < Math.min(10, dataset.getDataItems().size()); i++) {
+            IDataItem_OLD item = dataset.getDataItems().get(i);
+            if (item != null && item.getProperties().contains(property)) {
+                // Property exists but not in dataset's property map!
+                LOG.info("Property " + property.getName() + " found on items but not in dataset properties map - fixing");
+
+                // Force properties update
+                dataset.ensureAllItemsHaveRequiredProperties();
+                dataset.updateDatasetProperties();
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public float getLEFT_AXIS_SIZE() {
@@ -186,6 +203,28 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             return;
         }
 
+        if (datasetNMA.getDataItems() != null && !datasetNMA.getDataItems().isEmpty()) {
+            // Check if SPHERE_ID property is missing from datasetProperties
+            try {
+                datasetNMA.getPropertyValuesRange(
+                        PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.SPHERE_ID), false);
+            } catch (IllegalArgumentException ex) {
+                // Property missing - force property update
+                LOG.info("SPHERE_ID property missing - updating dataset properties");
+                datasetNMA.ensureAllItemsHaveRequiredProperties();
+                datasetNMA.updateDatasetProperties();
+            }
+        }
+
+        // ADDED: Check for null lookup table and rebuild if necessary
+        if (datasetNMA.isLookupTableRebuildNeeded()) {
+            LOG.info("Lookup table needs rebuild in draw() - rebuilding now");
+            try {
+                datasetNMA.rebuildLookupTables();
+            } catch (Exception ex) {
+                LOG.error("Error rebuilding lookup table during rendering: " + ex.getMessage(), ex);
+            }
+        }
         // Update property cache at beginning of draw
         updatePropertyCache();
 

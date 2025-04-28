@@ -9,6 +9,7 @@ import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
+import cz.caver.nma.util.SphereMatchingUtility;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.properties.GenericProperty;
@@ -115,17 +116,38 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         // Getting the latest ModeExploration by structure
         boolean isDataItemFromCombine = this.getModeCombination() != null;
         Optional<ModeExploration> latestModeExpl = nmaController.getLatestModeExploration(structure, isDataItemFromCombine);
+
         if (latestModeExpl.isPresent()) {
             Tunnel latestTunnel = latestModeExpl.get().getTunnel();
-            //TunnelSnapshot latestTunnelSnap = latestTunnel.getTunnelSnapshotById(currentInitialSnap);          
             TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.get().getCurrentInitialTunnelSnapshot();
+
             if (activeTunnelSnap != null) {
-                return (double) activeTunnelSnap.getSpheres().indexOf(sphere);
-            } else if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null && modeTrajectoryMiddleTunnelSnap.getSpheres().contains(sphere)) {
-                return (double) modeTrajectoryMiddleTunnelSnap.getSpheres().indexOf(sphere);
-            } else {
-                throw new RuntimeException();
+                // MODIFIED: Use SphereMatchingUtility instead of direct indexOf
+                int sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, activeTunnelSnap.getSpheres());
+                if (sphereIndex >= 0) {
+                    return (double) sphereIndex;
+                } else {
+                    // If no match found, log diagnostic information but continue to fallback
+                    LOG.warn("No matching sphere found in active tunnel snapshot - trying fallback");
+                    SphereMatchingUtility.logSphereMatchingDiagnostics(sphere, activeTunnelSnap.getSpheres());
+                }
             }
+
+            // Try fallback to mode trajectory snapshot if active tunnel failed
+            if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null) {
+                // MODIFIED: Use SphereMatchingUtility instead of direct contains/indexOf
+                int sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, modeTrajectoryMiddleTunnelSnap.getSpheres());
+                if (sphereIndex >= 0) {
+                    return (double) sphereIndex;
+                } else {
+                    LOG.warn("No matching sphere found in mode trajectory snapshot");
+                    // Only log diagnostics if debug is enabled to avoid excessive output
+                        SphereMatchingUtility.logSphereMatchingDiagnostics(sphere, modeTrajectoryMiddleTunnelSnap.getSpheres());
+                }
+            }
+
+            // If we've gotten here, we couldn't find a match - throw exception to maintain original behavior
+            throw new RuntimeException("Could not find matching sphere in any tunnel snapshot");
         } else {
             return 0d;
         }

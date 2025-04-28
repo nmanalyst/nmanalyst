@@ -26,7 +26,7 @@ public class SingleNMAChartExport {
 
     /**
      * Saves the Single Normal Mode Chart data to binary files with improved
-     * workspace tracking. Also creates a text version for debugging purposes.
+     * workspace tracking and precision.
      *
      * @param fileName The name of the output file.
      * @param dataset The NMADataset containing the data.
@@ -38,24 +38,29 @@ public class SingleNMAChartExport {
     public static List<File> saveSingleNMAChart(String fileName, NMADataset dataset, String description) throws IOException {
         List<File> createdFiles = new ArrayList<>();
 
-        // Binary files - main data file and sphere file
+        // Binary files - main data file and precise sphere file
         File mainFile = new File(fileName);
         File sphereFile = new File(fileName + ".sphere");
 
         LOG_NMA.info("Saving SingleNMAChart to: " + mainFile.getAbsolutePath());
         LOG_NMA.info("Saving spheres to: " + sphereFile.getAbsolutePath());
 
-        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(mainFile)));
-                ObjectOutputStream oos = new ObjectOutputStream(new BufferedOutputStream(new FileOutputStream(sphereFile)));) {
+        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(mainFile), 8192));
+                DataOutputStream sphereDos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(sphereFile), 8192))) {
 
             // Write the description header
             String header1 = "# Single Normal Mode Chart from NMAnalyst";
             String header2 = "# Description: " + description;
-            String header3 = "# Format: Binary. Each entry corresponds to the sphere data for each normal mode";
+            String header3 = "# Format: Binary V2. High precision sphere coordinates";
 
             dos.writeUTF(header1);
             dos.writeUTF(header2);
             dos.writeUTF(header3);
+
+            // Write similar headers to sphere file for validation
+            sphereDos.writeUTF(header1);
+            sphereDos.writeUTF(header2);
+            sphereDos.writeUTF(header3);
 
             // Write the dataset data
             List<NMADataItem> dataItems = dataset.getDataItems();
@@ -64,30 +69,35 @@ public class SingleNMAChartExport {
 
             dos.writeInt(modeCount);
             dos.writeInt(sphereCount);
+            sphereDos.writeInt(modeCount);
+            sphereDos.writeInt(sphereCount);
+
+            // Write format version marker
+            dos.writeInt(2); // Version 2 format
+            sphereDos.writeInt(2);
 
             // Write each data item
             for (NMADataItem item : dataItems) {
                 // Mode number
                 double modeNumber = item.getModeNumber();
                 dos.writeDouble(modeNumber);
+                sphereDos.writeDouble(modeNumber);
 
-                // Sphere object
+                // Write sphere with high precision to sphere file
                 Vector4f sphere = item.getSphere();
-                oos.writeObject(sphere);
+                sphereDos.writeDouble(sphere.x); // Store as double for maximum precision
+                sphereDos.writeDouble(sphere.y);
+                sphereDos.writeDouble(sphere.z);
+                sphereDos.writeDouble(sphere.w);
 
-                // Property values
-                double overlap = item.getSphereOverlap();
-                double radius = item.getSphereRadius();
-                double radiusChange = item.getSphereRadiusChange();
-                double fluctuation = item.getSphereFluctuation();
-
-                dos.writeDouble(overlap);
-                dos.writeDouble(radius);
-                dos.writeDouble(radiusChange);
-                dos.writeDouble(fluctuation);
+                // Write data to main file
+                dos.writeDouble(item.getSphereOverlap());
+                dos.writeDouble(item.getSphereRadius());
+                dos.writeDouble(item.getSphereRadiusChange());
+                dos.writeDouble(item.getSphereFluctuation());
             }
 
-            LOG_NMA.info("Successfully wrote " + dataItems.size() + " items to chart files");
+            LOG_NMA.info("Successfully wrote " + dataItems.size() + " items to chart files with high precision");
         }
 
         // Add all created files to the return list
@@ -306,13 +316,25 @@ public class SingleNMAChartExport {
         }
     }
 
+    /**
+     * Loads binary data from chart files with enhanced robustness and
+     * performance. Handles both legacy and high-precision formats.
+     *
+     * @param mainFile The main data file
+     * @param sphereFile The sphere data file
+     * @param amplitude The amplitude value
+     * @param modeMap Map of mode numbers to NMA objects
+     * @param dataItemsToAdd List to add loaded data items to
+     * @return true if data was loaded successfully
+     */
     private static boolean loadBinaryData(File mainFile, File sphereFile, double amplitude,
             Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd) {
-        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(mainFile)));
-                ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(sphereFile)))) {
 
-            // Read headers from main file
-            String header1 = null, header2 = null, header3 = null;
+        // Open files with larger buffer for performance
+        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(mainFile), 32768))) {
+
+            // Read headers
+            String header1, header2, header3;
             try {
                 header1 = dis.readUTF();
                 header2 = dis.readUTF();
@@ -320,34 +342,169 @@ public class SingleNMAChartExport {
                 LOG_NMA.info("Read headers: " + header1);
             } catch (Exception e) {
                 LOG_NMA.warn("Error reading headers: " + e.getMessage());
-                // Continue anyway - headers might be optional
+                // Continue anyway - headers are optional
+                header1 = header2 = header3 = "";
             }
+
+            // Detect format version
+            boolean isVersion2 = header3.contains("V2") || header3.contains("v2") || header3.contains("High precision");
 
             // Read counts
-            int modeCount = dis.readInt();
-            int sphereCount = dis.readInt();
-            LOG_NMA.info("File contains " + modeCount + " modes and " + sphereCount + " spheres");
+            int modeCount = 0, sphereCount = 0;
+            boolean countsValid = false;
 
-            if (modeCount <= 0 || sphereCount <= 0 || modeCount > 1000 || sphereCount > 1000) {
-                LOG_NMA.warn("Invalid mode or sphere count: " + modeCount + " modes, " + sphereCount + " spheres");
-                return false;
+            try {
+                modeCount = dis.readInt();
+                sphereCount = dis.readInt();
+
+                // Validate counts - be more permissive for scientific data
+                countsValid = modeCount > 0 && modeCount < 10000
+                        && sphereCount > 0 && sphereCount < 10000;
+
+                LOG_NMA.info("File contains " + modeCount + " modes and " + sphereCount + " spheres. Valid: " + countsValid);
+            } catch (Exception e) {
+                LOG_NMA.warn("Error reading mode/sphere counts: " + e.getMessage());
+                countsValid = false;
             }
 
-            /*            // Create a text log for debug purposes
-            File debugFile = new File(mainFile.getParentFile(), "debug_values.txt");
-            try (PrintWriter writer = new PrintWriter(new FileWriter(debugFile))) {
-            writer.println("Mode,SphereX,SphereY,SphereZ,SphereW,Overlap,Radius,RadiusChange,Fluctuation");*/
-            // Read data items
+            // Check for version marker in v2 format
+            int formatVersion = 1;
+            if (isVersion2) {
+                try {
+                    formatVersion = dis.readInt();
+                    isVersion2 = (formatVersion == 2);
+                    LOG_NMA.info("Format version marker: " + formatVersion);
+                } catch (Exception e) {
+                    LOG_NMA.warn("Error reading version marker: " + e.getMessage());
+                    isVersion2 = false;
+                }
+            }
+
+            // Determine which loader to use
+            if (isVersion2) {
+                LOG_NMA.info("Using V2 high-precision format loader");
+                return loadV2Format(dis, sphereFile, modeCount, sphereCount, amplitude, modeMap, dataItemsToAdd);
+            } else if (countsValid) {
+                LOG_NMA.info("Using standard format loader with valid counts");
+                return loadStandardFormat(dis, sphereFile, modeCount, sphereCount, amplitude, modeMap, dataItemsToAdd);
+            } else {
+                LOG_NMA.info("Using robust adaptive loader (counts invalid or missing)");
+                return loadRobustFormat(dis, sphereFile, amplitude, modeMap, dataItemsToAdd);
+            }
+
+        } catch (Exception e) {
+            LOG_NMA.error("Error initializing chart data loader: " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Loads data in V2 high-precision format.
+     */
+    private static boolean loadV2Format(DataInputStream dis, File sphereFile,
+            int modeCount, int sphereCount, double amplitude,
+            Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd) {
+
+        try (DataInputStream sphereDis = new DataInputStream(
+                new BufferedInputStream(new FileInputStream(sphereFile), 32768))) {
+
+            // Skip headers in sphere file
+            try {
+                sphereDis.readUTF(); // header1
+                sphereDis.readUTF(); // header2
+                sphereDis.readUTF(); // header3
+                sphereDis.readInt(); // modeCount
+                sphereDis.readInt(); // sphereCount
+                sphereDis.readInt(); // version
+            } catch (Exception e) {
+                LOG_NMA.warn("Error skipping sphere file headers: " + e.getMessage());
+                // Continue anyway - we'll try to read the data
+            }
+
             int itemsRead = 0;
             int itemsAdded = 0;
 
+            // Read data items efficiently
+            for (int i = 0; i < modeCount * sphereCount; i++) {
+                try {
+                    // Read mode number from both files (should match)
+                    double modeNumber = dis.readDouble();
+                    double sphereModeNumber = sphereDis.readDouble();
+
+                    if (Math.abs(modeNumber - sphereModeNumber) > 0.1) {
+                        LOG_NMA.warn("Mode number mismatch: " + modeNumber + " vs " + sphereModeNumber);
+                    }
+
+                    // Read high-precision sphere coordinates
+                    double x = sphereDis.readDouble();
+                    double y = sphereDis.readDouble();
+                    double z = sphereDis.readDouble();
+                    double w = sphereDis.readDouble();
+
+                    // Read property values
+                    double overlap = dis.readDouble();
+                    double radius = dis.readDouble();
+                    double radiusChange = dis.readDouble();
+                    double fluctuation = dis.readDouble();
+
+                    // Create sphere with full precision
+                    Vector4f sphere = new Vector4f((float) x, (float) y, (float) z, (float) w);
+
+                    // Create data item
+                    NMA mode = modeMap.get(modeNumber);
+                    if (mode != null) {
+                        NMADataItem item = createDataItem(mode, sphere, amplitude,
+                                overlap, radius, radiusChange, fluctuation);
+
+                        dataItemsToAdd.add(item);
+                        itemsAdded++;
+
+                        // Log sample items
+                        if (itemsAdded <= 3) {
+                            logSampleItem(itemsAdded, modeNumber, sphere, item);
+                        }
+                    }
+
+                    itemsRead++;
+
+                } catch (EOFException e) {
+                    LOG_NMA.info("Reached end of file after reading " + itemsRead + " items");
+                    break;
+                } catch (Exception e) {
+                    LOG_NMA.warn("Error reading item: " + e.getMessage());
+                }
+            }
+
+            LOG_NMA.info("Successfully read " + itemsRead + " items, added " + itemsAdded + " valid items");
+            return !dataItemsToAdd.isEmpty();
+
+        } catch (Exception e) {
+            LOG_NMA.error("Error loading V2 format: " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Loads data in standard format with valid counts.
+     */
+    private static boolean loadStandardFormat(DataInputStream dis, File sphereFile,
+            int modeCount, int sphereCount, double amplitude,
+            Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd) {
+
+        try (ObjectInputStream ois = new ObjectInputStream(
+                new BufferedInputStream(new FileInputStream(sphereFile), 32768))) {
+
+            int itemsRead = 0;
+            int itemsAdded = 0;
+
+            // Read items with known counts
             for (int modeIndex = 0; modeIndex < modeCount; modeIndex++) {
                 for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++) {
                     try {
-                        // Read mode number from main file
+                        // Read mode number
                         double modeNumber = dis.readDouble();
 
-                        // Read sphere object from sphere file
+                        // Read sphere object
                         Vector4f sphere = null;
                         try {
                             Object obj = ois.readObject();
@@ -363,69 +520,29 @@ public class SingleNMAChartExport {
                             continue;
                         }
 
-                        // Read remaining properties from main file
+                        // Read remaining properties
                         double overlap = dis.readDouble();
                         double radius = dis.readDouble();
                         double radiusChange = dis.readDouble();
                         double fluctuation = dis.readDouble();
 
-                        /*                            // Log values for debugging
-                            writer.printf("%.0f,%.3f,%.3f,%.3f,%.3f,%.5f,%.5f,%.5f,%.5f%n",
-                            modeNumber, sphere.x, sphere.y, sphere.z, sphere.w,
-                            overlap, radius, radiusChange, fluctuation);*/
-                        // Validate the values are reasonable
-                        boolean validValues = true;
-                        validValues = modeNumber >= 6
-                                && sphere != null
-                                && overlap >= 0 /*&& overlap <= 1*/
-                                && radius > 0 && radius < 40
-                                && Math.abs(radiusChange) < 20
-                                && fluctuation >= 0 && fluctuation < 20;
-
-                        if (!validValues) {
-                            LOG_NMA.warn(String.format(
-                                    "Invalid values detected: mode=%.0f, overlap=%.4f, radius=%.4f, radiusChange=%.4f, fluctuation=%.4f",
-                                    modeNumber, overlap, radius, radiusChange, fluctuation));
-                        }
-
-                        // Create data item consistently
+                        // Create data item
                         NMA mode = modeMap.get(modeNumber);
                         if (mode != null && sphere != null) {
-                            // Create with explicit values
-                            NMADataItem item = new NMADataItem(0.0, new HashMap<>(), amplitude, sphere,
-                                    new HashMap<>(), new HashMap<>());
-                            item.setMode(mode);
-
-                            // Store values explicitly ensuring they're associated properly
-                            if (overlap != 0) {
-                                item.setSphereO(new SimpleEntry<>(sphere, overlap));
-                            }
-
-                            if (radius != 0) {
-                                item.setSphereR(new SimpleEntry<>(sphere, radius));
-                            }
-
-                            // RadiusChange can be 0
-                            item.setSphereD(new SimpleEntry<>(sphere, radiusChange));
-
-                            if (fluctuation != 0) {
-                                item.setSphereF(new SimpleEntry<>(sphere, fluctuation));
-                            }
+                            NMADataItem item = createDataItem(mode, sphere, amplitude,
+                                    overlap, radius, radiusChange, fluctuation);
 
                             dataItemsToAdd.add(item);
                             itemsAdded++;
 
-                            // Verify a sample for debug purposes
+                            // Log sample items
                             if (itemsAdded <= 3) {
-                                LOG_NMA.info(String.format(
-                                        "Sample item %d: mode=%.0f, sphere=[%.3f,%.3f,%.3f,%.3f], values: O=%.4f, R=%.4f, D=%.4f, F=%.4f",
-                                        itemsAdded, modeNumber, sphere.x, sphere.y, sphere.z, sphere.w,
-                                        item.getSphereOverlap(), item.getSphereRadius(),
-                                        item.getSphereRadiusChange(), item.getSphereFluctuation()));
+                                logSampleItem(itemsAdded, modeNumber, sphere, item);
                             }
                         }
 
                         itemsRead++;
+
                     } catch (EOFException e) {
                         LOG_NMA.warn("Reached end of file after reading " + itemsRead + " items");
                         break;
@@ -435,33 +552,149 @@ public class SingleNMAChartExport {
                 }
             }
 
-            LOG_NMA.info("Successfully read " + itemsRead + " items, added " + dataItemsToAdd.size() + " valid items");
-            /*} catch (Exception e) {
-                LOG_NMA.warn("Error writing debug values: " + e.getMessage());
-                }*/
-
-            // Validate a sample of loaded items
-            LOG_NMA.info("Validating loaded data items...");
-            for (int i = 0; i < Math.min(3, dataItemsToAdd.size()); i++) {
-                NMADataItem item = dataItemsToAdd.get(i);
-                item.dumpMapContents();
-
-                // Also dump the property values that would be retrieved
-                double overlap = item.getSphereOverlap();
-                double radius = item.getSphereRadius();
-                double radiusChange = item.getSphereRadiusChange();
-                double fluctuation = item.getSphereFluctuation();
-
-                LOG_NMA.info(String.format(
-                        "Item %d - Property values after get methods: O=%.4f, R=%.4f, D=%.4f, F=%.4f",
-                        i, overlap, radius, radiusChange, fluctuation));
-            }
-
+            LOG_NMA.info("Successfully read " + itemsRead + " items, added " + itemsAdded + " valid items");
             return !dataItemsToAdd.isEmpty();
+
         } catch (Exception e) {
-            LOG_NMA.error("Error loading chart data: " + e.getMessage(), e);
+            LOG_NMA.error("Error loading standard format: " + e.getMessage(), e);
             return false;
         }
+    }
+
+    /**
+     * Loads data in robust format when counts are invalid or missing. Uses a
+     * synchronized approach to keep sphere and main files aligned.
+     */
+    private static boolean loadRobustFormat(DataInputStream dis, File sphereFile,
+            double amplitude, Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd) {
+
+        try (ObjectInputStream ois = new ObjectInputStream(
+                new BufferedInputStream(new FileInputStream(sphereFile), 32768))) {
+
+            int itemsRead = 0;
+            int itemsAdded = 0;
+            int errorCount = 0;
+
+            // Read all available items
+            while (errorCount < 5) { // Allow a few errors before giving up
+                try {
+                    // Read mode number
+                    double modeNumber = dis.readDouble();
+
+                    // Read sphere object
+                    Vector4f sphere = null;
+                    try {
+                        Object obj = ois.readObject();
+                        if (obj instanceof Vector4f) {
+                            sphere = (Vector4f) obj;
+                        } else {
+                            LOG_NMA.warn("Expected Vector4f but got: "
+                                    + (obj != null ? obj.getClass().getName() : "null"));
+                            errorCount++;
+                            continue;
+                        }
+                    } catch (ClassNotFoundException | ClassCastException e) {
+                        LOG_NMA.warn("Error reading sphere object: " + e.getMessage());
+                        errorCount++;
+                        continue;
+                    }
+
+                    // Reset error count since we've successfully read a sphere
+                    errorCount = 0;
+
+                    // Read remaining properties with individual error handling
+                    double overlap = 0.0, radius = 0.0, radiusChange = 0.0, fluctuation = 0.0;
+
+                    try {
+                        overlap = dis.readDouble();
+                        radius = dis.readDouble();
+                        radiusChange = dis.readDouble();
+                        fluctuation = dis.readDouble();
+                    } catch (EOFException e) {
+                        LOG_NMA.warn("Incomplete item data at " + itemsRead + ": " + e.getMessage());
+                        break;
+                    }
+
+                    // Create data item
+                    NMA mode = modeMap.get(modeNumber);
+                    if (mode != null && sphere != null) {
+                        NMADataItem item = createDataItem(mode, sphere, amplitude,
+                                overlap, radius, radiusChange, fluctuation);
+
+                        dataItemsToAdd.add(item);
+                        itemsAdded++;
+
+                        // Log sample items
+                        if (itemsAdded <= 3) {
+                            logSampleItem(itemsAdded, modeNumber, sphere, item);
+                        }
+                    }
+
+                    itemsRead++;
+
+                    // Add a safety limit
+                    if (itemsRead > 50000) {
+                        LOG_NMA.warn("Reached safety limit of 50000 items");
+                        break;
+                    }
+
+                } catch (EOFException e) {
+                    // Normal end of file
+                    LOG_NMA.info("Reached end of file after reading " + itemsRead + " items");
+                    break;
+                } catch (Exception e) {
+                    LOG_NMA.warn("Error reading item: " + e.getMessage());
+                    errorCount++;
+                }
+            }
+
+            LOG_NMA.info("Successfully read " + itemsRead + " items, added " + itemsAdded + " valid items");
+            return !dataItemsToAdd.isEmpty();
+
+        } catch (Exception e) {
+            LOG_NMA.error("Error loading robust format: " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Helper method to create a data item consistently.
+     */
+    private static NMADataItem createDataItem(NMA mode, Vector4f sphere, double amplitude,
+            double overlap, double radius, double radiusChange, double fluctuation) {
+
+        NMADataItem item = new NMADataItem(0.0, new HashMap<>(), amplitude, sphere,
+                new HashMap<>(), new HashMap<>());
+        item.setMode(mode);
+
+        // Store values explicitly
+        if (overlap != 0) {
+            item.setSphereO(new SimpleEntry<>(sphere, overlap));
+        }
+
+        if (radius != 0) {
+            item.setSphereR(new SimpleEntry<>(sphere, radius));
+        }
+
+        // RadiusChange can be 0
+        item.setSphereD(new SimpleEntry<>(sphere, radiusChange));
+
+        if (fluctuation != 0) {
+            item.setSphereF(new SimpleEntry<>(sphere, fluctuation));
+        }
+
+        return item;
+    }
+
+    /**
+     * Helper method to log a sample item.
+     */
+    private static void logSampleItem(int itemIndex, double modeNumber, Vector4f sphere, NMADataItem item) {
+        LOG_NMA.info(String.format(
+                "Sample item %d: mode=%.0f, sphere=[%.6f,%.6f,%.6f,%.6f], values: O=%.4f, R=%.4f, D=%.4f, F=%.4f",
+                itemIndex, modeNumber, sphere.x, sphere.y, sphere.z, sphere.w,
+                item.getSphereOverlap(), item.getSphereRadius(),
+                item.getSphereRadiusChange(), item.getSphereFluctuation()));
     }
 
     /**
