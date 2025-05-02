@@ -22,7 +22,6 @@ import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.utilities.CodeUtils;
-import com.caversoft.core.utilities.file.ZipUtils;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -63,7 +62,6 @@ import cz.caver.controller.labeling.CustomLabelingController;
 import cz.caver.controller.labeling.CustomPointLabel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.gui.AsyncStateHandler;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.NMATopComponent;
@@ -234,6 +232,7 @@ import com.caversoft.color.ColorProfile;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.asymmetric.search.SearchResult;
+import cz.caver.nma.gui.CombineNMATopComponent;
 import cz.caver.nma.gui.SingleNMAPanel;
 import cz.caver.nma.gui.SingleNMAPlot;
 import cz.caver.nma.gui.SingleNMATopComponent;
@@ -243,17 +242,22 @@ import cz.caver.nma.gui.correlation.StructureRenderingState;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.nma.util.CorrelationPathCache;
-import cz.caver.nma.util.CrossPlatformPathResolver;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.workspace.WorkspaceStateListener;
+import cz.caver.workspace.impl.PostLoadProcessor;
 import healpix.essentials.HealpixMapFloat;
 import java.awt.AlphaComposite;
 import java.awt.Component;
 import java.awt.Container;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.FileInputStream;
+import java.io.FileWriter;
+import java.io.ObjectInputStream;
+import java.io.PrintWriter;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -276,6 +280,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
+import java.util.zip.CRC32;
 import javax.swing.JLabel;
 import javax.swing.JProgressBar;
 import net.tascalate.concurrent.CompletableTask;
@@ -285,6 +290,7 @@ import org.jfree.data.Range;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Cancellable;
+import org.openide.util.lookup.ServiceProviders;
 import org.openide.windows.TopComponent;
 
 enum ComputationState {
@@ -304,10 +310,13 @@ enum ComputationState {
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
-@ServiceProvider(service = NMAController.class)
+@ServiceProviders({
+    @ServiceProvider(service = NMAController.class),         // Register as NMAController
+    @ServiceProvider(service = PostLoadProcessor.class) // Register as PostLoadProcessor
+})
 @WorkspaceMember(uuid = "abcdab98-c1d7-4586-93b6-3d8e958ecb94", dependecies = {"com.caversoft.loader.LoaderController", "com.caversoft.tunnel.controller.TunnelController"})
 public class NMAController extends AbstractVisController implements StructureListener, IStructureActivityListener, DynamicsListener, TunnelListener,
-        NMAListener, WorkspaceListener, WorkspaceStateListener, NMACorrelationListener {
+        NMAListener, WorkspaceListener, WorkspaceStateListener, NMACorrelationListener, PostLoadProcessor {
 
     /**
      * PRIVATE FINAL STATIC Variables
@@ -339,7 +348,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         ATOMIC_MASSES.put("S", 32.065f);
     }
 
-    static final Log LOG_NMA = new Log(Functions.class);
+    static final Log LOG_NMA = new Log(NMAController.class);
 
     private static RequestProcessor rp = new RequestProcessor("CA-GUI-Tasks", 1, true);
     private static RequestProcessor.Task task = null;
@@ -3564,6 +3573,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                     NMACombinationDataset sphereDataset = new NMACombinationDataset();
                     sphereDataset.addDataItems(dataItems);
+
+                    // Add these lines to explicitly initialize properties after creation
+                    LOG_NMA.info("Initializing combination dataset properties");
+                    sphereDataset.forcePropertyValueUpdate();  // Force property value initialization
+                    sphereDataset.updateDatasetProperties();   // Update dataset property map
+                    sphereDataset.rebuildLookupTables();       // Rebuild lookup tables
+
                     combinationPrecomputedDatasets.put(tunnelChartResult, sphereDataset);
                     setNMACombinationListByStruct(struct, nmaCombinationList);
                 } else {
@@ -3572,6 +3588,23 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
                 mergedCombineSphereDataset.addDataItems(combinationPrecomputedDatasets.get(tunnelChartResult).getDataItems());
                 setDataset(NMADataType.COMBINE, mergedCombineSphereDataset);
+
+                // Request forceful redraw on EDT thread
+                SwingUtilities.invokeLater(() -> {
+                    // Force repaint
+                    mergedCombineSphereDataset.repaintJFreeChart();
+
+                    // Find CombineNMATopComponent and force redraw
+                    WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+                    TopComponent tc = wm.findTopComponent("CombineNMATopComponent");
+                    if (tc instanceof CombineNMATopComponent) {
+                        CombineNMATopComponent combTc = (CombineNMATopComponent) tc;
+                        if (combTc.getCombineNMAPanel1() != null) {
+                            LOG_NMA.info("Forcing chart redraw for combination chart");
+                            combTc.getCombineNMAPanel1().forceChartRedraw();
+                        }
+                    }
+                });
             }
             /*}).thenApply(r -> null))
             .orElseGet(() -> {
@@ -3625,18 +3658,61 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private double calculateSphereFluctuation(Vector4f sphere, Set<NMA> modes, ModeExploration modeExpl, Structure struct) {
-        if (getFluctMapByStruct(struct).isEmpty()) {
+        // Try to compute fluctuations if not available
+        if (getFluctMapByStruct(struct) == null || getFluctMapByStruct(struct).isEmpty()) {
             try {
-                compFlucts(getLatestCompletedNMAResultByStructure(struct).orElseThrow(() -> new RuntimeException("No NMA result found")));
-            } catch (IOException ex) {
-                LOG_NMA.error("Error computing fluctuations", ex);
+                LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
+                compFlucts(getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
+                        -> new RuntimeException("No NMA result found")));
+            } catch (IOException | RuntimeException ex) {
+                LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
+                return 0.0; // Neutral value for missing data
             }
         }
+
+        // Get the maps with appropriate null checks
+        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapByStruct(struct);
+        if (fluctMap == null) {
+            LOG_NMA.warn("Fluctuation map is null for structure: " + struct.getName());
+            return 0.0;
+        }
+
+        Map<Vector4f, Set<Residue>> sphereResMap = getSphereResidueMap(struct);
+        if (sphereResMap == null) {
+            LOG_NMA.warn("Sphere-residue map is null for structure: " + struct.getName());
+            return 0.0;
+        }
+
+        Set<Residue> sphereResidues = sphereResMap.get(sphere);
+        if (sphereResidues == null || sphereResidues.isEmpty()) {
+            LOG_NMA.debug("No residues found for sphere in structure: " + struct.getName());
+            return 0.0;
+        }
+
+        // Use a safer stream approach with comprehensive null checking
         return modes.stream()
-                .flatMap(mode -> getSphereResidueMap(struct).get(sphere).stream()
-                .filter(res -> res.isAminoAcid() && modeExpl.getChains().contains(res.getChain()))
-                .map(res -> getFluctMapByStruct(struct).get(mode).get(res)))
-                .mapToDouble(Double::doubleValue)
+                .mapToDouble(mode -> {
+                    // Check if mode exists in fluctuation map
+                    Map<Residue, Double> modeFluctMap = fluctMap.get(mode);
+                    if (modeFluctMap == null) {
+                        LOG_NMA.warn("No fluctuation data for mode: " + mode.getName() + " in structure: " + struct.getName());
+                        return 0.0; // Skip this mode
+                    }
+
+                    // Filter and sum fluctuations for relevant residues
+                    return sphereResidues.stream()
+                            .filter(res -> res != null && res.isAminoAcid()
+                            && modeExpl.getChains().contains(res.getChain()))
+                            .mapToDouble(res -> {
+                                Double fluctValue = modeFluctMap.get(res);
+                                if (fluctValue == null) {
+                                    LOG_NMA.debug("No fluctuation value for residue: " + res + " in mode: " + mode.getName());
+                                    return 0.0;
+                                }
+                                return fluctValue;
+                            })
+                            .sum();
+                })
                 .sum();
     }
 
@@ -16801,6 +16877,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         latestCompletedNMAResultMap.keySet().removeIf(k -> k.equals(struct));
+        if (activeNMAResultStructPromiseSetMap != null && !activeNMAResultStructPromiseSetMap.isEmpty()) {
+            activeNMAResultStructPromiseSetMap.keySet().removeIf(k -> k.equals(struct));
+        }
     }
 
     public void removeFromModeDataMapsByStruct(Structure struct) {
@@ -17280,174 +17359,117 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Copies all related chart files to the final output directory
-     */
-    /*    private void copyChartFiles(File sourceDir, File targetDir, String baseName, Set<File> filesToInclude) {
-    try {
-    // Copy main data file and all associated files
-    for (String suffix : new String[]{"", ".sphere", ".txt"}) {
-    File sourceFile = new File(sourceDir, baseName + suffix);
-    if (sourceFile.exists()) {
-    File targetFile = new File(targetDir, baseName + suffix);
-    Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-    LOG_NMA.info("Copied file: " + sourceFile.getAbsolutePath() + " -> " + targetFile.getAbsolutePath());
-    
-    // Add this target file to tracking
-    filesToInclude.add(targetFile);
-    }
-    }
-    } catch (IOException e) {
-    LOG_NMA.error("Failed to copy chart files: " + e.getMessage(), e);
-    }
-    }*/
-    /**
      * Modified verifyWorkspaceCompleteness method to clean up directory
      * structure and eliminate redundant files and directories.
      */
-    private void verifyWorkspaceCompleteness(
-            File workspaceDataDir,
-            Collection<Structure> structures,
-            SaveContext context) {
+    /**
+     * Verifies that the workspace includes all expected structure data. This
+     * should be called before finalizing the workspace save.
+     */
+    private void verifyWorkspaceCompleteness(Set<String> expectedStructures, File dataDir) {
+        LOG_NMA.info("Verifying workspace completeness for " + expectedStructures.size() + " structures");
 
-        LOG_NMA.info("Verifying workspace completeness for " + structures.size() + " structures");
-
-        // Track which structures have which data types
-        Map<String, Set<String>> structureDataTypes = new HashMap<>();
-
-        // First pass - identify which data actually exists for each structure
-        for (Structure structure : structures) {
-            String structureName = structure.getName();
-            Set<String> dataTypes = new HashSet<>();
-            structureDataTypes.put(structureName, dataTypes);
-
-            // Record existing data types only
-            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-            if (hasNMAResults(structure)) {
-
-                if (nmaResult.isPresent()) {
-                    dataTypes.add("nma");
-                }
-            }
-
-            if (hasCorrelations(structure)) {
-                if (getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure) != null) {
-                    dataTypes.add("corr");
-                }
-            }
-
-            // Check for single-nma chart - only add if data exists
-            ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
-            if (modeExpl != null) {
-                TunnelChartResult tunnelChartResult = getTunnelChartResult(modeExpl);
-                if (tunnelChartResult != null
-                        && tunnelPrecomputedDatasets.containsKey(tunnelChartResult)) {
-                    dataTypes.add("single-nma");
-                }
-            }
-
-            // CHECK EXPLICITLY FOR COMBINE-NMA - only add if data actually exists
-            ModeExploration combinedModeExpl = getOrCreateModeExploration(structure, true);
-            if (combinedModeExpl != null) {
-                TunnelChartResult tunnelChartResult = getTunnelChartResult(combinedModeExpl);
-                if (tunnelChartResult != null
-                        && combinationPrecomputedDatasets != null
-                        && combinationPrecomputedDatasets.containsKey(tunnelChartResult)) {
-                    dataTypes.add("combine-nma");
-                }
-            }
-
-            LOG_NMA.info("Structure " + structureName + " has data types: " + String.join(", ", dataTypes));
+        // Ensure data directory exists
+        if (!dataDir.exists() || !dataDir.isDirectory()) {
+            LOG_NMA.error("Workspace data directory missing: " + dataDir.getAbsolutePath());
+            return;
         }
 
-        // CLEANUP PHASE 1: Delete all files at the root level of the data directory
-        for (File file : workspaceDataDir.listFiles(File::isFile)) {
-            file.delete();
-            LOG_NMA.info("Removed top-level file: " + file.getName());
-        }
-
-        // CLEANUP PHASE 2: Remove any temporary directories (data<timestamp>)
-        for (File dir : workspaceDataDir.listFiles(File::isDirectory)) {
-            if (dir.getName().startsWith("data") && dir.getName().matches("data\\d+")) {
-                try {
-                    FileUtils.deleteDirectory(dir);
-                    LOG_NMA.info("Removed temporary directory: " + dir.getName());
-                } catch (IOException e) {
-                    LOG_NMA.error("Failed to delete directory: " + e.getMessage());
-                }
+        // First clean up any top-level files that aren't directories
+        File[] topLevelFiles = dataDir.listFiles(f -> !f.isDirectory());
+        if (topLevelFiles != null) {
+            for (File file : topLevelFiles) {
+                LOG_NMA.info("Removed top-level file: " + file.getName());
+                file.delete();
             }
         }
 
-        // PHASE 3: Ensure each structure has its own directory with all required files
-        for (Structure structure : structures) {
-            String structureName = structure.getName();
+        // Check each expected structure
+        for (String structureName : expectedStructures) {
             String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+            File structureDir = new File(dataDir, cleanName);
 
-            // Create structure directory in workspace data folder if it doesn't exist
-            File structureDir = new File(workspaceDataDir, cleanName);
+            // Ensure structure directory exists
             if (!structureDir.exists()) {
-                structureDir.mkdirs();
                 LOG_NMA.info("Created structure directory: " + structureDir.getAbsolutePath());
+                structureDir.mkdirs();
             }
 
-            // Get the data types that should exist for this structure
-            Set<String> expectedTypes = structureDataTypes.get(structureName);
-            if (expectedTypes == null || expectedTypes.isEmpty()) {
-                LOG_NMA.warn("No expected data types for " + structureName);
-                continue;
-            }
+            // Check for required data files
+            String[] fileTypes = {"nma", "corr", "single-nma", "combine-nma"};
+            Set<String> foundTypes = new HashSet<>();
 
-            // Find the most recent caver3 timestamped directory for this structure
-            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
-            String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
-            File caver3Dir = new File(caverHomeStr, "caver3");
+            for (String fileType : fileTypes) {
+                File dataFile = new File(structureDir, cleanName + "_" + fileType + ".dat");
 
-            File[] timestampDirs = caver3Dir.listFiles(f
-                    -> f.isDirectory() && f.getName().startsWith(cleanName + "_"));
+                if (!dataFile.exists()) {
+                    LOG_NMA.warn("Missing " + fileType + " file for " + structureName + " in workspace");
 
-            if (timestampDirs != null && timestampDirs.length > 0) {
-                // Sort by most recent first
-                Arrays.sort(timestampDirs, (f1, f2)
-                        -> Long.compare(f2.lastModified(), f1.lastModified()));
+                    // Try to copy from the caver3 directory
+                    Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+                    String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+                    File caver3Dir = new File(caverHomeStr, "caver3");
 
-                // Get the most recent directory
-                File mostRecentDir = timestampDirs[0];
+                    // Look in timestamp directories
+                    File[] timestampDirs = caver3Dir.listFiles(f
+                            -> f.isDirectory() && f.getName().startsWith(cleanName + "_"));
 
-                // Check each expected data type
-                for (String dataType : expectedTypes) {
-                    File dataFile = new File(structureDir, cleanName + "_" + dataType + ".dat");
+                    if (timestampDirs != null && timestampDirs.length > 0) {
+                        // Sort by newest first
+                        Arrays.sort(timestampDirs, (f1, f2)
+                                -> Long.compare(f2.lastModified(), f1.lastModified()));
 
-                    // If the file doesn't exist in the structure directory, try to copy from caver3
-                    if (!dataFile.exists()) {
-                        LOG_NMA.warn("Missing " + dataType + " file for " + structureName + " in workspace");
+                        for (File timestampDir : timestampDirs) {
+                            File sourceFile = new File(timestampDir, cleanName + "_" + fileType + ".dat");
+                            if (sourceFile.exists()) {
+                                try {
+                                    Files.copy(sourceFile.toPath(), dataFile.toPath(),
+                                            StandardCopyOption.REPLACE_EXISTING);
+                                    LOG_NMA.info("Copied missing " + fileType + " file for "
+                                            + structureName + " from " + sourceFile.getAbsolutePath());
+                                    foundTypes.add(fileType);
 
-                        File sourceFile = new File(mostRecentDir, cleanName + "_" + dataType + ".dat");
-                        if (sourceFile.exists()) {
-                            try {
-                                Files.copy(sourceFile.toPath(), dataFile.toPath(),
-                                        StandardCopyOption.REPLACE_EXISTING);
-                                LOG_NMA.info("Copied missing " + dataType + " file for "
-                                        + structureName + " from " + sourceFile.getAbsolutePath());
-
-                                // For single-nma, also copy the sphere file if it exists
-                                if (dataType.equals("single-nma")) {
-                                    File sourceSphereFile = new File(mostRecentDir,
-                                            cleanName + "_" + dataType + ".dat.sphere");
-                                    if (sourceSphereFile.exists()) {
-                                        File targetSphereFile = new File(structureDir,
-                                                cleanName + "_" + dataType + ".dat.sphere");
-                                        Files.copy(sourceSphereFile.toPath(), targetSphereFile.toPath(),
-                                                StandardCopyOption.REPLACE_EXISTING);
-                                        LOG_NMA.info("Copied sphere file for " + structureName);
+                                    // Also check for sphere file
+                                    if (fileType.equals("single-nma")) {
+                                        File sourceSphereFile = new File(sourceFile.getAbsolutePath() + ".sphere");
+                                        if (sourceSphereFile.exists()) {
+                                            File targetSphereFile = new File(dataFile.getAbsolutePath() + ".sphere");
+                                            Files.copy(sourceSphereFile.toPath(), targetSphereFile.toPath(),
+                                                    StandardCopyOption.REPLACE_EXISTING);
+                                            LOG_NMA.info("Copied sphere file for " + structureName);
+                                        }
                                     }
+                                    break;
+                                } catch (IOException e) {
+                                    LOG_NMA.error("Could not copy " + fileType + " file for "
+                                            + structureName + ": " + e.getMessage());
                                 }
-                            } catch (IOException e) {
-                                LOG_NMA.error("Failed to copy " + dataType + " file: " + e.getMessage());
                             }
-                        } else {
-                            LOG_NMA.error("Could not find " + dataType + " file for " + structureName
-                                    + " in caver3 directory");
                         }
+                    } else {
+                        LOG_NMA.error("Could not find " + fileType + " file for "
+                                + structureName + " in caver3 directory");
                     }
+                } else {
+                    foundTypes.add(fileType);
+                }
+            }
+
+            if (!foundTypes.isEmpty()) {
+                LOG_NMA.info("Structure " + structureName + " has data types: "
+                        + String.join(", ", foundTypes));
+            } else {
+                LOG_NMA.warn("No data files found for structure: " + structureName);
+
+                // Create a placeholder to ensure the directory is included
+                try {
+                    File placeholderFile = new File(structureDir, cleanName + "_placeholder.txt");
+                    try (FileWriter writer = new FileWriter(placeholderFile)) {
+                        writer.write("Placeholder file to ensure directory inclusion");
+                    }
+                    LOG_NMA.info("Created placeholder for " + structureName);
+                } catch (IOException e) {
+                    LOG_NMA.error("Failed to create placeholder: " + e.getMessage());
                 }
             }
         }
@@ -17466,8 +17488,8 @@ public class NMAController extends AbstractVisController implements StructureLis
      * directories.
      */
     /**
-     * Enhanced version of processNMAResultsGeneric with improved directory
-     * structure and proper path handling.
+     * Enhanced version of processNMAResultsGeneric with proper data generation
+     * ordering to ensure fresh data is always selected.
      */
     public <T extends NMAResultBase> Map<T, File> processNMAResultsGeneric(
             Collection<T> results,
@@ -17480,6 +17502,10 @@ public class NMAController extends AbstractVisController implements StructureLis
         Map<T, File> resultOutDirs = new HashMap<>();
         String timestamp = sharedTimestamp;
 
+        // Track structures and exported files
+        Set<String> processedStructureNames = new HashSet<>();
+        Map<String, Map<String, Object>> exportedFiles = new HashMap<>();
+
         LOG_NMA.info("Processing " + results.size() + " results");
 
         // Skip if no results
@@ -17488,10 +17514,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             return resultOutDirs;
         }
 
-        // Track files to be included in the final zip
+        // Global tracking
         Set<File> filesToInclude = new HashSet<>();
-
-        // Global tracking of processed files
         Set<String> processedFiles = new HashSet<>();
 
         // Clean temporary directory structure
@@ -17504,151 +17528,265 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        // Process each result and organize into structure directories
+        // PHASE 1: EXPORT ALL FRESH DATA
+        // Process all results to generate fresh data first, before any selection happens
+        // Create a mapping of structure to result for each type to process them correctly
+        Map<Structure, NMAResult> nmaResults = new HashMap<>();
+        Map<Structure, NMACorrelationResult> correlationResults = new HashMap<>();
+        Map<Structure, SingleNMAChartResult> singleChartResults = new HashMap<>();
+        Map<Structure, CombineNMAChartResult> combineChartResults = new HashMap<>();
+
+        // Sort results by type
         for (T result : results) {
             Structure structure = result.getStructure();
+            processedStructureNames.add(structure.getName());
+
+            if (result instanceof NMAResult) {
+                nmaResults.put(structure, (NMAResult) result);
+            } else if (result instanceof NMACorrelationResult) {
+                correlationResults.put(structure, (NMACorrelationResult) result);
+            } else if (result instanceof SingleNMAChartResult) {
+                singleChartResults.put(structure, (SingleNMAChartResult) result);
+            } else if (result instanceof CombineNMAChartResult) {
+                combineChartResults.put(structure, (CombineNMAChartResult) result);
+            }
+        }
+
+        // STEP 1.1: Process NMA exports first
+        for (Map.Entry<Structure, NMAResult> entry : nmaResults.entrySet()) {
+            Structure structure = entry.getKey();
+            NMAResult result = entry.getValue();
             String structureName = structure.getName();
-
-            LOG_NMA.info("Processing result for structure: " + structureName);
-
-            // Get clean structure name for file operations
             String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
 
-            // Create structure directory - ONLY structure directories, no files at top level
+            // Create structure directory
             File structureDir = new File(tmpNMADataDir, cleanStructureName);
             if (!structureDir.exists()) {
                 structureDir.mkdirs();
             }
 
-            // Process the result
-            File outDir = result.getComputationDirectory();
-            if (outDir == null) {
-                // Export data to structure-specific directory
+            // Export NMA data
+            String fileTypeKey = cleanStructureName + "_nma";
+            if (!processedFiles.contains(fileTypeKey)) {
+                File dataFile = new File(structureDir, cleanStructureName + "_nma.dat");
+                LOG_NMA.info("Exporting NMA result for " + structureName + " to " + dataFile.getAbsolutePath());
+
                 try {
-                    String fileTypeKey = null;
-                    File dataFile = null;
-
-                    if (result instanceof NMAResult) {
-                        fileTypeKey = cleanStructureName + "_nma";
-                        if (!processedFiles.contains(fileTypeKey)) {
-                            dataFile = new File(structureDir, cleanStructureName + "_nma.dat");
-                            LOG_NMA.info("Exporting NMA result for " + structureName + " to " + dataFile.getAbsolutePath());
-                            NMAExport.exportNMAResult((NMAResult) result, dataFile);
-                        }
-                    } else if (result instanceof NMACorrelationResult) {
-                        fileTypeKey = cleanStructureName + "_corr";
-                        if (!processedFiles.contains(fileTypeKey)) {
-                            dataFile = new File(structureDir, cleanStructureName + "_corr.dat");
-                            LOG_NMA.info("Exporting correlation result for " + structureName + " to " + dataFile.getAbsolutePath());
-                            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                            if (nmaResult.isPresent()) {
-                                CorrelationsExport.saveCorrelationData(
-                                        structure,
-                                        dataFile.getAbsolutePath(),
-                                        getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure),
-                                        this
-                                );
-                            }
-                        }
-                    } else if (result instanceof SingleNMAChartResult) {
-                        fileTypeKey = cleanStructureName + "_single-nma";
-                        if (!processedFiles.contains(fileTypeKey)) {
-                            dataFile = new File(structureDir, cleanStructureName + "_single-nma.dat");
-
-                            // Only process if data exists
-                            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                            if (nmaResult.isPresent()) {
-                                ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
-                                TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-
-                                if (tunnelChartResultFromModeExpl != null
-                                        && tunnelPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
-
-                                    LOG_NMA.info("Saving SingleNMAChart to: " + dataFile.getAbsolutePath());
-                                    List<File> chartFiles = SingleNMAChartExport.saveSingleNMAChart(
-                                            dataFile.getAbsolutePath(),
-                                            getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl),
-                                            ""
-                                    );
-
-                                    // Add all files to tracking
-                                    for (File file : chartFiles) {
-                                        if (file.exists()) {
-                                            LOG_NMA.info("Adding chart file to workspace: " + file.getAbsolutePath());
-                                            filesToInclude.add(file);
-
-                                            // Mark as processed
-                                            if (file.getName().endsWith(".sphere")) {
-                                                processedFiles.add(fileTypeKey + ".sphere");
-                                            } else {
-                                                processedFiles.add(fileTypeKey);
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    LOG_NMA.info("No SingleNMAChart data exists for " + structureName + " - skipping export");
-                                }
-                            }
-                        }
-                    } else if (result instanceof CombineNMAChartResult) {
-                        fileTypeKey = cleanStructureName + "_combine-nma";
-                        if (!processedFiles.contains(fileTypeKey)) {
-                            dataFile = new File(structureDir, cleanStructureName + "_combine-nma.dat");
-
-                            // IMPORTANT: Only export if data ACTUALLY exists
-                            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                            if (nmaResult.isPresent()) {
-                                ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
-                                TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
-
-                                // EXPLICIT CHECK for combination data existence
-                                if (tunnelChartResultFromModeExpl != null
-                                        && combinationPrecomputedDatasets != null
-                                        && combinationPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
-
-                                    LOG_NMA.info("Saving CombineNMAChart to: " + dataFile.getAbsolutePath());
-                                    try {
-                                        // Call the method with void return type
-                                        CombineNMAChartExport.saveCombineNMAChart(
-                                                dataFile.getAbsolutePath(),
-                                                getCombinationPrecomputedDataset(tunnelChartResultFromModeExpl),
-                                                ""
-                                        );
-
-                                        // Track the files manually
-                                        filesToInclude.add(dataFile);
-                                        processedFiles.add(fileTypeKey);
-
-                                        // Check for sphere file
-                                        File sphereFile = new File(dataFile.getAbsolutePath() + ".sphere");
-                                        if (sphereFile.exists()) {
-                                            filesToInclude.add(sphereFile);
-                                            processedFiles.add(fileTypeKey + ".sphere");
-                                            LOG_NMA.info("Added sphere file for CombineNMAChart: " + sphereFile.getAbsolutePath());
-                                        }
-                                    } catch (IOException e) {
-                                        LOG_NMA.error("Error saving CombineNMAChart: " + e.getMessage());
-                                    }
-                                } else {
-                                    LOG_NMA.info("No CombineNMAChart data exists for " + structureName + " - skipping export");
-                                }
-                            }
-                        }
-                    }
-
-                    // Add to include list if valid
-                    if (dataFile != null && dataFile.exists() && fileTypeKey != null) {
-                        LOG_NMA.info("Export successful. Data written to " + dataFile.getAbsolutePath());
-                        filesToInclude.add(dataFile);
-                        processedFiles.add(fileTypeKey);
-                    }
+                    NMAExport.exportNMAResult(result, dataFile);
+                    trackExportedFile(exportedFiles, structureName, "nma", dataFile);
+                    filesToInclude.add(dataFile);
+                    processedFiles.add(fileTypeKey);
+                    LOG_NMA.info("Export successful. Data written to " + dataFile.getAbsolutePath());
                 } catch (IOException e) {
-                    LOG_NMA.error("Failed to write to file: " + e.getMessage(), e);
-                    continue;
+                    LOG_NMA.error("Failed to export NMA result: " + e.getMessage(), e);
                 }
             }
+        }
 
-            // Create the final caver3 directory
+        // STEP 1.2: Process correlation exports
+        for (Map.Entry<Structure, NMACorrelationResult> entry : correlationResults.entrySet()) {
+            Structure structure = entry.getKey();
+            NMACorrelationResult result = entry.getValue();
+            String structureName = structure.getName();
+            String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+
+            // Create structure directory
+            File structureDir = new File(tmpNMADataDir, cleanStructureName);
+            if (!structureDir.exists()) {
+                structureDir.mkdirs();
+            }
+
+            // Export correlation data
+            String fileTypeKey = cleanStructureName + "_corr";
+            if (!processedFiles.contains(fileTypeKey)) {
+                File dataFile = new File(structureDir, cleanStructureName + "_corr.dat");
+                LOG_NMA.info("Exporting correlation result for " + structureName + " to " + dataFile.getAbsolutePath());
+
+                try {
+                    Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                    if (nmaResult.isPresent()) {
+                        CorrelationsExport.saveCorrelationData(
+                                structure,
+                                dataFile.getAbsolutePath(),
+                                getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure),
+                                this
+                        );
+                        trackExportedFile(exportedFiles, structureName, "corr", dataFile);
+                        filesToInclude.add(dataFile);
+                        processedFiles.add(fileTypeKey);
+                        LOG_NMA.info("Export successful. Data written to " + dataFile.getAbsolutePath());
+                    }
+                } catch (IOException e) {
+                    LOG_NMA.error("Failed to export correlation result: " + e.getMessage(), e);
+                }
+            }
+        }
+
+        // STEP 1.3: Process SingleNMAChart exports - CRITICAL to do before any selection
+        for (Map.Entry<Structure, SingleNMAChartResult> entry : singleChartResults.entrySet()) {
+            Structure structure = entry.getKey();
+            String structureName = structure.getName();
+            String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+
+            // Create structure directory
+            File structureDir = new File(tmpNMADataDir, cleanStructureName);
+            if (!structureDir.exists()) {
+                structureDir.mkdirs();
+            }
+
+            // Export SingleNMAChart data
+            String fileTypeKey = cleanStructureName + "_single-nma";
+            if (!processedFiles.contains(fileTypeKey)) {
+                File dataFile = new File(structureDir, cleanStructureName + "_single-nma.dat");
+
+                Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResult.isPresent()) {
+                    ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
+                    TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
+
+                    if (tunnelChartResultFromModeExpl != null
+                            && tunnelPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
+
+                        LOG_NMA.info("Saving SingleNMAChart to: " + dataFile.getAbsolutePath());
+                        try {
+                            List<File> chartFiles = SingleNMAChartExport.saveSingleNMAChart(
+                                    dataFile.getAbsolutePath(),
+                                    getTunnelPrecomputedDataset(tunnelChartResultFromModeExpl),
+                                    ""
+                            );
+
+                            // Track all files generated by the chart export
+                            for (File chartFile : chartFiles) {
+                                if (chartFile.exists()) {
+                                    filesToInclude.add(chartFile);
+
+                                    if (chartFile.getName().endsWith(".sphere")) {
+                                        trackExportedFile(exportedFiles, structureName, "single-nma.sphere", chartFile);
+                                        processedFiles.add(fileTypeKey + ".sphere");
+                                        LOG_NMA.info("Added sphere file to tracking: " + chartFile.getAbsolutePath()
+                                                + " (size: " + chartFile.length() + " bytes)");
+                                    } else if (chartFile.getName().endsWith(".debug.txt")) {
+                                        trackExportedFile(exportedFiles, structureName, "single-nma.debug", chartFile);
+                                        processedFiles.add(fileTypeKey + ".debug");
+                                        LOG_NMA.info("Added debug file to tracking: " + chartFile.getAbsolutePath()
+                                                + " (size: " + chartFile.length() + " bytes)");
+                                    } else {
+                                        trackExportedFile(exportedFiles, structureName, "single-nma", chartFile);
+                                        processedFiles.add(fileTypeKey);
+                                        LOG_NMA.info("Added data file to tracking: " + chartFile.getAbsolutePath()
+                                                + " (size: " + chartFile.length() + " bytes)");
+                                    }
+                                }
+                            }
+
+                            LOG_NMA.info("Export successful. SingleNMAChart data written to: " + dataFile.getAbsolutePath());
+
+                            // Create debug-2 file for sphere data
+                            File sphereFile = new File(dataFile.getAbsolutePath() + ".sphere");
+                            if (sphereFile.exists()) {
+                                File debug2File = new File(sphereFile.getAbsolutePath() + ".debug-2.txt");
+                                createSphereDebugFile(dataFile, sphereFile, debug2File);
+
+                                if (debug2File.exists() && debug2File.length() > 0) {
+                                    filesToInclude.add(debug2File);
+                                    trackExportedFile(exportedFiles, structureName, "single-nma.sphere.debug-2", debug2File);
+                                    processedFiles.add(fileTypeKey + ".sphere.debug-2.txt");
+                                    LOG_NMA.info("Created debug-2 file for SingleNMAChart: " + debug2File.getAbsolutePath()
+                                            + " (size: " + debug2File.length() + " bytes)");
+                                }
+                            }
+                        } catch (IOException e) {
+                            LOG_NMA.error("Failed to save SingleNMAChart: " + e.getMessage(), e);
+                        }
+                    } else {
+                        LOG_NMA.info("No SingleNMAChart data exists for " + structureName + " - skipping export");
+                    }
+                }
+            }
+        }
+
+        // STEP 1.4: Process CombineNMAChart exports
+        for (Map.Entry<Structure, CombineNMAChartResult> entry : combineChartResults.entrySet()) {
+            Structure structure = entry.getKey();
+            String structureName = structure.getName();
+            String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+
+            // Create structure directory
+            File structureDir = new File(tmpNMADataDir, cleanStructureName);
+            if (!structureDir.exists()) {
+                structureDir.mkdirs();
+            }
+
+            // Export CombineNMAChart data
+            String fileTypeKey = cleanStructureName + "_combine-nma";
+            if (!processedFiles.contains(fileTypeKey)) {
+                File dataFile = new File(structureDir, cleanStructureName + "_combine-nma.dat");
+
+                Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResult.isPresent()) {
+                    ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
+                    TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
+
+                    if (tunnelChartResultFromModeExpl != null
+                            && combinationPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
+
+                        LOG_NMA.info("Saving CombineNMAChart to: " + dataFile.getAbsolutePath());
+                        try {
+                            CombineNMAChartExport.saveCombineNMAChart(
+                                    dataFile.getAbsolutePath(),
+                                    getCombinationPrecomputedDataset(tunnelChartResultFromModeExpl),
+                                    ""
+                            );
+
+                            // Add data file to tracking
+                            filesToInclude.add(dataFile);
+                            trackExportedFile(exportedFiles, structureName, "combine-nma", dataFile);
+                            processedFiles.add(fileTypeKey);
+                            LOG_NMA.info("Added combine-nma file to workspace: " + dataFile.getAbsolutePath()
+                                    + " (size: " + dataFile.length() + " bytes)");
+
+                            // Check for sphere file and track it
+                            File sphereFile = new File(dataFile.getAbsolutePath() + ".sphere");
+                            if (sphereFile.exists()) {
+                                filesToInclude.add(sphereFile);
+                                trackExportedFile(exportedFiles, structureName, "combine-nma.sphere", sphereFile);
+                                processedFiles.add(fileTypeKey + ".sphere");
+                                LOG_NMA.info("Added sphere file for CombineNMAChart: " + sphereFile.getAbsolutePath()
+                                        + " (size: " + sphereFile.length() + " bytes)");
+
+                                // Create debug-2 file for sphere data
+                                File debug2File = new File(sphereFile.getAbsolutePath() + ".debug-2.txt");
+                                createSphereDebugFile(dataFile, sphereFile, debug2File);
+
+                                if (debug2File.exists() && debug2File.length() > 0) {
+                                    filesToInclude.add(debug2File);
+                                    trackExportedFile(exportedFiles, structureName, "combine-nma.sphere.debug-2", debug2File);
+                                    processedFiles.add(fileTypeKey + ".sphere.debug-2.txt");
+                                    LOG_NMA.info("Created debug-2 file for CombineNMAChart: " + debug2File.getAbsolutePath()
+                                            + " (size: " + debug2File.length() + " bytes)");
+                                }
+                            }
+                        } catch (IOException e) {
+                            LOG_NMA.error("Failed to save CombineNMAChart: " + e.getMessage(), e);
+                        }
+                    } else {
+                        LOG_NMA.info("No CombineNMAChart data exists for " + structureName + " - skipping export");
+                    }
+                }
+            }
+        }
+
+        // PHASE 2: Copy files to persistent storage in timestamp directories
+        for (String structureName : processedStructureNames) {
+            Structure structure = structureController.getStructure(structureName);
+            if (structure == null) {
+                continue;
+            }
+
+            String cleanStructureName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+            File structureDir = new File(tmpNMADataDir, cleanStructureName);
+
+            // Create the final caver3 directory for persistent storage
             Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
             String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
             File caver3Dir = new File(caverHomeStr, "caver3");
@@ -17658,38 +17796,222 @@ public class NMAController extends AbstractVisController implements StructureLis
                 finalOutDir.mkdirs();
             }
 
-            // Copy files to the caver3 directory for storage
-            copyFilesToWorkspace(structureDir, finalOutDir, cleanStructureName, filesToInclude, processedFiles);
+            // Copy files to timestamp directory using our enhanced method
+            // This will prioritize fresh exports since we've already generated them
+            copyFilesToWorkspace(structureDir, finalOutDir, structure, filesToInclude, processedFiles, exportedFiles);
 
             // Store the output directory
-            resultOutDirs.put(result, finalOutDir);
+            for (T result : results) {
+                if (result.getStructure().equals(structure)) {
+                    resultOutDirs.put(result, finalOutDir);
+                }
+            }
+
             LOG_NMA.info("Set final output directory: " + finalOutDir.getAbsolutePath());
         }
 
-        // Create the final workspace zip
-        if (!filesToInclude.isEmpty()) {
-            try {
-                File zipFile = new File(workspaceController.getTempDataFolder(), "nma_data_" + timestamp + ".zip");
+        // PHASE 3: Assemble workspace zip
+        // Create a mapping to help track structure directories
+        Set<File> structureDirsToInclude = new HashSet<>();
+        for (String structureName : processedStructureNames) {
+            String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+            File structureDir = new File(tmpNMADataDir, cleanName);
 
-                // Use a more targeted approach to zip only the structure directories
-                Set<File> structureDirs = new HashSet<>();
-                for (File file : filesToInclude) {
-                    // Only include files inside structure directories
-                    if (file.getParentFile().getParentFile().equals(tmpNMADataDir)) {
-                        structureDirs.add(file.getParentFile());
+            if (structureDir.exists() && structureDir.isDirectory()) {
+                structureDirsToInclude.add(structureDir);
+                LOG_NMA.info("Explicitly adding structure directory to workspace: " + structureDir.getAbsolutePath());
+
+                // Ensure all structure directories have debug files
+                ensureDebugFilesExist(structureDir, cleanName);
+            }
+        }
+
+        // Create the final workspace zip
+        if (!structureDirsToInclude.isEmpty()) {
+            try {
+                File dataDir = workspaceController.getTempDataFolder();
+                File zipFile = new File(dataDir, "nma_data_" + timestamp + ".zip");
+
+                // Delete any existing zip file to avoid conflicts
+                if (zipFile.exists()) {
+                    zipFile.delete();
+                    LOG_NMA.info("Deleted existing zip file: " + zipFile.getAbsolutePath());
+                }
+
+                LOG_NMA.info("Creating workspace zip with " + structureDirsToInclude.size()
+                        + " structure directories at: " + zipFile.getAbsolutePath());
+
+                // Copy files to data directory for final workspace assembly
+                for (File structureDir : structureDirsToInclude) {
+                    // Create structure directory in data directory
+                    File targetStructureDir = new File(dataDir, structureDir.getName());
+                    if (!targetStructureDir.exists()) {
+                        targetStructureDir.mkdirs();
+                    }
+
+                    // Copy all files from temp directory to data directory
+                    File[] files = structureDir.listFiles();
+                    if (files != null) {
+                        for (File file : files) {
+                            if (file.isFile()) {
+                                File targetFile = new File(targetStructureDir, file.getName());
+                                Files.copy(file.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                                LOG_NMA.info("Copied file to workspace: " + targetFile.getAbsolutePath()
+                                        + " (size: " + file.length() + " bytes)");
+
+                                // Ensure debug files for sphere files
+                                if (file.getName().endsWith(".dat.sphere")) {
+                                    String baseName = file.getName().substring(0, file.getName().length() - 7);
+                                    File dataFile = new File(structureDir, baseName);
+                                    File debug2File = new File(targetStructureDir, file.getName() + ".debug-2.txt");
+
+                                    if (dataFile.exists() && !debug2File.exists()) {
+                                        // Try to find existing debug file in source
+                                        File sourceDebug2 = new File(structureDir, file.getName() + ".debug-2.txt");
+                                        if (sourceDebug2.exists()) {
+                                            Files.copy(sourceDebug2.toPath(), debug2File.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                                            LOG_NMA.info("Copied debug-2 file: " + debug2File.getAbsolutePath()
+                                                    + " (size: " + debug2File.length() + " bytes)");
+                                        } else {
+                                            // Create new debug file
+                                            File targetDataFile = new File(targetStructureDir, baseName);
+                                            createSphereDebugFile(targetDataFile, targetFile, debug2File);
+                                            LOG_NMA.info("Created missing debug-2 file: " + debug2File.getAbsolutePath());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Look for additional debug files in timestamp dirs
+                    for (T result : results) {
+                        if (result.getStructure().getName().equals(structureDir.getName())) {
+                            File timestampDir = resultOutDirs.get(result);
+                            if (timestampDir != null && timestampDir.exists()) {
+                                copyDebugFilesToWorkspace(timestampDir, targetStructureDir, structureDir.getName());
+                            }
+                        }
                     }
                 }
 
-                // Zip the structure directories, not individual files
-                ZipUtils.zipFiles(zipFile, tmpNMADataDir, new HashSet<>(structureDirs));
+                LOG_NMA.info("Files successfully copied to workspace data directory");
 
-                LOG_NMA.info("Files successfully zipped to: " + zipFile.getAbsolutePath());
             } catch (IOException e) {
-                LOG_NMA.error("Failed to zip workspace data: " + e.getMessage(), e);
+                LOG_NMA.error("Failed to prepare workspace data: " + e.getMessage(), e);
             }
         }
 
         return resultOutDirs;
+    }
+
+    /**
+     * Ensures debug files exist for all sphere files in a directory
+     */
+    private void ensureDebugFilesExist(File directory, String structureName) {
+        File[] sphereFiles = directory.listFiles((dir, name)
+                -> name.startsWith(structureName + "_") && name.endsWith(".dat.sphere"));
+
+        if (sphereFiles != null) {
+            for (File sphereFile : sphereFiles) {
+                // Determine file type from name
+                String filename = sphereFile.getName();
+                String fileType = null;
+
+                if (filename.startsWith(structureName + "_")) {
+                    String suffix = filename.substring((structureName + "_").length());
+                    if (suffix.endsWith(".dat.sphere")) {
+                        fileType = suffix.substring(0, suffix.length() - 11);
+                    }
+                }
+
+                if (fileType != null) {
+                    String baseName = structureName + "_" + fileType + ".dat";
+                    File dataFile = new File(directory, baseName);
+                    File debug2File = new File(directory, sphereFile.getName() + ".debug-2.txt");
+
+                    if (dataFile.exists() && !debug2File.exists()) {
+                        // Create debug-2 file
+                        try {
+                            createSphereDebugFile(dataFile, sphereFile, debug2File);
+                            if (debug2File.exists() && debug2File.length() > 0) {
+                                LOG_NMA.info("Created missing debug-2 file: " + debug2File.getAbsolutePath());
+                            }
+                        } catch (Exception e) {
+                            LOG_NMA.warn("Failed to create debug-2 file: " + e.getMessage());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * NEW: Helper method to track exported files with metadata
+     */
+    private void trackExportedFile(Map<String, Map<String, Object>> exportedFiles,
+            String structureName, String fileType, File file) {
+        if (file == null || !file.exists()) {
+            return;
+        }
+
+        String key = structureName + "_" + fileType;
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("file", file);
+        metadata.put("timestamp", file.lastModified());
+        metadata.put("size", file.length());
+        metadata.put("path", file.getAbsolutePath());
+
+        exportedFiles.put(key, metadata);
+
+        LOG_NMA.info("Tracked exported file: " + key + " at " + file.getAbsolutePath()
+                + " (size: " + file.length() + " bytes, timestamp: " + new Date(file.lastModified()) + ")");
+    }
+
+    /**
+     * Ensures that debug-2 files are properly copied to the final workspace
+     * structure This is a targeted fix for ensuring sphere verification files
+     * are included
+     */
+    private void copyDebugFilesToWorkspace(File sourceDir, File targetDir, String structureName) {
+        // Look specifically for debug-2 files
+        File[] debugFiles = sourceDir.listFiles((dir, name) -> name.endsWith(".debug-2.txt"));
+
+        if (debugFiles != null && debugFiles.length > 0) {
+            // Copy each debug file to the target structure directory
+            for (File debugFile : debugFiles) {
+                try {
+                    File targetFile = new File(targetDir, debugFile.getName());
+                    Files.copy(debugFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    LOG_NMA.info("Explicitly copied debug file to workspace: " + targetFile.getAbsolutePath());
+                } catch (IOException e) {
+                    LOG_NMA.warn("Failed to copy debug file: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * Ensures a structure directory is not empty by creating a placeholder file
+     * if needed.
+     */
+    private void ensureStructureDirectoryNotEmpty(File structureDir, String structureName) {
+        // Check if directory is empty
+        File[] files = structureDir.listFiles();
+        if (files == null || files.length == 0) {
+            LOG_NMA.warn("Structure directory for " + structureName + " is empty. Adding placeholder.");
+
+            try {
+                // Create a placeholder file to ensure the directory is included
+                File placeholderFile = new File(structureDir, structureName + "_placeholder.txt");
+                try (FileWriter writer = new FileWriter(placeholderFile)) {
+                    writer.write("Placeholder to ensure directory is included in workspace");
+                }
+                LOG_NMA.info("Created placeholder file: " + placeholderFile.getAbsolutePath());
+            } catch (IOException e) {
+                LOG_NMA.error("Failed to create placeholder file: " + e.getMessage(), e);
+            }
+        }
     }
 
     public Set<Structure> getStructuresWithComputedCorrelations() {
@@ -17699,14 +18021,28 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Improved helper method to organize workspace files properly without
-     * duplication. This version tracks which files have already been processed
-     * to avoid duplicates.
+     * Copies structure data files to the workspace with improved matching logic
+     * to ensure correct sphere files are included.
      */
-    private void copyFilesToWorkspace(File sourceDir, File targetDir, String structureName,
-            Set<File> filesToInclude, Set<String> processedFiles) {
+    private void copyFilesToWorkspace(File sourceDir, File targetDir, Structure structure,
+            Set<File> filesToInclude, Set<String> processedFiles,
+            Map<String, Map<String, Object>> exportedFiles) {
+
+        String structureName = structure.getName();
+
+        // Track fresh exports and other candidate files
+        Map<String, File> freshlyExportedFiles = new HashMap<>();
+        Map<String, File> freshlyExportedSphereFiles = new HashMap<>();
+
+        // First collect all fresh exports from tracking
+        collectFreshExports(structureName, exportedFiles, filesToInclude,
+                freshlyExportedFiles, freshlyExportedSphereFiles);
+
         try {
-            // Important file types to check
+            // Track if we found any files for this structure
+            boolean foundAnyFilesForStructure = false;
+
+            // Process important file types
             String[] fileTypes = {"nma", "corr", "single-nma", "combine-nma"};
 
             for (String fileType : fileTypes) {
@@ -17719,78 +18055,514 @@ public class NMAController extends AbstractVisController implements StructureLis
                     continue;
                 }
 
+                // Skip file types that don't have computed results
+                if (!shouldProcessFileType(structure, fileType)) {
+                    LOG_NMA.info("Skipping file type: " + fileType + " - not computed for structure: " + structureName);
+                    continue;
+                }
+
+                // First priority: Use fresh exports if available
+                if (freshlyExportedFiles.containsKey(fileType)) {
+                    File freshFile = freshlyExportedFiles.get(fileType);
+                    File sphereFile = null;
+
+                    // For chart files, we need spheres
+                    boolean needsSphereFile = fileType.equals("single-nma") || fileType.equals("combine-nma");
+
+                    if (needsSphereFile) {
+                        // Try to find matching sphere file
+                        sphereFile = freshlyExportedSphereFiles.get(fileType);
+                        if (sphereFile == null) {
+                            // Try standard naming convention
+                            sphereFile = new File(freshFile.getParentFile(), freshFile.getName() + ".sphere");
+                        }
+
+                        if (sphereFile != null && sphereFile.exists()) {
+                            // Copy files to workspace
+                            addFilesToWorkspace(freshFile, sphereFile, targetDir, structureName, fileType,
+                                    filesToInclude, processedFiles);
+                            foundAnyFilesForStructure = true;
+                        } else {
+                            LOG_NMA.warn("Fresh export missing sphere file for " + fileType + ": " + freshFile.getAbsolutePath());
+                        }
+                    } else {
+                        // Non-chart files don't need sphere files
+                        File targetFile = new File(targetDir, structureName + "_" + fileType + ".dat");
+                        try {
+                            Files.copy(freshFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                            LOG_NMA.info("Added " + fileType + " file to workspace from fresh export: "
+                                    + targetFile.getAbsolutePath() + " (size: " + freshFile.length() + " bytes)");
+                            filesToInclude.add(freshFile);
+                            processedFiles.add(fileKey);
+                            foundAnyFilesForStructure = true;
+                        } catch (IOException e) {
+                            LOG_NMA.warn("Failed to copy fresh file: " + e.getMessage());
+                        }
+                    }
+
+                    // If we've processed this file type, skip to the next one
+                    if (processedFiles.contains(fileKey)) {
+                        continue;
+                    }
+                }
+
+                // Second priority: Try source directory
                 File sourceFile = new File(sourceDir, structureName + "_" + fileType + ".dat");
-
-                // Check both the source directory and the timestamped caver3 directory
                 if (sourceFile.exists()) {
-                    // Copy to target and include in workspace
-                    File targetFile = new File(targetDir, structureName + "_" + fileType + ".dat");
-                    Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    LOG_NMA.info("Added " + fileType + " file to workspace: " + targetFile.getAbsolutePath());
-                    filesToInclude.add(targetFile);
-                    processedFiles.add(fileKey);
+                    boolean hasMatchingSphereFile = true;
+                    File sphereFile = null;
 
-                    // Handle sphere file if needed
-                    if (fileType.equals("single-nma")) {
-                        String sphereKey = fileKey + ".sphere";
-                        if (!processedFiles.contains(sphereKey)) {
-                            File sphereFile = new File(sourceDir, structureName + "_" + fileType + ".dat.sphere");
-                            if (sphereFile.exists()) {
-                                File targetSphereFile = new File(targetDir, structureName + "_" + fileType + ".dat.sphere");
-                                Files.copy(sphereFile.toPath(), targetSphereFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                                filesToInclude.add(targetSphereFile);
-                                processedFiles.add(sphereKey);
-                                LOG_NMA.info("Added sphere file to workspace: " + targetSphereFile.getAbsolutePath());
-                            }
-                        }
+                    if (fileType.equals("single-nma") || fileType.equals("combine-nma")) {
+                        sphereFile = new File(sourceDir, structureName + "_" + fileType + ".dat.sphere");
+                        hasMatchingSphereFile = sphereFile.exists();
                     }
-                } else {
-                    // Try to find in caver3 directory if not in source
-                    Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
-                    String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
-                    File caver3Dir = new File(caverHomeStr, "caver3");
 
-                    // Look in timestamp directories - sort by newest first
-                    File[] timestampDirs = caver3Dir.listFiles(f
-                            -> f.isDirectory() && f.getName().startsWith(structureName + "_"));
-
-                    if (timestampDirs != null && timestampDirs.length > 0) {
-                        Arrays.sort(timestampDirs, (f1, f2)
-                                -> Long.compare(f2.lastModified(), f1.lastModified()));
-
-                        for (File timestampDir : timestampDirs) {
-                            File caverFile = new File(timestampDir, structureName + "_" + fileType + ".dat");
-                            if (caverFile.exists()) {
-                                // Only add if we haven't already processed this file
-                                File targetFile = new File(targetDir, structureName + "_" + fileType + ".dat");
-                                Files.copy(caverFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                                filesToInclude.add(targetFile);
+                    if (hasMatchingSphereFile) {
+                        if (fileType.equals("single-nma") || fileType.equals("combine-nma")) {
+                            addFilesToWorkspace(sourceFile, sphereFile, targetDir, structureName, fileType,
+                                    filesToInclude, processedFiles);
+                        } else {
+                            File targetFile = new File(targetDir, structureName + "_" + fileType + ".dat");
+                            try {
+                                Files.copy(sourceFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                                LOG_NMA.info("Added " + fileType + " file to workspace from source dir: "
+                                        + targetFile.getAbsolutePath() + " (size: " + sourceFile.length() + " bytes)");
+                                filesToInclude.add(sourceFile);
                                 processedFiles.add(fileKey);
-                                LOG_NMA.info("Added " + fileType + " file from caver3 dir to workspace: " + targetFile.getAbsolutePath());
-
-                                // Also check for sphere file
-                                if (fileType.equals("single-nma")) {
-                                    String sphereKey = fileKey + ".sphere";
-                                    if (!processedFiles.contains(sphereKey)) {
-                                        File sphereFile = new File(timestampDir, structureName + "_" + fileType + ".dat.sphere");
-                                        if (sphereFile.exists()) {
-                                            File targetSphereFile = new File(targetDir, structureName + "_" + fileType + ".dat.sphere");
-                                            Files.copy(sphereFile.toPath(), targetSphereFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                                            filesToInclude.add(targetSphereFile);
-                                            processedFiles.add(sphereKey);
-                                            LOG_NMA.info("Added sphere file from caver3 dir to workspace: " + targetSphereFile.getAbsolutePath());
-                                        }
-                                    }
-                                }
-                                break;
+                            } catch (IOException e) {
+                                LOG_NMA.warn("Failed to copy source file: " + e.getMessage());
                             }
                         }
+                        foundAnyFilesForStructure = true;
+
+                        // If we've processed this file type, skip to the next one
+                        if (processedFiles.contains(fileKey)) {
+                            continue;
+                        }
                     }
+                }
+
+                // Third priority: Try timestamp directories (if still needed)
+                if (!processedFiles.contains(fileKey)) {
+                    findAndCopyFromTimestampDirs(structure, structureName, fileType, targetDir,
+                            filesToInclude, processedFiles);
+
+                    if (processedFiles.contains(fileKey)) {
+                        foundAnyFilesForStructure = true;
+                    }
+                }
+            }
+
+            // If we didn't find any files, ensure the directory won't be empty
+            if (!foundAnyFilesForStructure) {
+                LOG_NMA.warn("No data files found for structure: " + structureName + ". Creating placeholder.");
+
+                // Create placeholder in target directory
+                File targetPlaceholder = new File(targetDir, structureName + "_placeholder.txt");
+                try (FileWriter writer = new FileWriter(targetPlaceholder)) {
+                    writer.write("Placeholder to ensure directory inclusion");
                 }
             }
         } catch (IOException e) {
             LOG_NMA.error("Failed to copy files for " + structureName + ": " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Collects fresh exports from tracking information
+     */
+    private void collectFreshExports(String structureName,
+            Map<String, Map<String, Object>> exportedFiles,
+            Set<File> filesToInclude,
+            Map<String, File> freshlyExportedFiles,
+            Map<String, File> freshlyExportedSphereFiles) {
+
+        // First check exportedFiles map
+        if (exportedFiles != null) {
+            for (Map.Entry<String, Map<String, Object>> entry : exportedFiles.entrySet()) {
+                String key = entry.getKey();
+                if (key.startsWith(structureName + "_")) {
+                    File file = (File) entry.getValue().get("file");
+                    if (file != null && file.exists()) {
+                        String fileType = key.substring((structureName + "_").length());
+
+                        // Handle .sphere files separately
+                        if (fileType.endsWith(".sphere")) {
+                            String baseType = fileType.substring(0, fileType.length() - 7);
+                            freshlyExportedSphereFiles.put(baseType, file);
+                            LOG_NMA.info("Tracking exported sphere file: " + baseType + " -> "
+                                    + file.getAbsolutePath() + " (size: " + file.length() + " bytes)");
+                        } else if (fileType.endsWith(".debug")) {
+                            // Skip debug files - we'll regenerate them
+                        } else {
+                            freshlyExportedFiles.put(fileType, file);
+                            LOG_NMA.info("Tracking exported file: " + fileType + " -> "
+                                    + file.getAbsolutePath() + " (size: " + file.length() + " bytes)");
+                        }
+                    }
+                }
+            }
+        }
+
+        // Also check filesToInclude directly to ensure we don't miss anything
+        for (File file : filesToInclude) {
+            String filename = file.getName();
+            if (filename.startsWith(structureName + "_") && file.exists()) {
+                String suffix = filename.substring((structureName + "_").length());
+
+                // Extract file type (remove .dat, .dat.sphere, etc.)
+                String fileType = null;
+                if (suffix.endsWith(".dat.sphere")) {
+                    fileType = suffix.substring(0, suffix.length() - 11);
+                    freshlyExportedSphereFiles.put(fileType, file);
+                    LOG_NMA.info("Found sphere file in filesToInclude: " + fileType + " -> "
+                            + file.getAbsolutePath() + " (size: " + file.length() + " bytes)");
+                } else if (suffix.endsWith(".dat")) {
+                    fileType = suffix.substring(0, suffix.length() - 4);
+                    freshlyExportedFiles.put(fileType, file);
+                    LOG_NMA.info("Found data file in filesToInclude: " + fileType + " -> "
+                            + file.getAbsolutePath() + " (size: " + file.length() + " bytes)");
+                }
+            }
+        }
+    }
+
+    /**
+     * Adds files to workspace and creates debug files
+     */
+    private void addFilesToWorkspace(File dataFile, File sphereFile, File targetDir,
+            String structureName, String fileType,
+            Set<File> filesToInclude, Set<String> processedFiles) {
+
+        String fileKey = structureName + "_" + fileType;
+        String sphereKey = fileKey + ".sphere";
+
+        try {
+            // Copy main data file
+            File targetFile = new File(targetDir, structureName + "_" + fileType + ".dat");
+            Files.copy(dataFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            LOG_NMA.info("Added " + fileType + " file to workspace: "
+                    + targetFile.getAbsolutePath() + " (size: " + dataFile.length() + " bytes)");
+            filesToInclude.add(dataFile);
+            processedFiles.add(fileKey);
+
+            // Copy sphere file
+            File targetSphereFile = new File(targetDir, structureName + "_" + fileType + ".dat.sphere");
+            Files.copy(sphereFile.toPath(), targetSphereFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            LOG_NMA.info("Added sphere file to workspace: "
+                    + targetSphereFile.getAbsolutePath() + " (size: " + sphereFile.length() + " bytes)");
+            filesToInclude.add(sphereFile);
+            processedFiles.add(sphereKey);
+
+            // Create debug-2 file
+            String debugKey = fileKey + ".sphere.debug-2.txt";
+            File debugFile = new File(targetDir, structureName + "_" + fileType + ".dat.sphere.debug-2.txt");
+
+            createSphereDebugFile(targetFile, targetSphereFile, debugFile);
+
+            // Verify debug file was created
+            if (debugFile.exists() && debugFile.length() > 0) {
+                filesToInclude.add(debugFile);
+                processedFiles.add(debugKey);
+                LOG_NMA.info("Added debug-2 file to workspace: " + debugFile.getAbsolutePath()
+                        + " (size: " + debugFile.length() + " bytes)");
+            } else {
+                LOG_NMA.warn("Debug-2 file was not created or is empty: " + debugFile.getAbsolutePath());
+            }
+
+        } catch (IOException e) {
+            LOG_NMA.warn("Failed to copy files to workspace: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Finds and copies files from timestamp directories
+     */
+    private void findAndCopyFromTimestampDirs(Structure structure, String structureName,
+            String fileType, File targetDir, Set<File> filesToInclude, Set<String> processedFiles) {
+
+        try {
+            Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+            String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+            File caver3Dir = new File(caverHomeStr, "caver3");
+
+            File[] timestampDirs = caver3Dir.listFiles(f
+                    -> f.isDirectory() && f.getName().startsWith(structureName + "_"));
+
+            if (timestampDirs == null || timestampDirs.length == 0) {
+                return;
+            }
+
+            // Sort by most recent modification time
+            Arrays.sort(timestampDirs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+
+            // Try each timestamp directory
+            for (File timestampDir : timestampDirs) {
+                File dataFile = new File(timestampDir, structureName + "_" + fileType + ".dat");
+                if (!dataFile.exists()) {
+                    continue;
+                }
+
+                // For chart files, verify sphere file also exists
+                boolean needsSphereFile = fileType.equals("single-nma") || fileType.equals("combine-nma");
+                if (needsSphereFile) {
+                    File sphereFile = new File(timestampDir, structureName + "_" + fileType + ".dat.sphere");
+                    if (sphereFile.exists()) {
+                        // Verify contents of chart files
+                        try (DataInputStream dis = new DataInputStream(new FileInputStream(dataFile))) {
+                            // Skip header strings
+                            try {
+                                dis.readUTF();  // Header 1
+                                dis.readUTF();  // Header 2
+                                dis.readUTF();  // Header 3
+
+                                // Read mode and sphere counts
+                                int modeCount = dis.readInt();
+                                int sphereCount = dis.readInt();
+
+                                LOG_NMA.info("Timestamp dir file " + dataFile.getName() + " has "
+                                        + modeCount + " modes and " + sphereCount
+                                        + " spheres (" + (modeCount * sphereCount) + " total items)");
+
+                                // Copy files to workspace
+                                addFilesToWorkspace(dataFile, sphereFile, targetDir, structureName, fileType,
+                                        filesToInclude, processedFiles);
+
+                                // If successful, stop looking
+                                if (processedFiles.contains(structureName + "_" + fileType)) {
+                                    return;
+                                }
+                            } catch (EOFException e) {
+                                LOG_NMA.warn("Failed to read header from timestamp dir file: " + dataFile.getAbsolutePath());
+                            }
+                        } catch (IOException e) {
+                            LOG_NMA.warn("Failed to open timestamp dir file: " + dataFile.getAbsolutePath());
+                        }
+                    }
+                } else {
+                    // Just copy the data file for non-chart types
+                    String fileKey = structureName + "_" + fileType;
+                    File targetFile = new File(targetDir, structureName + "_" + fileType + ".dat");
+
+                    try {
+                        Files.copy(dataFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        LOG_NMA.info("Added " + fileType + " file to workspace from timestamp dir: "
+                                + targetFile.getAbsolutePath() + " (size: " + dataFile.length() + " bytes)");
+                        filesToInclude.add(dataFile);
+                        processedFiles.add(fileKey);
+                        return;
+                    } catch (IOException e) {
+                        LOG_NMA.warn("Failed to copy timestamp dir file: " + e.getMessage());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.warn("Error searching timestamp directories: " + e.getMessage());
+        }
+    }
+
+    /**
+     * NEW: Helper method to determine if we should process a file type for a
+     * structure based on whether it has computed results of that type.
+     */
+    private boolean shouldProcessFileType(Structure structure, String fileType) {
+        switch (fileType) {
+            case "nma":
+                return hasNMAResults(structure);
+            case "corr":
+                return hasCorrelations(structure);
+            case "single-nma":
+                // Check if structure has single NMA chart data
+                ModeExploration modeExpl = getOrCreateModeExploration(structure, false);
+                if (modeExpl != null) {
+                    TunnelChartResult tunnelChartResult = getTunnelChartResult(modeExpl);
+                    return tunnelChartResult != null
+                            && tunnelPrecomputedDatasets.containsKey(tunnelChartResult);
+                }
+                return false;
+            case "combine-nma":
+                // Check if structure has combine NMA chart data
+                ModeExploration combModeExpl = getOrCreateModeExploration(structure, true);
+                if (combModeExpl != null) {
+                    TunnelChartResult tunnelChartResult = getTunnelChartResult(combModeExpl);
+                    return tunnelChartResult != null
+                            && combinationPrecomputedDatasets.containsKey(tunnelChartResult);
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Creates a debug-2.txt file by examining both the main data file and
+     * sphere file to verify their contents for workspace archiving.
+     *
+     * @param mainDataFile The main data file (.dat)
+     * @param sphereFile The sphere data file (.dat.sphere)
+     * @param debugFile The secondary debug output file
+     * (.dat.sphere.debug-2.txt)
+     */
+    private void createSphereDebugFile(File mainDataFile, File sphereFile, File debugFile) {
+        if (!mainDataFile.exists() || !sphereFile.exists()) {
+            LOG_NMA.warn("Main data file or sphere file does not exist: "
+                    + mainDataFile.getAbsolutePath() + ", " + sphereFile.getAbsolutePath());
+            return;
+        }
+
+        try {
+            // Ensure parent directory exists
+            if (!debugFile.getParentFile().exists()) {
+                debugFile.getParentFile().mkdirs();
+            }
+
+            try (PrintWriter writer = new PrintWriter(new FileWriter(debugFile))) {
+                // Enhanced header with more metadata
+                writer.println("# Single Normal Mode Chart from NMAnalyst");
+                writer.println("# Description: Independent debug file for workspace verification");
+                writer.println("# Format: Examination of both main data and sphere files");
+                writer.println("# Debug file created at: " + new Date());
+                writer.println("# Creation timestamp: " + System.currentTimeMillis());
+                writer.println();
+
+                // File metadata
+                writer.println("## FILE METADATA ##");
+                writer.println("Main data file: " + mainDataFile.getAbsolutePath());
+                writer.println("Main data size: " + mainDataFile.length() + " bytes");
+                writer.println("Sphere file: " + sphereFile.getAbsolutePath());
+                writer.println("Sphere file size: " + sphereFile.length() + " bytes");
+                writer.println("Last Modified (main): " + new Date(mainDataFile.lastModified()));
+                writer.println("Last Modified (sphere): " + new Date(sphereFile.lastModified()));
+                writer.println("Last Modified timestamp (main): " + mainDataFile.lastModified());
+                writer.println("Last Modified timestamp (sphere): " + sphereFile.lastModified());
+                writer.println();
+
+                // First examine main data file header
+                writer.println("## MAIN DATA FILE HEADER ##");
+                byte[] mainHeaderBytes = new byte[256]; // Read first 256 bytes for header
+                try (FileInputStream fis = new FileInputStream(mainDataFile)) {
+                    int bytesRead = fis.read(mainHeaderBytes);
+                    writer.println("First " + bytesRead + " bytes read from main data file");
+                } catch (Exception e) {
+                    writer.println("Failed to read main data file header: " + e.getMessage());
+                }
+
+                // Try to read UTF headers specifically
+                writer.println("## ATTEMPTING TO READ HEADERS ##");
+                try (DataInputStream dis = new DataInputStream(new FileInputStream(mainDataFile))) {
+                    try {
+                        String header1 = dis.readUTF();
+                        writer.println("Header 1: " + header1);
+
+                        String header2 = dis.readUTF();
+                        writer.println("Header 2: " + header2);
+
+                        String header3 = dis.readUTF();
+                        writer.println("Header 3: " + header3);
+
+                        // Try to read mode and sphere counts
+                        int modeCount = dis.readInt();
+                        writer.println("Mode Count: " + modeCount);
+
+                        int sphereCount = dis.readInt();
+                        writer.println("Sphere Count: " + sphereCount);
+
+                        writer.println("Total expected items: " + (modeCount * sphereCount));
+                        // NEW: Calculate expected file size based on item count
+                        int estimatedMainSize = 4 + 4 + (4 * 4 * modeCount * sphereCount);  // rough estimate
+                        writer.println("Estimated minimum file size: " + estimatedMainSize + " bytes");
+
+                        // NEW: Warning if file size seems too small
+                        if (mainDataFile.length() < estimatedMainSize) {
+                            writer.println("WARNING: Main data file may be incomplete - size smaller than expected");
+                        }
+
+                        // NEW: Warning if sphere file size seems too small
+                        int estimatedSphereSize = modeCount * sphereCount * 16; // rough estimate for Vector4f objects
+                        if (sphereFile.length() < estimatedSphereSize) {
+                            writer.println("WARNING: Sphere file may be incomplete - size smaller than expected");
+                        }
+                    } catch (Exception e) {
+                        writer.println("Error reading headers or counts: " + e.getMessage());
+                    }
+                } catch (Exception e) {
+                    writer.println("Failed to open DataInputStream: " + e.getMessage());
+                }
+                writer.println();
+
+                // Now try to examine some of the Vector4f objects
+                writer.println("## SPHERE FILE CONTENTS ##");
+                writer.println("Index,SphereX,SphereY,SphereZ,SphereW");
+
+                int objectCount = 0;
+                int maxToRead = 10; // Only read a few objects to avoid EOF errors
+
+                try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(sphereFile))) {
+                    for (int i = 0; i < maxToRead; i++) {
+                        try {
+                            Object obj = ois.readObject();
+                            if (obj instanceof Vector4f) {
+                                Vector4f sphere = (Vector4f) obj;
+                                writer.printf("%d,%.6f,%.6f,%.6f,%.6f%n",
+                                        i, sphere.x, sphere.y, sphere.z, sphere.w);
+                                objectCount++;
+                            } else {
+                                writer.println("Found non-Vector4f object: " + obj.getClass().getName());
+                            }
+                        } catch (EOFException e) {
+                            writer.println("End of file reached after reading " + objectCount + " objects");
+                            break;
+                        } catch (Exception e) {
+                            writer.println("Error during object reading at position " + i + ": " + e.getMessage());
+                            break;
+                        }
+                    }
+                    writer.println("... (showing only first " + objectCount + " objects)");
+                } catch (Exception e) {
+                    writer.println("Failed to read sphere objects: " + e.getMessage());
+                }
+
+                // NEW: Calculate data integrity checksums
+                writer.println();
+                writer.println("## DATA INTEGRITY ##");
+                try {
+                    writer.println("Main data file CRC32: " + calculateCRC32(mainDataFile));
+                    writer.println("Sphere file CRC32: " + calculateCRC32(sphereFile));
+                } catch (Exception e) {
+                    writer.println("Failed to calculate checksums: " + e.getMessage());
+                }
+
+                writer.println();
+                writer.println("## VERIFICATION SUMMARY ##");
+                writer.println("Main Data File: " + (mainDataFile.exists() ? "✓ Present" : "✗ Missing"));
+                writer.println("Sphere File: " + (sphereFile.exists() ? "✓ Present" : "✗ Missing"));
+                writer.println("Main Data Size: " + mainDataFile.length() + " bytes");
+                writer.println("Sphere File Size: " + sphereFile.length() + " bytes");
+                writer.println("Vector4f Objects Examined: " + objectCount);
+                writer.println("Debug file created: " + new Date());
+
+                writer.flush();
+                LOG_NMA.info("Created independent sphere debug file: " + debugFile.getAbsolutePath()
+                        + " examining both main data and sphere files");
+            }
+        } catch (Exception e) {
+            LOG_NMA.warn("Could not create sphere debug file: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * NEW: Calculate CRC32 checksum for file integrity verification
+     */
+    private long calculateCRC32(File file) throws IOException {
+        CRC32 crc = new CRC32();
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = fis.read(buffer)) != -1) {
+                crc.update(buffer, 0, bytesRead);
+            }
+        }
+        return crc.getValue();
     }
 
     /**
@@ -17821,7 +18593,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // NMAs
         StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = new StorableNMAResultsAndActiveModes();
 
-// Get all the NMAResults
+        // Get all the NMAResults
         Set<NMAResult> nmaResults = new HashSet<>();
         for (Structure structure : structureController.getStructures()) {
             if (hasNMAResults(structure)) {
@@ -18289,12 +19061,29 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
         }
 
-        verifyWorkspaceCompleteness(
-                workspaceController.getTempDataFolder(),
-                structureController.getStructures(),
-                context
-        );
+        // CRITICAL FIX: Direct verification rather than a separate method
+        LOG_NMA.info("Checking data directory: " + dataDir.getAbsolutePath());
 
+        /*        for (Structure structure : structureController.getStructures()) {
+        String structureName = structure.getName();
+        String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
+        
+        LOG_NMA.info("Ensuring structure " + structureName + " is included in workspace");
+        
+        // Check if this structure has a directory
+        File structureDir = new File(dataDir, cleanName);
+        if (!structureDir.exists()) {
+        structureDir.mkdirs();
+        LOG_NMA.info("Created structure directory: " + structureDir.getAbsolutePath());
+        
+        // Create placeholder
+        File placeholderFile = new File(structureDir, cleanName + "_placeholder.txt");
+        try (FileWriter writer = new FileWriter(placeholderFile)) {
+        writer.write("Placeholder to ensure directory inclusion");
+        }
+        LOG_NMA.info("Added placeholder for " + structureName);
+        }
+        }*/
         return storableNMAResultsAndActiveModes;
     }
 
@@ -19518,67 +20307,66 @@ public class NMAController extends AbstractVisController implements StructureLis
         return waitForActiveChanged(struct, null, nma);
     }
 
-    private Promise<NMAResult> loadNormalModeFileFromWs(File computationDirectory, String relativePath, Structure structure) {
-        return computeAsyncTask("Load Normal Mode from workspace for " + structure.getName(), () -> {
-            String structureName = structure.getName();
-            LOG_NMA.info("Loading normal mode data for structure: " + structureName);
-
-            // Use PathResolver for cross-platform path resolution
-            PathResolver pathResolver = Lookup.getDefault().lookup(PathResolver.class);
-            File file = null;
-
-            if (pathResolver != null) {
-                // Try to resolve the file path with multiple strategies
-                Optional<File> resolvedFile = pathResolver.resolveFilePath(
-                        new File(computationDirectory, structureName + "_nma.dat"),
-                        relativePath,
-                        "nma",
-                        structureName
-                );
-
-                if (resolvedFile.isPresent()) {
-                    file = resolvedFile.get();
-                    LOG_NMA.info("Resolved NMA file path: " + file.getAbsolutePath());
-                } else {
-                    LOG_NMA.warn("Failed to resolve NMA file path for structure: " + structureName);
-                }
-            } else {
-                // Fall back to previous method if PathResolver is not available
-                try {
-                    file = getResultFileFromType("nma", computationDirectory);
-                } catch (IOException e) {
-                    LOG_NMA.error("Error finding NMA file for structure: " + structureName, e);
-                }
-            }
-
-            if (file == null || !file.exists()) {
-                LOG_NMA.error("NMA file not found for structure: " + structureName);
-                throw new IOException(String.format("No NMA files found for structure: %s", structureName));
-            }
-
-            CompletableFuture<NMAResult> future = new CompletableFuture<>();
-
-            // Load the file using the existing loadNormalModesAsync method
-            loadNormalModesAsync(structure, file, result -> {
-                if (result != null) {
-                    LOG_NMA.info("Successfully loaded NMA result for structure: " + structureName);
-                    future.complete(result);
-                    latestCompletedNMAResultMap.put(structure, result);
-                    // Update the computation state to NMA_LOADED
-                    setComputationState(structure, ComputationState.NMA_LOADED);
-                } else {
-                    LOG_NMA.error("Failed to load NMA result for structure: " + structureName);
-                    future.completeExceptionally(new Exception("Failed to load NMA Result"));
-                    // Update the computation state to FAILED
-                    setComputationState(structure, ComputationState.FAILED);
-                }
-            });
-
-            return future;
-        }).thenCompose(futureFuture -> Promises.from(futureFuture))
-                .thenCompose(this::verifyNormalModeData);
+    /*private Promise<NMAResult> loadNormalModeFileFromWs(File computationDirectory, String relativePath, Structure structure) {
+    return computeAsyncTask("Load Normal Mode from workspace for " + structure.getName(), () -> {
+    String structureName = structure.getName();
+    LOG_NMA.info("Loading normal mode data for structure: " + structureName);
+    
+    // Use PathResolver for cross-platform path resolution
+    PathResolver pathResolver = Lookup.getDefault().lookup(PathResolver.class);
+    File file = null;
+    
+    if (pathResolver != null) {
+    // Try to resolve the file path with multiple strategies
+    Optional<File> resolvedFile = pathResolver.resolveFilePath(
+    new File(computationDirectory, structureName + "_nma.dat"),
+    relativePath,
+    "nma",
+    structureName
+    );
+    
+    if (resolvedFile.isPresent()) {
+    file = resolvedFile.get();
+    LOG_NMA.info("Resolved NMA file path: " + file.getAbsolutePath());
+    } else {
+    LOG_NMA.warn("Failed to resolve NMA file path for structure: " + structureName);
     }
-
+    } else {
+    // Fall back to previous method if PathResolver is not available
+    try {
+    file = getResultFileFromType("nma", computationDirectory);
+    } catch (IOException e) {
+    LOG_NMA.error("Error finding NMA file for structure: " + structureName, e);
+    }
+    }
+    
+    if (file == null || !file.exists()) {
+    LOG_NMA.error("NMA file not found for structure: " + structureName);
+    throw new IOException(String.format("No NMA files found for structure: %s", structureName));
+    }
+    
+    CompletableFuture<NMAResult> future = new CompletableFuture<>();
+    
+    // Load the file using the existing loadNormalModesAsync method
+    loadNormalModesAsync(structure, file, result -> {
+    if (result != null) {
+    LOG_NMA.info("Successfully loaded NMA result for structure: " + structureName);
+    future.complete(result);
+    latestCompletedNMAResultMap.put(structure, result);
+    // Update the computation state to NMA_LOADED
+    setComputationState(structure, ComputationState.NMA_LOADED);
+    } else {
+    LOG_NMA.error("Failed to load NMA result for structure: " + structureName);
+    future.completeExceptionally(new Exception("Failed to load NMA Result"));
+    // Update the computation state to FAILED
+    setComputationState(structure, ComputationState.FAILED);
+    }
+    });
+    
+    return future;
+    }).thenCompose(futureFuture -> Promises.from(futureFuture))
+    .thenCompose(this::verifyNormalModeData);
+    }*/
     private Promise<NMAResult> verifyNormalModeData(NMAResult result) {
         return Promises.from(CompletableFuture.supplyAsync(() -> {
             Structure structure = result.getStructure();
@@ -19874,253 +20662,404 @@ public class NMAController extends AbstractVisController implements StructureLis
         latestCompletedNMAResultMap.clear();
         fluctuationComputationStates.clear();
         myMassValuesMapByStruct.clear();
+        activeNMAResultStructPromiseSetMap.clear();
     }
+
+    // --- Add fields to store data passed during load ---
+    private StorableNMAResultsAndActiveModes pendingStorableData;
+    private LoadContext pendingLoadContext;
+    private final Object loadLock = new Object(); // For thread safety if needed
 
     @Override
     public void load(Object data, LoadContext context) throws Exception {
-        LOG_NMA.info("Starting NMA Controller load process");
-        setGlobalLoadingFromWorkspace(true);
+        synchronized (loadLock) { // Ensure thread safety setting pending data
+            LOG_NMA.info("NMAController.load: Storing data for post-load processing.");
+            // ONLY store the data and context. DO NOT start processing yet.
+            if (data instanceof StorableNMAResultsAndActiveModes) {
+                this.pendingStorableData = (StorableNMAResultsAndActiveModes) data;
+                this.pendingLoadContext = context;
+            } else {
+                LOG_NMA.error("NMAController.load: Received unexpected data type: " + (data != null ? data.getClass().getName() : "null"));
+                this.pendingStorableData = null; // Ensure invalid data doesn't persist
+                this.pendingLoadContext = null;
+                throw new IllegalArgumentException("Invalid data type received in NMAController.load");
+            }
 
-        // Initialize the cross-platform workspace manager
-        CrossPlatformWorkspaceManager workspaceManager = CrossPlatformWorkspaceManager.getInstance();
+            // Perform ONLY immediate state resets needed before post-processing
+            resetIdGenerators();
+            resetVolatileFlags();
+            clearStateForWorkspaceLoad();
 
-        StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes = (StorableNMAResultsAndActiveModes) data;
+            // Experimental dialog can still be shown immediately if desired
+            if (pendingStorableData != null && pendingStorableData.isWorkspaceExperimental) {
+                SwingUtilities.invokeLater(() -> {
+                    JOptionPane.showMessageDialog(null, "<html><body>The workspace you are loading is EXPERIMENTAL:"
+                            + "<br />You are loading an experimental workspace<br />"
+                            + "<br />and it might take long time to process.<br />"
+                            + "</body></html>", "Experimental worspace loading", JOptionPane.OK_OPTION);
+                });
+            }
+            LOG_NMA.info("NMAController.load: Data stored. Waiting for processAfterLoad signal.");
+        } // end synchronized
+    }
 
-        resetIdGenerators();
-        resetVolatileFlags();
-        clearStateForWorkspaceLoad();
+    @Override // Implement the new interface method
+    public void processAfterLoad() {
+        StorableNMAResultsAndActiveModes storableDataToProcess;
+        LoadContext contextToUse;
 
-        // Show workspace experimental dialog if needed
-        if (storableNMAResultsAndActiveModes.isWorkspaceExperimental) {
-            SwingUtilities.invokeLater(() -> {
-                JOptionPane.showMessageDialog(null, "<html><body>The workspace you are loading is EXPERIMENTAL:"
-                        + "<br />You are loading an experimental workspace<br />"
-                        + "<br />and it might take long time to process.<br />"
-                        + "</body></html>", "Experimental worspace loading", JOptionPane.OK_OPTION);
-            });
+        synchronized (loadLock) { // Ensure thread safety accessing pending data
+            if (pendingStorableData == null || pendingLoadContext == null) {
+                LOG_NMA.warn("processAfterLoad called but pending data is null. Skipping.");
+                return;
+            }
+            LOG_NMA.info("NMAController.processAfterLoad: Signal received. Starting main NMA load logic.");
+
+            // Copy data to local variables before clearing
+            storableDataToProcess = this.pendingStorableData;
+            contextToUse = this.pendingLoadContext;
+
+            // Clear pending data now that we're using it
+            this.pendingStorableData = null;
+            this.pendingLoadContext = null;
+
+        } // end synchronized - release lock before heavy processing
+
+        // Now proceed with the actual processing using local variables
+        setGlobalLoadingFromWorkspace(true); // Set flag now
+
+        // Get instance via Lookup *after* synchronized block
+        CrossPlatformWorkspaceManager workspaceManager = Lookup.getDefault().lookup(CrossPlatformWorkspaceManager.class); // <<< USE LOOKUP
+
+        if (workspaceManager == null) {
+            // This is a critical failure if it happens now
+            LOG_NMA.error("CRITICAL: Failed to lookup CrossPlatformWorkspaceManager in processAfterLoad! Cannot proceed.");
+            // Handle failure appropriately - maybe mark all structures as failed?
+            setGlobalLoadingFromWorkspace(false); // Reset flag
+            return; // Cannot continue without the manager
         }
 
+        LOG_NMA.info("NMAController.processAfterLoad: Using CrossPlatformWorkspaceManager instance (via Lookup) with hashCode: " + System.identityHashCode(workspaceManager));
         Set<Structure> structuresWithFluctuations = new HashSet<>();
+        // Use AbstractMap.SimpleEntry or a dedicated Pair class if available
         Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult = new HashSet<>();
         List<Promise<Object>> allProcessingPromises = new ArrayList<>();
+        Map<Structure, File> resolvedNmaFiles = new HashMap<>();
 
-        // Load structure ordering from workspace
-        if (storableNMAResultsAndActiveModes.structureListIndices != null
-                && !storableNMAResultsAndActiveModes.structureListIndices.isEmpty()) {
-            for (Map.Entry<Integer, StorableStructure> structureEntry : storableNMAResultsAndActiveModes.structureListIndices.entrySet()) {
-                Structure structure = context.getObject(structureEntry.getValue(), Structure.class);
-                getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
+        // --- Load structure ordering ---
+        if (storableDataToProcess.structureListIndices != null && !storableDataToProcess.structureListIndices.isEmpty()) {
+            LOG_NMA.info("Loading structure order from workspace.");
+            for (Map.Entry<Integer, StorableStructure> structureEntry : storableDataToProcess.structureListIndices.entrySet()) {
+                try {
+                    // Use contextToUse here
+                    Structure structure = contextToUse.getObject(structureEntry.getValue(), Structure.class);
+                    if (structure != null) {
+                        getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
+                    } else {
+                        LOG_NMA.warn("Could not resolve Structure object for StorableStructure in ordering map.");
+                    }
+                } catch (Exception e) {
+                    LOG_NMA.error("Error resolving structure object from context during ordering load", e);
+                }
             }
+            LOG_NMA.info("Loaded " + getStructureIndicesFromWorkspace().size() + " structure indices.");
+        } else {
+            LOG_NMA.info("No structure ordering information found in workspace data.");
         }
 
-        for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableNMAResultsAndActiveModes.nmaResults.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
-
-            // Track structure as loaded for trajectories
-            String structureName = structure.getName();
-            TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(
-                    structureName, k -> new TrajectoryLoadStatus());
-            status.structureLoaded = true;
+        // --- STAGE 1: Synchronous Pre-resolution of NMA Files ---
+        LOG_NMA.info("Stage 1 (PostLoad): Pre-resolving essential NMA file paths...");
+        LOG_NMA.info("  WorkspaceManager State Check (PostLoad Sync Point):");
+        // Access state via the looked-up instance
+        LOG_NMA.info("    >> Registered Dirs Count: " + workspaceManager.getRegisteredStructureDirectoriesCount());
+        LOG_NMA.info("    >> Current Timestamp: " + workspaceManager.getCurrentWorkspaceTimestamp());
+        LOG_NMA.debug("    >> Registered Dirs Map: " + workspaceManager.getRegisteredStructureDirectories());
+        for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableDataToProcess.nmaResults.entrySet()) {
+            Structure structure = null;
+            try {
+                structure = contextToUse.getObject(entry.getKey(), Structure.class); // Use contextToUse
+                if (structure == null) {
+                    LOG_NMA.error("Failed to get Structure object from context for NMA pre-resolution. Skipping this entry.");
+                    continue;
+                }
+            } catch (Exception e) {
+                LOG_NMA.error("Exception resolving Structure object from context for NMA pre-resolution. Skipping this entry.", e);
+                continue;
+            }
 
             StorableNMAResult snmar = entry.getValue();
+            String structureName = structure.getName();
 
-            // initialize for structures to load
-            normalModeLoadingCompleteByStructure.put(structure, new AtomicBoolean(false));
+            LOG_NMA.info("Pre-resolving NMA path for structure: " + structureName);
+            LOG_NMA.info("  WorkspaceManager State Check (PostLoad Sync Point):");
+            LOG_NMA.info("    >> Registered Dirs Count: " + workspaceManager.getRegisteredStructureDirectoriesCount());
+            LOG_NMA.info("    >> Current Timestamp: " + workspaceManager.getCurrentWorkspaceTimestamp());
+            LOG_NMA.debug("    >> Registered Dirs Map: " + workspaceManager.getRegisteredStructureDirectories()); // Added DEBUG log
 
-            // ========== Slider NMA Range Min/Max
-            if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMin != 0
-                    && snmar.sliderNmaRangeMax != null && snmar.sliderNmaRangeMax != 0) {
-                setModeRangeSliderValue(structure, snmar.sliderNmaRangeMin, snmar.sliderNmaRangeMax);
+            Optional<File> resolvedNmaPath = workspaceManager.resolveFilePath(structure, snmar, "nma");
+
+            if (resolvedNmaPath.isPresent()) {
+                File nmaFile = resolvedNmaPath.get();
+                LOG_NMA.info("Successfully pre-resolved NMA file for " + structureName);
+                resolvedNmaFiles.put(structure, nmaFile);
+            } else {
+                LOG_NMA.error("Failed to pre-resolve NMA file path for structure: " + structureName + ". This structure may not load correctly.");
+                // Optionally mark structure as failed early
+                setComputationState(structure, ComputationState.FAILED);
+                // Show error dialog? Depends on desired UX for partial loads.
+                // Consider if showFileNotFoundDialog needs SwingUtilities.invokeLater if called here
+                final String finalStructureName = structureName; // For lambda
+                SwingUtilities.invokeLater(() -> showFileNotFoundDialog(finalStructureName/*, "nma"*/)); // Ensure UI calls are on EDT
+            }
+        } // End of loop for Stage 1
+        LOG_NMA.info("Stage 1 (PostLoad): NMA path pre-resolution complete. Found paths for " + resolvedNmaFiles.size() + " structures.");
+
+        // --- STAGE 2: Asynchronous Processing Initiation ---
+        LOG_NMA.info("Stage 2 (PostLoad): Initiating asynchronous processing for structures...");
+        for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableDataToProcess.nmaResults.entrySet()) {
+            AtomicReference<Structure> structure = new AtomicReference<>();
+            try {
+                structure.set(contextToUse.getObject(entry.getKey(), Structure.class)); // Use contextToUse
+                if (structure.get() == null) {
+                    LOG_NMA.error("Failed to get Structure object from context for async initiation. Skipping this entry.");
+                    continue;
+                }
+            } catch (Exception e) {
+                LOG_NMA.error("Exception resolving Structure object from context for async initiation. Skipping this entry.", e);
+                continue;
             }
 
-            // ========== Structure with Fluctuations
-            storableStructuresWithNMAResult.add(new AbstractMap.SimpleEntry<>(entry.getKey(), structure));
-            if (storableNMAResultsAndActiveModes.fluctuations.containsKey(entry.getKey())) {
-                structuresWithFluctuations.add(structure);
-                boolean fluctuationJToggleButtonState = storableNMAResultsAndActiveModes.fluctuations.get(entry.getKey()).toggleFluctuationsButtonState;
-                setFluctuationBooleanStructMap(structure, fluctuationJToggleButtonState);
+            StorableNMAResult snmar = entry.getValue(); // Still needed for other data like slider range
+            String structureName = structure.get().getName();
+
+            // Initialize tracking maps/flags (kept from original)
+            TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(structureName, k -> new TrajectoryLoadStatus());
+            status.structureLoaded = true;
+            normalModeLoadingCompleteByStructure.put(structure.get(), new AtomicBoolean(false));
+            // Use AbstractMap.SimpleEntry or your Pair class
+            storableStructuresWithNMAResult.add(new AbstractMap.SimpleEntry<>(entry.getKey(), structure.get()));
+
+            // Set slider range
+            if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMax != null
+                    && snmar.sliderNmaRangeMin != 0 && snmar.sliderNmaRangeMax != 0) { // Added check for non-zero
+                setModeRangeSliderValue(structure.get(), snmar.sliderNmaRangeMin, snmar.sliderNmaRangeMax);
             }
 
-            // Use enhanced processStructure with cross-platform support
-            Promise<Object> structurePromise = processStructureEnhanced(structure, snmar, structuresWithFluctuations, workspaceManager)
+            // Handle fluctuations flag
+            // Ensure StorableFluctuations and its properties exist
+            if (storableDataToProcess.fluctuations != null && storableDataToProcess.fluctuations.containsKey(entry.getKey())) {
+                StorableFluctuations sf = storableDataToProcess.fluctuations.get(entry.getKey());
+                if (sf != null) {
+                    structuresWithFluctuations.add(structure.get());
+                    // Assuming toggleFluctuationsButtonState is a boolean field
+                    boolean fluctuationJToggleButtonState = sf.toggleFluctuationsButtonState;
+                    setFluctuationBooleanStructMap(structure.get(), fluctuationJToggleButtonState);
+                } else {
+                    LOG_NMA.warn("Fluctuations entry found for " + structureName + " but the StorableFluctuations object was null.");
+                }
+            }
+
+            // Check if NMA file was successfully resolved in Stage 1
+            File preResolvedNmaFile = resolvedNmaFiles.get(structure.get());
+            if (preResolvedNmaFile == null) {
+                LOG_NMA.warn("Skipping async processing for " + structureName + " due to failed NMA file pre-resolution.");
+                continue; // Skip this structure if the essential file wasn't found
+            }
+
+            // NOW, create the promise chain, passing the *already resolved* NMA file path
+            // Note: We pass preResolvedNmaFile instead of workspaceManager to processStructureEnhanced
+            LOG_NMA.debug("Launching async task processStructureEnhanced for: " + structureName);
+            Promise<Object> structurePromise = processStructureEnhanced(structure.get(), preResolvedNmaFile, structuresWithFluctuations)
                     .thenApply(v -> {
-                        // Mark NMA data as loaded
+                        // Mark NMA data as loaded (kept from original)
                         TrajectoryLoadStatus loadStatus = trajectoryLoadStatus.get(structureName);
                         if (loadStatus != null) {
                             loadStatus.nmaDataLoaded = true;
                         }
+                        LOG_NMA.info("Async processing for structure " + structureName + " (NMA load part) completed successfully.");
+                        return null; // Return null for the next stage in chain
+                    })
+                    .handle((result, ex) -> { // Handle errors from processStructureEnhanced or the thenApply above
+                        if (ex != null) {
+                            // Log the specific exception for this structure's chain
+                            LOG_NMA.error("Error in async processing chain (processStructureEnhanced/thenApply) for structure: " + structure.get().getName(), ex);
+                            // Mark failure if not already marked
+                            setComputationState(structure.get(), ComputationState.FAILED);
+                            // We return null to allow the overall Promises.all to complete,
+                            // rather than failing the entire load process immediately.
+                            // The failure state is marked on the structure.
+                            return null;
+                        }
+                        // If no error, pass the result (which is likely null anyway)
+                        return result;
+                    })
+                    .thenCompose(v -> { // v is the result from the handle (null if error or success)
+                        // Only proceed to wait if the previous step didn't indicate failure (v would be null on error)
+                        // Alternatively, always wait, and let waitForNMAResultAdded handle timeouts if NMA failed.
+                        // Choosing to always wait for simplicity, relying on its internal timeout.
+                        LOG_NMA.debug("Proceeding to waitForNMAResultAdded for: " + structureName);
+                        return waitForNMAResultAdded(structure.get()); // Ensure this waits for NMAResult object to be set in the map
+                    })
+                    .handle((result, ex) -> { // Handle errors from waitForNMAResultAdded
+                        if (ex != null) {
+                            LOG_NMA.error("Error waiting for NMAResultAdded event for structure: " + structure.get().getName(), ex);
+                            // Don't necessarily mark structure as failed here, NMA might have loaded
+                            // but the event/wait mechanism failed. Log it.
+                        } else {
+                            LOG_NMA.debug("waitForNMAResultAdded completed for: " + structureName);
+                        }
+                        // Continue chain even on error here, return null to signal completion (or error state)
                         return null;
                     })
-                    .handle((result, ex) -> {
-                        if (ex != null) {
-                            LOG_NMA.error("Error processing structure: " + structure.getName(), ex);
-                            return null;
-                        }
-                        return result;
-                    })
-                    .thenCompose(v -> waitForNMAResultAdded(structure))
-                    .handle((result, ex) -> {
-                        if (ex != null) {
-                            LOG_NMA.error("Error processing waitForNMAResultAdded: " + structure.getName(), ex);
-                            return null;
-                        }
-                        return result;
-                    })
-                    .thenApply(v -> null);
+                    .thenApply(v -> { // Final step in this specific structure's promise chain
+                        LOG_NMA.debug("Completed basic NMA loading promise chain for: " + structureName);
+                        return null; // Final result is null
+                    });
 
             allProcessingPromises.add(structurePromise);
-        }
+        } // End of loop for Stage 2
+        LOG_NMA.info("Stage 2 (PostLoad): Asynchronous NMA processing tasks launched for " + allProcessingPromises.size() + " structures.");
 
+        // --- STAGE 3: Final Composition and UI Update ---
+        LOG_NMA.info("Stage 3 (PostLoad): Setting up final promise composition...");
         Promise<List<Object>> allStructuresProcessed = Promises.all(allProcessingPromises);
 
-        // CRITICAL CHANGE: Remove blocking get() call and chain the promises instead
         allStructuresProcessed
-                .thenCompose(v -> {
-                    return processAdditionalData(storableNMAResultsAndActiveModes, context);
+                .thenCompose(v -> { // v is the List<Object> results from all structurePromises (likely list of nulls)
+                    LOG_NMA.info("All initial structure NMA processing promises completed. Proceeding to load additional data (charts, correlations, etc.).");
+                    // Pass the original storableData which contains info for charts, correlations etc.
+                    return processAdditionalData(storableDataToProcess, contextToUse); // Use the correct context
                 })
-                .handle((result, ex) -> {
+                .handle((result, ex) -> { // Handle errors from processAdditionalData
                     if (ex != null) {
-                        LOG_NMA.error("Error processing additional data", ex);
+                        LOG_NMA.error("Error occurred during processing of additional data (charts, correlations)", ex);
+                    } else {
+                        LOG_NMA.info("Processing of additional data completed.");
                     }
-                    return null;
+                    return null; // Continue the chain
                 })
-                .thenRun(() -> {
+                .thenRun(() -> { // Runs after additional data processing (or its error handling)
+                    LOG_NMA.info("All background processing complete. Scheduling final UI updates.");
+                    // Ensure UI updates happen on the Event Dispatch Thread
                     SwingUtilities.invokeLater(() -> {
-                        updateUIAndActiveModes(storableNMAResultsAndActiveModes, storableStructuresWithNMAResult, structuresWithFluctuations);
-                        setGlobalLoadingFromWorkspace(false);
-                        setIsFromWorkspaceVolatile(false);
-                        LOG_NMA.info("Workspace loading process completed.");
-                    });
-                })
-                .handle((result, ex) -> {
-                    if (ex != null) {
-                        LOG_NMA.error("Error during workspace loading", ex);
-                    }
-                    return null;
-                })
-                .thenRun(() -> {
-                    SwingUtilities.invokeLater(() -> {
-                        updateUIAndActiveModes(storableNMAResultsAndActiveModes, storableStructuresWithNMAResult, structuresWithFluctuations);
-                        setGlobalLoadingFromWorkspace(false);
-                        setIsFromWorkspaceVolatile(false);
-                        LOG_NMA.info("Workspace loading process completed.");
+                        try {
+                            LOG_NMA.info("Updating UI and active modes...");
+                            updateUIAndActiveModes(storableDataToProcess, storableStructuresWithNMAResult, structuresWithFluctuations);
+                            LOG_NMA.info("Resetting global loading flags...");
+                            setGlobalLoadingFromWorkspace(false); // Reset flag after UI update
+                            setIsFromWorkspaceVolatile(false);
+                            LOG_NMA.info("NMAController: Workspace loading process fully completed (UI updated).");
 
-                        // Add final cleanup after a short delay to ensure all operations have completed
-                        ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor();
-                        cleanupScheduler.schedule(() -> {
-                            try {
-                                cleanupCorrelationProgressHandles();
-                            } finally {
-                                cleanupScheduler.shutdown();
-                            }
-                        }, 2, TimeUnit.SECONDS);
+                            // Schedule final cleanup (like progress handles) after a delay
+                            LOG_NMA.info("Scheduling final cleanup tasks...");
+                            ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor();
+                            cleanupScheduler.schedule(() -> {
+                                try {
+                                    LOG_NMA.debug("Executing scheduled cleanup task.");
+                                    cleanupCorrelationProgressHandles();
+                                } catch (Exception e) {
+                                    LOG_NMA.error("Error during scheduled cleanup task", e);
+                                } finally {
+                                    cleanupScheduler.shutdown();
+                                }
+                            }, 2, TimeUnit.SECONDS);
+                        } catch (Exception e) {
+                            LOG_NMA.error("Error during final Swing UI update after workspace load", e);
+                        }
                     });
+                })
+                .handle((result, ex) -> { // Final catch-all for any unexpected errors in the chain
+                    if (ex != null) {
+                        LOG_NMA.error("Unhandled error occurred during final stages (UI update/cleanup scheduling) of workspace loading", ex);
+                    }
+                    return null;
                 });
 
-        // Add a helper method to update status messages
-        LOG_NMA.info("Workspace loading process initiated asynchronously.");
-    }
+        LOG_NMA.info("NMAController.processAfterLoad: Asynchronous tasks launched and final composition set up.");
+
+    } // end processAfterLoad   
 
     /**
-     * Enhanced version of processStructure that uses cross-platform components
-     * with improved error handling and path resolution.
+     * Enhanced version of processStructure that uses cross-platform components.
+     * NOW ACCEPTS the pre-resolved NMA file path.
+     *
+     * @param structure The structure being processed.
+     * @param nmaFile The pre-resolved File object for the _nma.dat file.
+     * @param structuresWithFluctuations Set of structures needing fluctuation
+     * updates.
+     * @return A promise completing when NMA loading and initial processing are
+     * done.
      */
-    private Promise<Object> processStructureEnhanced(Structure structure, StorableNMAResult snmar,
-            Set<Structure> structuresWithFluctuations, CrossPlatformWorkspaceManager workspaceManager) {
+    private Promise<Object> processStructureEnhanced(Structure structure, File nmaFile, // Changed parameter
+            Set<Structure> structuresWithFluctuations) {
 
-        return computeAsyncTask("Processing " + structure.getName(), () -> {
-            LOG_NMA.info("Starting processing for structure: " + structure.getName());
-            setComputationState(structure, ComputationState.LOADING_NMA);
+        // Wrap the core logic in computeAsyncTask as before
+        return computeAsyncTask("Processing NMA for " + structure.getName(), () -> {
+            LOG_NMA.info("Starting async NMA processing for structure: " + structure.getName() + " using file: " + nmaFile.getAbsolutePath());
+            setComputationState(structure, ComputationState.LOADING_NMA); // Mark as loading NMA data
 
-            // Try to resolve the NMA file using the cross-platform workspace manager
-            Optional<File> resolvedFile = workspaceManager.resolveFilePath(structure, snmar, "nma");
+            // --- REMOVED internal resolveFilePath call and fallback logic ---
+            // Optional<File> resolvedFile = workspaceManager.resolveFilePath(structure, snmar, "nma");
+            // ... if (!resolvedFile.isPresent()) { ... fallback logic ... } ...
+            // Directly use the provided nmaFile path
+            LOG_NMA.info("Using pre-resolved NMA file: " + nmaFile.getAbsolutePath());
 
-            if (!resolvedFile.isPresent()) {
-                LOG_NMA.warn("Standard resolution failed, attempting comprehensive search for: " + structure.getName());
-
-                // Get the PathResolver from the factory
-                PathResolver pathResolver = PathResolverFactory.getInstance();
-
-                // Get potential base directories
-                List<File> baseDirectories = new ArrayList<>();
-                baseDirectories.add(new File(System.getProperty("user.home"), "nmanalyst/caver3"));
-
-                // Add other potential locations
-                if (PathSanitizer.isWindowsOS()) {
-                    baseDirectories.add(new File("C:\\nmanalyst\\caver3"));
-                } else {
-                    baseDirectories.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst/caver3"));
-                }
-
-                // Search all base directories
-                for (File baseDir : baseDirectories) {
-                    if (!baseDir.exists() || !baseDir.isDirectory()) {
-                        continue;
-                    }
-
-                    // Use a more robust search method
-                    Optional<File> foundFile = ((CrossPlatformPathResolver) pathResolver)
-                            .deepSearchForFile(structure.getName(), "nma");
-
-                    if (foundFile.isPresent()) {
-                        resolvedFile = foundFile;
-                        LOG_NMA.info("Found file through comprehensive search: " + resolvedFile.get().getAbsolutePath());
-                        break;
-                    }
-                }
-            }
-
-            if (!resolvedFile.isPresent()) {
-                LOG_NMA.error("Failed to resolve NMA file for structure: " + structure.getName());
-                setComputationState(structure, ComputationState.FAILED);
-
-                // Show a more helpful error message
-                showFileNotFoundDialog(structure.getName());
-                return Promises.failure(new IOException("Failed to resolve NMA file for structure: " + structure.getName()));
-            }
-
-            File nmaFile = resolvedFile.get();
-            LOG_NMA.info("Resolved NMA file: " + nmaFile.getAbsolutePath());
-
-            // Verify the file is valid before attempting to load
+            // Verify the file is valid before attempting to load (keep this check)
             if (!verifyFileValidity(nmaFile)) {
-                LOG_NMA.error("Invalid NMA file: " + nmaFile.getAbsolutePath());
+                LOG_NMA.error("Invalid NMA file provided: " + nmaFile.getAbsolutePath());
                 setComputationState(structure, ComputationState.FAILED);
+                // Return a failed promise
                 return Promises.failure(new IOException("Invalid NMA file: " + nmaFile.getAbsolutePath()));
             }
 
-            return loadNormalModeFileFromFile(nmaFile, structure)
-                    .thenCompose(nmaResult -> {
+            // Proceed to load the NMA file content asynchronously
+            return loadNormalModeFileFromFile(nmaFile, structure) // This method likely returns a Promise<NMAResult>
+                    .thenCompose(nmaResult -> { // Chain the next step
                         if (nmaResult == null) {
-                            LOG_NMA.error("NMA result is null for structure: " + structure.getName());
+                            LOG_NMA.error("NMA result is null after loading from file for structure: " + structure.getName());
                             setComputationState(structure, ComputationState.FAILED);
                             return Promises.failure(new RuntimeException("NMA result is null for structure: " + structure.getName()));
                         }
+                        LOG_NMA.info("NMAResult loaded successfully for: " + structure.getName());
 
-                        // Update computation directory to point to the correct location
-                        if (nmaResult.getComputationDirectory() == null || !nmaResult.getComputationDirectory().exists()) {
-                            nmaResult.setComputationDirectory(nmaFile.getParentFile());
-                            LOG_NMA.info("Updated computation directory to: " + nmaFile.getParentFile().getAbsolutePath());
+                        // CRITICAL: Update the computation directory in the loaded NMAResult
+                        // Use the PARENT directory of the file we actually loaded from.
+                        File actualParentDir = nmaFile.getParentFile();
+                        if (actualParentDir != null && actualParentDir.exists()) {
+                            // Check if the existing computation dir is already correct or needs update
+                            File currentCompDir = nmaResult.getComputationDirectory();
+                            if (currentCompDir == null || !currentCompDir.equals(actualParentDir)) {
+                                nmaResult.setComputationDirectory(actualParentDir);
+                                LOG_NMA.info("Updated NMAResult computation directory for " + structure.getName() + " to: " + actualParentDir.getAbsolutePath());
+                            } else {
+                                LOG_NMA.debug("NMAResult computation directory already correctly set for " + structure.getName() + " to: " + currentCompDir.getAbsolutePath());
+                            }
+                        } else {
+                            LOG_NMA.warn("Could not determine parent directory for NMA file: " + nmaFile.getAbsolutePath() + ". Computation directory in NMAResult may be incorrect.");
+                            // Consider setting a default or leaving as is if already set
                         }
 
-                        // Complete the loading process
+                        // Complete the subsequent loading steps (fluctuations, etc.)
+                        LOG_NMA.info("Completing normal mode loading steps for: " + structure.getName());
                         return completeNormalModeLoading(structure, nmaResult, structuresWithFluctuations);
 
                     })
-                    .handle((result, ex) -> {
+                    .handle((result, ex) -> { // Keep general error handling for the chain
                         if (ex != null) {
-                            LOG_NMA.error("Failed to process structure: " + structure.getName(), ex);
+                            LOG_NMA.error("Error during async NMA processing for structure: " + structure.getName(), ex);
                             setComputationState(structure, ComputationState.FAILED);
-                            return Promises.failure(ex);
+                            // Ensure failure is propagated or handled appropriately
+                            return Promises.failure(ex); // Propagate failure
                         }
-                        return Promises.success(result);
+                        LOG_NMA.info("Async NMA processing task successful for: " + structure.getName());
+                        return Promises.success(result); // Propagate success
                     });
-        }).handle((result, ex) -> {
+        }).handle((result, ex) -> { // Outer handler for the computeAsyncTask itself
             if (ex != null) {
-                LOG_NMA.error("Unhandled exception in processStructure for " + structure.getName(), ex);
-                return null;
+                LOG_NMA.error("Unhandled exception wrapping async NMA processing for " + structure.getName(), ex);
+                setComputationState(structure, ComputationState.FAILED); // Ensure state reflects failure
             }
-            return result;
+            return result; // Return result or null if exception occurred
         });
     }
 
@@ -21652,10 +22591,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Process correlations
         for (Map.Entry<StorableStructure, StorableCorrelations> entry : storableData.correlations.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class
-            );
-            StorableCorrelations storableCorrelations = entry.getValue();
-            additionalDataPromises.add(processCorrelations(structure, storableCorrelations));
+            if (entry.getValue().computationDirectory != null) {
+                Structure structure = context.getObject(entry.getKey(), Structure.class
+                );
+                StorableCorrelations storableCorrelations = entry.getValue();
+                additionalDataPromises.add(processCorrelations(structure, storableCorrelations));
+            } else {
+                LOG_NMA.debug("StorableCorrelations computationDirectory is null, meaning the correlations weren't moste likely computed for this structure. Skipping");
+            }
         }
 
         // NEW: Process trajectories
@@ -22670,34 +23613,130 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private Promise<Object> processNMAChart(Structure structure, StorableNMAChart storableNMAChart) {
+        // Wrap in computeAsyncTask for background processing
         return computeAsyncTask("Processing NMA Chart for " + structure.getName(), () -> {
             LOG_NMA.info("Starting to process NMA Chart for structure: " + structure.getName());
 
-            List<String> computedChains = waitForTempComputedForChains(structure);
-            if (computedChains == null || computedChains.isEmpty()) {
-                throw new RuntimeException("No computed chains found for structure: " + structure.getName());
-            }
-            LOG_NMA.info("Computed chains found for structure: " + structure.getName() + ": " + String.join(", ", computedChains));
-
-            Tunnel storedActiveTunnel = findStoredActiveTunnel(storableNMAChart, tunnelController.getTunnelResults());
-
-            ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, false);
-            TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
-
-            updateChartSettings(storableNMAChart, structure);
-
-            if (storableNMAChart.computationDirectory != null) {
-                File file = getResultFileFromType("single-nma", storableNMAChart.computationDirectory);
-                if (file != null) {
-                    return loadAndProcessSingleNMAFile(file, structure, storedActiveTunnel, modeExpl, storableNMAChart, tunnelChartResult);
+            // --- Add Wait/Verification for NMAResult ---
+            // Before proceeding, ensure the core NMAResult for this structure is loaded and available.
+            // This might involve waiting on the promise returned by waitForNMAResultAdded(structure)
+            // or directly checking the nmaResults map. Choose the most reliable way based on your existing logic.
+            return waitForNMAResultAdded(structure).thenCompose(nmaResult -> {
+                Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
+                    LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
+                    throw new RuntimeException("NMAResult not available for " + structure.getName());
                 }
-            }
 
-            throw new RuntimeException("No single-nma files found or computation directory is null for structure: " + structure.getName());
-        }).handle((result, ex) -> handleProcessingError(ex, "NMA Chart processing", structure.getName()));
+                LOG_NMA.debug("Identity Hashcode for retreived nmaResult in processNMAChart: " + System.identityHashCode(nmaResultReturned.get()));
+                LOG_NMA.debug("The computationDirectory of the found nmaResult in processNMAChart for structure: " + structure.getName() + " is the following: "
+                        + nmaResultReturned.get().getComputationDirectory());
+
+                LOG_NMA.debug("latestCompletedNMAResultMap used for processNMAChart has the following keyset: "
+                        + latestCompletedNMAResultMap.keySet());
+                LOG_NMA.debug("activeNMAResultStructPromiseSetMap used for processNMAChart has the following keyset: "
+                        + activeNMAResultStructPromiseSetMap.keySet());
+
+                LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with NMA chart processing.");
+
+                // Get computed chains (ensure this logic is sound)
+                List<String> computedChains = waitForTempComputedForChains(structure); // Assuming this waits appropriately
+                if (computedChains == null || computedChains.isEmpty()) {
+                    LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": No computed chains found.");
+                    throw new RuntimeException("No computed chains found for structure: " + structure.getName());
+                }
+                LOG_NMA.info("Computed chains found for NMA chart processing: " + String.join(", ", computedChains));
+
+                // Find active tunnel (ensure tunnelController state is ready)
+                Tunnel storedActiveTunnel = findStoredActiveTunnel(storableNMAChart, tunnelController.getTunnelResults());
+                // ... (rest of existing logic for ModeExploration, TunnelChartResult, settings update) ...
+                ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, false);
+                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+
+                updateChartSettings(storableNMAChart, structure);
+
+                // *** CRITICAL: Use the NMAResult's computation directory ***               
+                File computationDirectory = nmaResultReturned.get().getComputationDirectory();
+                LOG_NMA.info("Attempting to find 'single-nma' file in directory: " + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
+
+                if (computationDirectory != null && computationDirectory.exists()) {
+                    File file = null;
+                    try {
+                        // Call getResultFileFromType with the *correct* directory
+                        file = getResultFileFromType("single-nma", computationDirectory);
+                    } catch (IOException e) {
+                        LOG_NMA.error("IOException while searching for single-nma file in " + computationDirectory.getAbsolutePath(), e);
+                    }
+
+                    if (file != null && file.exists()) {
+                        LOG_NMA.info("Found 'single-nma' file: " + file.getAbsolutePath());
+                        // Load and process the file (this returns a Promise)
+                        return loadAndProcessSingleNMAFile(file, structure, storedActiveTunnel, modeExpl, storableNMAChart, tunnelChartResult);
+                    } else {
+                        LOG_NMA.error("Could not find 'single-nma' file in directory: " + computationDirectory.getAbsolutePath());
+                        throw new RuntimeException("No single-nma file found in expected directory for structure: " + structure.getName());
+                    }
+                } else {
+                    // This case should ideally not happen if NMAResult loading was successful
+                    LOG_NMA.error("Computation directory is null or does not exist in NMAResult for structure: " + structure.getName());
+                    throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+                }
+            }); // End of thenCompose after waiting for NMAResult
+        }).handle((result, ex) -> handleProcessingError(ex, "NMA Chart processing", structure.getName())); // Outer error handling
     }
 
+    // Apply similar logic changes to processCombineNMAChart
     private Promise<Object> processCombineNMAChart(Structure structure, StorableCombineNMAChart storableCombineNMAChart) {
+        return computeAsyncTask("Processing Combine NMA Chart for " + structure.getName(), () -> {
+            LOG_NMA.info("Starting to process Combine NMA Chart for structure: " + structure.getName());
+
+            // Wait for NMAResult
+            return waitForNMAResultAdded(structure).thenCompose(nmaResult -> {
+                Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
+                    LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
+                    throw new RuntimeException("NMAResult not available for " + structure.getName());
+                }
+                LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with Combine NMA chart processing.");
+
+                // ... (Get computed chains, active tunnel, ModeExploration, etc.) ...
+                List<String> computedChains = waitForTempComputedForChains(structure);
+                if (computedChains == null || computedChains.isEmpty()) {
+                    throw new RuntimeException("No computed chains found for structure: " + structure.getName());
+                }
+                Tunnel storedActiveTunnel = findStoredActiveTunnel(storableCombineNMAChart, tunnelController.getTunnelResults());
+                ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, true); // isCombined=true
+                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+                updateCombineChartSettings(storableCombineNMAChart, structure);
+
+                // *** CRITICAL: Use the NMAResult's computation directory ***
+                File computationDirectory = nmaResultReturned.get().getComputationDirectory();
+                LOG_NMA.info("Attempting to find 'combine-nma' file in directory: " + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
+
+                if (computationDirectory != null && computationDirectory.exists()) {
+                    File file = null;
+                    try {
+                        file = getResultFileFromType("combine-nma", computationDirectory);
+                    } catch (IOException e) {
+                        /* log error */ }
+
+                    if (file != null && file.exists()) {
+                        LOG_NMA.info("Found 'combine-nma' file: " + file.getAbsolutePath());
+                        // Load and process (assuming a similar method exists or needs creation)
+                        return loadAndProcessCombineNMAFile(file, structure, storedActiveTunnel, modeExpl, storableCombineNMAChart, tunnelChartResult);
+                    } else {
+                        LOG_NMA.error("Could not find 'combine-nma' file in directory: " + computationDirectory.getAbsolutePath());
+                        throw new RuntimeException("No combine-nma file found for structure: " + structure.getName());
+                    }
+                } else {
+                    LOG_NMA.error("Computation directory missing or invalid for structure: " + structure.getName());
+                    throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+                }
+            });
+        }).handle((result, ex) -> handleProcessingError(ex, "Combine NMA Chart processing", structure.getName()));
+    }
+
+    /*private Promise<Object> processCombineNMAChart(Structure structure, StorableCombineNMAChart storableCombineNMAChart) {
         return computeAsyncTask("Processing Combine NMA Chart for " + structure.getName(), () -> {
             LOG_NMA.info("Starting to process Combine NMA Chart for structure: " + structure.getName());
 
@@ -22730,8 +23769,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             }
 
         }).handle((result, ex) -> handleProcessingError(ex, "Combine NMA Chart processing", structure.getName()));
-    }
-
+    }*/
     private NMADataset getOrCreateNMADataset(TunnelChartResult tunnelChartResult) {
         NMADataset existingDataset = tunnelPrecomputedDatasets.get(tunnelChartResult);
         if (existingDataset == null) {
@@ -24753,89 +25791,287 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Improved method to get result file from directory with robust binary
-     * detection
+     * Tries to find a sphere file in various alternative locations
      */
-    public static File getResultFileFromType(String fileType, File directory) throws IOException {
-        if (directory == null || !directory.exists()) {
+    /*public static File findSphereFile(File datFile) {
+    if (datFile == null || !datFile.exists()) {
+    return null;
+    }
+    
+    String fileName = datFile.getName() + ".sphere";
+    File parentDir = datFile.getParentFile();
+    if (parentDir == null) {
+    return null;
+    }
+    
+    // First try direct sphere file
+    File directSphereFile = new File(datFile.getAbsolutePath() + ".sphere");
+    if (directSphereFile.exists()) {
+    return directSphereFile;
+    }
+    
+    // Try parent directory's parent (for timestamped directories)
+    File grandparentDir = parentDir.getParentFile();
+    if (grandparentDir != null) {
+    // Extract structure name from directory or file name
+    String structureName = extractStructureName(datFile);
+    if (structureName != null) {
+    // Check in structure-specific directory
+    File structureDir = new File(grandparentDir, structureName);
+    if (structureDir.exists() && structureDir.isDirectory()) {
+    File structureSphereFile = new File(structureDir, fileName);
+    if (structureSphereFile.exists()) {
+    LOG_NMA.info("Found sphere file in structure directory: " + structureSphereFile.getAbsolutePath());
+    
+    // Copy it to the expected location for compatibility with existing code
+    try {
+    Files.copy(structureSphereFile.toPath(), directSphereFile.toPath(),
+    StandardCopyOption.REPLACE_EXISTING);
+    LOG_NMA.info("Copied sphere file to expected location: " + directSphereFile.getAbsolutePath());
+    return directSphereFile;
+    } catch (IOException e) {
+    LOG_NMA.warn("Failed to copy sphere file: " + e.getMessage());
+    // Return the original file location anyway
+    return structureSphereFile;
+    }
+    }
+    }
+    
+    // Check in main directory
+    File mainDirSphereFile = new File(grandparentDir, fileName);
+    if (mainDirSphereFile.exists()) {
+    LOG_NMA.info("Found sphere file in main directory: " + mainDirSphereFile.getAbsolutePath());
+    
+    // Copy it to the expected location for compatibility with existing code
+    try {
+    Files.copy(mainDirSphereFile.toPath(), directSphereFile.toPath(),
+    StandardCopyOption.REPLACE_EXISTING);
+    LOG_NMA.info("Copied sphere file to expected location: " + directSphereFile.getAbsolutePath());
+    return directSphereFile;
+    } catch (IOException e) {
+    LOG_NMA.warn("Failed to copy sphere file: " + e.getMessage());
+    // Return the original file location anyway
+    return mainDirSphereFile;
+    }
+    }
+    
+    // Check other timestamped directories
+    File[] dirs = grandparentDir.listFiles(f -> f.isDirectory() && f.getName().startsWith(structureName + "_"));
+    if (dirs != null) {
+    for (File dir : dirs) {
+    if (!dir.equals(parentDir)) { // Skip current directory
+    File otherSphereFile = new File(dir, fileName);
+    if (otherSphereFile.exists()) {
+    LOG_NMA.info("Found sphere file in alternative timestamped directory: " + otherSphereFile.getAbsolutePath());
+    
+    // Copy it to the expected location for compatibility with existing code
+    try {
+    Files.copy(otherSphereFile.toPath(), directSphereFile.toPath(),
+    StandardCopyOption.REPLACE_EXISTING);
+    LOG_NMA.info("Copied sphere file to expected location: " + directSphereFile.getAbsolutePath());
+    return directSphereFile;
+    } catch (IOException e) {
+    LOG_NMA.warn("Failed to copy sphere file: " + e.getMessage());
+    // Return the original file location anyway
+    return otherSphereFile;
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    
+    return null; // Sphere file not found in any location
+    }*/
+    /**
+     * Find an alternative dat file that has a corresponding sphere file
+     */
+    /* private static File findAlternativeDatFileWithSphere(File datFile, String fileType) {
+    if (datFile == null || !datFile.exists()) {
+    return null;
+    }
+    
+    String baseName = datFile.getName();
+    File parentDir = datFile.getParentFile();
+    if (parentDir == null) {
+    return null;
+    }
+    
+    // Try parent directory's parent (for timestamped directories)
+    File grandparentDir = parentDir.getParentFile();
+    if (grandparentDir != null) {
+    // Extract structure name from file name
+    String structureName = extractStructureName(datFile);
+    if (structureName != null) {
+    // Check in structure-specific directory
+    File structureDir = new File(grandparentDir, structureName);
+    if (structureDir.exists() && structureDir.isDirectory()) {
+    File[] matchingFiles = structureDir.listFiles(f
+    -> f.isFile() && f.getName().contains(fileType) && f.getName().endsWith(".dat"));
+    
+    if (matchingFiles != null) {
+    for (File match : matchingFiles) {
+    if (verifySphereFileExists(match)) {
+    return match;
+    }
+    }
+    }
+    }
+    
+    // Check in main directory
+    File[] matchingFiles = grandparentDir.listFiles(f
+    -> f.isFile() && f.getName().contains(fileType) && f.getName().endsWith(".dat"));
+    
+    if (matchingFiles != null) {
+    for (File match : matchingFiles) {
+    if (verifySphereFileExists(match)) {
+    return match;
+    }
+    }
+    }
+    }
+    }
+    
+    return null; // No alternative found
+    }*/
+    /**
+     * Extracts structure name from a file or directory name
+     */
+    private static String extractStructureName(File file) {
+        if (file == null) {
             return null;
         }
 
-        // First, check for malformed or concatenated paths
-        if (PathSanitizer.containsConcatenatedPath(directory.getAbsolutePath())) {
-            String cleanPath = PathSanitizer.extractDominantPath(directory.getAbsolutePath());
-            directory = new File(cleanPath);
-            LOG_NMA.info("Fixed concatenated path in getResultFileFromType: " + cleanPath);
+        String name = file.getName();
+
+        // Try directory name format (e.g., "1bn6_20250429130815")
+        int underscoreIndex = name.indexOf('_');
+        if (underscoreIndex > 0) {
+            return name.substring(0, underscoreIndex);
         }
 
-        if (!directory.isDirectory()) {
-            // If it's not a directory but exists, check if it's directly the file we want
-            if (directory.isFile()) {
-                if (checkBinaryFileSignature(directory, fileType)) {
-                    LOG_NMA.info("Found matching binary file: " + directory.getAbsolutePath());
-                    return directory;
-                } else {
-                    // Try text-based detection
-                    try (BufferedReader in = new BufferedReader(new FileReader(directory))) {
-                        String firstLine = in.readLine();
-                        if (isMatchingTextHeader(firstLine, fileType)) {
-                            return directory;
-                        }
-                    } catch (Exception e) {
-                        // Ignore and continue - probably not a text file
-                    }
-                }
-            }
-            return null;
+        // Try file name format (e.g., "1bn6_single-nma.dat")
+        if (name.contains("_") && name.contains(".")) {
+            return name.substring(0, name.indexOf('_'));
         }
 
-        // Check for direct filename match first (more efficient)
-        File[] directMatches = directory.listFiles(f -> f.isFile() && f.getName().endsWith("_" + fileType + ".dat"));
-        if (directMatches != null && directMatches.length > 0) {
-            for (File match : directMatches) {
-                // First try binary detection
-                if (checkBinaryFileSignature(match, fileType)) {
-                    LOG_NMA.info("Found matching binary file: " + match.getAbsolutePath());
-                    return match;
-                } else {
-                    // Fall back to text-based detection
-                    try (BufferedReader in = new BufferedReader(new FileReader(match))) {
-                        String firstLine = in.readLine();
-                        if (isMatchingTextHeader(firstLine, fileType)) {
-                            return match;
-                        }
-                    } catch (Exception e) {
-                        // Ignore and continue - probably not a text file
-                    }
-                }
-            }
-        }
-
-        // If no direct match, check all files
-        File[] files = directory.listFiles(f -> f.isFile());
-        if (files != null && files.length > 0) {
-            for (File file : files) {
-                // First try binary detection
-                if (checkBinaryFileSignature(file, fileType)) {
-                    LOG_NMA.info("Found matching binary file: " + file.getAbsolutePath());
-                    return file;
-                } else {
-                    // Fall back to text-based detection
-                    try (BufferedReader in = new BufferedReader(new FileReader(file))) {
-                        String firstLine = in.readLine();
-                        if (isMatchingTextHeader(firstLine, fileType)) {
-                            return file;
-                        }
-                    } catch (Exception e) {
-                        // Ignore and continue - probably not a text file
-                    }
-                }
-            }
-        }
-
-        return null; // No file found that matches the criteria
+        return null;
     }
 
+    /**
+     * Finds a specific result file (e.g., structure_type.dat) within the
+     * provided computation directory. Relies on the caller providing the
+     * correct, timestamped directory for the current session. It performs a
+     * strict check for the expected filename and mandates the presence of a
+     * corresponding .sphere file for chart data types.
+     *
+     * @param fileType The type of file suffix (e.g., "nma", "single-nma",
+     * "combine-nma").
+     * @param directory The specific, timestamped computation directory where
+     * the file should reside.
+     * @return The found File object, or null if the exact file (and sphere
+     * file, if required) is not found.
+     * @throws IOException Only in rare cases of file system access issues.
+     */
+    public static File getResultFileFromType(String fileType, File directory) throws IOException {
+        LOG_NMA.info("getResultFileFromType searching for type '" + fileType + "' in STRICT directory: " + (directory != null ? directory.getAbsolutePath() : "null"));
+
+        // --- Input Validation ---
+        if (directory == null || !directory.exists()) {
+            LOG_NMA.error("Input directory is null or does not exist. Cannot find file.");
+            return null;
+        }
+        if (!directory.isDirectory()) {
+            // This case should ideally not happen if the caller uses the NMAResult's directory correctly.
+            // But handle it defensively.
+            LOG_NMA.error("Input path is not a directory: " + directory.getAbsolutePath() + ". Cannot search within it.");
+            // Check if maybe the input path *is* the file we want (edge case)
+            if (directory.isFile() && directory.getName().endsWith("_" + fileType + ".dat")) {
+                LOG_NMA.warn("Input path was a file, checking if it's the target: " + directory.getName());
+                // Proceed with sphere check if necessary
+            } else {
+                return null;
+            }
+            // If it was the file, fall through to the sphere check below, using 'directory' as 'expectedFile'
+        }
+
+        // --- Extract Structure Name from Directory Name ---
+        String structureName = null;
+        String dirName = directory.getName();
+        int underscoreIndex = dirName.lastIndexOf('_'); // Use lastIndexOf in case struct name has underscores
+
+        // Expecting format like "structureName_timestamp"
+        if (underscoreIndex > 0 && underscoreIndex < dirName.length() - 1) {
+            // Basic check if part after underscore looks like a timestamp (e.g., > 8 digits)
+            if (dirName.substring(underscoreIndex + 1).matches("\\d{8,}")) {
+                structureName = dirName.substring(0, underscoreIndex);
+                LOG_NMA.debug("Extracted structure name '" + structureName + "' from directory name '" + dirName + "'");
+            }
+        }
+
+        if (structureName == null) {
+            LOG_NMA.error("Could not reliably extract structure name from directory name following pattern '<name>_<timestamp>': " + dirName);
+            // Decide on fallback: Maybe try to use the directory name itself if it matches common PDB IDs?
+            // Or simply fail. Failing is safer to prevent finding wrong files.
+            return null;
+        }
+
+        // --- Construct Expected Filename ---
+        String expectedFilename = structureName + "_" + fileType + ".dat";
+        File expectedFile = directory.isDirectory() ? new File(directory, expectedFilename) : directory; // Use input if it was already the file
+
+        LOG_NMA.debug("Checking for exact file: " + expectedFile.getAbsolutePath());
+
+        // --- Check File Existence ---
+        if (!expectedFile.exists() || !expectedFile.isFile()) {
+            LOG_NMA.warn("Expected file does not exist or is not a file: " + expectedFile.getAbsolutePath());
+            return null;
+        }
+
+        LOG_NMA.info("Found candidate file: " + expectedFile.getAbsolutePath());
+
+        // --- Mandatory Sphere File Check for Chart Types ---
+        if (fileType.equals("single-nma") || fileType.equals("combine-nma")) {
+            LOG_NMA.debug("Performing mandatory sphere file check for chart type.");
+            File expectedSphereFile = new File(expectedFile.getAbsolutePath() + ".sphere");
+            LOG_NMA.debug("Checking for sphere file: " + expectedSphereFile.getAbsolutePath());
+
+            if (!expectedSphereFile.exists() || !expectedSphereFile.isFile()) {
+                LOG_NMA.error("Mandatory sphere file is missing or not a file: " + expectedSphereFile.getAbsolutePath() + ". Returning null.");
+                return null; // Sphere file is required but missing
+            } else {
+                LOG_NMA.info("Mandatory sphere file check PASSED for: " + expectedSphereFile.getAbsolutePath());
+            }
+        }
+
+        // --- Success ---
+        LOG_NMA.info("Successfully found matching file (and sphere, if required): " + expectedFile.getAbsolutePath());
+        return expectedFile;
+    }
+
+    /**
+     * Helper method to check if the corresponding .sphere file exists.
+     *
+     * @param datFile The .dat file (e.g., structure_single-nma.dat)
+     * @return true if the .sphere file exists, false otherwise.
+     */
+    private static boolean verifySphereFileExists(File datFile) {
+        if (datFile == null || !datFile.exists()) {
+            return false;
+        }
+        File sphereFile = new File(datFile.getAbsolutePath() + ".sphere");
+        boolean exists = sphereFile.exists() && sphereFile.isFile();
+        if (!exists) {
+            LOG_NMA.debug("Sphere file check FAILED for: " + sphereFile.getAbsolutePath());
+        } else {
+            LOG_NMA.debug("Sphere file check PASSED for: " + sphereFile.getAbsolutePath());
+        }
+        return exists;
+    }
+
+    // checkBinaryFileSignature and isMatchingTextHeader methods remain the same
+    // ... (include checkBinaryFileSignature and isMatchingTextHeader methods here) ...
     /**
      * A simplified, more robust method to check binary file signature
      */
@@ -24898,9 +26134,15 @@ public class NMAController extends AbstractVisController implements StructureLis
             case "corr":
                 return firstLine.contains("Cross-correlation");
             case "single-nma":
-                return firstLine.contains("Single Normal Mode Chart");
+                // Make this more specific if possible, e.g., check for specific keywords/format
+                // Example: Check if it looks like serialized data or a specific header
+                return firstLine.startsWith("\u00AC\u00ED\u0000\u0005")
+                        || // Check for Java serialization header
+                        firstLine.contains("# SingleNMAChart Data"); // Or a specific text header if applicable
             case "combine-nma":
-                return firstLine.contains("Combine Normal Mode Chart");
+                return firstLine.startsWith("\u00AC\u00ED\u0000\u0005")
+                        || // Check for Java serialization header
+                        firstLine.contains("# CombineNMAChart Data"); // Or a specific text header if applicable
             default:
                 return false;
         }
@@ -25107,10 +26349,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public HashMap<File, List<String>> getComputedForChainFileListMap() {
         return computedForChainFileListMap;
-    }
-
-    public void setComputedForChainFileListMap(HashMap<File, List<String>> computedForChainFileListMap) {
-        this.computedForChainFileListMap = computedForChainFileListMap;
     }
 
     public Map<Structure, Tunnel> getSelTunnelChartMapByStruct() {

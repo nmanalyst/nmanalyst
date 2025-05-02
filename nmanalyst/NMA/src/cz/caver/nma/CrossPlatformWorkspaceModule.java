@@ -1,5 +1,6 @@
 package cz.caver.nma;
 
+import static com.caversoft.caverapi.caver3.api.Caver3.CAVER_3_DIR;
 import com.caversoft.log.Log;
 import cz.caver.nma.util.CrossPlatformPathResolver;
 import cz.caver.nma.util.CrossPlatformWorkspaceManager;
@@ -9,8 +10,10 @@ import cz.caver.nma.util.PathDiagnostics;
 import cz.caver.nma.util.PathResolver;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathResolutionCache;
+import cz.caver.workspace.WorkspaceController;
 
 import java.io.File;
+import java.util.Optional;
 import java.util.prefs.Preferences;
 import org.openide.modules.ModuleInstall;
 import org.openide.util.Lookup;
@@ -430,6 +433,38 @@ public class CrossPlatformWorkspaceModule extends ModuleInstall {
             // Use super implementation for actual resolution
             java.util.Optional<File> result
                     = super.resolveFilePath(originalPath, relativePath, fileType, structureName);
+
+            // If not found, try the current workspace timestamp
+            String timestamp = CrossPlatformWorkspaceManager.getInstance().getCurrentWorkspaceTimestamp();
+            if (timestamp != null) {
+                File caver3Dir = new File(Lookup.getDefault().lookup(WorkspaceController.class).getCaverHomeFolder(), CAVER_3_DIR);
+                File timestampedDir = new File(caver3Dir, structureName + "_" + timestamp);
+                File dataFile = new File(timestampedDir, structureName + "_" + fileType + ".dat");
+
+                if (dataFile.exists() && dataFile.isFile() && dataFile.length() > 0) {
+                    LOG.info("PathResolver found file using timestamp: " + dataFile.getAbsolutePath());
+                    return Optional.of(dataFile);
+                }
+            }
+
+            // Also check temp directory as fallback
+            WorkspaceController controller = Lookup.getDefault().lookup(WorkspaceController.class);
+            if (controller != null) {
+                File tempDir = controller.getTempFolder();
+                if (tempDir != null && tempDir.exists()) {
+                    File dataDir = new File(tempDir, "data");
+                    if (dataDir.exists() && dataDir.isDirectory()) {
+                        File structureDir = new File(dataDir, structureName);
+                        if (structureDir.exists() && structureDir.isDirectory()) {
+                            File dataFile = new File(structureDir, structureName + "_" + fileType + ".dat");
+                            if (dataFile.exists() && dataFile.isFile() && dataFile.length() > 0) {
+                                LOG.info("PathResolver found file in temp directory: " + dataFile.getAbsolutePath());
+                                return Optional.of(dataFile);
+                            }
+                        }
+                    }
+                }
+            }
 
             // Record resolution attempt for diagnostics
             if (result.isPresent()) {

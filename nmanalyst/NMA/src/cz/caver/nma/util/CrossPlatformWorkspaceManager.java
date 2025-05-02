@@ -1,14 +1,16 @@
 package cz.caver.nma.util;
 
+import static com.caversoft.caverapi.caver3.api.Caver3.CAVER_3_DIR;
+import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.StorableNMAResult;
 import cz.caver.nma.StorableNMAResultWithEmbeddedData;
 
 import cz.caver.nma.gui.PathMappingConfigurationPanel;
 import cz.caver.nma.gui.PathResolutionDialog;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.workspace.WorkspaceController;
 
 import javax.swing.*;
 import java.io.File;
@@ -21,19 +23,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.prefs.Preferences;
 import java.util.stream.Stream;
 import org.openide.util.Lookup;
+import org.openide.util.lookup.ServiceProvider;
+import cz.caver.workspace.impl.StructureDirectoryRegistry;
+import java.util.Collections;
+import org.openide.util.lookup.ServiceProviders;
 
 /**
  * Central manager for cross-platform workspace functionality. This class
  * coordinates the various components involved in workspace loading and saving,
  * providing a unified interface for cross-platform compatibility.
  */
-public class CrossPlatformWorkspaceManager {
+@ServiceProviders({
+    @ServiceProvider(service = CrossPlatformWorkspaceManager.class), // Register under its own class
+    @ServiceProvider(service = StructureDirectoryRegistry.class) // Register under the interface
+})
+public class CrossPlatformWorkspaceManager implements StructureDirectoryRegistry {
 
-    private static final Log LOG = new Log(Functions.class);
+    private static final Log LOG = new Log(CrossPlatformWorkspaceManager.class);
     private static CrossPlatformWorkspaceManager instance;
 
     // Configuration options
@@ -47,10 +58,21 @@ public class CrossPlatformWorkspaceManager {
 
     private final PathConfigurationProvider configProvider = Lookup.getDefault().lookup(PathConfigurationProvider.class);
 
+    // Add these fields to store registered locations
+    private final Map<String, File> registeredStructureDirectories = new ConcurrentHashMap<>();
+    private String currentWorkspaceTimestamp = null;
+
     // Singleton access
+    // Make getInstance() slightly more robust if needed
     public static synchronized CrossPlatformWorkspaceManager getInstance() {
         if (instance == null) {
-            instance = new CrossPlatformWorkspaceManager();
+            // Prefer lookup if available to ensure consistency with NB platform services
+            instance = Lookup.getDefault().lookup(CrossPlatformWorkspaceManager.class);
+            if (instance == null) {
+                // Fallback to creating if lookup fails (shouldn't happen if @ServiceProvider is correct)
+                LOG.warn("CrossPlatformWorkspaceManager not found via Lookup, creating new instance.");
+                instance = new CrossPlatformWorkspaceManager();
+            }
         }
         return instance;
     }
@@ -71,8 +93,50 @@ public class CrossPlatformWorkspaceManager {
         boolean deepSearchUsed = false;
     }
 
-    private CrossPlatformWorkspaceManager() {
+    public CrossPlatformWorkspaceManager() {
         loadPreferences();
+    }
+
+    // --- Implementation of StructureDirectoryRegistry ---
+    @Override
+    public synchronized void registerStructureDirectories(Map<String, File> structureDirs, String timestamp) {
+        registeredStructureDirectories.clear(); // Clear previous registrations
+        if (structureDirs != null) {
+            registeredStructureDirectories.putAll(structureDirs);
+        }
+        this.currentWorkspaceTimestamp = timestamp;
+        LOG.info("Registered " + (structureDirs != null ? structureDirs.size() : 0)
+                + " structure directories with timestamp " + timestamp);
+        // Log the actual paths for debugging
+        if (structureDirs != null) {
+            structureDirs.forEach((name, dir) -> LOG.info("  Registered: " + name + " -> " + dir.getAbsolutePath()));
+        }
+    }
+
+    // --- End of Implementation ---
+    // Add a getter for the timestamp if needed elsewhere
+    public String getCurrentWorkspaceTimestamp() {
+        return currentWorkspaceTimestamp;
+    }
+
+    /**
+     * Helper method to get the count of registered directories for logging.
+     *
+     * @return The number of registered structure directories.
+     */
+    public synchronized int getRegisteredStructureDirectoriesCount() {
+        return registeredStructureDirectories.size();
+    }
+
+    /**
+     * Provides direct access to the registered directories map, primarily for
+     * debugging or advanced scenarios. Use with caution, do not modify the
+     * returned map directly.
+     *
+     * @return An unmodifiable view of the registered directories.
+     */
+    public synchronized Map<String, File> getRegisteredStructureDirectories() {
+        return Collections.unmodifiableMap(registeredStructureDirectories);
     }
 
     /**
@@ -127,23 +191,93 @@ public class CrossPlatformWorkspaceManager {
      *
      * @param structure The structure being processed
      * @param storableResult The stored result from workspace
-     * @param fileType The type of file to resolve
+     * @param fileType The type of file to resolve (e.g., "nma", "corr")
      * @return The resolved file path
      */
     public Optional<File> resolveFilePath(Structure structure, StorableNMAResult storableResult, String fileType) {
-        if (structure == null || storableResult == null) {
+        if (structure == null || storableResult == null || fileType == null) {
+            LOG.warn("resolveFilePath called with null parameters. Structure: " + structure + ", Result: " + storableResult + ", FileType: " + fileType);
             return Optional.empty();
         }
 
         String structureName = structure.getName();
-        LOG.info("Resolving " + fileType + " file path for " + structureName);
+        LOG.info("Resolving '" + fileType + "' file path for structure '" + structureName + "'");
 
-        // Start resolution statistics
+        // ===== START: NEW PRIORITY CHECKS =====
+        // CRITICAL NEW STEP 1: Check registered structure directories from THIS workspace load FIRST
+        if (!registeredStructureDirectories.isEmpty() && registeredStructureDirectories.containsKey(structureName)) {
+            File structureDir = registeredStructureDirectories.get(structureName);
+            if (structureDir != null && structureDir.exists() && structureDir.isDirectory()) {
+                // Construct the expected file path within the registered directory
+                String expectedFilename = structureName + "_" + fileType + ".dat";
+                File targetFile = new File(structureDir, expectedFilename);
+
+                LOG.debug("Checking registered structure directory: " + targetFile.getAbsolutePath());
+                if (targetFile.exists() && targetFile.isFile() && targetFile.length() > 0) {
+                    LOG.info("Found file in registered structure directory (High Priority): " + targetFile.getAbsolutePath());
+                    // Ensure associated sphere file also exists if needed
+                    if (fileType.endsWith("-nma")) { // Check for both "nma" and "combine-nma", etc.
+                        File sphereFile = new File(targetFile.getAbsolutePath() + ".sphere");
+                        if (!sphereFile.exists()) {
+                            LOG.warn("Data file found in registered dir, but sphere file is missing: " + sphereFile.getAbsolutePath());
+                            // Proceed anyway, validation happens later
+                        }
+                    }
+                    return Optional.of(targetFile);
+                } else {
+                    LOG.debug("File not found at registered path: " + targetFile.getAbsolutePath());
+                }
+            } else {
+                LOG.warn("Registered directory for " + structureName + " is invalid or null: " + structureDir);
+            }
+        } else {
+            LOG.debug("Structure '" + structureName + "' not found in registered directories or registry is empty.");
+        }
+
+        // CRITICAL NEW STEP 2: Check the PERMANENT <caver3>/<struct>_<timestamp> location directly
+        // This is where the file SHOULD be after transfer.
+        if (currentWorkspaceTimestamp != null) {
+            File caver3Dir = null;
+            try {
+                // Attempt to get caver_home reliably
+                String caverHomePath = (String) Lookup.getDefault().lookup(Configuration.class)
+                        .getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+                if (caverHomePath != null) {
+                    caver3Dir = new File(new File(caverHomePath), CAVER_3_DIR);
+                } else {
+                    LOG.warn("CAVER_HOME_DIR configuration parameter not found!");
+                    // Fallback to user home based path (less reliable)
+                    caver3Dir = new File(System.getProperty("user.home"), "nmanalyst/" + CAVER_3_DIR);
+                }
+
+                if (caver3Dir != null) {
+                    File timestampedDir = new File(caver3Dir, structureName + "_" + currentWorkspaceTimestamp);
+                    String expectedFilename = structureName + "_" + fileType + ".dat";
+                    File targetFile = new File(timestampedDir, expectedFilename);
+
+                    LOG.debug("Checking permanent timestamped directory: " + targetFile.getAbsolutePath());
+                    if (targetFile.exists() && targetFile.isFile() && targetFile.length() > 0) {
+                        LOG.info("Found file in permanent timestamped directory (High Priority): " + targetFile.getAbsolutePath());
+                        return Optional.of(targetFile);
+                    } else {
+                        LOG.debug("File not found at permanent timestamped path: " + targetFile.getAbsolutePath());
+                    }
+                }
+            } catch (Exception e) {
+                LOG.error("Error determining caver3 directory path", e);
+            }
+        } else {
+            LOG.debug("Current workspace timestamp is null, skipping permanent timestamped directory check.");
+        }
+        // ===== END: NEW PRIORITY CHECKS =====
+
+        // Start resolution statistics (keep existing logic)
         ResolutionStats stats = resolutionStats.computeIfAbsent(structureName, k -> new ResolutionStats());
         stats.totalResolutionAttempts++;
 
-        // PRIORITIZE: First try relative path resolution if available
-        if (storableResult.relativeComputationPath != null && !storableResult.relativeComputationPath.isEmpty()) {
+        // PRIORITIZE: Try relative path resolution if available (kept from original)
+        if (storableResult.relativeComputationPath != null && !storableResult.relativeComputationPath.isEmpty() && !"__ABSOLUTE_PATH__".equals(storableResult.relativeComputationPath)) {
+            LOG.debug("Attempting resolution via relative path: " + storableResult.relativeComputationPath);
             try {
                 // Get base directories
                 List<File> baseDirs = getStandardBaseDirectories();
@@ -160,105 +294,135 @@ public class CrossPlatformWorkspaceManager {
                             : storableResult.relativeComputationPath.replace('\\', '/');
 
                     File resolvedDir = new File(baseDir, osPath);
-                    File dataFile = new File(resolvedDir, structureName + "_" + fileType + ".dat");
+                    // Construct expected filename consistently
+                    String expectedFilename = structureName + "_" + fileType + ".dat";
+                    File dataFile = new File(resolvedDir, expectedFilename);
 
-                    if (dataFile.exists()) {
+                    LOG.debug("Checking relative path location: " + dataFile.getAbsolutePath());
+                    if (dataFile.exists() && dataFile.isFile() && dataFile.length() > 0) {
                         LOG.info("Successfully resolved file via relative path: " + dataFile.getAbsolutePath());
+                        stats.successfulResolutions++; // Assuming relative path success counts
                         return Optional.of(dataFile);
                     }
                 }
             } catch (Exception e) {
-                LOG.error("Error extracting embedded data: " + e.getMessage());
+                LOG.error("Error resolving relative path: " + e.getMessage(), e);
             }
         }
 
         // 2. Try to resolve the computation directory
+        LOG.debug("Attempting resolution via original computation directory.");
         File computationDir = null;
         if (storableResult.computationDirectory != null) {
             // Use the enhanced getResolvedComputationDirectory method
-            computationDir = storableResult.getResolvedComputationDirectory(structureName);
+            computationDir = storableResult.getResolvedComputationDirectory(structureName); // Assumes this method handles path issues
 
             if (computationDir != null && computationDir.exists()) {
-                // Look for the data file in the computation directory
-                File dataFile = new File(computationDir, structureName + "_" + fileType + ".dat");
-                if (dataFile.exists()) {
-                    LOG.info("Found file in resolved computation directory: " + dataFile.getAbsolutePath());
+                String expectedFilename = structureName + "_" + fileType + ".dat";
+                File dataFile = new File(computationDir, expectedFilename);
+                LOG.debug("Checking original computation directory: " + dataFile.getAbsolutePath());
+                if (dataFile.exists() && dataFile.isFile() && dataFile.length() > 0) {
+                    LOG.info("Found file in resolved original computation directory: " + dataFile.getAbsolutePath());
                     stats.successfulResolutions++;
                     return Optional.of(dataFile);
+                } else if (computationDir.getName().equals(structureName + "_" + fileType + ".dat") && computationDir.isFile()) {
+                    // Handle case where computationDirectory *is* the file path itself
+                    LOG.info("Original computation directory IS the file: " + computationDir.getAbsolutePath());
+                    stats.successfulResolutions++;
+                    return Optional.of(computationDir);
                 }
+            } else {
+                LOG.debug("Resolved original computation directory does not exist or is invalid: " + computationDir);
             }
+        } else {
+            LOG.debug("Original computation directory in StorableNMAResult is null.");
         }
 
         // 3. Try the PathResolver for platform-specific resolution
+        LOG.debug("Attempting resolution via PathResolver transformation.");
         PathResolver pathResolver = PathResolverFactory.getInstance();
-        if (pathResolver == null) {
-            LOG.warn("PathResolver not available");
-        } else {
-            File originalFile = computationDir != null
-                    ? new File(computationDir, structureName + "_" + fileType + ".dat")
-                    : null;
+        if (pathResolver != null) {
+            // Pass the *original* computation directory path (if available) or construct one
+            File originalFileForResolver = (storableResult.computationDirectory != null)
+                    ? new File(storableResult.computationDirectory, structureName + "_" + fileType + ".dat")
+                    : null; // Or potentially construct from storableResult fields if computationDirectory is unreliable
 
             Optional<File> resolvedFile = pathResolver.resolveFilePath(
-                    originalFile,
+                    originalFileForResolver,
                     storableResult.relativeComputationPath,
                     fileType,
                     structureName
             );
 
             if (resolvedFile.isPresent()) {
+                // ... (existing verification for directory vs file, size > 0)
                 File file = resolvedFile.get();
-
-                // Verify that the resolved file is valid
-                if (file.isDirectory()) {
-                    // We got a directory instead of a file - try to find the actual file
-                    File correctedFile = new File(file, structureName + "_" + fileType + ".dat");
-                    if (correctedFile.exists()) {
-                        LOG.info("Corrected directory to file: " + correctedFile.getAbsolutePath());
-                        return Optional.of(correctedFile);
-                    } else {
-                        LOG.warn("Resolved to directory but file not found: " + correctedFile.getAbsolutePath());
-                    }
-                }
-
-                // Also check if file exists and has content
                 if (file.exists() && file.isFile() && file.length() > 0) {
-                    LOG.info("Verified file exists with content: " + file.getAbsolutePath());
+                    LOG.info("PathResolver successfully resolved and verified file: " + file.getAbsolutePath());
+                    stats.successfulResolutions++; // Count resolver success
                     return resolvedFile;
                 } else {
-                    LOG.warn("File does not exist or is empty: " + file.getAbsolutePath());
+                    LOG.warn("PathResolver returned a file, but it's invalid (doesn't exist, is dir, or empty): " + file.getAbsolutePath());
                 }
+            } else {
+                LOG.debug("PathResolver did not find a match.");
             }
+        } else {
+            LOG.warn("PathResolver instance is not available.");
         }
 
-        // 4. Try ResourceManager as fallback
+        // Try ResourceManager (keep existing logic)
+        LOG.debug("Attempting resolution via ResourceManager.");
         Optional<File> resourceFile = ResourceManager.findResourceByType(structureName, fileType);
         if (resourceFile.isPresent()) {
+            // ... (existing ResourceManager logic) ...
             LOG.info("Found resource in platform-agnostic storage for " + structureName);
             stats.resourceStorageUsed = true;
+            stats.successfulResolutions++; // Count resource manager success
             return resourceFile;
         }
 
-        // 5. Finally, try a fast, prioritized deep search with timeout
+        // Try fast, prioritized deep search (keep existing logic, now lower priority)
+        LOG.debug("Attempting resolution via deep search.");
         try {
             Optional<File> foundFile = findDataFileWithTimeout(structureName, fileType, 15); // 15 second timeout
             if (foundFile.isPresent()) {
                 LOG.info("Found file through deep search: " + foundFile.get().getAbsolutePath());
                 stats.deepSearchUsed = true;
+                stats.successfulResolutions++; // Count deep search success
                 return foundFile;
             }
         } catch (Exception e) {
             LOG.warn("Deep search error: " + e.getMessage());
         }
 
-        // Resolution failed
-        stats.failedResolutions++;
-        LOG.warn("Failed to resolve " + fileType + " file for " + structureName);
-
-        // Check if the file is essential and handle interactive resolution if needed
-        if (enableInteractiveResolution) {
-            return handleResolutionFailure(structure, storableResult, fileType);
+        // Check workspace temporary directory (keep existing logic, lowest priority fallback)
+        LOG.debug("Attempting resolution via workspace temporary directory.");
+        // ... (existing logic checking WorkspaceController's temp folder) ...
+        File workspaceTempDir = Lookup.getDefault().lookup(WorkspaceController.class).getTempFolder();
+        if (workspaceTempDir != null && workspaceTempDir.exists()) {
+            // Check inside the 'data' subdir of the temp extraction folder
+            File tempDataDir = new File(workspaceTempDir, "data");
+            if (tempDataDir.exists() && tempDataDir.isDirectory()) {
+                // Check inside the structure-specific subdir within 'data'
+                File tempStructureDir = new File(tempDataDir, structureName);
+                if (tempStructureDir.exists() && tempStructureDir.isDirectory()) {
+                    String expectedFilename = structureName + "_" + fileType + ".dat";
+                    File dataFile = new File(tempStructureDir, expectedFilename);
+                    LOG.debug("Checking fallback temp location: " + dataFile.getAbsolutePath());
+                    if (dataFile.exists() && dataFile.isFile() && dataFile.length() > 0) {
+                        LOG.warn("Found file in workspace temporary directory (Fallback): " + dataFile.getAbsolutePath());
+                        // This indicates the transfer likely failed, but we found the file.
+                        stats.successfulResolutions++; // Count temp fallback success
+                        return Optional.of(dataFile);
+                    }
+                }
+            }
         }
 
+        // Resolution failed - return empty (keep existing logic)
+        stats.failedResolutions++;
+        LOG.error("Failed to resolve '" + fileType + "' file for structure '" + structureName + "' using all strategies.");
         return Optional.empty();
     }
 

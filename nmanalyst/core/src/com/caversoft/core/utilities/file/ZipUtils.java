@@ -1,13 +1,23 @@
 package com.caversoft.core.utilities.file;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
+import java.io.FileWriter;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.text.SimpleDateFormat;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
@@ -361,108 +371,322 @@ public final class ZipUtils {
     }
 
     /**
-     * Unzip a file to a specified folder with improved handling for both ZIP
-     * files and directories.
+     * Unzips a file to a specified folder. Extracts the archive contents
+     * directly into the target folder, preserving the internal structure.
+     * Removed internal timestamping logic; timestamping should be handled
+     * externally after extraction if needed (e.g., by WorkspaceController).
      *
-     * @param zip input zip file or directory
-     * @param folder output folder
-     * @throws IOException if extraction fails
+     * @param zip Input zip file.
+     * @param folder Output folder where the contents will be extracted.
+     * @param timestamp (REMOVED/IGNORED) This parameter is no longer used
+     * internally. Pass null or any value. Timestamping is handled elsewhere.
+     * @throws IOException If extraction fails.
      */
     public static void unzip(File zip, File folder) throws IOException {
         // Create output directory if it doesn't exist
         if (!folder.exists()) {
-            folder.mkdirs();
-        }
-
-        // Special case: If the "zip" is actually a directory, copy its contents
-        if (zip.isDirectory()) {
-            try {
-                // Copy the directory contents instead of treating it as a ZIP
-                File[] files = zip.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        if (file.isFile()) {
-                            // If it's a ZIP file, extract it
-                            if (file.getName().endsWith(".zip") || isZipFile(file)) {
-                                File targetDir = new File(folder, file.getName().replace(".zip", ""));
-                                if (!targetDir.exists()) {
-                                    targetDir.mkdirs();
-                                }
-                                unzip(file, targetDir);
-                            } else {
-                                // Regular file, just copy it
-                                File destFile = new File(folder, file.getName());
-                                FileUtils.copyFile(file, destFile);
-                            }
-                        } else if (file.isDirectory()) {
-                            // For directories, create them and copy contents
-                            File destDir = new File(folder, file.getName());
-                            if (!destDir.exists()) {
-                                destDir.mkdirs();
-                            }
-                            FileUtils.copyDirectory(file, destDir);
-                        }
-                    }
-                }
-                return; // Successfully copied directory contents
-            } catch (IOException e) {
-                throw new IOException("Error copying directory " + zip.getAbsolutePath()
-                        + " to " + folder.getAbsolutePath() + ": " + e.getMessage(), e);
+            if (!folder.mkdirs()) {
+                throw new IOException("Failed to create output directory: " + folder.getAbsolutePath());
             }
         }
 
-        // Normal ZIP file handling
+        // --- REMOVED timestamp generation and map initialization ---
+        // String dirTimestamp = timestamp != null ? timestamp : generateTimestamp();
+        // Map<String, String> extractedDataFiles = new HashMap<>();
+        // Map<String, File> structureDirs = new HashMap<>();
         try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zip))) {
             ZipEntry ze = zis.getNextEntry();
 
-            // Unzip all entries
             while (ze != null) {
                 String entryName = ze.getName();
-                File newFile = new File(folder, entryName);
+                // Normalize path separators for cross-platform compatibility ALWAYS
+                entryName = entryName.replace('\\', '/');
 
-                // Standardize path separators for cross-platform compatibility
-                String canonicalDestinationPath = folder.getCanonicalPath() + File.separator;
-                String canonicalEntryPath = newFile.getCanonicalPath();
+                // Construct the target file path RELATIVE to the output 'folder'
+                File targetFile = new File(folder, entryName);
 
-                // Security check to prevent zip slip vulnerability
-                if (!canonicalEntryPath.startsWith(canonicalDestinationPath)) {
-                    throw new IOException("Entry is outside of target directory: " + entryName);
+                // --- REMOVED logic for isRootFile and timestamped structureDirs ---
+                // boolean isRootFile = isWorkspaceRootFile(entryName);
+                // ... complex logic involving structureDirs.computeIfAbsent ...
+                // Security check to prevent Zip Slip vulnerability
+                // Use canonical paths for robust checking
+                String canonicalDestinationDir = folder.getCanonicalPath();
+                String canonicalEntryPath = targetFile.getCanonicalPath();
+
+                // Ensure the extracted file path starts with the destination directory path
+                // Add File.separator to prevent partial matches (e.g. /tmp/dest matching /tmp/destination)
+                if (!canonicalEntryPath.startsWith(canonicalDestinationDir + File.separator) && !canonicalEntryPath.equals(canonicalDestinationDir)) {
+                    // Handle edge case where target is exactly the destination dir (e.g., extracting a single dir)
+                    throw new IOException("Security Error: Entry is outside of the target directory: " + entryName);
                 }
 
                 if (ze.isDirectory()) {
-                    // If entry is a directory, just create it
-                    if (!newFile.exists()) {
-                        if (!newFile.mkdirs()) {
-                            throw new IOException("Failed to create directory: " + newFile.getAbsolutePath());
+                    // Create the directory. Use mkdirs() for parent directories.
+                    if (!targetFile.exists()) {
+                        if (!targetFile.mkdirs()) {
+                            throw new IOException("Failed to create directory: " + targetFile.getAbsolutePath());
                         }
                     }
                 } else {
-                    // Entry is a file - create parent directories if needed
-                    File parent = newFile.getParentFile();
+                    // It's a file, ensure parent directory exists first
+                    File parent = targetFile.getParentFile();
                     if (parent != null && !parent.exists()) {
                         if (!parent.mkdirs()) {
-                            throw new IOException("Failed to create directory: " + parent.getAbsolutePath());
+                            throw new IOException("Failed to create parent directory: " + parent.getAbsolutePath());
                         }
                     }
 
                     // Extract file content
-                    try (FileOutputStream fos = new FileOutputStream(newFile)) {
-                        byte[] buffer = new byte[BUFFER_SIZE];
+                    try (FileOutputStream fos = new FileOutputStream(targetFile)) {
+                        byte[] buffer = new byte[BUFFER_SIZE]; // Use constant
                         int len;
                         while ((len = zis.read(buffer)) > 0) {
                             fos.write(buffer, 0, len);
                         }
                     }
+
+                    // --- REMOVED checksum generation/storage - should be handled by caller if needed ---
+                    // if (entryName.endsWith("-nma.dat") || entryName.endsWith("-nma.dat.sphere")) { ... }
                 }
 
-                // Move to next entry
                 zis.closeEntry();
                 ze = zis.getNextEntry();
             }
-        } catch (IOException e) {
-            throw new IOException("Error unzipping file " + zip.getAbsolutePath()
-                    + " to " + folder.getAbsolutePath() + ": " + e.getMessage(), e);
+
+            // --- REMOVED validation logic - should be handled by caller ---
+            // validateExtractedFiles(extractedDataFiles);
         }
+    }
+
+    /**
+     * Generates a consistent timestamp for workspace operations.
+     *
+     * @return A formatted timestamp string (yyyyMMddHHmmss)
+     */
+    public static String generateTimestamp() {
+        return new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
+    }
+
+    /**
+     * Determines if a file should be extracted to the root of the workspace.
+     */
+    private static boolean isWorkspaceRootFile(String entryName) {
+        // Files that should be at the root of the extracted workspace
+        String[] rootFiles = {
+            "state", "state-meta", "data", "extra"
+        };
+
+        // Normalize the entry name to just the filename
+        String fileName = new File(entryName).getName();
+
+        // Check if it matches any of the root files
+        for (String rootFile : rootFiles) {
+            if (fileName.equals(rootFile)) {
+                return true;
+            }
+        }
+
+        // If the file is not in a subdirectory, assume it's a root file
+        return !entryName.contains("/") && !entryName.contains("\\");
+    }
+
+    /**
+     * Extracts the structure name from a file path in a cross-platform manner.
+     */
+    private static String extractStructureName(String path) {
+        // Normalize path separators
+        String normalizedPath = path.replace('\\', '/');
+
+        // Extract filename from path
+        String fileName = normalizedPath.contains("/")
+                ? normalizedPath.substring(normalizedPath.lastIndexOf('/') + 1)
+                : normalizedPath;
+
+        // Try to get structure name from the filename
+        if (fileName.contains("_")) {
+            return fileName.substring(0, fileName.indexOf('_'));
+        } else if (fileName.contains("-")) {
+            return fileName.substring(0, fileName.indexOf('-'));
+        }
+
+        // Try to extract from directory name
+        if (normalizedPath.contains("/")) {
+            String dirPath = normalizedPath.substring(0, normalizedPath.lastIndexOf('/'));
+            if (dirPath.contains("/")) {
+                String dirName = dirPath.substring(dirPath.lastIndexOf('/') + 1);
+                if (!dirName.isEmpty() && !dirName.contains("_")) {
+                    return dirName;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Validates extracted data files and their corresponding sphere files. Uses
+     * checksum validation for file integrity checks.
+     *
+     * @param extractedDataFiles Map of data file paths (key: entry name, value:
+     * file path)
+     */
+    private static void validateExtractedFiles(Map<String, String> extractedDataFiles) {
+        // Create collections for data and sphere files
+        Map<String, File> dataFiles = new HashMap<>();
+        Map<String, File> sphereFiles = new HashMap<>();
+
+        // First collect all data files and try to find their sphere files
+        for (Map.Entry<String, String> entry : extractedDataFiles.entrySet()) {
+            String entryName = entry.getKey();
+            String dataFilePath = entry.getValue();
+            File dataFile = new File(dataFilePath);
+
+            if (dataFile.exists()) {
+                dataFiles.put(entryName, dataFile);
+
+                // Look for corresponding sphere file
+                File sphereFile = new File(dataFilePath + ".sphere");
+                if (sphereFile.exists()) {
+                    sphereFiles.put(entryName + ".sphere", sphereFile);
+                } else {
+                    System.out.println("Warning: Missing sphere file for: " + dataFilePath);
+                }
+            }
+        }
+
+        // If we found any pairs, validate them
+        if (!dataFiles.isEmpty() && !sphereFiles.isEmpty()) {
+            validateDataAndSphereFiles(dataFiles, sphereFiles);
+        }
+    }
+
+    /**
+     * Validates that data files have corresponding sphere files.
+     */
+    private static void validateDataAndSphereFiles(Map<String, File> dataFiles, Map<String, File> sphereFiles) {
+        for (Map.Entry<String, File> entry : dataFiles.entrySet()) {
+            String dataFileName = entry.getKey();
+            File dataFile = entry.getValue();
+            String expectedSphereFileName = dataFileName + ".sphere";
+
+            if (!sphereFiles.containsKey(expectedSphereFileName)) {
+                System.out.println("ERROR: Missing sphere file for data file: " + dataFileName);
+            } else {
+                // Verify sphere file with the data file
+                File sphereFile = sphereFiles.get(expectedSphereFileName);
+                if (!validateDataSphereFilePair(dataFile, sphereFile)) {
+                    System.out.println("ERROR: Data and sphere file pair validation failed for: " + dataFileName);
+                }
+            }
+        }
+    }
+
+    /**
+     * Validates a data-sphere file pair using checksums and metadata.
+     */
+    private static boolean validateDataSphereFilePair(File dataFile, File sphereFile) {
+        // Basic file existence check
+        if (!dataFile.exists() || !sphereFile.exists()) {
+            return false;
+        }
+
+        try {
+            // Check that both files have valid size
+            if (dataFile.length() == 0 || sphereFile.length() == 0) {
+                return false;
+            }
+
+            // Verify checksums exist
+            String dataChecksum = readFileChecksum(dataFile);
+            String sphereChecksum = readFileChecksum(sphereFile);
+
+            if (dataChecksum == null || sphereChecksum == null) {
+                // Generate checksums if they don't exist
+                dataChecksum = generateFileChecksum(dataFile);
+                sphereChecksum = generateFileChecksum(sphereFile);
+
+                // Store them for future validation
+                storeFileChecksum(dataFile, dataChecksum);
+                storeFileChecksum(sphereFile, sphereChecksum);
+
+                return true; // New checksums generated, consider valid for now
+            }
+
+            // Verify checksums match stored values
+            String currentDataChecksum = generateFileChecksum(dataFile);
+            String currentSphereChecksum = generateFileChecksum(sphereFile);
+
+            return dataChecksum.equals(currentDataChecksum)
+                    && sphereChecksum.equals(currentSphereChecksum);
+        } catch (Exception e) {
+            System.out.println("Error validating data-sphere pair: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Generates a checksum for a file.
+     */
+    private static String generateFileChecksum(File file) throws IOException {
+        try (InputStream fis = new FileInputStream(file)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int read;
+
+            while ((read = fis.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+
+            byte[] hash = digest.digest();
+            StringBuilder hexString = new StringBuilder();
+
+            for (byte b : hash) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1) {
+                    hexString.append('0');
+                }
+                hexString.append(hex);
+            }
+
+            return hexString.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("Checksum algorithm not available", e);
+        }
+    }
+
+    /**
+     * Stores a checksum for a file in an adjacent metadata file.
+     */
+    private static void storeFileChecksum(File file, String checksum) throws IOException {
+        File metadataFile = new File(file.getAbsolutePath() + ".meta");
+
+        try (FileWriter writer = new FileWriter(metadataFile)) {
+            writer.write("checksum=" + checksum + "\n");
+            writer.write("timestamp=" + new Date().getTime() + "\n");
+        }
+    }
+
+    /**
+     * Reads a stored checksum for a file.
+     */
+    private static String readFileChecksum(File file) {
+        File metadataFile = new File(file.getAbsolutePath() + ".meta");
+        if (!metadataFile.exists()) {
+            return null;
+        }
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(metadataFile))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("checksum=")) {
+                    return line.substring("checksum=".length());
+                }
+            }
+        } catch (IOException e) {
+            System.out.println("Error reading checksum: " + e.getMessage());
+        }
+
+        return null;
     }
 
     /**

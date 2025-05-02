@@ -54,7 +54,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
      * @param id
      */
     private List<Vector3f> modeArray;
-    private Map<Atom, Vector3f> modeAtomMap;
+    private final Map<Atom, Vector3f> modeAtomMap = new HashMap<>();
     private final Map<Integer, Vector3f> modeAtomIntegerMap = new HashMap<>();
     private Universe universe;
     private Boolean isVibrational = Boolean.FALSE;
@@ -72,7 +72,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         this.number = number;
         this.name = "Mode#" + (number + 1);
         this.modeArray = new ArrayList<>();
-        this.modeAtomMap = new HashMap<>();
         this.internalId = id;
         this.universe = new Universe();
         this.vibrationalArray = new ArrayList<>();
@@ -128,29 +127,80 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void initModeAtomMap(List<String> AaLetters) {
-        Residue res = null;
         for (String aaletters : AaLetters) {
-            String chainStr = aaletters.split("\\.")[0];
-            String resSeqNb = aaletters.replaceAll("\\D+", "");
-            String resLetters = aaletters.split("\\.")[1].replaceAll("\\d", "").trim();
-            List<Structure> structList = nmaController.getActiveModeFileStructMap().entrySet().stream().filter(x -> x.getKey().getValue().equals(this.getNmas().getModesFile()))
-                    .map(x -> x.getValue())
-                    .collect(Collectors.toList());
-            if (!structList.isEmpty() && structList.get(0) != null) {
-                Residue tempRes = structList.get(0).getChain(chainStr).getResidue(resSeqNb);
-                if (tempRes.isAminoAcid()
-                        && !tempRes.isSolvent()
-                        && nmaController.getAtomIsAlternateLocationMatching(tempRes.getAlphaCarbon())) {
-                    res = tempRes;
+            try {
+                // Parse the residue information
+                String[] parts = aaletters.split("\\.");
+                if (parts.length < 2) {
+                    log.warn("Invalid amino acid format: " + aaletters);
+                    continue;
                 }
-            } else {
-                res = this.getStructure().getChain(chainStr).getResidue(resSeqNb);
-            }
-            if (res.getIdentifier().equalsIgnoreCase(resLetters)) {
-                modeAtomMap.put(res.getAlphaCarbon(), new Vector3f());
-                modeAtomIntegerMap.put(res.getAlphaCarbon().getSerialNumber(), new Vector3f());
+
+                String chainStr = parts[0];
+                String resSeqNb = aaletters.replaceAll("\\D+", "");
+                String resLetters = parts[1].replaceAll("\\d", "").trim();
+
+                // Get the correct structure for this mode file
+                List<Structure> structList = nmaController.getActiveModeFileStructMap().entrySet().stream()
+                        .filter(x -> x.getKey().getValue().equals(this.getNmas().getModesFile()))
+                        .map(x -> x.getValue())
+                        .collect(Collectors.toList());
+
+                Residue res = null;
+
+                // Try to find matching residue
+                if (!structList.isEmpty() && structList.get(0) != null) {
+                    Structure targetStruct = structList.get(0);
+
+                    // Check if chain exists first
+                    Chain chain = targetStruct.getChain(chainStr);
+                    if (chain != null) {
+                        // Now try to get the residue
+                        res = chain.getResidue(resSeqNb);
+                        if (res == null) {
+                            log.debug("Residue not found: " + chainStr + "." + resSeqNb
+                                    + " in structure " + targetStruct.getName());
+                        }
+                    } else {
+                        log.debug("Chain not found: " + chainStr
+                                + " in structure " + targetStruct.getName());
+                    }
+                } else {
+                    // Fallback to this structure if no match in activeModeFileStructMap
+                    Structure selfStruct = this.getStructure();
+                    if (selfStruct != null) {
+                        Chain chain = selfStruct.getChain(chainStr);
+                        if (chain != null) {
+                            res = chain.getResidue(resSeqNb);
+                        }
+                    }
+                }
+
+                // Only proceed if we found a valid residue
+                if (res != null && res.isAminoAcid() && !res.isSolvent()) {
+                    // Check for alpha carbon accessibility
+                    Atom alphaCarbonAtom = res.getAlphaCarbon();
+                    if (alphaCarbonAtom != null
+                            && nmaController.getAtomIsAlternateLocationMatching(alphaCarbonAtom)) {
+                        // Add to map only if identifier matches expected value
+                        if (res.getIdentifier().equalsIgnoreCase(resLetters)) {
+                            modeAtomMap.put(alphaCarbonAtom, new Vector3f());
+                            modeAtomIntegerMap.put(alphaCarbonAtom.getSerialNumber(), new Vector3f());
+                        } else {
+                            log.debug("Residue identifier mismatch: expected " + resLetters
+                                    + " but found " + res.getIdentifier());
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                // Catch any exceptions and continue processing other residues
+                log.warn("Error processing residue " + aaletters + ": " + ex.getMessage());
             }
         }
+
+        // Log summary of mapped atoms
+        /* log.info("Successfully mapped " + modeAtomMap.size() + " atoms for mode "
+        + this.getName() + " in structure " + this.getStructure().getName());*/
     }
 
     /**
@@ -215,14 +265,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             }
         }
 
-    }
-
-    public void setModeArray(List<Vector3f> array) {
-        this.modeArray = array;
-    }
-
-    public void setModeAtomMap(Map<Atom, Vector3f> modeAtomMap) {
-        this.modeAtomMap = modeAtomMap;
     }
 
     public void setVibrationalArray(List<Vector3f> array) {

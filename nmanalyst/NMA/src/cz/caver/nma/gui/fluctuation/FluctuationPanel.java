@@ -824,6 +824,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     }
 
                     if (!isDuplicate) {
+
+                        if (series.getItemCount() == 0) {
+                            // Skip adding empty series to prevent JFreeChart errors
+                            LOG_FLUCTS.error("Skipping empty series for structure: "
+                                    + (structure != null ? structure.getName() : "null"));
+                            return;
+                        }
+
                         try {
                             mainCollection.addSeries(series);
                         } catch (IllegalArgumentException e) {

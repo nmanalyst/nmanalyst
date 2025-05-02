@@ -46,7 +46,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     private HashMap<String, DefaultStringDataItem> rowItems = new HashMap<>();
 
-    private static final Log LOG_NMA = new Log(Functions.class);
+    private static final Log LOG_NMA = new Log(NMADataset.class);
 
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
 
@@ -481,15 +481,16 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
             getLookupTable().clear();
         }
 
-        // For each item, explicitly build row and column keys
+        // For each item, use the virtual method system for key creation
         for (NMADataItem item : getDataItems()) {
             if (item.getMode() == null) {
                 continue;
             }
 
-            // Create keys using direct property access
-            PropertyValue_OLD rowKey = createRowKey(item);
-            PropertyValue_OLD columnKey = createColumnKey(item);
+            // Use virtual method calls instead of private implementations
+            // This allows subclasses to override the key creation logic
+            PropertyValue_OLD rowKey = getRowKey(item);
+            PropertyValue_OLD columnKey = getColumnKey(item);
 
             if (rowKey != null && columnKey != null) {
                 getLookupTable().put(rowKey, columnKey, item);

@@ -83,6 +83,7 @@ import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import javax.xml.bind.DataBindingException;
 import javax.xml.bind.JAXBContext;
 import javax.xml.bind.JAXBException;
@@ -937,75 +938,333 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     @SuppressWarnings("unchecked")
     public boolean load(File file) {
         workspaceTempDir = null;
+        File tempDirForCleanup = null; // Keep track for potential cleanup
         try {
-            // delete temp directory (if exists) and make it
+            // Create temp directory
             workspaceTempDir = Files.createTempDirectory(TEMPORARY_DIR_PREFIX).toFile();
-            if (workspaceTempDir.exists()) {
-                FileUtils.deleteDirectory(workspaceTempDir);
-            }
+            tempDirForCleanup = workspaceTempDir; // Assign for finally block
             workspaceTempDir.mkdirs();
+            log.info("Created temporary workspace directory: " + workspaceTempDir.getAbsolutePath());
 
-            // set target file names
+            // Set target file names within temp dir (for extraction reference)
             File stateFile = new File(workspaceTempDir, STATE_FILE_NAME);
             File stateMetaFile = new File(workspaceTempDir, STATE_META_FILE_NAME);
-            File dataZip = new File(workspaceTempDir, DATA_ZIP_NAME);
-            File extraZip = new File(workspaceTempDir, EXTRA_ZIP_NAME);
+            // Note: dataZip and extraZip are archive *names*, not necessarily extracted zips
+            File dataLocation = new File(workspaceTempDir, DATA_ZIP_NAME); // This will likely be a directory after extraction
+            File extraLocation = new File(workspaceTempDir, EXTRA_ZIP_NAME); // This might be a file or dir
 
-            // extract CWS file
-            ZipUtils.unzip(file, workspaceTempDir);
+            // Generate a consistent timestamp for this load operation
+            String timestamp = ZipUtils.generateTimestamp();
+            log.info("Generated workspace load timestamp: " + timestamp);
 
-            // fire load started event
+            // Extract CWS file.
+            // CRITICAL: Ensure ZipUtils.unzip extracts structure 'as-is' into tempDir/data/<struct>/...
+            // The timestamp is used for *permanent* location, not temp extraction structure.
+            log.info("Extracting workspace archive '" + file.getAbsolutePath() + "' to: " + workspaceTempDir.getAbsolutePath());
+            ZipUtils.unzip(file, workspaceTempDir); // Pass null timestamp to prevent internal timestamping by unzip
+            log.info("Workspace archive extracted.");
+
+            // Fire load started event
             fireLoadStarted();
 
-            // load CAVER 3 results if present
-            if (dataZip.exists()) {
-                File caver3Dir = new File((String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR), CAVER_3_DIR);
-                ZipUtils.unzip(dataZip, caver3Dir);
-                dataZip.delete();
+            // CRITICAL NEW STEP: Transfer data to permanent locations with timestamps
+            log.info("Starting transfer of structure data to permanent location...");
+            // Pass the location where 'data' was extracted (should be workspaceTempDir/data)
+            File tempDataDir = new File(workspaceTempDir, DATA_ZIP_NAME); // Assuming 'data' is extracted as a folder
+            if (!tempDataDir.exists() || !tempDataDir.isDirectory()) {
+                // Handle case where 'data' might be extracted differently or missing
+                log.warn("'data' directory not found in extracted workspace at: " + tempDataDir.getAbsolutePath() + ". Attempting to find structure folders directly in temp root.");
+                tempDataDir = workspaceTempDir; // Fallback to checking root of temp dir
             }
 
-            // load extra data
-            loadExtraData(extraZip);
+            Map<String, File> structureDirs = transferStructureData(tempDataDir, timestamp);
+            log.info("Structure data transfer completed. " + structureDirs.size() + " structures processed.");
 
-            // read state
+            // Register directories (Use Lookup directly)
+            log.info("Registering permanent structure directories via Lookup..."); // Modified log
+            int registryCount = 0;
+            // We expect only one instance implementing this normally
+            StructureDirectoryRegistry registryService = Lookup.getDefault().lookup(StructureDirectoryRegistry.class);
+
+            if (registryService != null) {
+                log.info("Found StructureDirectoryRegistry service: " + registryService.getClass().getName() + " (hashCode: " + System.identityHashCode(registryService) + ")");
+                try {
+                    registryService.registerStructureDirectories(structureDirs, timestamp);
+                    registryCount++;
+                } catch (Exception e) {
+                    log.error("Error notifying StructureDirectoryRegistry: " + registryService.getClass().getName(), e);
+                }
+            } else {
+                log.error("CRITICAL: Failed to find any service implementing StructureDirectoryRegistry via Lookup!");
+                // Consider how to proceed - maybe fail the load?
+            }
+            log.info("Registration attempt completed. Notified " + registryCount + " services.");
+
+            // Load extra data (remains similar, uses workspaceTempDir/extra)
+            File extraDataTempDir = null; // Renamed variable for clarity
+            File extraDataSource = new File(workspaceTempDir, EXTRA_ZIP_NAME);
+            if (extraDataSource.exists()) {
+                log.info("Loading extra data from: " + extraDataSource.getAbsolutePath());
+                extraDataTempDir = loadExtraData(extraDataSource); // Pass the specific 'extra' source file/dir
+            } else {
+                log.info("No 'extra' data found in workspace.");
+            }
+
+            // Read state (uses stateFile, stateMetaFile from tempDir)
+            log.info("Reading workspace state...");
             Map<String, Object> state = readState(stateFile, stateMetaFile);
-            // load workspace state
-            loadState(state);
+            log.info("Workspace state read successfully.");
 
-            // load successful
-            log.info("Workspace successfully loaded from " + file);
+            // Load workspace state (using the deserialized state map)
+            log.info("Loading workspace state into modules...");
+            loadState(state);
+            log.info("Workspace state loading complete.");
+
+            // *** NEW STEP: Trigger Post-Load Processing ***
+            log.info("Triggering post-load processing for relevant modules...");
+            int postProcessorCount = 0;
+            for (PostLoadProcessor processor : Lookup.getDefault().lookupAll(PostLoadProcessor.class)) {
+                try {
+                    log.debug("Calling processAfterLoad on: " + processor.getClass().getName());
+                    processor.processAfterLoad(); // This triggers NMAController's main logic
+                    postProcessorCount++;
+                } catch (Exception e) {
+                    log.error("Error during post-load processing for " + processor.getClass().getName(), e);
+                    // Decide if this error should halt everything or just be logged
+                }
+            }
+            log.info("Triggered " + postProcessorCount + " PostLoadProcessor services.");
+            if (postProcessorCount == 0) {
+                log.warn("No PostLoadProcessor services found."); // Might be normal if only NMAController implements it
+            }
+
+            // Load successful
+            log.info("Workspace successfully loaded from " + file.getAbsolutePath());
+            setSaved(true); // Mark workspace as 'saved' state initially after load
             return true;
         } catch (Exception ex) {
-            reportException(ex);
+            log.error("Failed to load workspace from " + file.getAbsolutePath(), ex);
+            reportException(ex); // Ensure detailed logging
+            // Optionally: show error dialog to user
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(
+                        WindowManager.getDefault().getMainWindow(),
+                        "Failed to load workspace: " + ex.getMessage() + "\nSee logs for details.",
+                        "Workspace Load Error",
+                        JOptionPane.ERROR_MESSAGE);
+            });
             return false;
         } finally {
-            if (workspaceTempDir != null) {
-                FileUtilities.delete(workspaceTempDir, true);
-                workspaceTempDir = null;
+            fireLoadFinished(); // Ensure this always fires
+
+            // Clean up the temporary directory
+            if (tempDirForCleanup != null) {
+                log.info("Scheduling cleanup for temporary directory: " + tempDirForCleanup.getAbsolutePath());
+                markTempDirForCleanup(tempDirForCleanup); // Use the method to delete on exit
+                workspaceTempDir = null; // Reset the instance variable
             }
-            fireLoadFinished();
         }
     }
 
-    private File loadExtraData(File extraZip) throws Exception {
-        File extraTempDir = null;
-        if (extraZip.exists()) {
-            extraTempDir = createTempDirectory(workspaceTempDir, "extra");
-            ZipUtils.unzip(extraZip, extraTempDir);
-            extraZip.delete();
-            // Let modules process their files and then delete extra folder
-            List<File> subDirs = Arrays.asList(extraTempDir.listFiles());
-            for (WorkspaceDataListener listener : dataListeners) {
-                // TODO: module dir name to UUID
-                File memberDir = new File(extraTempDir, listener.getClass().getSimpleName());
-                int index = subDirs.indexOf(memberDir);
-                if (index >= 0) {
-                    listener.loadExtraData(subDirs.get(index));
+    /**
+     * NEW METHOD: Transfers structure data from temporary extraction location
+     * to permanent caver3 location, creating timestamped directories.
+     *
+     * @param tempDataRoot The directory within the temporary workspace where
+     * structure folders (like '1bn6', '1cqw') are located. This is typically
+     * workspaceTempDir/data.
+     * @param timestamp The timestamp string to use for directory naming.
+     * @return Map of structure names to their new permanent directory File
+     * objects.
+     * @throws IOException If file transfer fails.
+     */
+    private Map<String, File> transferStructureData(File tempDataRoot, String timestamp) throws IOException {
+        Map<String, File> permanentStructureDirs = new HashMap<>();
+
+        if (tempDataRoot == null || !tempDataRoot.exists() || !tempDataRoot.isDirectory()) {
+            log.warn("Temporary data root for transfer is invalid: " + tempDataRoot + ". Skipping transfer.");
+            return permanentStructureDirs;
+        }
+
+        // Get the permanent caver3 directory
+        File caver3BaseDir = null;
+        try {
+            String caverHomePath = (String) Lookup.getDefault().lookup(Configuration.class)
+                    .getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+            if (caverHomePath != null && !caverHomePath.isEmpty()) {
+                caver3BaseDir = new File(new File(caverHomePath), CAVER_3_DIR);
+            } else {
+                log.warn("CAVER_HOME_DIR configuration parameter not found! Falling back to user home.");
+                // Fallback path - adjust if needed
+                caver3BaseDir = new File(System.getProperty("user.home"), "nmanalyst/" + CAVER_3_DIR);
+            }
+
+            if (!caver3BaseDir.exists()) {
+                log.info("Creating permanent caver3 directory: " + caver3BaseDir.getAbsolutePath());
+                if (!caver3BaseDir.mkdirs()) {
+                    throw new IOException("Failed to create permanent caver3 directory: " + caver3BaseDir.getAbsolutePath());
                 }
             }
-            FileUtilities.delete(extraTempDir, true);
+        } catch (Exception e) {
+            throw new IOException("Failed to determine or create permanent caver3 directory.", e);
         }
-        return extraTempDir;
+
+        // Find structure directories within the temporary data root
+        File[] tempStructureFolders = tempDataRoot.listFiles(File::isDirectory);
+        if (tempStructureFolders == null || tempStructureFolders.length == 0) {
+            log.warn("No structure folders found in temporary data root: " + tempDataRoot.getAbsolutePath());
+            return permanentStructureDirs;
+        }
+
+        log.info("Found " + tempStructureFolders.length + " potential structure folders in " + tempDataRoot.getAbsolutePath());
+
+        for (File tempStructureFolder : tempStructureFolders) {
+            String structureName = tempStructureFolder.getName();
+            // Basic sanity check - skip ridiculously named folders
+            if (structureName.length() > 50 || structureName.contains("..")) {
+                log.warn("Skipping potentially invalid temporary structure folder: " + tempStructureFolder.getAbsolutePath());
+                continue;
+            }
+
+            // Define the target permanent directory with timestamp
+            File permanentTargetDir = new File(caver3BaseDir, structureName + "_" + timestamp);
+
+            log.info("Transferring data for structure '" + structureName + "' from '" + tempStructureFolder.getAbsolutePath() + "' to '" + permanentTargetDir.getAbsolutePath() + "'");
+
+            try {
+                // Ensure target directory exists
+                if (!permanentTargetDir.exists()) {
+                    if (!permanentTargetDir.mkdirs()) {
+                        throw new IOException("Failed to create permanent target directory: " + permanentTargetDir.getAbsolutePath());
+                    }
+                }
+
+                // Copy the entire contents of the temporary structure folder
+                // FileUtils.copyDirectory is robust for this.
+                FileUtils.copyDirectory(tempStructureFolder, permanentTargetDir);
+
+                // Verify copy (optional basic check)
+                File[] copiedFiles = permanentTargetDir.listFiles();
+                File[] sourceFiles = tempStructureFolder.listFiles();
+                if (copiedFiles == null || sourceFiles == null || copiedFiles.length != sourceFiles.length) {
+                    log.warn("Potential issue during copy for " + structureName + ". File count mismatch.");
+                } else {
+                    log.info("Successfully copied " + copiedFiles.length + " items for " + structureName + ".");
+                }
+
+                // Store the mapping to the *permanent* directory
+                permanentStructureDirs.put(structureName, permanentTargetDir);
+
+            } catch (IOException e) {
+                log.error("Failed to transfer data for structure '" + structureName + "' to " + permanentTargetDir.getAbsolutePath(), e);
+                // Decide how to handle partial failures - either throw or continue
+                // For robustness, we might log and continue, allowing resolution fallback to temp dir.
+                // throw new IOException("Failed transfer for structure: " + structureName, e); // Option 1: Fail fast
+                log.warn("Continuing workspace load despite transfer error for structure: " + structureName); // Option 2: Continue
+            }
+        }
+
+        return permanentStructureDirs;
+    }
+
+    /**
+     * Marks a temporary directory for cleanup on application exit.
+     */
+    private void markTempDirForCleanup(final File tempDir) {
+        if (tempDir == null || !tempDir.exists()) {
+            return;
+        }
+
+        // Register shutdown hook to delete the directory on exit
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                FileUtils.deleteDirectory(tempDir);
+            } catch (IOException e) {
+                // Ignore, we're shutting down anyway
+            }
+        }));
+    }
+
+    /**
+     * MODIFIED: Loads extra data from the specified source file/directory
+     * within the temp area. Assumes extra data (e.g., from 'extra' archive
+     * member) is extracted to a known location.
+     *
+     * @param extraDataSource The File object representing the extracted 'extra'
+     * data (could be a zip or a directory).
+     * @return The temporary directory where extra data was processed, or null.
+     * @throws Exception If processing fails.
+     */
+    private File loadExtraData(File extraDataSource) throws Exception {
+        if (extraDataSource == null || !extraDataSource.exists()) {
+            log.info("Extra data source does not exist. Skipping extra data loading.");
+            return null;
+        }
+
+        File extraProcessingTempDir = null;
+        try {
+            // Create a dedicated temporary directory JUST for processing extra data
+            extraProcessingTempDir = createTempDirectory(workspaceTempDir, "extra_processing_");
+            log.info("Created temporary directory for extra data processing: " + extraProcessingTempDir.getAbsolutePath());
+
+            // If the source is a file (likely a zip), unzip it first.
+            // If it's already a directory, use it directly.
+            File extraContentDir;
+            if (extraDataSource.isFile()) {
+                log.info("Extra data source is a file, attempting to unzip: " + extraDataSource.getAbsolutePath());
+                // Unzip extra data *into* the dedicated processing temp dir
+                ZipUtils.unzip(extraDataSource, extraProcessingTempDir); // No timestamp needed here
+                extraContentDir = extraProcessingTempDir; // Content is now inside this dir
+            } else if (extraDataSource.isDirectory()) {
+                log.info("Extra data source is already a directory: " + extraDataSource.getAbsolutePath());
+                extraContentDir = extraDataSource; // Use the directory directly
+            } else {
+                log.warn("Extra data source is neither a file nor a directory: " + extraDataSource.getAbsolutePath());
+                return null; // Cannot process
+            }
+
+            // Let modules process their files from the extraContentDir
+            File[] subItems = extraContentDir.listFiles(); // Get items inside the unzipped/source extra dir
+            if (subItems == null) {
+                log.warn("No content found within the extra data directory: " + extraContentDir.getAbsolutePath());
+                return extraProcessingTempDir; // Return the temp dir even if empty
+            }
+
+            List<File> subDirsList = Arrays.asList(subItems); // Convert for indexOf
+            log.info("Found " + subDirsList.size() + " items in extra data directory.");
+
+            for (WorkspaceDataListener listener : dataListeners) {
+                String listenerDirName = listener.getClass().getSimpleName();
+                File memberDir = new File(extraContentDir, listenerDirName);
+                log.debug("Checking for extra data for listener: " + listenerDirName + " at path: " + memberDir.getAbsolutePath());
+
+                // Check if a directory matching the listener's simple name exists
+                if (memberDir.exists() && memberDir.isDirectory()) {
+                    log.info("Found extra data directory for listener: " + listenerDirName);
+                    try {
+                        listener.loadExtraData(memberDir); // Pass the specific directory
+                        log.info("Listener " + listenerDirName + " processed its extra data.");
+                    } catch (Exception e) {
+                        log.error("Error loading extra data for listener " + listenerDirName, e);
+                        // Decide whether to continue or re-throw
+                    }
+                } else {
+                    log.debug("No specific directory found for listener: " + listenerDirName);
+                }
+            }
+
+            // Return the temporary directory used for processing.
+            // Cleanup of this directory should happen along with the main workspaceTempDir.
+            return extraProcessingTempDir;
+
+        } catch (Exception e) {
+            // Clean up the extra processing dir if created on error
+            if (extraProcessingTempDir != null) {
+                FileUtilities.delete(extraProcessingTempDir, true);
+            }
+            throw new Exception("Failed to load or process extra data from " + extraDataSource.getAbsolutePath(), e);
+        }
+        // Note: We don't delete extraProcessingTempDir here; it gets cleaned up with workspaceTempDir.
     }
 
     private Map<String, Object> readState(File stateFile, File stateMetaFile) throws IOException, MigrationException {

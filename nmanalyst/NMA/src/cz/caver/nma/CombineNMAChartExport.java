@@ -8,12 +8,14 @@ import cz.caver.gui.functions.Functions;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.workspace.impl.FileValidationUtility;
 import java.awt.Color;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -32,7 +34,7 @@ import org.openide.util.Exceptions;
 
 public class CombineNMAChartExport {
 
-    private static final Log LOG_NMA = new Log(Functions.class);
+    private static final Log LOG_NMA = new Log(CombineNMAChartExport.class);
 
     /**
      * Saves the Combine Normal Mode Chart data to a binary file from an
@@ -109,8 +111,35 @@ public class CombineNMAChartExport {
             NMAController nmaController) throws IOException, IncompleteDataException, ClassNotFoundException {
         NMACombinationDataset dataset = new NMACombinationDataset();
 
-        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(fileName)));
-                ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(fileName + ".sphere")))) {
+        // Check files exist before opening streams
+        File dataFile = new File(fileName);
+        File sphereFile = new File(fileName + ".sphere");
+
+        LOG_NMA.info("Main file exists: " + dataFile.exists() + ", size: " + (dataFile.exists() ? dataFile.length() : 0) + " bytes");
+        LOG_NMA.info("Sphere file exists: " + sphereFile.exists() + ", size: " + (sphereFile.exists() ? sphereFile.length() : 0) + " bytes");
+
+        if (!dataFile.exists()) {
+            throw new IOException("Data file does not exist: " + dataFile.getAbsolutePath());
+        }
+
+        if (!sphereFile.exists()) {
+            LOG_NMA.error("Sphere file does not exist: " + sphereFile.getAbsolutePath());
+
+            // Try to find sphere file in alternative locations
+            File alternativeSphereFile = FileValidationUtility.findSphereFile(dataFile);
+            if (alternativeSphereFile != null) {
+                LOG_NMA.info("Using alternative sphere file: " + alternativeSphereFile.getAbsolutePath());
+                sphereFile = alternativeSphereFile;
+            } else {
+                throw new IOException("Sphere file not found: " + sphereFile.getAbsolutePath());
+            }
+        }
+
+        LOG_NMA.info("Using data file: " + dataFile.getAbsolutePath());
+        LOG_NMA.info("Using sphere file: " + sphereFile.getAbsolutePath());
+
+        try (DataInputStream dis = new DataInputStream(new BufferedInputStream(new FileInputStream(dataFile)));
+                ObjectInputStream ois = new ObjectInputStream(new BufferedInputStream(new FileInputStream(sphereFile)))) {
             // Read the description header
             dis.readUTF();  // Skip the description line
             dis.readUTF();  // Skip the description line
@@ -154,9 +183,6 @@ public class CombineNMAChartExport {
                             new LinkedHashSet<>(modeListForComb), Color.CYAN);
                     nmaCombinationList.add(modeComb);
 
-                    //Set<NMA> currentNmas = new LinkedHashSet<>(modeComb.getNmaSet());
-                    //modeComb.removeFromNmaSet(currentNmas);
-                    //modeComb.addToNmaSet(modeListForComb);
                     for (int sphereIndex = 0; sphereCount > 0 && sphereIndex < sphereCount; sphereIndex++) {
 
                         List<Float> phaseListForComb = new ArrayList<>();

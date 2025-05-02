@@ -29,6 +29,12 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
         nmaController = Lookup.getDefault().lookup(NMAController.class);
     }
 
+    public void forceChartRedraw() {
+        // Force chart redraw
+        fireChartChangeEvent();
+        repaint();
+    }
+
     /**
      * {@inheritDoc}
      */

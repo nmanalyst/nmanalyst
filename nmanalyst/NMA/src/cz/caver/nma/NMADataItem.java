@@ -19,6 +19,7 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import javax.vecmath.Vector4f;
@@ -121,9 +122,11 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             Tunnel latestTunnel = latestModeExpl.get().getTunnel();
             TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.get().getCurrentInitialTunnelSnapshot();
 
+            // Optimized version with non-recursive approach and early exit
+            int sphereIndex = -1;
             if (activeTunnelSnap != null) {
-                // MODIFIED: Use SphereMatchingUtility instead of direct indexOf
-                int sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, activeTunnelSnap.getSpheres());
+                List<Vector4f> spheres = activeTunnelSnap.getSpheres();
+                sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, spheres);
                 if (sphereIndex >= 0) {
                     return (double) sphereIndex;
                 } else {
@@ -133,10 +136,10 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
                 }
             }
 
-            // Try fallback to mode trajectory snapshot if active tunnel failed
+            // Only try fallback if primary lookup failed
             if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null) {
-                // MODIFIED: Use SphereMatchingUtility instead of direct contains/indexOf
-                int sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, modeTrajectoryMiddleTunnelSnap.getSpheres());
+                List<Vector4f> spheres = modeTrajectoryMiddleTunnelSnap.getSpheres();
+                sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, spheres);
                 if (sphereIndex >= 0) {
                     return (double) sphereIndex;
                 } else {
