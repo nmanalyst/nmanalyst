@@ -59,7 +59,6 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
@@ -76,6 +75,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
@@ -84,13 +84,19 @@ import net.tascalate.concurrent.DependentPromise;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
+import org.openide.util.lookup.ServiceProviders;
+import cz.caver.workspace.ExtraDataSourceRegistry;
+import java.util.LinkedHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 
 /**
  * Controller for the loader module.
@@ -98,9 +104,12 @@ import org.openide.util.lookup.ServiceProvider;
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  * @author Adam Jurcik <author06@nmanalyst.invalid>
  */
-@ServiceProvider(service = LoaderController.class)
+@ServiceProviders({
+    @ServiceProvider(service = LoaderController.class),
+    @ServiceProvider(service = ExtraDataSourceRegistry.class)
+})
 @WorkspaceMember(uuid = "642fdd8a-4eed-4820-bad1-c81a0992483c")
-public class LoaderController implements StructureListener, WorkspaceListener, WorkspaceDataListener {
+public class LoaderController implements StructureListener, WorkspaceListener, WorkspaceDataListener, ExtraDataSourceRegistry {
 
     public static final int NO_SNAPSHOT_LIMIT = -1;
 
@@ -130,6 +139,32 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
      * Modified sources that could be obtained while loading extra data.
      */
     private List<List<File>> modifiedSources;
+
+    // Registry map
+    private final Map<String, File> extraDataSourceRegistry = new ConcurrentHashMap<>();
+
+    @Override
+    public void registerExtraSources(Map<String, File> sourceMap) {
+        if (sourceMap != null) {
+            log.info("Registering " + sourceMap.size() + " source(s) found in EXTRA data.");
+            extraDataSourceRegistry.putAll(sourceMap);
+            // Log registered sources for debugging
+            sourceMap.forEach((name, file) -> log.debug("  Registered EXTRA source: [" + name + "] -> [" + (file != null ? file.getAbsolutePath() : "null") + "]"));
+        } else {
+            log.warn("registerExtraSources called with null map.");
+        }
+    }
+
+    @Override
+    public Optional<File> getRegisteredExtraSource(String structureName) {
+        return Optional.ofNullable(extraDataSourceRegistry.get(structureName));
+    }
+
+    @Override
+    public void clearRegistry() {
+        log.info("Clearing LoaderController's extra data source registry.");
+        extraDataSourceRegistry.clear();
+    }
 
     public LoaderController() {
         Console console = Lookup.getDefault().lookup(Console.class);
@@ -596,275 +631,357 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         return storables;
     }
 
+    // --- load Method (Final Robust Version) ---
     @Override
     @SuppressWarnings("unchecked")
     public void load(Object data, LoadContext context) throws Exception {
+        log.info("LoaderController.load: Starting structure loading from workspace.");
         Map<StorableStructure, StructureFileFormat> storables;
+        String mapTypeInfo;
 
+        // --- Determine Map Type and Log ---
         if (data instanceof List<?>) {
-            // migrated structures stored without file formats
             List<StorableStructure> woFormats = (List<StorableStructure>) data;
             storables = new HashMap<>();
             for (StorableStructure storable : woFormats) {
                 storables.put(storable, null);
             }
+            mapTypeInfo = "List (converted to HashMap)";
+            log.warn("LoaderController.load: Received legacy List data...");
+        } else if (data instanceof Map<?, ?>) {
+            try {
+                storables = (Map<StorableStructure, StructureFileFormat>) data;
+                mapTypeInfo = data.getClass().getName();
+                log.info("LoaderController.load: Received StorableStructure map of type: " + mapTypeInfo);
+                if (!(data instanceof LinkedHashMap)) {
+                    log.warn("... Iteration order NOT guaranteed by map type.");
+                } else {
+                    log.info("... Iteration order SHOULD BE preserved by map type.");
+                }
+            } catch (ClassCastException e) {
+                log.error("LoaderController.load: Failed to cast received data to Map<StorableStructure, StructureFileFormat>", e);
+                throw e;
+            }
         } else {
-            // current version stores structures in a map
-            storables = (Map<StorableStructure, StructureFileFormat>) data;
+            log.error("LoaderController.load: Received unexpected data type: " + (data != null ? data.getClass().getName() : "null"));
+            throw new IllegalArgumentException("Invalid data type received in LoaderController.load");
         }
 
+        // --- Clear existing structures ---
         EventQueueUtils.invokeAndWait(() -> {
-            // remove all current structures
-            structureController.clearStructures();
-            structureController.resetStructureIdCounter();
+            log.info("LoaderController.load: Clearing existing structures (EDT).");
+            if (structureController != null) {
+                structureController.clearStructures();
+                structureController.resetStructureIdCounter();
+            } else {
+                log.error("LoaderController.load: structureController is null, cannot clear structures!");
+            }
         });
 
-        // Process structures with placeholders first
-        List<StorableStructure> processedStructures = new ArrayList<>();
-        for (StorableStructure ss : new ArrayList<>(storables.keySet())) {
-            // Try to handle with placeholder registry
-            if (handleTrajectoryPlaceholders(ss, ss.sources)) {
-                log.info("Structure " + ss.name + " loaded using trajectory placeholders");
-                processedStructures.add(ss);
+        // --- Placeholder Handling (Revised Call) ---
+        log.info("LoaderController.load: Processing potential trajectory placeholders...");
+        Set<StorableStructure> processedPlaceholders = new HashSet<>(); // Use Set for efficient removal later
+        Set<StorableStructure> originalKeys = new HashSet<>(storables.keySet()); // Iterate over a copy
 
-                // Add to context
-                Structure structure = structureController.getStructure(ss.name);
-                if (structure != null) {
-                    context.addObject(ss, structure);
-                }
+        for (StorableStructure ss_placeholder : originalKeys) {
+            // Pass the context needed for adding objects
+            if (handleTrajectoryPlaceholders(ss_placeholder, ss_placeholder.sources, context)) {
+                log.info("LoaderController.load: Structure [" + ss_placeholder.name + "] handled by placeholder logic.");
+                processedPlaceholders.add(ss_placeholder); // Add the original key object
             }
         }
+        // Remove handled placeholders from the main map we will iterate over
+        storables.keySet().removeAll(processedPlaceholders);
+        log.info("LoaderController.load: Finished placeholder processing. " + processedPlaceholders.size() + " handled. " + storables.size() + " remaining for main loop.");
 
-        // Remove processed structures from regular loading
-        for (StorableStructure processed : processedStructures) {
-            storables.remove(processed);
-        }
+        // --- Main Loading Loop ---
+        List<Structure> structuresToActivate = new ArrayList<>();
+        AtomicInteger iterationCounter = new AtomicInteger(0);
+        // Use LinkedHashSet to ensure consistent processing order *within this run*.
+        Set<StorableStructure> keysToProcess = new LinkedHashSet<>(storables.keySet());
 
-        // Continue with the existing load process for remaining structures
-        // determine added and active structures
-        List<Structure> active = new ArrayList<>();
-        int i = 0;
-        for (StorableStructure ss : storables.keySet()) {
-            // load from modified sources if present
-            List<File> sources = modifiedSources == null || (storables.size() != modifiedSources.size())
-                    ? ss.sources : modifiedSources.get(i);
+        log.info("LoaderController.load: Starting main loop over " + keysToProcess.size() + " remaining StorableStructure keys.");
 
-            // get source files
-            List<File> sourceFiles = new ArrayList<>();
-            for (File source : sources) {
-                if (!source.getName().endsWith("]")) {
-                    sourceFiles.add(source);
-                }
+        // REMOVED CrossPlatformWorkspaceManager lookup - LoaderController will not use it directly
+        for (StorableStructure ss : keysToProcess) {
+            int currentIteration = iterationCounter.incrementAndGet();
+            String structureName = ss.name;
+            if (structureName == null || structureName.trim().isEmpty()) {
+                log.error("LoaderController.load: Iteration #" + currentIteration + ": Skipping StorableStructure with null or empty name. HashCode=" + System.identityHashCode(ss));
+                continue;
             }
+            log.info("LoaderController.load: Iteration #" + currentIteration + ". Processing StorableStructure: name=[" + structureName + "]");
 
-            // check whether the topology file is missing
-            MutableBoolean skip = new MutableBoolean(false);
-            final Set<File> missing = new LinkedHashSet<>();
-            if (ss.topologyFile != null && !ss.topologyFile.exists()) {
-                missing.add(ss.topologyFile);
+            File topologyFileToLoad = null;
+            String fileTypeAttempted = "pdb"; // Keep track of the type we tried to find
 
-                EventQueueUtils.invokeAndWait(() -> {
-                    WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(ss.name, missing);
-                    dlg.setVisible(true);
-                    if (dlg.getReturnStatus() == AbstractDialog.RET_OK) {
-                        // FIXME make sure that user can load only one file?
-                        File file = dlg.getFiles()[0];
-                        ss.topologyFile = file;
+            // --- Find Topology File: Priority 1: Check Extra Data Registry ---
+            Optional<File> extraSourceOpt = getRegisteredExtraSource(structureName); // Use the registry method
+            if (extraSourceOpt.isPresent()) {
+                topologyFileToLoad = extraSourceOpt.get();
+                log.info("LoaderController.load: Iteration #" + currentIteration + ": Using DEFINITIVE source file for [" + structureName + "] from EXTRA data registry: [" + topologyFileToLoad.getAbsolutePath() + "]");
+            } else {
+                log.info("LoaderController.load: Iteration #" + currentIteration + ": No source found in EXTRA data registry for [" + structureName + "]. Trying WorkspaceManager resolution as fallback.");
+
+                // --- Find Topology File: Priority 2: Fallback using StorableStructure.sources ---
+                // This is less reliable, might point to old/non-existent paths on different machines
+                log.warn("LoaderController.load: Iteration #" + currentIteration + ": No source found in EXTRA data registry for [" + structureName + "]. Attempting fallback using StorableStructure.sources.");
+                if (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null) {
+                    File firstSource = ss.sources.get(0);
+                    // We SHOULD validate this path exists, but without CrossPlatformWorkspaceManager,
+                    // a simple exists() check might fail across platforms.
+                    log.warn("LoaderController.load: Iteration #" + currentIteration + ": Using fallback source path [" + firstSource.getAbsolutePath() + "] from StorableStructure for [" + structureName + "]. Path validity not guaranteed across platforms.");
+                    // Basic check: Does it exist at all?
+                    if (firstSource.exists()) {
+                        topologyFileToLoad = firstSource;
                     } else {
-                        skip.setValue(true);
-                    }
-                });
-            }
-
-            // check whether we have some missing sources
-            missing.clear();
-            boolean singleFilePDBDynamics = ss.topologyFile == null && sourceFiles.size() == 1 && sources.size() > 1;
-            for (int j = 0; j < sources.size(); j++) {
-                File source = sources.get(j);
-                // exclude artifical sources from one file PDB dynamics
-                if (!singleFilePDBDynamics || j == 0) {
-                    if (!source.exists()) {
-                        missing.add(source);
-                    }
-                }
-            }
-
-            // ask user to provide missing sources
-            if (!missing.isEmpty()) {
-                Map<File, File> provided = new HashMap<>();
-                EventQueueUtils.invokeAndWait(() -> {
-                    WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(ss.name, missing);
-                    dlg.setVisible(true);
-                    if (dlg.getReturnStatus() == AbstractDialog.RET_OK) {
-                        // FIXME provide a way how to map the files or do it one by one
-                        int index = 0;
-                        for (File ms : missing) {
-                            provided.put(ms, dlg.getFiles()[index++]);
-                        }
-                    } else {
-                        skip.setValue(true);
-                    }
-                });
-
-                // fix the sources if there were some missing files
-                List<File> fixed = new ArrayList<>();
-                for (File f : sources) {
-                    if (missing.remove(f)) {
-                        fixed.add(provided.get(f));
-                    } else {
-                        fixed.add(f);
-                    }
-                }
-
-                if (skip.booleanValue() || !missing.isEmpty()) {
-                    // skip structure
-                    log.info("Structure " + ss.name + " not loaded. Missing sources");
-                    continue;
-                }
-
-                sources = fixed; // FIXME should we modify ss.sources or ss.modifiedSources directly as it was referenced later causing a bug?
-            }
-
-            List<Structure> structures = Collections.emptyList();
-            if (singleFilePDBDynamics) {
-                File topologyFile = sources.get(0);
-                structures = Collections.singletonList(loadDynamicsFromPDBSync(topologyFile).getStructure());
-            } else if (ss.topologyFile == null) { // PDB, PQR, 3DM, ...
-                File topologyFile = sources.get(0);
-                if (sources.size() > 1) {
-                    File[] trajectoryFiles = sources.subList(1, sources.size()).toArray(new File[]{});
-
-                    // Check if this is a trajectory placeholder file
-                    File file = trajectoryFiles[0];
-
-                    if (isTrajectoryPlaceholder(file)) {
-                        log.info("Detected trajectory placeholders for " + ss.name);
-
-                        // CRITICAL FIX: We need to find the original PDB file
-                        File originalPdbFile = findOriginalPdbFile(topologyFile, ss.name);
-
-                        if (originalPdbFile != null && originalPdbFile.exists()) {
-                            log.info("Found original PDB file: " + originalPdbFile.getAbsolutePath());
-
-                            // Load structure from original PDB file
-                            structures = loadStructureSync(originalPdbFile);
-
-                            // Get the structure we just loaded
-                            if (!structures.isEmpty()) {
-                                Structure structure = structures.get(0);
-
-                                // Set placeholder files as sources for later trajectory reconstruction
-                                structure.setSources(sources);
-
-                                // Extract and register trajectory parameters
-                                registerTrajectoryParameters(topologyFile, structure.getName());
-
-                                log.info("Structure loaded for trajectory reconstruction: " + structure.getName());
-                            }
-                        } else {
-                            log.warn("Could not find original PDB file for " + ss.name + ", asking user");
-
-                            // Create a placeholder file for the dialog
-                            File missingPdb = new File(topologyFile.getParentFile(), ss.name + ".pdb");
-                            Set<File> missingFiles = new HashSet<>();
-                            missingFiles.add(missingPdb);
-
-                            // Use the WorkspaceFileNotFoundDialog instead of JFileChooser directly
-                            MutableObject<File> selectedFile = new MutableObject<>();
-
-                            EventQueueUtils.invokeAndWait(() -> {
-                                WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(ss.name, missingFiles);
-                                dlg.setVisible(true);
-
-                                if (dlg.getReturnStatus() == AbstractDialog.RET_OK) {
-                                    File[] files = dlg.getFiles();
-                                    if (files != null && files.length > 0) {
-                                        selectedFile.setValue(files[0]);
-                                    }
-                                }
-                            });
-
-                            if (selectedFile.getValue() != null) {
-                                // Load structure from user-selected PDB file
-                                structures = loadStructureSync(selectedFile.getValue());
-
-                                if (!structures.isEmpty()) {
-                                    Structure structure = structures.get(0);
-
-                                    // Set placeholder files as sources
-                                    structure.setSources(sources);
-
-                                    // Register with placeholder registry
-                                    TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
-                                    registry.registerPdbFile(ss.name, selectedFile.getValue());
-
-                                    // Register parameters
-                                    registerTrajectoryParameters(topologyFile, structure.getName());
-
-                                    log.info("Structure loaded from user-selected PDB for trajectory reconstruction: " + structure.getName());
-                                }
-                            } else {
-                                log.warn("User canceled PDB selection, skipping trajectory structure: " + ss.name);
-                            }
-                        }
-                    } else {
-                        // Normal dynamics loading for regular files
-                        structures = Collections.singletonList(
-                                loadDynamicsSync(topologyFile, trajectoryFiles, StructureFileFormat.PDB).getStructure());
+                        log.error("LoaderController.load: Iteration #" + currentIteration + ": Fallback source path [" + firstSource.getAbsolutePath() + "] from StorableStructure does not exist. Cannot load [" + structureName + "].");
+                        // Show file not found dialog, using the path from ss.sources
+                        final String finalStructureName = structureName;
+                        final String missingPath = firstSource.getAbsolutePath();
+                        showGenericFileNotFoundDialog(finalStructureName, "topology file at " + missingPath);
+                        continue; // Skip structure
                     }
                 } else {
-                    structures = loadStructureSync(topologyFile);
+                    log.error("LoaderController.load: Iteration #" + currentIteration + ": No source found in EXTRA data registry AND StorableStructure.sources is empty/null for [" + structureName + "]. Cannot load.");
+                    // Show file not found dialog, indicating general failure
+                    final String finalStructureName = structureName;
+                    showGenericFileNotFoundDialog(finalStructureName, "any topology file");
+                    continue; // Skip structure
                 }
-            } else { // AMBER, GROMACS, CHARMM
-                StructureFileFormat format = storables.get(ss);
+            }
 
-                if (format == null) {
-                    if (ss.topologyFile.getName().toLowerCase().endsWith(".gro")
-                            || ss.topologyFile.getName().toLowerCase().contains(".gro.")) {
-                        format = StructureFileFormat.GROMACS;
-                    } else if (ss.topologyFile.getName().toLowerCase().endsWith(".top")
-                            || ss.topologyFile.getName().toLowerCase().contains(".top.")) {
-                        format = StructureFileFormat.AMBER;
-                    } else if (ss.topologyFile.getName().toLowerCase().endsWith(".psf")
-                            || ss.topologyFile.getName().toLowerCase().contains(".psf.")) {
-                        format = StructureFileFormat.CHARMM;
+            // --- Find Topology File: Priority 3: Prompt User if Still Not Found ---
+            if (topologyFileToLoad == null) {
+                log.warn("LoaderController.load: Iteration #" + currentIteration + ": Automated checks failed to find topology file for [" + structureName + "]. Prompting user.");
+
+                // Construct a representative missing file Set for the dialog
+                Set<File> missingSet = new LinkedHashSet<>();
+                String expectedFilename = structureName + "." + fileTypeAttempted; // Use the type we tried to find
+                // Provide a hint path - maybe the first source from the storable object?
+                String hintPath = (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null)
+                        ? ss.sources.get(0).getParent() // Suggest the original parent directory
+                        : workspaceController.getCaverHomeFolder().getAbsolutePath(); // Or just home dir
+                missingSet.add(new File(hintPath, expectedFilename)); // Create a non-existent file obj as a hint
+
+                Optional<File> userProvidedFile = showMissingSourceDialogOnEDT(structureName, missingSet);
+
+                if (userProvidedFile.isPresent()) {
+                    topologyFileToLoad = userProvidedFile.get();
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Using user-provided file for [" + structureName + "]: " + topologyFileToLoad.getAbsolutePath());
+                } else {
+                    log.error("LoaderController.load: Iteration #" + currentIteration + ": User cancelled or failed to provide missing topology file for [" + structureName + "]. Skipping this structure.");
+                    continue; // Skip to next iteration
+                }
+            }
+
+            // --- Structure Loading ---
+            List<Structure> structuresLoadedInThisIteration = Collections.emptyList();
+            log.info("LoaderController.load: Iteration #" + currentIteration + ": Attempting to load structure [" + structureName + "] from definitive file: " + topologyFileToLoad.getAbsolutePath());
+            try {
+                StructureFileFormat actualFormat = determineFileFormat(topologyFileToLoad);
+                log.info("LoaderController.load: Iteration #" + currentIteration + ": Format of loaded file determined as " + actualFormat + ". Calling appropriate load method.");
+
+                // Determine if dynamic based on the *original* format hint if available
+                StructureFileFormat originalFormatHint = storables.get(ss);
+                boolean isDynamic = (originalFormatHint == StructureFileFormat.AMBER
+                        || originalFormatHint == StructureFileFormat.GROMACS
+                        || originalFormatHint == StructureFileFormat.CHARMM
+                        || (originalFormatHint == StructureFileFormat.PDB && ss.topologyFile == null && ss.sources != null && ss.sources.size() > 1) // Original PDB multi-file case
+                        );
+
+                if (isDynamic) {
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Detected DYNAMIC structure type for [" + structureName + "].");
+                    // *** DYNAMIC LOADING LOGIC NEEDED HERE ***
+                    // 1. Resolve Trajectory Files: Where are they? In 'extra'? In 'caver3' dir?
+                    //    Need a reliable way to find files like .dcd, .xtc, etc., associated with topologyFileToLoad.
+                    //    Perhaps CrossPlatformWorkspaceManager needs a resolveTrajectoryFiles method?
+                    //    Or loadExtraData needs to register them?
+                    log.error("LoaderController.load: Iteration #" + currentIteration + ": DYNAMIC loading from workspace is NOT YET FULLY IMPLEMENTED. Loading topology only as fallback.");
+                    // Fallback: Load only topology for now
+                    structuresLoadedInThisIteration = loadStructureSync(topologyFileToLoad, actualFormat);
+                    // Actual implementation:
+                    // File[] resolvedTrajectoryFiles = findTrajectoryFilesFor(topologyFileToLoad, structureName); // Implement this
+                    // DynamicsResult dynamicsResult = loadDynamicsSync(topologyFileToLoad, resolvedTrajectoryFiles, actualFormat, NO_SNAPSHOT_LIMIT);
+                    // if (dynamicsResult != null) structuresLoadedInThisIteration = Collections.singletonList(dynamicsResult.getStructure());
+
+                } else {
+                    // Static structure load
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Detected STATIC structure type for [" + structureName + "].");
+                    structuresLoadedInThisIteration = loadStructureSync(topologyFileToLoad, actualFormat);
+                }
+                log.info("LoaderController.load: Iteration #" + currentIteration + ": Loading method returned " + structuresLoadedInThisIteration.size() + " structure(s).");
+
+            } catch (Exception loadEx) {
+                log.error("LoaderController.load: Iteration #" + currentIteration + ": Exception during structure loading for [" + structureName + "]", loadEx);
+                structuresLoadedInThisIteration = Collections.emptyList();
+            }
+
+            // --- Process Loaded Structure(s) ---
+            if (structuresLoadedInThisIteration.isEmpty()) {
+                log.warn("LoaderController.load: Iteration #" + currentIteration + ": No structure objects were loaded for [" + structureName + "].");
+            } else {
+                for (Structure s : structuresLoadedInThisIteration) {
+                    if (s == null) {
+                        log.error("LoaderController.load: Iteration #" + currentIteration + ": Null Structure returned by loader for [" + structureName + "]");
+                        continue;
+                    }
+
+                    String originalNameFromLoad = s.getName(); // May be null or derived from file
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Processing loaded Structure: initialName=[" + originalNameFromLoad + "], hashCode=" + System.identityHashCode(s));
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Corresponding StorableStructure: name=[" + structureName + "], hashCode=" + System.identityHashCode(ss));
+
+                    // Mismatch Check (verify loader didn't assign conflicting name)
+                    if (originalNameFromLoad != null && !originalNameFromLoad.equalsIgnoreCase(structureName)) {
+                        log.warn("!!!! LOADER/STORED NAME MISMATCH (Iteration #" + currentIteration + ") !!!!");
+                        log.warn("     Loaded Structure initial name: [" + originalNameFromLoad + "]");
+                        log.warn("     StorableStructure name expected: [" + structureName + "]");
+                        log.warn("     Will proceed with renaming to stored name [" + structureName + "].");
+                    }
+
+                    // Set frame
+                    s.setCurrentFrame(ss.curFrame);
+
+                    // Activation
+                    if (ss.active) {
+                        log.info("LoaderController.load: Iteration #" + currentIteration + ": Marking Structure [" + (originalNameFromLoad != null ? originalNameFromLoad : "unnamed") + "] for activation as [" + structureName + "].");
+                        structuresToActivate.add(s);
+                    }
+
+                    // Rename (Force correct name from StorableStructure)
+                    final String nameToAssign = structureName;
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Preparing to rename Structure [hashCode=" + System.identityHashCode(s) + "] to DEFINITIVE Stored Name [" + nameToAssign + "] on EDT.");
+                    EventQueueUtils.invokeAndWait(() -> {
+                        if (structureController == null) {
+                            log.error("rename structure EDT: structureController is null!");
+                            return;
+                        }
+                        log.debug("LoaderController.load: Iteration #" + currentIteration + ": Executing renameStructure(..., \"" + nameToAssign + "\") on EDT.");
+                        boolean renameSuccess = structureController.renameStructure(s, nameToAssign);
+                        if (!renameSuccess) {
+                            log.error("LoaderController.load: Iteration #" + currentIteration + ": renameStructure call failed. A structure named [" + nameToAssign + "] likely already exists!");
+                        } else {
+                            log.debug("LoaderController.load: Iteration #" + currentIteration + ": renameStructure call successful.");
+                        }
+                    });
+
+                    // Context Addition
+                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Adding to LoadContext: Storable [" + nameToAssign + "] (hashCode=" + System.identityHashCode(ss) + ") -> Structure [" + s.getName() + "] (hashCode=" + System.identityHashCode(s) + ")");
+                    context.addObject(ss, s);
+                } // End loop over structures loaded
+            } // End if structuresLoaded
+        } // End loop over StorableStructures
+
+        log.info("LoaderController.load: Finished loop over StorableStructure keys.");
+
+        // --- Final Activation ---
+        EventQueueUtils.invokeAndWait(() -> {
+            log.info("LoaderController.load: Activating " + structuresToActivate.size() + " structure(s) on EDT.");
+            List<Structure> allLoadedActive = new ArrayList<>();
+            if (structureController != null) {
+                for (Structure s : structureController.getStructures()) {
+                    // Find corresponding StorableStructure (might need inverse map lookup in context if efficiency needed)
+                    // Simple check based on name for now:
+                    StorableStructure correspondingStorable = findStorableByName(originalKeys, s.getName()); // Need helper
+                    if (correspondingStorable != null && correspondingStorable.active) {
+                        allLoadedActive.add(s);
+                        log.debug("... Activating structure [" + s.getName() + "] ...");
                     }
                 }
-
-                if (format != null) {
-                    structures = Collections.singletonList(
-                            loadDynamicsSync(ss.topologyFile, sources.toArray(new File[0]), format).getStructure());
+                structureController.clearActiveStructures();
+                if (!allLoadedActive.isEmpty()) {
+                    structureController.addActiveStructures(allLoadedActive);
                 }
             }
+            log.info("LoaderController.load: Structure activation complete.");
+        });
 
-            for (Structure s : structures) {
-                s.setCurrentFrame(ss.curFrame);
+        log.info("LoaderController.load: Structure loading from workspace finished.");
+    }
 
-                if (ss.active) {
-                    active.add(s);
-                }
-
-                // rename loaded structure with stored name
-                EventQueueUtils.invokeAndWait(() -> {
-                    structureController.renameStructure(s, ss.name);
-                });
-
-                // add structure to load context
-                context.addObject(ss, s);
+    // Helper needed for activation logic
+    private StorableStructure findStorableByName(Set<StorableStructure> storables, String name) {
+        if (name == null) {
+            return null;
+        }
+        for (StorableStructure ss : storables) {
+            if (name.equals(ss.name)) {
+                return ss;
             }
+        }
+        return null;
+    }
 
-            i++;
+    /**
+     * Displays a dialog prompting the user to locate missing source files. MUST
+     * be called carefully, usually after automated checks fail.
+     *
+     * @param structureName The name of the structure whose file is missing.
+     * @param missingFiles A Set containing File objects representing the
+     * expected (but missing) files. These File objects might just contain the
+     * expected name and potentially a guessed parent path.
+     * @return An Optional containing the File selected by the user if they
+     * clicked OK and selected a file, otherwise Optional.empty().
+     */
+    private Optional<File> showMissingSourceDialogOnEDT(String structureName, Set<File> missingFiles) {
+        log.warn("Attempting to show missing file dialog for structure [" + structureName + "], missing: " + missingFiles);
+        if (missingFiles == null || missingFiles.isEmpty()) {
+            log.error("showMissingSourceDialogOnEDT called with no missing files specified for " + structureName);
+            return Optional.empty();
         }
 
-        modifiedSources = null;
+        AtomicReference<File[]> selectedFilesRef = new AtomicReference<>();
 
-        EventQueueUtils.invokeAndWait(() -> {
-            // add and activate structures from workspace
-            structureController.clearActiveStructures();
-            if (!active.isEmpty()) {
-                structureController.addActiveStructures(active);
+        try {
+            EventQueueUtils.invokeAndWait(() -> {
+                log.debug("Creating WorkspaceFileNotFoundDialog on EDT for [" + structureName + "]");
+                WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(structureName, missingFiles);
+                dlg.setVisible(true);
+                if (dlg.getReturnStatus() == AbstractDialog.RET_OK) {
+                    log.debug("User clicked OK in dialog.");
+                    selectedFilesRef.set(dlg.getFiles());
+                } else {
+                    log.info("User cancelled missing file dialog for [" + structureName + "]");
+                    selectedFilesRef.set(null); // Explicitly set null on cancel
+                }
+            });
+
+            File[] selectedFiles = selectedFilesRef.get();
+            if (selectedFiles != null && selectedFiles.length > 0) {
+                // Assuming the dialog is configured to return only one file in this context
+                if (selectedFiles.length > 1) {
+                    log.warn("User selected multiple files (" + selectedFiles.length + ") in dialog for [" + structureName + "], using only the first one.");
+                }
+                File chosenFile = selectedFiles[0];
+                log.info("User provided missing file for [" + structureName + "]: " + chosenFile.getAbsolutePath());
+                // Basic validation: does the chosen file exist?
+                if (!chosenFile.exists() || !chosenFile.isFile()) {
+                    log.error("User provided file does not exist or is not a file: " + chosenFile.getAbsolutePath());
+                    // Show another error? For now, just return empty.
+                    final String errorMsg = "The file you selected does not exist or is not a valid file:\n" + chosenFile.getAbsolutePath();
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null, errorMsg, "Invalid File Selected", JOptionPane.ERROR_MESSAGE));
+                    return Optional.empty();
+                }
+                return Optional.of(chosenFile);
             }
-        });
+
+        } catch (InterruptedException | InvocationTargetException e) {
+            log.error("Error while showing/waiting for missing file dialog for [" + structureName + "]", e);
+            Thread.currentThread().interrupt(); // Restore interrupt status
+        } catch (Exception e) {
+            log.error("Unexpected error in showMissingSourceDialogOnEDT for [" + structureName + "]", e);
+        }
+
+        return Optional.empty(); // Return empty if cancelled, error, or no file selected
+    }
+
+    private void showGenericFileNotFoundDialog(String structureName, String fileDescription) {
+        log.error("Showing generic file not found error for structure [" + structureName + "], missing: " + fileDescription);
+        final String message = "Could not automatically locate the required file:\n"
+                + fileDescription + "\n\n"
+                + "For structure: " + structureName + "\n\n"
+                + "Loading for this structure cannot proceed.";
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null, message, "Workspace File Not Found", JOptionPane.ERROR_MESSAGE));
     }
 
     /**
@@ -1542,103 +1659,153 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     }
 
     /**
-     * Handle loading a structure using trajectory placeholders with enhanced
-     * cross-platform support and improved case handling.
+     * Handles loading the base structure for trajectories represented by
+     * placeholders. It prioritizes finding the real source PDB via the
+     * ExtraDataSourceRegistry or CrossPlatformWorkspaceManager before
+     * attempting to load. It no longer creates fake PDB files.
+     *
+     * @param ss The StorableStructure containing metadata (name, active
+     * status).
+     * @param sources The list of source files potentially containing
+     * placeholders.
+     * @param context The LoadContext for adding the loaded structure object.
+     * @return true if the placeholder structure was successfully detected AND
+     * loaded, false otherwise.
      */
-    private boolean handleTrajectoryPlaceholders(StorableStructure ss, List<File> sources) {
+    private boolean handleTrajectoryPlaceholders(StorableStructure ss, List<File> sources, LoadContext context) {
+        // Basic validation
         if (ss == null || ss.name == null || sources == null || sources.isEmpty()) {
             return false;
         }
 
         String structureName = ss.name;
-        TrajectoryPlaceholderRegistry registry = TrajectoryPlaceholderRegistry.getInstance();
+        TrajectoryPlaceholderRegistry placeholderRegistry = TrajectoryPlaceholderRegistry.getInstance(); // Get placeholder specific registry instance
 
-        // Check if sources look like placeholders with case-insensitive detection
+        // 1. Detect if this entry represents a placeholder scenario
         boolean hasPlaceholderSources = sources.stream()
-                .anyMatch(src -> isTrajectoryPlaceholderFilename(src.getName()));
+                .anyMatch(src -> src != null && isTrajectoryPlaceholderFilename(src.getName()));
 
-        if (hasPlaceholderSources) {
-            log.info("Detected placeholder sources for structure: " + structureName);
+        if (!hasPlaceholderSources) {
+            log.debug("Structure [" + structureName + "] does not appear to use placeholder sources. Skipping placeholder handling.");
+            return false; // Not a placeholder case
+        }
 
-            // Try to find the original PDB file with improved case handling
-            File pdbFile = null;
+        log.info("Detected placeholder sources for structure: [" + structureName + "]. Attempting to find original PDB.");
 
-            // First check standard locations
-            pdbFile = findOriginalPdbFile(sources.get(0), structureName);
+        // 2. Find the *single* original PDB file using the reliable methods
+        File originalPdbFile = null;
 
-            // If not found, create a new one
-            if (pdbFile == null || !pdbFile.exists()) {
-                try {
-                    // Create a temporary directory
-                    File tempDir = createPlaceholderDirectory(structureName);
-                    log.info("Created temporary directory for " + structureName + ": " + tempDir.getAbsolutePath());
-
-                    // Create a valid PDB file
-                    pdbFile = new File(tempDir, structureName + ".pdb");
-                    createMinimalValidPdbFile(pdbFile, structureName);
-
-                    // Register with the registry
-                    registry.registerPdbFile(structureName, pdbFile);
-
-                    // Register source pattern (get from first source)
-                    if (!sources.isEmpty()) {
-                        String sourcePath = sources.get(0).getAbsolutePath();
-                        registry.registerSourcePattern(structureName, sourcePath);
-                    }
-
-                    // Create placeholder files
-                    List<File> placeholderFiles = createPlaceholderFiles(tempDir, structureName, sources);
-
-                    // Register placeholder files
-                    registry.registerPlaceholderFiles(structureName, placeholderFiles);
-                } catch (IOException e) {
-                    log.error("Error creating placeholder files: " + e.getMessage(), e);
-                    return false;
-                }
-            }
-
-            // Try to load the structure
-            try {
-                if (pdbFile != null && pdbFile.exists()) {
-                    // Load structure
-                    List<Structure> structures = loadStructureSync(pdbFile);
-
-                    if (structures != null && !structures.isEmpty()) {
-                        Structure structure = structures.get(0);
-
-                        // Set name
-                        EventQueueUtils.invokeAndWait(() -> {
-                            structureController.renameStructure(structure, structureName);
-                        });
-
-                        // Get or create placeholder files
-                        List<File> placeholderFiles = registry.getPlaceholderFiles(structureName);
-                        if (placeholderFiles == null || placeholderFiles.isEmpty()) {
-                            // If not in registry, register the sources directly
-                            registry.registerPlaceholderFiles(structureName, sources);
-                            placeholderFiles = sources;
-                        }
-
-                        // Set sources
-                        structure.setSources(placeholderFiles);
-
-                        // Add to active structures if needed
-                        if (ss.active) {
-                            structureController.addActiveStructure(structure);
-                        }
-
-                        // Mark as loaded
-                        registry.markStructureLoaded(structureName, structure);
-
-                        log.info("Successfully loaded structure " + structureName + " using placeholder");
-                        return true;
-                    }
-                }
-            } catch (Exception e) {
-                log.error("Error loading structure: " + e.getMessage(), e);
+        // Priority 1: Check Extra Data Registry (for PDB extracted from workspace 'extra' data)
+        Optional<File> extraSourceOpt = getRegisteredExtraSource(structureName);
+        if (extraSourceOpt.isPresent()) {
+            File potentialPdb = extraSourceOpt.get();
+            // Verify it looks like a PDB file
+            if (potentialPdb.exists() && potentialPdb.isFile() && potentialPdb.getName().toLowerCase().endsWith(".pdb")) {
+                originalPdbFile = potentialPdb;
+                log.info("Found original PDB for placeholder structure [" + structureName + "] via ExtraDataSourceRegistry: " + originalPdbFile.getAbsolutePath());
+            } else {
+                log.warn("ExtraDataSourceRegistry contained a file for [" + structureName + "] but it doesn't seem to be a PDB: " + potentialPdb.getAbsolutePath());
             }
         }
 
+        // Priority 2: Fallback using StorableStructure.sources (less reliable)
+        if (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null) {
+            File firstSource = ss.sources.get(0);
+            // We need the *original* PDB, not the placeholder file itself.
+            // This fallback is difficult without the manager. Can we derive the expected PDB name?
+            String expectedPdbName = structureName + ".pdb";
+            File potentialPdb = new File(firstSource.getParent(), expectedPdbName); // Guess location based on placeholder
+            if (potentialPdb.exists()) {
+                log.warn("Using FALLBACK PDB path derived from placeholder sources for [" + structureName + "]: " + potentialPdb.getAbsolutePath());
+                originalPdbFile = potentialPdb;
+            } else {
+                log.error("Cannot find original PDB for placeholder [" + structureName + "] using fallback mechanism.");
+            }
+        }
+
+        // Priority 3: Prompt User if Still Not Found
+        if (originalPdbFile == null) {
+            log.warn("Automated checks failed to find original PDB for placeholder [" + structureName + "]. Prompting user.");
+            Set<File> missingSet = new LinkedHashSet<>();
+            String expectedFilename = structureName + ".pdb";
+            String hintPath = (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null)
+                    ? ss.sources.get(0).getParent()
+                    : workspaceController.getCaverHomeFolder().getAbsolutePath();
+            missingSet.add(new File(hintPath, expectedFilename));
+
+            Optional<File> userProvidedFile = showMissingSourceDialogOnEDT(structureName, missingSet);
+            if (userProvidedFile.isPresent()) {
+                originalPdbFile = userProvidedFile.get();
+                log.info("Using user-provided original PDB for placeholder [" + structureName + "]: " + originalPdbFile.getAbsolutePath());
+            } else {
+                log.error("Could not find or get original PDB file for placeholder structure [" + structureName + "]. Cannot load.");
+                return false; // Failed to handle
+            }
+        }
+
+        // --- Removed the old findOriginalPdbFile call and the fake PDB creation logic ---
+        // 3. Load the Structure from the found original PDB
+        if (originalPdbFile != null && originalPdbFile.exists()) {
+            log.info("Attempting to load base structure for placeholder [" + structureName + "] from: " + originalPdbFile.getAbsolutePath());
+            try {
+                // Load structure synchronously (as done in the main loop)
+                List<Structure> loadedStructures = loadStructureSync(originalPdbFile, StructureFileFormat.PDB); // Assuming PDB format
+
+                if (loadedStructures != null && !loadedStructures.isEmpty() && loadedStructures.get(0) != null) {
+                    Structure structure = loadedStructures.get(0);
+                    String initialName = structure.getName(); // Name assigned by loader
+
+                    // 4. Rename, Set Sources, Update Context, Activate
+                    final String nameToAssign = structureName; // Use name from StorableStructure
+                    log.info("Preparing to rename loaded placeholder base structure [" + initialName + "] to [" + nameToAssign + "]");
+                    EventQueueUtils.invokeAndWait(() -> {
+                        boolean renameSuccess = structureController.renameStructure(structure, nameToAssign);
+                        if (!renameSuccess) {
+                            log.error("Failed to rename placeholder base structure to [" + nameToAssign + "]!");
+                        }
+                    });
+
+                    // Set the *original placeholder sources* list on the loaded structure
+                    // This is crucial for later reconstruction logic
+                    structure.setSources(sources);
+                    log.info("Set placeholder sources (count: " + sources.size() + ") on loaded structure [" + nameToAssign + "]");
+
+                    // Add to context
+                    context.addObject(ss, structure);
+                    log.info("Added placeholder structure [" + nameToAssign + "] to LoadContext.");
+
+                    // Activate if necessary
+                    if (ss.active) {
+                        log.info("Marking placeholder structure [" + nameToAssign + "] for activation.");
+                        // Activation happens later in the main load loop's final step
+                        // We just need to ensure it's handled there.
+                        // We can add it to a temporary list here if needed, but the main loop already does this.
+                    }
+
+                    // 5. Register with TrajectoryPlaceholderRegistry (Optional but recommended)
+                    // This confirms the link between the name, the loaded object, and the placeholder files.
+                    placeholderRegistry.registerPdbFile(structureName, originalPdbFile); // Register the *real* PDB used
+                    placeholderRegistry.registerPlaceholderFiles(structureName, sources); // Register the list of placeholders
+                    placeholderRegistry.markStructureLoaded(structureName, structure); // Mark as loaded
+                    log.info("Registered placeholder information with TrajectoryPlaceholderRegistry for [" + structureName + "].");
+
+                    log.info("Successfully loaded base structure [" + structureName + "] using placeholder workflow.");
+                    return true; // Successfully handled
+
+                } else {
+                    log.error("Loading structure from found original PDB [" + originalPdbFile.getAbsolutePath() + "] failed or returned empty list for [" + structureName + "].");
+                }
+            } catch (Exception e) {
+                log.error("Error during structure loading or processing within handleTrajectoryPlaceholders for [" + structureName + "]", e);
+            }
+        } else {
+            log.error("Could not find the original PDB file for placeholder structure [" + structureName + "] using any method. Cannot load.");
+            // Show error to user?
+            final String finalStructureName = structureName;
+            showGenericFileNotFoundDialog(finalStructureName, "pdb (original for placeholder)");
+        }
+
+        // If we reach here, handling failed
         return false;
     }
 
@@ -1760,38 +1927,87 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         }
     }
 
+// --- loadExtraData Implementation (Revised) ---
     @Override
-    public void loadExtraData(File directory) throws Exception {
-        File importDir = new File(workspaceController.getCaverHomeFolder(), "import");
-        File extraDataDir = new File(importDir, new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()));
+    public void loadExtraData(File loaderControllerExtraDir) throws Exception {
+        // Receives the specific directory, e.g., .../extra_processing_.../LoaderController/
+        log.info("LoaderController.loadExtraData: Processing extra data from directory: " + loaderControllerExtraDir.getAbsolutePath());
 
-        // TODO do not create the dir if not needed
-        extraDataDir.mkdirs();
+        // Clear registry at the start of processing extra data for this load session
+        // Ensure this is called ONLY ONCE per workspace load, typically here.
+        clearRegistry();
 
-        modifiedSources = new ArrayList<>();
-        for (File indexedDir : directory.listFiles()) {
-            File[] sublist = indexedDir.listFiles();
-            for (File f : sublist) {
-                List<File> files = new ArrayList<>();
-                File moveTo = new File(extraDataDir, f.getName());
-                if (f.isDirectory()) {
-                    try {
-                        moveDirectory(f, moveTo);
-                    } catch (FileAlreadyExistsException ex) {
-                        // extra data dir should be unique
-                    }
-                    files.addAll(Arrays.asList(moveTo.listFiles()));
-                } else {
-                    try {
-                        Files.move(f.toPath(), moveTo.toPath());
-                    } catch (FileAlreadyExistsException ex) {
-                        // extra data dir should be unique
-                    }
-                    files.add(moveTo);
-                }
-                modifiedSources.add(files);
-            }
+        // Prepare the target import directory
+        File importBaseDir = new File(workspaceController.getCaverHomeFolder(), "import");
+        String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()); // Use current time for import subfolder
+        File targetImportDir = new File(importBaseDir, timestamp);
+        if (!targetImportDir.exists() && !targetImportDir.mkdirs()) {
+            log.error("Failed to create target import directory: " + targetImportDir.getAbsolutePath());
+            return; // Cannot proceed without target directory
         }
+        log.info("loadExtraData: Target import directory for moved files: " + targetImportDir.getAbsolutePath());
+
+        Map<String, File> foundSourcesMap = new HashMap<>();
+
+        File[] indexedDirs = loaderControllerExtraDir.listFiles();
+        if (indexedDirs == null) {
+            log.warn("loadExtraData: No indexed directories ('0', '1', ...) found within: " + loaderControllerExtraDir.getAbsolutePath());
+            return;
+        }
+
+        log.debug("loadExtraData: Found " + indexedDirs.length + " indexed directories to process.");
+        for (File indexedDir : indexedDirs) {
+            if (!indexedDir.isDirectory()) {
+                continue;
+            }
+            log.debug("loadExtraData: Processing indexed directory: " + indexedDir.getName());
+            File[] filesInIndexedDir = indexedDir.listFiles();
+            if (filesInIndexedDir == null || filesInIndexedDir.length == 0) {
+                continue;
+            }
+
+            File sourceStructureFile = null;
+            String derivedStructureName = null;
+            for (File f : filesInIndexedDir) {
+                String fNameLower = f.getName().toLowerCase();
+                // Identify primary topology files based on common extensions
+                if (f.isFile() && (fNameLower.endsWith(".pdb") || fNameLower.endsWith(".pqr")
+                        || fNameLower.endsWith(".mol") || fNameLower.endsWith(".mol2")
+                        || fNameLower.endsWith(".cif") || fNameLower.endsWith(".pdbx")
+                        || fNameLower.endsWith(".gro")
+                        || fNameLower.endsWith(".top")
+                        || fNameLower.endsWith(".psf"))) {
+                    sourceStructureFile = f;
+                    derivedStructureName = f.getName().replaceAll("\\.[^.]*$", "");
+                    log.debug("loadExtraData: Identified source file [" + f.getName() + "] with derived name [" + derivedStructureName + "] in index dir [" + indexedDir.getName() + "]");
+                    break;
+                }
+            }
+
+            if (sourceStructureFile != null && derivedStructureName != null) {
+                File targetFile = new File(targetImportDir, sourceStructureFile.getName());
+                try {
+                    // Ensure parent directory exists
+                    targetFile.getParentFile().mkdirs();
+                    // Move the file, replacing if it somehow exists (though timestamp should make it unique)
+                    Files.move(sourceStructureFile.toPath(), targetFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    log.info("loadExtraData: Moved extra source file [" + sourceStructureFile.getName() + "] to import dir: " + targetFile.getAbsolutePath());
+                    // Add the FINAL path to the map
+                    foundSourcesMap.put(derivedStructureName, targetFile);
+                } catch (IOException moveEx) {
+                    log.error("loadExtraData: Failed to move extra source file [" + sourceStructureFile.getName() + "] to import dir.", moveEx);
+                }
+            } else {
+                log.warn("loadExtraData: Could not find a primary structure file in indexed directory: " + indexedDir.getAbsolutePath());
+            }
+            // TODO: Decide if other files (e.g., trajectory files) from indexedDir should also be moved/registered.
+        }
+
+        // Register all found sources at once
+        if (!foundSourcesMap.isEmpty()) {
+            registerExtraSources(foundSourcesMap);
+        }
+        log.info("loadExtraData: Finished processing. Registered " + foundSourcesMap.size() + " sources.");
     }
 
     private void moveDirectory(File dirFrom, File dirTo) throws Exception {

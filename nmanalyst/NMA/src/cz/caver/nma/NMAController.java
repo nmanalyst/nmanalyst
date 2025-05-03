@@ -244,6 +244,7 @@ import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.nma.util.CorrelationPathCache;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
+import cz.caver.nma.util.SphereMatchingUtility;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.workspace.WorkspaceStateListener;
@@ -1498,6 +1499,8 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (renderingManager != null) {
             renderingManager.handleWorkspaceLoaded();
         }
+
+        SphereMatchingUtility.cleanupThreadLocalResources();
     }
 
     @Override
@@ -9522,6 +9525,7 @@ public class NMAController extends AbstractVisController implements StructureLis
             clearDataset(NMADataType.NMA);
             //getDataset(NMADataType.NMA).repaintJFreeChart();
             //setActiveTunnel();
+            SphereMatchingUtility.resetIndexTracking(currentActiveTunnel);
         }
 
         // If the tunnel removed was the active one, set the first tunnel active
@@ -20663,6 +20667,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         fluctuationComputationStates.clear();
         myMassValuesMapByStruct.clear();
         activeNMAResultStructPromiseSetMap.clear();
+        SphereMatchingUtility.resetAllIndexTracking();
     }
 
     // --- Add fields to store data passed during load ---

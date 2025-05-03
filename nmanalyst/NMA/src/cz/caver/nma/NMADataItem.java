@@ -126,7 +126,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             int sphereIndex = -1;
             if (activeTunnelSnap != null) {
                 List<Vector4f> spheres = activeTunnelSnap.getSpheres();
-                sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, spheres);
+                sphereIndex = SphereMatchingUtility.findSphereIndex(latestTunnel, sphere, spheres);
                 if (sphereIndex >= 0) {
                     return (double) sphereIndex;
                 } else {
@@ -139,7 +139,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             // Only try fallback if primary lookup failed
             if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null) {
                 List<Vector4f> spheres = modeTrajectoryMiddleTunnelSnap.getSpheres();
-                sphereIndex = SphereMatchingUtility.findSphereIndex(sphere, spheres);
+                sphereIndex = SphereMatchingUtility.findSphereIndex(latestTunnel, sphere, spheres);
                 if (sphereIndex >= 0) {
                     return (double) sphereIndex;
                 } else {

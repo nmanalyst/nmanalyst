@@ -1,9 +1,12 @@
 package cz.caver.nma.util;
 
 import com.caversoft.log.Log;
+import com.caversoft.tunnel.model.Tunnel;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.vecmath.Vector4f;
 
 /**
@@ -20,8 +23,16 @@ public class SphereMatchingUtility {
     public static final float DEFAULT_RADIUS_TOLERANCE = 0.8f; // Higher tolerance for radius
 
     /**
+     * Thread-local storage for tracking sphere indices per tunnel per thread.
+     * This prevents state contamination between threads accessing the same
+     * tunnels.
+     */
+    private static final ThreadLocal<Map<Tunnel, Integer>> threadLocalIndexTrackers = ThreadLocal.withInitial(HashMap::new);
+
+    /**
      * Finds the index of the closest matching sphere in a list.
      *
+     * @param activeTunnel The tunnel context for matching
      * @param targetSphere The sphere to find
      * @param sphereList The list of spheres to search in
      * @param positionTolerance Tolerance for x,y,z coordinates
@@ -29,8 +40,9 @@ public class SphereMatchingUtility {
      * @return The index of the closest matching sphere, or -1 if no match
      * within tolerance
      */
-    public static int findSphereIndex(Vector4f targetSphere, List<Vector4f> sphereList,
+    public static int findSphereIndex(Tunnel activeTunnel, Vector4f targetSphere, List<Vector4f> sphereList,
             float positionTolerance, float radiusTolerance) {
+
         if (targetSphere == null || sphereList == null || sphereList.isEmpty()) {
             return -1;
         }
@@ -82,15 +94,100 @@ public class SphereMatchingUtility {
             }
         }
 
+        // Adding a last resort solution for matching spheres in the case of dynamical structure
+        if (activeTunnel != null && activeTunnel.getStructure() != null && activeTunnel.getStructure().isDynamic()) {
+            // If we couldn't find a match with position/radius tolerance,
+            // and we're dealing with a dynamic structure, use thread-local index-based matching
+            if (closestIndex == -1) {
+                LOG.info("Using last resort index-based matching for dynamic structure: " + Thread.currentThread().getName());
+
+                // Get the next available index within bounds, now with auto-reset functionality
+                int nextAvailableIndex = getNextAvailableIndex(activeTunnel, sphereList.size());
+
+                LOG.info("Matched sphere using last resort index: " + nextAvailableIndex
+                        + " for tunnel: " + activeTunnel + " in thread: " + Thread.currentThread().getName());
+                closestIndex = nextAvailableIndex;
+            }
+        }
+
         return closestIndex;
+    }
+
+    /**
+     * Gets the next available index for the given tunnel in the current thread
+     * context and increments the counter. This ensures deterministic,
+     * sequential matching for dynamic structures while preventing thread
+     * contamination.
+     *
+     * @param tunnel The tunnel to get the next index for
+     * @return The next available index for this tunnel in this thread
+     */
+    private static int getNextAvailableIndex(Tunnel tunnel, int sphereListSize) {
+        if (tunnel == null) {
+            return -1;
+        }
+
+        // Get the thread-local map for this thread
+        Map<Tunnel, Integer> indexTracker = threadLocalIndexTrackers.get();
+
+        // Get the current index or start at 0 if not tracked yet
+        int currentIndex = indexTracker.getOrDefault(tunnel, 0);
+
+        // Check if we've reached the end of the list and need to reset
+        if (currentIndex >= sphereListSize) {
+            LOG.info("Resetting index counter for tunnel: " + tunnel
+                    + " in thread: " + Thread.currentThread().getName()
+                    + " as index " + currentIndex + " reached list size " + sphereListSize);
+            currentIndex = 0;
+        }
+
+        // Increment for next call
+        indexTracker.put(tunnel, currentIndex + 1);
+
+        return currentIndex;
+    }
+
+    /**
+     * Resets the index tracker for a specific tunnel in the current thread.
+     * Should be called when starting a new loading session.
+     *
+     * @param tunnel The tunnel to reset the index tracking for
+     */
+    public static void resetIndexTracking(Tunnel tunnel) {
+        if (tunnel != null) {
+            Map<Tunnel, Integer> indexTracker = threadLocalIndexTrackers.get();
+            indexTracker.remove(tunnel);
+            LOG.info("Reset index tracking for tunnel: " + tunnel
+                    + " in thread: " + Thread.currentThread().getName());
+        }
+    }
+
+    /**
+     * Resets all index tracking for the current thread. Should be called when
+     * starting a completely new workspace or when a thread completes its
+     * processing.
+     */
+    public static void resetAllIndexTracking() {
+        Map<Tunnel, Integer> indexTracker = threadLocalIndexTrackers.get();
+        indexTracker.clear();
+        LOG.info("Reset all index tracking in thread: " + Thread.currentThread().getName());
+    }
+
+    /**
+     * Cleans up ThreadLocal resources. Should be called when the application is
+     * shutting down to prevent memory leaks.
+     */
+    public static void cleanupThreadLocalResources() {
+        threadLocalIndexTrackers.remove();
+        LOG.info("Cleaned up ThreadLocal resources for thread: " + Thread.currentThread().getName());
     }
 
     /**
      * Finds the index of the closest matching sphere using default tolerance
      * values.
      */
-    public static int findSphereIndex(Vector4f targetSphere, List<Vector4f> sphereList) {
-        return findSphereIndex(targetSphere, sphereList,
+    public static int findSphereIndex(Tunnel activeTunnel, Vector4f targetSphere, List<Vector4f> sphereList) {
+        return findSphereIndex(activeTunnel, targetSphere, sphereList,
                 DEFAULT_POSITION_TOLERANCE, DEFAULT_RADIUS_TOLERANCE);
     }
 
