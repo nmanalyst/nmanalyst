@@ -99,13 +99,13 @@ public class SphereMatchingUtility {
             // If we couldn't find a match with position/radius tolerance,
             // and we're dealing with a dynamic structure, use thread-local index-based matching
             if (closestIndex == -1) {
-                LOG.info("Using last resort index-based matching for dynamic structure: " + Thread.currentThread().getName());
+                /* LOG.info("Using last resort index-based matching for dynamic structure: " + Thread.currentThread().getName());*/
 
                 // Get the next available index within bounds, now with auto-reset functionality
                 int nextAvailableIndex = getNextAvailableIndex(activeTunnel, sphereList.size());
 
-                LOG.info("Matched sphere using last resort index: " + nextAvailableIndex
-                        + " for tunnel: " + activeTunnel + " in thread: " + Thread.currentThread().getName());
+                /*LOG.info("Matched sphere using last resort index: " + nextAvailableIndex
+                + " for tunnel: " + activeTunnel + " in thread: " + Thread.currentThread().getName());*/
                 closestIndex = nextAvailableIndex;
             }
         }
