@@ -88,6 +88,10 @@ public class TrajectoryPlaceholderRegistry {
         LOG.debug("Registering " + placeholderFiles.size() + " placeholder files for " + structureName);
     }
 
+     public boolean isPlaceholderStructure(String structureName) {
+    return placeholderFilesByStructureName.containsKey(structureName);
+ }
+    
     /**
      * Get placeholder files for a structure
      */

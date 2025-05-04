@@ -14,6 +14,7 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.workspace.ExtraDataSourceRegistry;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceDataListener;
 import cz.caver.workspace.WorkspaceStateListener;
@@ -23,9 +24,11 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.openide.util.Lookup;
@@ -38,6 +41,7 @@ import org.openide.util.Lookup;
  */
 public class EnhancedTrajectoryWorkspaceListener implements WorkspaceDataListener, WorkspaceStateListener {
 
+    private static final String TRAJECTORY_MANIFEST_SUFFIX = "-manifest.txt"; // Use suffix
     private static final String TRAJECTORY_MANIFEST = "trajectory-manifest.txt";
     private static final Log LOG = new Log(EnhancedTrajectoryWorkspaceListener.class);
     private static final int BATCH_SIZE = 500; // For large trajectory processing
@@ -74,79 +78,19 @@ public class EnhancedTrajectoryWorkspaceListener implements WorkspaceDataListene
         return Lookup.getDefault().lookup(WorkspaceController.class);
     }
 
-    /**
-     * Called when workspace save is started. This is where we create temporary
-     * placeholder files and back up original sources.
-     */
     @Override
     public void onWorkspaceSaveStarted() {
-        synchronized (lockObject) {
-            if (isProcessing) {
-                LOG.warn("Save operation already in progress - skipping duplicate call");
-                return;
-            }
+        // DO NOT modify structure sources here.
+        // Optional: Clear any state leftover from previous saves if necessary.
+        LOG.info("Workspace save started (EnhancedTrajectoryWorkspaceListener). No state modification performed.");
+        originalSourcesMap.clear(); // Clear if it was used only temporarily before
+    }
 
-            isProcessing = true;
-            try {
-                LOG.info("Workspace save started - preparing trajectory data");
-
-                // Get controllers
-                StructureController structureController = getStructureController();
-                NMAController nmaController = getNMAController();
-
-                // Find structures with trajectories
-                List<Structure> structuresWithTrajectories = structureController.getStructures().stream()
-                        .filter(s -> s.isDynamic() && s.getSnapshotCount() > 1)
-                        .collect(Collectors.toList());
-
-                if (structuresWithTrajectories.isEmpty()) {
-                    LOG.info("No structures with trajectories found");
-                    return;
-                }
-
-                // Create a root temporary directory
-                try {
-                    tempRootDir = getWorkspaceController().createTempDirectory("traj_placeholders");
-                    LOG.debug("Created temporary directory at: " + tempRootDir.getAbsolutePath());
-                } catch (IOException e) {
-                    LOG.error("Failed to create temporary directory for trajectory placeholders", e);
-                    return;
-                }
-
-                // Process each structure with a trajectory
-                for (Structure structure : structuresWithTrajectories) {
-                    try {
-                        LOG.info("Processing trajectory for structure: " + structure.getName()
-                                + " with " + structure.getSnapshotCount() + " snapshots");
-
-                        // Check disk space before proceeding
-                        if (!checkDiskSpace(structure, tempRootDir)) {
-                            LOG.error("Skipping trajectory processing for " + structure.getName()
-                                    + " due to insufficient disk space");
-                            continue;
-                        }
-
-                        // Backup original sources
-                        backupOriginalSources(structure);
-
-                        // Create temporary placeholder files
-                        createTemporaryPlaceholders(structure, tempRootDir);
-
-                        LOG.info("Successfully prepared trajectory for: " + structure.getName());
-                    } catch (Exception e) {
-                        LOG.error("Error preparing trajectory for structure: " + structure.getName(), e);
-
-                        // Try to restore original sources if processing failed
-                        if (originalSourcesMap.containsKey(structure)) {
-                            structure.setSources(originalSourcesMap.get(structure));
-                            LOG.info("Restored original sources after error for: " + structure.getName());
-                        }
-                    }
-                }
-            } finally {
-                isProcessing = false;
-            }
-        }
+    @Override
+    public void onWorkspaceSaveFinished() {
+        // Nothing to restore or clean up here anymore regarding sources
+        LOG.info("Workspace save finished (EnhancedTrajectoryWorkspaceListener).");
+        originalSourcesMap.clear(); // Clear if map was used
     }
 
     /**
@@ -247,46 +191,6 @@ public class EnhancedTrajectoryWorkspaceListener implements WorkspaceDataListene
     }
 
     /**
-     * Called when workspace save is finished. This is where we restore original
-     * sources and clean up temporary files.
-     */
-    @Override
-    public void onWorkspaceSaveFinished() {
-        synchronized (lockObject) {
-            try {
-                LOG.info("Workspace save finished - restoring trajectory data");
-
-                // Restore original sources for each structure
-                for (Map.Entry<Structure, List<File>> entry : originalSourcesMap.entrySet()) {
-                    Structure structure = entry.getKey();
-                    List<File> originalSources = entry.getValue();
-
-                    // Restore original sources
-                    structure.setSources(originalSources);
-                    LOG.debug("Restored original sources for: " + structure.getName());
-                }
-
-                // Clean up temporary files
-                cleanupTemporaryFiles();
-
-                // Clean up temporary root directory
-                if (tempRootDir != null && tempRootDir.exists()) {
-                    try {
-                        deleteDirectory(tempRootDir);
-                        LOG.debug("Deleted temporary directory: " + tempRootDir.getAbsolutePath());
-                    } catch (IOException e) {
-                        LOG.warn("Failed to delete temporary directory: " + tempRootDir.getAbsolutePath(), e);
-                    }
-                    tempRootDir = null;
-                }
-            } finally {
-                // Clear our tracking maps
-                originalSourcesMap.clear();
-            }
-        }
-    }
-
-    /**
      * Recursively delete a directory
      */
     private void deleteDirectory(File directory) throws IOException {
@@ -365,101 +269,128 @@ public class EnhancedTrajectoryWorkspaceListener implements WorkspaceDataListene
         cleanupThread.start();
     }
 
-    /**
-     * Save extra data for trajectories when requested by workspace controller
-     */
+    // Helper to determine if a structure is currently treated as a placeholder trajectory
+    private boolean isPlaceholderTrajectory(Structure s) {
+        if (s == null || !s.isDynamic()) {
+            return false;
+        }
+        List<File> sources = s.getSources();
+        // Check if sources look like placeholders AND if registered in the placeholder registry
+        return sources != null && !sources.isEmpty()
+                && sources.stream().anyMatch(f -> f != null && TrajectoryPlaceholderRegistry.getInstance().isPlaceholder(f));
+        // Or use a dedicated flag if set on the Structure object: return s.isPlaceholder();
+    }
+
     @Override
     public List<List<File>> saveExtraData(boolean saveInputData) {
-        // Get controllers
-        NMAController nmaController = getNMAController();
-        StructureController structureController = getStructureController();
+        LOG.info("EnhancedTrajectoryWorkspaceListener.saveExtraData called. saveInputData=" + saveInputData);
 
         List<List<File>> result = new ArrayList<>();
+        NMAController nmaController = getNMAController();
+        StructureController structureController = getStructureController();
+        TrajectoryPlaceholderRegistry placeholderRegistry = TrajectoryPlaceholderRegistry.getInstance(); // Get registry
 
-        // Only process structures with trajectories
-        List<Structure> structures = structureController.getStructures().stream()
-                .filter(s -> s.isDynamic() && s.getSnapshotCount() > 1)
-                .collect(Collectors.toList());
-
-        if (structures.isEmpty()) {
-            LOG.debug("No structures with trajectories found for extra data");
+        if (nmaController == null || structureController == null) {
+            LOG.error("Cannot save extra trajectory data: Controllers not available.");
             return result;
         }
 
-        LOG.info("Creating trajectory manifests for " + structures.size() + " structures");
-
-        // For each structure with a trajectory, create a manifest file with source pattern
-        for (Structure structure : structures) {
-            try {
-                // Create a temporary manifest file
-                File manifestFile = File.createTempFile("trajectory-", "-manifest.txt");
-                manifestFile.deleteOnExit();
-
-                // Write trajectory information to manifest
-                try (BufferedWriter writer = new BufferedWriter(new FileWriter(manifestFile))) {
-                    writer.write("# Trajectory manifest for " + structure.getName() + "\n");
-                    writer.write("STRUCTURE_NAME=" + structure.getName() + "\n");
-
-                    // Find the original PDB file (not a placeholder)
-                    // FIXED: Use the real original source file, not a placeholder
-                    File originalSource = findOriginalSourceFile(structure);
-                    if (originalSource != null) {
-                        writer.write("BASE_SOURCE=" + originalSource.getAbsolutePath() + "\n");
-                    } else if (!structure.getSources().isEmpty()) {
-                        writer.write("BASE_SOURCE=" + structure.getSources().get(0).getAbsolutePath() + "\n");
-                    }
-
-                    writer.write("SNAPSHOT_COUNT=" + structure.getSnapshotCount() + "\n");
-
-                    // Get ModeTrajectory if available
-                    ModeTrajectory modeTraj = nmaController.getTopCompModeTrajectory(structure);
-                    if (modeTraj != null) {
-                        writer.write("AMPLITUDE=" + modeTraj.getAmplitude() + "\n");
-                        writer.write("TRAJ_RANGE=" + modeTraj.getTrajRangeNegPos() + "\n");
-
-                        // Write active mode numbers
-                        List<Integer> activeModes = nmaController.getActiveTrajectoryModeNumbers(structure);
-                        if (activeModes != null && !activeModes.isEmpty()) {
-                            writer.write("ACTIVE_MODES=" + String.join(",",
-                                    activeModes.stream()
-                                            .map(Object::toString)
-                                            .collect(Collectors.toList())) + "\n");
-                        }
-                    }
-
-                    // Write source patterns - use original sources when available
-                    writer.write("# Source patterns\n");
-                    List<File> writtenSources = originalSourcesMap.getOrDefault(structure, structure.getSources());
-                    for (File source : writtenSources) {
-                        writer.write("SOURCE=" + source.getAbsolutePath() + "\n");
-                    }
-
-                    // Write additional metadata for debugging
-                    writer.write("\n# Additional metadata\n");
-                    writer.write("SAVE_TIMESTAMP=" + System.currentTimeMillis() + "\n");
-                    writer.write("INITIAL_SNAPSHOT_ID=" + nmaController.getActiveInitialStructureSnapshotIdByStruct(structure) + "\n");
-                    // Find and store the original PDB file explicitly
-                    File originalPdbFile = findOriginalSourceFile(structure);
-                    if (originalPdbFile != null) {
-                        writer.write("ORIGINAL_PDB_PATH=" + originalPdbFile.getAbsolutePath() + "\n");
-                    }
-                }
-
-                // Add to result
-                List<File> files = new ArrayList<>();
-                files.add(manifestFile);
-                result.add(files);
-
-                LOG.info("Created trajectory manifest for " + structure.getName());
-
-            } catch (IOException e) {
-                LOG.error("Error creating trajectory manifest for " + structure.getName(), e);
-            }
+        // Iterate through ALL structures known to the controller
+        List<Structure> allStructures = structureController.getStructures();
+        if (allStructures.isEmpty()) {
+            LOG.debug("No structures found to process for extra data.");
+            return result;
         }
 
-        LOG.info("Created trajectory manifests with source patterns for "
-                + structures.size() + " structures");
+        LOG.info("Checking " + allStructures.size() + " structures for placeholder trajectory manifests.");
 
+        for (Structure structure : allStructures) {
+            if (structure == null) {
+                continue; // Safety check
+            }
+            String structureName = structure.getName();
+
+            // Determine if THIS structure is a placeholder trajectory
+            // Use a reliable method - check the registry AND/OR a potential flag on Structure object
+            boolean isPlaceholder = placeholderRegistry.isPlaceholderStructure(structureName); // Need method in registry
+            // Or: boolean isPlaceholder = structure.isPlaceholderTrajectory(); // If flag exists
+
+            if (isPlaceholder) {
+                LOG.info("Generating trajectory manifest for placeholder structure: [" + structureName + "]");
+                try {
+                    // Create a temporary manifest file
+                    File manifestFile = File.createTempFile("trajectory-" + structureName + "-", TRAJECTORY_MANIFEST_SUFFIX);
+                    manifestFile.deleteOnExit();
+                    LOG.debug("  Manifest target file: " + manifestFile.getAbsolutePath());
+
+                    // --- Get ORIGINAL PDB Path RELIABLY ---
+                    // Ask the TrajectoryPlaceholderRegistry for the PDB it has registered for this name
+                    File originalPdbFile = placeholderRegistry.getOriginalPdbFile(structureName);
+
+                    try (BufferedWriter writer = new BufferedWriter(new FileWriter(manifestFile))) {
+                        writer.write("# Trajectory manifest for " + structureName + "\n");
+                        writer.write("STRUCTURE_NAME=" + structureName + "\n");
+
+                        if (originalPdbFile != null && originalPdbFile.exists()) {
+                            writer.write("ORIGINAL_PDB_PATH=" + originalPdbFile.getAbsolutePath() + "\n");
+                            LOG.debug("  Manifest: Added ORIGINAL_PDB_PATH=" + originalPdbFile.getAbsolutePath());
+                        } else {
+                            LOG.error("  Manifest Generation Error: Cannot find registered original PDB for placeholder [" + structureName + "].");
+                            writer.write("ORIGINAL_PDB_PATH=MISSING_OR_NOT_REGISTERED\n");
+                        }
+
+                        // --- Get Trajectory Parameters RELIABLY ---
+                        // Get parameters associated *specifically with this structure* from NMAController
+                        ModeTrajectory modeTraj = nmaController.getLatestActiveModeTrajectoryByStruct(structure);
+                        if (modeTraj != null) {
+                            writer.write("AMPLITUDE=" + modeTraj.getAmplitude() + "\n");
+                            // Add other relevant parameters like mode index, steps, range etc.
+                            // writer.write("MODE_INDEX=" + modeTraj.getModeIndex() + "\n");
+                            // writer.write("STEPS=" + modeTraj.getSteps() + "\n");
+                            LOG.debug("  Manifest: Added trajectory parameters for [" + structureName + "]");
+                        } else {
+                            LOG.error("  Manifest Generation Error: Could not retrieve ModeTrajectory state for [" + structureName + "].");
+                        }
+
+                        // --- Get Conceptual Placeholder Filenames RELIABLY ---
+                        // Ask the TrajectoryPlaceholderRegistry for the list associated with this name
+                        List<File> placeholderFiles = placeholderRegistry.getPlaceholderFiles(structureName);
+                        writer.write("# Conceptual Placeholder Sources (" + (placeholderFiles != null ? placeholderFiles.size() : 0) + ")\n");
+                        if (placeholderFiles != null && !placeholderFiles.isEmpty()) {
+                            for (File sourcePlaceholder : placeholderFiles) {
+                                // Write ONLY the filename
+                                writer.write("PLACEHOLDER_SOURCE=" + sourcePlaceholder.getName() + "\n");
+                            }
+                            LOG.debug("  Manifest: Added " + placeholderFiles.size() + " PLACEHOLDER_SOURCE filenames retrieved from registry for [" + structureName + "].");
+                        } else {
+                            LOG.error("  Manifest Generation Error: Could not retrieve placeholder filenames from registry for [" + structureName + "].");
+                        }
+
+                        writer.write("\n# Additional metadata\n");
+                        writer.write("SAVE_TIMESTAMP=" + System.currentTimeMillis() + "\n");
+                    }
+
+                    // Collect files for this structure's extra data list
+                    List<File> filesForThisStructure = new ArrayList<>();
+                    filesForThisStructure.add(manifestFile);
+                    // Optionally add the original PDB if saveInputData is true
+                    if (saveInputData && originalPdbFile != null && originalPdbFile.exists()) {
+                        LOG.debug("  Adding original PDB [" + originalPdbFile.getName() + "] to save list for [" + structureName + "].");
+                        filesForThisStructure.add(originalPdbFile);
+                    }
+                    result.add(filesForThisStructure);
+                    LOG.info("Created manifest and collected files for placeholder structure [" + structureName + "]");
+
+                } catch (Exception e) {
+                    LOG.error("Error creating trajectory manifest for placeholder structure [" + structureName + "]", e);
+                }
+            } else {
+                LOG.debug("Structure [" + structureName + "] is not a placeholder trajectory. No manifest generated by this listener.");
+                // Ensure an empty list is added to maintain index correspondence if LoaderController relies on it
+                // Though ideally, the workspace save/load mechanism should handle optional data listeners better.
+                // result.add(new ArrayList<>()); // Add empty list only if index matching is strictly needed later
+            }
+        } // End loop over structures
         return result;
     }
 
@@ -503,76 +434,110 @@ public class EnhancedTrajectoryWorkspaceListener implements WorkspaceDataListene
         return structure.getSources().isEmpty() ? null : structure.getSources().get(0);
     }
 
-    /**
-     * Enhanced implementation of loadExtraData that properly handles directory
-     * structure and recursively searches for manifest files.
-     */
+    // loadExtraData needs refinement to use the PARSED manifest data correctly
     @Override
-    public void loadExtraData(File file) {
-        if (file == null || !file.exists()) {
-            LOG.warn("Extra data directory does not exist: " + (file != null ? file.getAbsolutePath() : "null"));
-            return;
-        }
+    public void loadExtraData(File enhancedTrajectoryListenerExtraDir) throws Exception {
+        LOG.info("EnhancedTrajectoryWorkspaceListener.loadExtraData: Processing extra data from: " + enhancedTrajectoryListenerExtraDir.getAbsolutePath());
 
-        LOG.info("Processing extra trajectory data from: " + file.getAbsolutePath());
-
-        // Find all manifest files recursively
-        List<File> manifestFiles = findManifestFilesRecursively(file);
-
+        List<File> manifestFiles = findManifestFilesRecursively(enhancedTrajectoryListenerExtraDir);
         if (manifestFiles.isEmpty()) {
-            LOG.debug("No trajectory manifests found in " + file.getAbsolutePath());
+            LOG.debug("No trajectory manifests found.");
             return;
         }
-
         LOG.info("Found " + manifestFiles.size() + " trajectory manifests");
-        Map<String, Map<String, String>> trajectoryInfoByStructure = new HashMap<>();
 
-        // Enhanced processing of manifests
+        TrajectoryPlaceholderRegistry placeholderRegistry = TrajectoryPlaceholderRegistry.getInstance();
+        ExtraDataSourceRegistry loaderRegistry = Lookup.getDefault().lookup(ExtraDataSourceRegistry.class); // Get Loader's registry
+
         for (File manifestFile : manifestFiles) {
+            LOG.debug("Parsing manifest file: " + manifestFile.getAbsolutePath());
             try {
                 Map<String, String> properties = parseManifestFile(manifestFile);
-
-                // Find associated structure
                 String structureName = properties.get("STRUCTURE_NAME");
-                if (structureName != null) {
-                    LOG.info("Manifest contains trajectory info for structure: " + structureName);
 
-                    // Extract original PDB path if available
-                    String originalPdbPath = properties.get("ORIGINAL_PDB_PATH");
-                    if (originalPdbPath != null && !originalPdbPath.isEmpty()) {
-                        File pdbFile = new File(originalPdbPath);
-                        if (pdbFile.exists()) {
-                            // Register with placeholder registry
-                            TrajectoryPlaceholderRegistry.getInstance().registerPdbFile(structureName, pdbFile);
-                            LOG.info("Registered original PDB file for " + structureName + ": " + pdbFile.getAbsolutePath());
+                if (structureName != null) {
+                    LOG.info("Processing manifest for structure: [" + structureName + "]");
+
+                    // 1. Register Conceptual Placeholders from Manifest
+                    List<String> placeholderNames = extractPlaceholderNames(properties);
+                    if (!placeholderNames.isEmpty()) {
+                        List<File> placeholderFiles = placeholderNames.stream().map(File::new).collect(Collectors.toList());
+                        placeholderRegistry.registerPlaceholderFiles(structureName, placeholderFiles);
+                        LOG.debug("Registered " + placeholderFiles.size() + " conceptual placeholder filenames for [" + structureName + "] from manifest.");
+                    }
+
+                    // 2. Find and Register the *Actual* PDB file (potentially packaged with manifest)
+                    String originalPdbPathStr = properties.get("ORIGINAL_PDB_PATH");
+                    File actualPdbFile = null;
+                    if (originalPdbPathStr != null && !originalPdbPathStr.equals("MISSING_OR_NOT_REGISTERED")) {
+                        File expectedPdbName = new File(originalPdbPathStr); // Use it mainly for the name
+                        File pdbAlongsideManifest = new File(manifestFile.getParentFile(), expectedPdbName.getName());
+
+                        if (pdbAlongsideManifest.exists() && pdbAlongsideManifest.isFile()) {
+                            LOG.info("Found PDB file [" + pdbAlongsideManifest.getName() + "] alongside manifest for [" + structureName + "].");
+                            actualPdbFile = pdbAlongsideManifest;
+                        } else {
+                            LOG.warn("PDB path found in manifest [" + originalPdbPathStr + "] but file not found alongside manifest for [" + structureName + "]. LoaderController registry MUST have the correct path.");
+                            // Attempt to find it in the LoaderController registry just in case
+                            Optional<File> loaderRegOpt = (loaderRegistry != null) ? loaderRegistry.getRegisteredExtraSource(structureName) : Optional.empty();
+                            if (loaderRegOpt.isPresent()) {
+                                actualPdbFile = loaderRegOpt.get();
+                                LOG.warn("Using PDB file from LoaderController registry as fallback: " + actualPdbFile.getAbsolutePath());
+                            }
                         }
                     }
 
-                    trajectoryInfoByStructure.put(structureName, properties);
+                    if (actualPdbFile != null) {
+                        placeholderRegistry.registerPdbFile(structureName, actualPdbFile);
+                        // Ensure it's also in the LoaderController's registry if not already there
+                        if (loaderRegistry != null && loaderRegistry.getRegisteredExtraSource(structureName).orElse(null) == null) {
+                            LOG.info("Registering PDB found via manifest into LoaderController's ExtraDataSourceRegistry.");
+                            loaderRegistry.registerExtraSources(Collections.singletonMap(structureName, actualPdbFile));
+                        }
+                    } else {
+                        LOG.error("CRITICAL: Could not identify the original PDB file for placeholder structure [" + structureName + "] from manifest or Loader registry.");
+                    }
+
+                    // 3. Register other parameters (Amplitude, Mode Index, etc.) with TrajectoryPlaceholderRegistry
+                    String amplitudeStr = properties.get("AMPLITUDE");
+                    if (amplitudeStr != null) {
+                        try {
+                            placeholderRegistry.registerAmplitude(structureName, Float.parseFloat(amplitudeStr));
+                        } catch (NumberFormatException e) {
+                            LOG.warn("Could not parse AMPLITUDE from manifest for [" + structureName + "]");
+                        }
+                    }
+                    // Register other params like MODE_INDEX, STEPS if they exist in manifest/registry
+
                 } else {
-                    LOG.warn("Manifest missing structure name");
+                    LOG.warn("Manifest missing STRUCTURE_NAME: " + manifestFile.getAbsolutePath());
                 }
             } catch (Exception e) {
-                LOG.error("Error processing trajectory manifest", e);
+                LOG.error("Error processing trajectory manifest: " + manifestFile.getAbsolutePath(), e);
             }
         }
+        LOG.info("EnhancedTrajectoryWorkspaceListener.loadExtraData finished.");
+    }
 
-        // Register with NMAController
-        if (!trajectoryInfoByStructure.isEmpty()) {
-            NMAController nmaController = getNMAController();
-            if (nmaController != null) {
-                nmaController.registerExternalTrajectoryInfo(trajectoryInfoByStructure);
-
-                // NEW: Check existing structures that might already be loaded
-                for (String structureName : trajectoryInfoByStructure.keySet()) {
-                    Structure structure = nmaController.findStructureByName(structureName);
-                    if (structure != null) {
-                        // Notify controller that structure is loaded
-                        nmaController.onStructureLoaded(structure);
-                    }
+    // Helper to extract conceptual placeholder filenames from parsed manifest properties
+    private List<String> extractPlaceholderNames(Map<String, String> properties) {
+        List<String> names = new ArrayList<>();
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+            // Assuming manifest uses PLACEHOLDER_SOURCE=filename.pdb-amp format
+            if ("PLACEHOLDER_SOURCE".equals(entry.getKey())) {
+                names.add(entry.getValue()); // Add the filename stored in the value
+            }
+        }
+        // Old format might have used SOURCE=absolute_path
+        if (names.isEmpty() && properties.containsKey("SOURCE_PATHS")) {
+            String[] paths = properties.get("SOURCE_PATHS").split("\\|");
+            for (String path : paths) {
+                if (!path.trim().isEmpty()) {
+                    names.add(new File(path.trim()).getName()); // Extract just the name
                 }
             }
         }
+        return names;
     }
 
     /**

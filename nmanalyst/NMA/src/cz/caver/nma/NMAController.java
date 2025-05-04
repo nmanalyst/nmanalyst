@@ -15192,8 +15192,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     setActiveTunnel(tunnel, false);
 
-                    setDataset(NMADataType.NMA, dataset);
-                    foundSingleModeDataset = true;
+                    if (getSelectedStructure().equals(structure)) {
+                        setDataset(NMADataType.NMA, dataset);
+                        foundSingleModeDataset = true;
+                    }
 
                     // Request chart repaint with EDT safety
                     SwingUtilities.invokeLater(() -> {
@@ -15225,7 +15227,8 @@ public class NMAController extends AbstractVisController implements StructureLis
                     && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
 
                 NMADataset dataset = combinationPrecomputedDatasets.get(key);
-                if (dataset != null && !dataset.getDataItems().isEmpty() && hasRequiredProperties(dataset)) {
+                if (dataset != null && !dataset.getDataItems().isEmpty()
+                        && hasRequiredProperties(dataset)) {
                     // Ensure lookup tables are rebuilt for loaded datasets
                     if (forceRefresh || isDatasetFromWorkspace(dataset)) {
                         LOG_NMA.info("Rebuilding lookup tables for combined dataset from tunnel: " + tunnel.getName());
@@ -15233,8 +15236,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                         dataset.validateRanges();
                     }
 
-                    setDataset(NMADataType.COMBINE, dataset);
-                    foundCombinedModeDataset = true;
+                    if (getSelectedStructure().equals(structure)) {
+                        setDataset(NMADataType.COMBINE, dataset);
+                        foundCombinedModeDataset = true;
+                    }
 
                     // Request chart repaint with EDT safety
                     SwingUtilities.invokeLater(() -> {
@@ -20760,6 +20765,15 @@ public class NMAController extends AbstractVisController implements StructureLis
                     Structure structure = contextToUse.getObject(structureEntry.getValue(), Structure.class);
                     if (structure != null) {
                         getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
+
+                        // MODIFICATION: Ensure structure is set as active for proper context
+                        if (structureEntry.getValue().active /*&& !structureController.isActive(structure.get())*/) {
+
+                            SwingUtilities.invokeLater(() -> {
+                                LOG_NMA.info("Activating structure during workspace load: " + structure.getName());
+                                structureController.setActiveStructure(structure);
+                            });
+                        }
                     } else {
                         LOG_NMA.warn("Could not resolve Structure object for StorableStructure in ordering map.");
                     }
@@ -23844,7 +23858,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                             + " items for structure: " + structure.getName());
 
                     // Apply dataset to view with explicit mode
-                    setDataset(NMADataType.NMA, dataset);
+                    if (getSelectedStructure().equals(structure)) {
+                        setDataset(NMADataType.NMA, dataset);
+                    }
 
                     // Force chart property configuration
                     configureChartProperties(structure, dataset, storableNMAChart);
@@ -24571,7 +24587,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Setting dataset from cache for tunnel: " + tunnel.getName());
                     // Ensure lookup tables are rebuilt before setting
                     datasetToSet.rebuildLookupTables();
-                    setDataset(NMADataType.NMA, datasetToSet);
+                    if (getSelectedStructure().equals(structure)) {
+                        setDataset(NMADataType.NMA, datasetToSet);
+                    }
                     datasetToSet.repaintJFreeChart();
 
                     // Also try to force chart redraw
@@ -24814,7 +24832,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                         nmaDatasetLoaded.getDataItems().size(), structure.getName()));
 
                 combinationPrecomputedDatasets.put(tunnelChartResultFromModeExpl, nmaDatasetLoaded);
-                setDataset(NMADataType.COMBINE, nmaDatasetLoaded);
+                if (getSelectedStructure().equals(structure)) {
+                    setDataset(NMADataType.COMBINE, nmaDatasetLoaded);
+                }
 
                 LOG_NMA.debug(String.format("Successfully set Combine NMA dataset for structure: %s", structure.getName()));
 
@@ -24881,12 +24901,6 @@ public class NMAController extends AbstractVisController implements StructureLis
                         selectionController, posInitTunnelMapByTunnel);
 
                 setBoolSR(true);
-
-                // MODIFICATION: Ensure structure is set as active for proper context
-                if (structure != null && !structureController.isActive(structure)) {
-                    LOG_NMA.info("Activating structure during workspace load: " + structure.getName());
-                    SwingUtilities.invokeLater(() -> structureController.setActiveStructure(structure));
-                }
 
                 // MODIFICATION: Ensure tunnel is set as active for proper context
                 if (storedActiveTunnel != null) {
@@ -24971,11 +24985,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                 final NMADataset loadedDataset = result;
                 SwingUtilities.invokeLater(() -> {
                     try {
-                        LOG_NMA.info("Setting dataset from workspace load for " + structure.getName());
-                        setDataset(NMADataType.NMA, loadedDataset);
+                        if (getSelectedStructure().equals(structure)) {
+                            LOG_NMA.info("Setting dataset from workspace load for " + structure.getName());
+                            setDataset(NMADataType.NMA, loadedDataset);
 
-                        // Force chart refresh with delay to ensure UI is ready
-                        scheduleChartRefresh(structure, loadedDataset);
+                            // Force chart refresh with delay to ensure UI is ready
+                            scheduleChartRefresh(structure, loadedDataset);
+                        }
                     } catch (Exception e) {
                         LOG_NMA.error("Error setting dataset from workspace load", e);
                     }

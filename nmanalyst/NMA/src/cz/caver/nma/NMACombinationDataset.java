@@ -341,21 +341,24 @@ public class NMACombinationDataset extends NMADataset {
         }
 
         // Not in cache, look up in NMA combinations
-        for (NMACombination modeComb : NMAController.getNMACombinationListByStruct(structure)) {
-            List<Integer> returnList = new ArrayList<>();
-            Iterator<NMA> it2 = modeComb.getNmaSet().iterator();
-            Iterator<Float> it3 = modeComb.getPhases().iterator();
-            while (it2.hasNext() && it3.hasNext()) {
-                if (Math.signum(it3.next()) == -1) {
-                    returnList.add(-1 * (it2.next().getNumber() + 1));
-                } else {
-                    returnList.add(it2.next().getNumber() + 1);
+        List<NMACombination> selectedNMACombinationList = NMAController.getNMACombinationListByStruct(structure);
+        if (selectedNMACombinationList != null) {
+            for (NMACombination modeComb : selectedNMACombinationList) {
+                List<Integer> returnList = new ArrayList<>();
+                Iterator<NMA> it2 = modeComb.getNmaSet().iterator();
+                Iterator<Float> it3 = modeComb.getPhases().iterator();
+                while (it2.hasNext() && it3.hasNext()) {
+                    if (Math.signum(it3.next()) == -1) {
+                        returnList.add(-1 * (it2.next().getNumber() + 1));
+                    } else {
+                        returnList.add(it2.next().getNumber() + 1);
+                    }
                 }
-            }
-            if (String.format("%s", returnList.toString()).equals(valueStr)) {
-                // Store in cache for future lookups
-                combinationCache.put(valueStr, modeComb);
-                return modeComb;
+                if (String.format("%s", returnList.toString()).equals(valueStr)) {
+                    // Store in cache for future lookups
+                    combinationCache.put(valueStr, modeComb);
+                    return modeComb;
+                }
             }
         }
 

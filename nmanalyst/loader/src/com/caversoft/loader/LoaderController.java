@@ -187,11 +187,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         return loadStructure(file, StructureFileFormat.PDB);
     }
 
-    private List<Structure> loadStructureSync(File file) throws StructureLoaderException {
-        StructureFileFormat format = determineFileFormat(file);
-        return loadStructureSync(file, format);
-    }
-
     private List<Structure> loadStructureSync(File file, StructureFileFormat format) throws StructureLoaderException {
         try {
             return loadStructure(file, format).get();
@@ -258,15 +253,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                         addStructuresAsync(structures, ph);
                     }
                 });
-    }
-
-    private DynamicsResult loadDynamicsFromPDBSync(File file) throws StructureLoaderException {
-        return loadDynamicsSync(file, null, StructureFileFormat.PDB, NO_SNAPSHOT_LIMIT);
-    }
-
-    private DynamicsResult loadDynamicsSync(File topology, File[] trajectoryFiles, StructureFileFormat format)
-            throws StructureLoaderException {
-        return loadDynamicsSync(topology, trajectoryFiles, format, NO_SNAPSHOT_LIMIT);
     }
 
     private DynamicsResult loadDynamicsSync(File topology, File[] trajectoryFiles, StructureFileFormat format, int snapshotLimit)
