@@ -2,13 +2,13 @@ package cz.caver.nma;
 
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.matrix.DefaultMatrixDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
+import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.DatasetPropertyValues;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
@@ -630,14 +630,86 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     // Override in NMADataset class to ensure critical properties are included
     @Override
     public void updateDatasetProperties() {
-        // First ensure all items have required properties
+        // 1. Ensure all items have the fundamental NMA properties registered on them.
+        //    This step modifies the IDataItem_OLD instances directly.
         ensureAllItemsHaveRequiredProperties();
 
-        // Then call super to update the datasetProperties map
-        super.updateDatasetProperties();
+        // 2. Clear the existing datasetProperties map (from DefaultDataset).
+        //    This map stores aggregated info (like ranges) for each property across the dataset.
+        this.datasetProperties.clear();
 
-        // Verify critical properties were added to the map
-        verifyDatasetPropertiesComplete();
+        // 3. Collect all unique GenericProperty objects present across all data items.
+        Set<GenericProperty> uniqueOverallProperties = new HashSet<>();
+        for (NMADataItem dataItem : getDataItems()) { // Iterate over the actual data items
+            if (dataItem != null) {
+                uniqueOverallProperties.addAll(dataItem.getProperties());
+            }
+        }
+
+        // Ensure core NMA quantitative properties are considered, even if not on every item initially
+        // (though ensureAllItemsHaveRequiredProperties should have added them to items)
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID));
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK)); // If quantitative
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE)); // If quantitative for some reason, or handle as categorical below
+        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.AMPLITUDE));
+
+        LOG_NMA.info("Updating dataset properties. Unique properties found/ensured: " + uniqueOverallProperties.size());
+
+        // 4. For each unique property, create a DatasetPropertyValues entry and calculate its range/values.
+        for (GenericProperty property : uniqueOverallProperties) {
+            if (property == null) {
+                continue;
+            }
+
+            DatasetPropertyValues datasetPropertyValues = new DatasetPropertyValues(property);
+            this.datasetProperties.put(property, datasetPropertyValues); // Use 'this' to ensure it's the TreeMap
+
+            if (property instanceof QuantitativeProperty_OLD) {
+                QuantitativeProperty_OLD<IDataItem_OLD> quantProp = (QuantitativeProperty_OLD<IDataItem_OLD>) property;
+                try {
+                    // Use the getPropertyValuesRange from DefaultDataset, which iterates items
+                    Range propertyRange = super.getPropertyValuesRange(quantProp, false); // 'super' is important here
+                    datasetPropertyValues.range = propertyRange;
+                    if (propertyRange != null) {
+                        // Initialize filter range to the full data range
+                        datasetPropertyValues.rangeFilter = new Range(propertyRange.getLowerBound(), propertyRange.getUpperBound());
+                        LOG_NMA.debug("Calculated range for " + property.getName() + ": " + propertyRange.getLowerBound() + " to " + propertyRange.getUpperBound());
+                    } else {
+                        // Fallback if range is null (e.g., no items have this property, or all values are NaN)
+                        datasetPropertyValues.rangeFilter = new Range(0, 0);
+                        LOG_NMA.warn("Calculated null range for " + property.getName() + ". Defaulting to (0,0).");
+                    }
+                } catch (IllegalArgumentException e) {
+                    // This can happen if a property is in uniqueOverallProperties but not actually on any item
+                    // or if items don't have values for it (e.g. all NaN for a quantitative prop)
+                    LOG_NMA.warn("Could not get range for quantitative property '" + property.getName() + "': " + e.getMessage() + ". Setting default range (0,0).");
+                    datasetPropertyValues.range = new Range(0, 0); // Default/fallback range
+                    datasetPropertyValues.rangeFilter = new Range(0, 0);
+                }
+            } else if (property instanceof CategoricalProperty_OLD) {
+                CategoricalProperty_OLD<IDataItem_OLD> catProp = (CategoricalProperty_OLD<IDataItem_OLD>) property;
+                try {
+                    Set<String> catValues = super.getPropertyCategoricalValues(catProp, false); // 'super'
+                    datasetPropertyValues.categoricalValues = catValues;
+                    if (catValues != null) {
+                        datasetPropertyValues.categoricalFilter = new HashSet<>(catValues);
+                    } else {
+                        datasetPropertyValues.categoricalFilter = new HashSet<>();
+                    }
+                } catch (IllegalArgumentException e) {
+                    LOG_NMA.warn("Could not get categorical values for property '" + property.getName() + "': " + e.getMessage());
+                    datasetPropertyValues.categoricalValues = new HashSet<>();
+                    datasetPropertyValues.categoricalFilter = new HashSet<>();
+                }
+            }
+        }
+        LOG_NMA.info("Finished updating dataset properties. Map size: " + this.datasetProperties.size());
+        // After all properties are processed and ranges calculated:
+        fireDatasetModifiedEvent(getDataItems(), false);
     }
 
     /**

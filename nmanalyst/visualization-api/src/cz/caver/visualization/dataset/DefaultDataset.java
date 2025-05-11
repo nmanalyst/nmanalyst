@@ -855,36 +855,57 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
             return datasetPropertyValues.range;
         }
 
-        // Computes the new range if needed.
-        Range range = new Range(0, 0);
+        // If not cached (or forced to recalculate), compute the new range
+        Range computedRange = null; // Default to null, meaning no valid range found yet
         if (data.isEmpty() || (visibleOnly && !hasVisibleItems())) {
-            // returns the default range [0,0] 
+            // No data or no visible items to compute range from
+            LOG.log(Level.INFO, "getPropertyValuesRange for {0} (visibleOnly={1}): No data or no visible items. Returning (0,0).", new Object[]{property.getName(), visibleOnly});
+            computedRange = new Range(0, 0); // Consistent with JFreeChart expectations for empty
         } else {
             double min = Double.POSITIVE_INFINITY;
             double max = Double.NEGATIVE_INFINITY;
+            boolean foundAnyValidValue = false; // Track if we find any non-NaN value
             for (T dataItem : data) {
-                if (!visibleOnly || dataItem.isVisible()) {
-                    if (dataItem.getProperties().contains(property)) { // We need to check as there can be different data items in one dataset
-                        double value = dataItem.getPropertyValue(property).doubleValue(); // TODO TODO TODO
-                        if (value < min) {
-                            min = value;
-                        }
-                        if (value > max) {
-                            max = value;
+                if (!visibleOnly || dataItem.isVisible()) { // Filter by visibility if requested
+                    if (dataItem.getProperties().contains(property)) {
+                        // CRUCIAL: Use the item's getPropertyValue, which for NMADataItem is overridden
+                        PropertyValue_OLD pValue = dataItem.getPropertyValue(property);
+                        if (pValue != null && pValue.doubleValue() != null && !pValue.doubleValue().isNaN()) {
+                            double value = pValue.doubleValue();
+                            if (value < min) {
+                                min = value;
+                            }
+                            if (value > max) {
+                                max = value;
+                            }
+                            foundAnyValidValue = true;
                         }
                     }
                 }
             }
-            range = new Range(min, max);
+            // Only create a new range if we found valid values
+            if (foundAnyValidValue) {
+                computedRange = new Range(min, max);
+            } else {
+                // All values were NaN, or no items had the property/were visible
+                // Stick with default (0,0) or handle as appropriate (e.g., return null to indicate no valid range)
+                LOG.log(Level.WARNING, "For property {0} (visibleOnly={1}), no valid (non-NaN) values found. Resulting range will be (0,0).", new Object[]{property.getName(), visibleOnly});
+                computedRange = new Range(0, 0); // Default for no valid data
+            }
         }
 
         if (visibleOnly) {
-            datasetPropertyValues.visibleRange = range;
+            datasetPropertyValues.visibleRange = computedRange;
         } else {
-            datasetPropertyValues.range = range;
+            // datasetPropertyValues.range is already set by NMADataset.updateDatasetProperties
+            // However, if this method was called with visibleOnly=false and .range was null, we'd set it here.
+            // For consistency, ensure it's set if it was calculated.
+            if (datasetPropertyValues.range == null) {
+                datasetPropertyValues.range = computedRange;
+            }
         }
 
-        return range;
+        return computedRange;
     }
 
     /**

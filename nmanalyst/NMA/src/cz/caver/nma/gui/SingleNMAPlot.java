@@ -17,6 +17,7 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
+import cz.visitlab.visualization.properties.IPropertyID;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
@@ -366,6 +367,20 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         // Get the color directly using cached property ID and range
         Color cellColor = getCachedItemColor(item);
 
+        if (cachedPropertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {
+            double value = 0;
+            try {
+                value = item.getPropertyValue(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE)).doubleValue();
+            } catch (Exception e) {/*ignore*/
+            }
+
+            // Log the value and the calculated color's RGB
+            /*System.out.printf("SingleNMAPlot[SRC_Cell]: itemValue=%.5f, colorRGB=[%d,%d,%d], cachedRange=[%.5f,%.5f]%n",
+            value, cellColor.getRed(), cellColor.getGreen(), cellColor.getBlue(),
+            cachedRange != null ? cachedRange.getLowerBound() : Double.NaN,
+            cachedRange != null ? cachedRange.getUpperBound() : Double.NaN);*/
+        }
+
         // Create shape only with essential settings
         return new SimpleDataItemNMAShape(item, area, cellColor, true);
     }
@@ -380,21 +395,37 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      * Gets cell color using cached property information for performance
      */
     private Color getCachedItemColor(IDataItem_OLD item) {
+        if (item == null) {
+            return Color.GRAY;
+        }
         try {
-            // Only update property info occasionally (every 500ms max)
-            long currentTime = System.currentTimeMillis();
-            if (cachedPropertyID == null || cachedRange == null
-                    || currentTime - lastPropertyUpdateTime > 500) {
+            // This is the critical point: ensure updatePropertyCache() has been called
+            // for the *current* Z property for *this draw cycle*.
+            // The call at the start of SingleNMAPlot.draw() should handle this.
 
-                updatePropertyCache();
-                lastPropertyUpdateTime = currentTime;
+            // If, for any reason, cachedPropertyID does not match the current dataset.getZProperty()'s ID,
+            // then the cache is stale. This check is more robust.
+            GenericProperty currentZProp = dataset.getZProperty();
+            IPropertyID currentZPropID = null;
+            if (currentZProp != null) {
+                currentZPropID = PropertyController_OLD.getDefault().getIdentifier(currentZProp);
             }
 
-            // Use cached property info for color calculation
+            if (cachedPropertyID == null || cachedRange == null || cachedPropertyID != currentZPropID) {
+                // Cache is definitively stale or uninitialized for the current Z property.
+                // This might happen if draw() was called without updatePropertyCache() running first,
+                // or if Z property changed without updatePropertyCache fully refreshing.
+                LOG.warn("getCachedItemColor: Cache is stale or uninitialized for ZProperty "
+                        + (currentZProp != null ? currentZProp.getName() : "null")
+                        + ". Forcing cache update. CachedID: " + cachedPropertyID + ", CurrentID: " + currentZPropID);
+                updatePropertyCache(); // Force update based on currentZProp
+                lastPropertyUpdateTime = System.currentTimeMillis(); // Mark it as just updated
+            }
+            // Now, cachedPropertyID and cachedRange *must* be for the currentZProp.
             return item.getColor(cachedPropertyID, cachedRange).toColor();
         } catch (Exception ex) {
-            // Fast fallback
-            return Color.GRAY;
+            LOG.error("Error in getCachedItemColor for item " + item.getDataItemID() + ": " + ex.getMessage(), ex);
+            return Color.MAGENTA; // Make errors visible
         }
     }
 
@@ -402,51 +433,149 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      * Updates the property cache - called only when needed
      */
     private void updatePropertyCache() {
+        GenericProperty currentZPropertyFromDataset = (dataset != null) ? dataset.getZProperty() : null;
+
         if (dataset == null) {
+            LOG.debug("updatePropertyCache: Dataset is null.");
+            // Optionally reset cache to a default state or do nothing
+            if (cachedPropertyID != null || cachedRange != null) { // If cache was previously set
+                cachedZProperty = null;
+                cachedPropertyID = null;
+                cachedRange = null;
+                fireChangeEvent(); // Notify that effective Z prop changed to "none"
+            }
             return;
         }
 
-        // Get current Z property
-        GenericProperty zProperty = dataset.getZProperty();
-        if (zProperty == null) {
-            cachedPropertyID = NMAPropertyID.SPHERE_OVERLAP;
-            cachedRange = new Range(0, 1);
-            return;
+        if (currentZPropertyFromDataset == null) {
+            LOG.debug("updatePropertyCache: Current Z property from dataset is null. Defaulting to SPHERE_OVERLAP.");
+            // Default to SPHERE_OVERLAP if dataset has no Z property set (e.g. initial state)
+            currentZPropertyFromDataset = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
+            // No, don't set dataset's Z prop here. Just use this as the target for the cache.
         }
 
-        // Only recalculate if property has changed
-        if (zProperty != cachedZProperty) {
-            cachedZProperty = zProperty;
+        boolean zPropertyChanged = (cachedZProperty != currentZPropertyFromDataset);
+        // Also consider range stale if timer elapsed, even if Z prop is same
+        boolean timerElapsed = (System.currentTimeMillis() - lastPropertyUpdateTime > 500);
 
-            // Convert property to ID (fast path for common properties)
-            String propertyName = zProperty.getName();
-            if (propertyName.contains("OVERLAP")) {
-                cachedPropertyID = NMAPropertyID.SPHERE_OVERLAP;
-            } else if (propertyName.contains("RADIUS_CHANGE")) {
-                cachedPropertyID = NMAPropertyID.SPHERE_RADIUS_CHANGE;
-            } else if (propertyName.contains("RADIUS")) {
-                cachedPropertyID = NMAPropertyID.SPHERE_RADIUS;
-            } else if (propertyName.contains("FLUCTUATION")) {
-                cachedPropertyID = NMAPropertyID.SPHERE_FLUCTUATION;
+        if (zPropertyChanged || (timerElapsed && cachedZProperty == currentZPropertyFromDataset)) {
+            if (zPropertyChanged) {
+                LOG.info("updatePropertyCache: ZProperty changed. Old: " + (cachedZProperty != null ? cachedZProperty.getName() : "null")
+                        + ", New: " + currentZPropertyFromDataset.getName() + ". Updating property cache.");
             } else {
-                // Fallback
-                cachedPropertyID = NMAPropertyID.SPHERE_OVERLAP;
+                LOG.info("updatePropertyCache: Timer refresh for ZProperty: " + currentZPropertyFromDataset.getName());
             }
 
-            // Get range for property
-            if (zProperty instanceof QuantitativeProperty_OLD) {
+            cachedZProperty = currentZPropertyFromDataset; // Update the reference to the current Z property
+            cachedPropertyID = getPropIDFromProperty(cachedZProperty); // Your helper method
+
+            if (cachedZProperty instanceof QuantitativeProperty_OLD) {
                 try {
-                    cachedRange = dataset.getPropertyValuesRange((QuantitativeProperty_OLD<?>) zProperty, true);
-                    if (cachedRange == null || cachedRange.getLength() == 0) {
-                        cachedRange = new Range(0, 1);
+                    LOG.info("updatePropertyCache: Attempting to get property range for " + cachedZProperty.getName() + " (visibleOnly=true)");
+                    Range newRange = dataset.getPropertyValuesRange((QuantitativeProperty_OLD<?>) cachedZProperty, true);
+
+                    if (newRange == null) {
+                        LOG.warn("updatePropertyCache: Dataset returned NULL range for " + cachedZProperty.getName() + ". Defaulting to (0,1).");
+                        newRange = new Range(0, 1);
+                    } else if (newRange.getLength() == 0 || Double.isNaN(newRange.getLength())) {
+                        LOG.warn("updatePropertyCache: Property " + cachedZProperty.getName() + " yielded zero/NaN-length range: " + newRange + ". Using (0,1) for color scale.");
+                        newRange = new Range(0, 1);
+                    } else {
+                        LOG.info("updatePropertyCache: Successfully got range for " + cachedZProperty.getName() + ": " + newRange);
                     }
+
+                    // Only fire change event if range actually changed, or if Z property changed
+                    if (zPropertyChanged || !newRange.equals(cachedRange)) {
+                        cachedRange = newRange;
+                        LOG.info("updatePropertyCache: cachedRange updated to: " + cachedRange);
+                        if (!zPropertyChanged) { // If only range changed, not the zProp itself
+                            LOG.info("updatePropertyCache: Range changed for " + cachedZProperty.getName() + ". Firing change event.");
+                        }
+                        // This fireChangeEvent() is important if either the Z prop OR its range changes
+                        fireChangeEvent();
+                    } else {
+                        LOG.debug("updatePropertyCache: Range for " + cachedZProperty.getName() + " is unchanged: " + cachedRange);
+                    }
+
                 } catch (Exception ex) {
+                    LOG.error("updatePropertyCache: Exception getting property range for " + cachedZProperty.getName() + ". Defaulting. Error: " + ex.getMessage(), ex);
                     cachedRange = new Range(0, 1);
+                    if (zPropertyChanged) {
+                        fireChangeEvent(); // Z prop changed, but range fetch failed
+                    }
                 }
-            } else {
-                cachedRange = new Range(0, 1);
+            } else { // Not a quantitative property
+                LOG.info("updatePropertyCache: ZProperty " + cachedZProperty.getName() + " is not quantitative. Setting default range.");
+                cachedRange = new Range(0, 1); // Default range for non-quantitative
+                if (zPropertyChanged) {
+                    fireChangeEvent(); // Z prop changed
+                }
             }
+            lastPropertyUpdateTime = System.currentTimeMillis();
+        } else {
+            // LOG.debug("updatePropertyCache: No change to ZProperty and timer not elapsed. Cache is current.");
         }
+    }
+
+    private NMAPropertyID getPropIDFromProperty(GenericProperty property) {
+        if (property == null) {
+            // Default to SPHERE_OVERLAP if property is null, or handle as an error
+            LOG.warn("getPropIDFromProperty: Received null property, defaulting to SPHERE_OVERLAP.");
+            return NMAPropertyID.SPHERE_OVERLAP;
+        }
+
+        try {
+            // Attempt to get the IPropertyID using the PropertyController
+            // This is the most reliable way if the property is registered.
+            IPropertyID propID = PropertyController_OLD.getDefault().getIdentifier(property);
+
+            // Check if the IPropertyID is an instance of your NMAPropertyID enum
+            if (propID instanceof NMAPropertyID) {
+                return (NMAPropertyID) propID;
+            } else {
+                // If it's not directly an NMAPropertyID (e.g., it's a more generic PropertyID),
+                // fall back to name-based matching. This can happen if properties are
+                // sometimes wrapped or if getIdentifier returns a different type.
+                LOG.warn("getPropIDFromProperty: Property " + property.getName()
+                        + " (ID: " + propID + ") is not a direct NMAPropertyID instance. Falling back to name matching.");
+            }
+        } catch (IllegalStateException e) {
+            // This exception is thrown by PropertyController_OLD.getIdentifier if the property is not registered.
+            LOG.warn("getPropIDFromProperty: Property " + property.getName()
+                    + " is not registered in PropertyController. Falling back to name matching. Exception: " + e.getMessage());
+        } catch (Exception e) {
+            // Catch any other unexpected errors during identifier lookup
+            LOG.error("getPropIDFromProperty: Unexpected error getting identifier for " + property.getName()
+                    + ". Falling back to name matching. Error: " + e.getMessage(), e);
+        }
+
+        // Fallback to string matching if the direct IPropertyID lookup fails or isn't an NMAPropertyID
+        // This is similar to what was in your original updatePropertyCache
+        String propertyName = property.getName();
+        if (propertyName == null) {
+            LOG.warn("getPropIDFromProperty: Property name is null after failed ID lookup, defaulting to SPHERE_OVERLAP.");
+            return NMAPropertyID.SPHERE_OVERLAP; // Should not happen if property itself is not null
+        }
+
+        // Direct comparison based on your NMAPropertyID enum values
+        if (propertyName.equals(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP).getName())) {
+            return NMAPropertyID.SPHERE_OVERLAP;
+        }
+        if (propertyName.equals(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS).getName())) {
+            return NMAPropertyID.SPHERE_RADIUS;
+        }
+        if (propertyName.equals(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE).getName())) {
+            return NMAPropertyID.SPHERE_RADIUS_CHANGE;
+        }
+        if (propertyName.equals(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION).getName())) {
+            return NMAPropertyID.SPHERE_FLUCTUATION;
+        }
+        if (propertyName.equals(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID).getName())) {
+            return NMAPropertyID.SPHERE_ID;
+        }
+
+        LOG.warn("getPropIDFromProperty: Could not match property name '" + propertyName + "' to a known NMAPropertyID. Defaulting to SPHERE_OVERLAP.");
+        return NMAPropertyID.SPHERE_OVERLAP; // Default if no match
     }
 
     public double getBLOCK_WIDTH() {

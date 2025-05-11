@@ -200,8 +200,6 @@ import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
-import org.apache.commons.collections4.iterators.IteratorIterable;
-import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -242,6 +240,7 @@ import cz.caver.nma.gui.correlation.StructureRenderingState;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
 import cz.caver.nma.util.CorrelationPathCache;
+import cz.caver.nma.util.EDTStructureModifier;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.nma.util.SphereMatchingUtility;
@@ -285,6 +284,8 @@ import java.util.zip.CRC32;
 import javax.swing.JLabel;
 import javax.swing.JProgressBar;
 import net.tascalate.concurrent.CompletableTask;
+import org.apache.commons.collections4.iterators.IteratorIterable;
+import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.event.ChartChangeEvent;
 import org.jfree.data.Range;
@@ -500,6 +501,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final ConcurrentHashMap<Structure, Map<Residue, Double>> myMassValuesMapByStruct = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, NMAResult> latestCompletedNMAResultMap = new ConcurrentHashMap<>();
 
+    private final Map<Structure, CompletableFuture<?>> activeTrajectoryTasks = new ConcurrentHashMap<>();
+    private final Set<Structure> computationInProgress = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
     private final CorrelationComputationManager correlationManager = new CorrelationComputationManager();
     private final ExecutorService computationExecutor = CorrelationComputationManager.createOptimizedExecutor();
 
@@ -641,9 +645,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
-    //private int modeSliderComparativeFluctsValue = 0;
-
-    private ModeExploration modeExplorationTest = null;
 
     private List<Residue> resdiuesFromComputedForChainList = new ArrayList<>();
     private Map<Structure, List<String>> returnAlignment = new HashMap<>();
@@ -1002,55 +1003,153 @@ public class NMAController extends AbstractVisController implements StructureLis
         return nmaResult;
     }
 
+    /**
+     * Computes a trajectory based on chart selection.
+     *
+     * @return A promise representing the asynchronous computation
+     * @throws IllegalArgumentException If inputs are invalid
+     * @throws Exception If an error occurs during computation
+     */
     public Promise<Void> computeCombineTrajFromChart() throws IllegalArgumentException, Exception {
-        int workunits = 1; //just  1 mode selected at first
-        ListenableRunnable runnable;
+        int workunits = 1; // Just 1 mode selected at first
 
         Structure structure = getSelectedStructure();
         if (structure == null) {
             return null;
         }
 
+        // Check if there's an existing task for this structure and cancel it
+        CompletableFuture<?> existingTask = activeTrajectoryTasks.get(structure);
+        if (existingTask != null && !existingTask.isDone()) {
+            LOG_NMA.info("Cancelling existing chart computation for " + structure.getName());
+            existingTask.cancel(true);
+        }
+
+        // Create and store the new task
+        CompletableFuture<Void> currentTask = new CompletableFuture<>();
+        activeTrajectoryTasks.put(structure, currentTask);
+
+        // Mark computation as in progress
+        computationInProgress.add(structure);
+
         ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
-        runnable = new ListenableRunnable(workunits) {
+        ListenableRunnable runnable = new ListenableRunnable(workunits) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                if (getActiveCombinationByStruct(structure) != null) {
-                    try {
-                        computeCombineFromChart(modeTraj, this::progress);
-                    } catch (InterruptedException | IOException | IncompleteDataException ex) {
-                        Exceptions.printStackTrace(ex);
-                    }
-                    //tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-                    //structureController.updateStructure(structure);
-                    if (getActiveTunnelByStruct(modeTraj.getStructure()) != null
-                            || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(modeTraj.getStructure()).isEmpty())) {
+                try {
+                    LOG_NMA.info("Starting chart-based trajectory computation for " + structure.getName());
+
+                    if (getActiveCombinationByStruct(structure) != null) {
+                        // Compute trajectory but don't apply changes yet
+                        EDTStructureModifier.TrajectoryModificationResult result = null;
+
                         try {
-                            fixTunnelSnapshotOnTrajectory(modeTraj, structure, false);
-                        } catch (IndexOutOfBoundsException ex) {
-                            Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
-                                    + "Please, try again.</body></html>",
-                                    "NMA trajectory Computation",
-                                    NotifyDescriptor.ERROR_MESSAGE);
-                            LOG_NMA.error("Tunnel chart computation error");
-                            removeFirstActiveModeTrajectoryByStruct(structure);
+                            // Compute trajectory modifications (off EDT)
+                            result = computeCombineFromChart(modeTraj, this::progress);
+
+                            // Check for interruption before applying changes
+                            if (Thread.currentThread().isInterrupted()) {
+                                LOG_NMA.info("Thread interrupted after chart trajectory computation");
+                                throw new InterruptedException("Computation interrupted");
+                            }
+
+                            if (result != null) {
+                                LOG_NMA.info("Applying chart-based trajectory modifications on EDT");
+                                // Apply changes on EDT
+                                if (result.getSnapshots().size() > 20) {
+                                    // Apply in batches for large trajectories
+                                    EDTStructureModifier.applyTrajectoryModificationsInBatches(
+                                            structure, result, 10, this::progress).get();
+                                } else {
+                                    // Apply all at once for small trajectories
+                                    EDTStructureModifier.applyTrajectoryModifications(structure, result).get();
+                                }
+                                LOG_NMA.info("Chart trajectory modifications applied successfully");
+
+                                // Update tunnel parameters on EDT
+                                SwingUtilities.invokeLater(() -> {
+                                    tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
+                                    structureController.updateStructure(structure);
+                                });
+                            }
+                        } catch (InterruptedException ex) {
+                            throw ex;
+                        } catch (Exception ex) {
+                            // Show dialog on EDT
+                            SwingUtilities.invokeLater(() -> {
+                                Dialogs.showMessageDialog(
+                                        "<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />"
+                                        + "   - selected mode amplitude is too high<br />"
+                                        + "   - results were computed by an incompatible older version<br />"
+                                        + "Please, try again.</body></html>",
+                                        "NMA Trajectory Computation",
+                                        NotifyDescriptor.ERROR_MESSAGE);
+                            });
+                            LOG_NMA.error("NMA Trajectory Computation error", ex);
                             return;
                         }
-                    }
-                }
 
-                // Would be on a second for loop for all the snapshots of the trajectory
-                RenderingRefresher.requestRefresh();
+                        // Handle tunnel modifications
+                        if (getActiveTunnelByStruct(modeTraj.getStructure()) != null
+                                || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(modeTraj.getStructure()).isEmpty())) {
+                            try {
+                                fixTunnelSnapshotOnTrajectory(modeTraj, structure, false);
+                            } catch (IndexOutOfBoundsException ex) {
+                                SwingUtilities.invokeLater(() -> {
+                                    Dialogs.showMessageDialog(
+                                            "<html><body>No tunnel residues were found due to one of the following reasons:<br />"
+                                            + "   - selected chains are not close to the active tunnel<br />"
+                                            + "   - results were computed by an incompatible older version<br />"
+                                            + "Please, try again.</body></html>",
+                                            "NMA trajectory Computation",
+                                            NotifyDescriptor.ERROR_MESSAGE);
+                                });
+                                LOG_NMA.error("Tunnel chart computation error", ex);
+                                removeFirstActiveModeTrajectoryByStruct(structure);
+                                return;
+                            }
+                        }
+                    }
+
+                    // Request rendering refresh on EDT
+                    SwingUtilities.invokeLater(() -> {
+                        RenderingRefresher.requestRefresh();
+                        // Update chart if needed
+                        if (getDataset(NMADataType.COMBINE) != null) {
+                            getDataset(NMADataType.COMBINE).repaintJFreeChart();
+                        }
+                    });
+
+                    // Complete the task
+                    currentTask.complete(null);
+                    LOG_NMA.info("Chart-based trajectory computation completed successfully");
+
+                } catch (InterruptedException ex) {
+                    LOG_NMA.error("Chart-based trajectory computation was interrupted", ex);
+                    currentTask.completeExceptionally(ex);
+                    throw ex;
+                } catch (Exception ex) {
+                    LOG_NMA.error("Error in chart-based trajectory computation", ex);
+                    currentTask.completeExceptionally(ex);
+                    throw ex;
+                } finally {
+                    // Always mark computation as complete and remove the task
+                    computationInProgress.remove(structure);
+                    activeTrajectoryTasks.remove(structure);
+                    LOG_NMA.info("Chart-based computation runnable finished");
+                }
             }
         };
-        // disable structure removal when a computation is being performed.
+
+        // Disable structure removal during computation
         StructureTopComponent stp = (StructureTopComponent) WindowManager.getDefault().findTopComponent("StructureTopComponent");
         if (stp != null) {
             stp.getStructurePanel(getSelectedStructure()).setCloseEnabled(false);
         }
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask("Computing Normal Mode trajectory.", runnable)
-                .thenApply(r -> null);
+
+        // Run the computation and return a promise
+        LOG_NMA.info("Starting async task for chart-based trajectory computation");
+        return computeAsyncTask("Computing Normal Mode trajectory.", runnable).thenApply(r -> null);
     }
 
     /**
@@ -1136,11 +1235,56 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
+     * Checks if computation is active for a structure
+     *
+     * @param struct The structure to check
+     * @return True if computation is in progress
+     */
+    public boolean isComputationActive(Structure struct) {
+        return computationInProgress.contains(struct);
+    }
+
+    /**
+     * Cancels active trajectory computations for a specific structure
+     *
+     * @param struct The structure to cancel computations for
+     */
+    public void cancelTrajectoryComputations(Structure struct) {
+        CompletableFuture<?> task = activeTrajectoryTasks.get(struct);
+        if (task != null && !task.isDone()) {
+            LOG_NMA.info("Cancelling trajectory computation for " + struct.getName());
+            task.cancel(true);
+        }
+    }
+
+    /**
+     * Called before a structure is removed. Ensures any active computations are
+     * properly cancelled.
+     *
+     * @param struct The structure to be removed
+     */
+    public void beforeStructureRemoval(Structure struct) {
+        // Check if computation is in progress
+        if (isComputationActive(struct)) {
+            LOG.warning("Cancelling active computation before structure removal");
+            cancelTrajectoryComputations(struct);
+
+            // Wait for computation to finish (with timeout)
+            for (int i = 0; i < 10 && isComputationActive(struct); i++) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    // Ignore
+                }
+            }
+        }
+    }
+
+    /**
      * Computes a trajectory for the given structure based on the active normal
      * modes.
      *
      * @param structure The structure to compute the trajectory for
-     * @param token The computation token
      * @return A promise representing the asynchronous computation
      * @throws IllegalArgumentException If the structure is null
      * @throws Exception If an error occurs during computation setup
@@ -1152,6 +1296,20 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.warn("Cannot compute trajectory: structure is null");
             return null;
         }
+
+        // Check if there's an existing task for this structure and cancel it
+        CompletableFuture<?> existingTask = activeTrajectoryTasks.get(struct);
+        if (existingTask != null && !existingTask.isDone()) {
+            LOG_NMA.info("Cancelling existing computation for " + struct.getName());
+            existingTask.cancel(true);
+        }
+
+        // Create and store the new task
+        CompletableFuture<Void> currentTask = new CompletableFuture<>();
+        activeTrajectoryTasks.put(struct, currentTask);
+
+        // Mark computation as in progress
+        computationInProgress.add(struct);
 
         // Log active modes/combinations
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
@@ -1170,11 +1328,12 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
+            public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
                 try {
                     LOG_NMA.info("Starting trajectory computation runnable for " + struct.getName());
 
                     boolean isTrajectoryAborted = false;
+                    EDTStructureModifier.TrajectoryModificationResult result = null;
 
                     // Check for interruption
                     if (Thread.currentThread().isInterrupted()) {
@@ -1186,6 +1345,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Save tunnel snapshot if there's an active tunnel
                         if (activeTunnel != null) {
                             LOG_NMA.info("Saving current mid tunnel snapshot");
+                            // This method should internally use EDT sync for UI operations
                             saveCurrentMidTunnelSnapshot(struct);
                         }
 
@@ -1195,32 +1355,56 @@ public class NMAController extends AbstractVisController implements StructureLis
                             throw new InterruptedException("Computation interrupted");
                         }
 
-                        // Compute single mode or combined modes
+                        // Compute trajectory - collect modifications without applying them
                         if (activeNma != null) {
                             LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
-                            isTrajectoryAborted = computeSingle(modeTraj, activeNma, this::progress);
-                            LOG_NMA.info("Single mode trajectory computation result: "
-                                    + (isTrajectoryAborted ? "aborted" : "completed"));
+                            // Compute but don't apply changes yet
+                            result = modeTraj.compTrajectoryUnified(
+                                    new HashSet<>(Arrays.asList(activeNma)), this::progress);
+                            LOG_NMA.info("Single mode trajectory computation completed");
                             setActiveTrajectoryModes(struct, Arrays.asList(activeNma.getNumber() + 1));
                         } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
                             LOG_NMA.info("Computing trajectory for combined modes");
-                            isTrajectoryAborted = computeCombine(modeTraj, this::progress);
-                            LOG_NMA.info("Combined modes trajectory computation result: "
-                                    + (isTrajectoryAborted ? "aborted" : "completed"));
+                            // Compute but don't apply changes yet
+                            result = modeTraj.compTrajectoryUnified(
+                                    new HashSet<>(activeCombination.getNmaSet()), this::progress);
+                            LOG_NMA.info("Combined modes trajectory computation completed");
                             List<Integer> listActiveModeNumbers = activeCombination.getNmaSet().stream()
                                     .map(m -> m.getNumber() + 1).collect(Collectors.toList());
                             setActiveTrajectoryModes(struct, listActiveModeNumbers);
                             LOG_NMA.info("Active trajectory modes set");
                         }
 
-                        // Check for interruption
+                        // Check for interruption before applying changes
                         if (Thread.currentThread().isInterrupted()) {
                             LOG_NMA.info("Thread interrupted after trajectory computation");
                             throw new InterruptedException("Computation interrupted");
                         }
 
+                        // Apply computed changes on EDT
+                        if (result != null) {
+                            LOG_NMA.info("Applying computed trajectory modifications on EDT");
+                            try {
+                                // Apply modifications with improved notification handling
+                                EDTStructureModifier.applyTrajectoryModifications(struct, result).get();
+                                LOG_NMA.info("Trajectory modifications applied successfully");
+
+                                // Ensure the dynamics controller is updated about the new dynamic structure
+                                SwingUtilities.invokeLater(() -> {
+                                    // Update the dynamics controller if available
+                                    DynamicsController dynamicsController = Lookup.getDefault().lookup(DynamicsController.class);
+                                    if (dynamicsController != null && struct.isDynamic()) {
+                                        LOG_NMA.info("Updating dynamics controller with modified structure");
+                                        dynamicsController.setStructure(struct);
+                                    }
+                                });
+                            } catch (Exception e) {
+                                LOG_NMA.error("Error applying trajectory modifications", e);
+                            }
+                        }
+
                         // Handle tunnel snapshot ONLY if there's an active tunnel and trajectory wasn't aborted
-                        if (!isTrajectoryAborted && activeTunnel != null) {
+                        if (activeTunnel != null && !isTrajectoryAborted) {
                             LOG_NMA.info("Fixing tunnel snapshot on trajectory");
                             // Set a timeout for this operation
                             ExecutorService tunnelExecutor = Executors.newSingleThreadExecutor();
@@ -1249,15 +1433,26 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
 
                     LOG_NMA.info("Requesting rendering refresh");
-                    RenderingRefresher.requestRefresh();
+                    // Ensure refresh happens on EDT
+                    SwingUtilities.invokeLater(() -> {
+                        RenderingRefresher.requestRefresh();
+                    });
                     LOG_NMA.info("Trajectory computation completed successfully");
+
+                    // Complete the task
+                    currentTask.complete(null);
                 } catch (InterruptedException ex) {
                     LOG_NMA.error("Trajectory computation was interrupted");
+                    currentTask.completeExceptionally(ex);
                     throw ex;
                 } catch (Exception ex) {
                     LOG_NMA.error("Error in trajectory computation", ex);
+                    currentTask.completeExceptionally(ex);
                     throw ex;
                 } finally {
+                    // Always mark computation as complete and remove the task from the map
+                    computationInProgress.remove(struct);
+                    activeTrajectoryTasks.remove(struct);
                     LOG_NMA.info("Runnable execution finished");
                 }
             }
@@ -1641,101 +1836,144 @@ public class NMAController extends AbstractVisController implements StructureLis
     public CorrelationController correlationController = new CorrelationController() {
     };
 
-    public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, boolean isTunnelLoaded) {
-        LOG_NMA.info("fixTunnelSnapshotOnTrajectory started for " + struct.getName());
+    /*public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, boolean isTunnelLoaded) {
+    LOG_NMA.info("fixTunnelSnapshotOnTrajectory started for " + struct.getName());
+    
+    // Immediate return conditions
+    Tunnel activeTunnel = getActiveTunnelByStruct(struct);
+    if (activeTunnel == null) {
+    LOG_NMA.info("No active tunnel found, returning immediately");
+    return;
+    }
+    
+    if (Thread.currentThread().isInterrupted()) {
+    LOG_NMA.info("Thread interrupted, returning immediately");
+    return;
+    }
+    
+    // Update parameters ON EDT
+    modifyTunnelOnEDT(() -> {
+    tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
+    structureController.updateStructure(struct);
+    });
+    
+    int initialActiveTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
+    
+    // Check tunnel snapshots
+    List<TunnelSnapshot> tsList = new ArrayList<>();
+    List<TunnelSnapshot> tsListBase = new ArrayList<>();
+    List<TunnelSnapshot> tsListInitial = new ArrayList<>();
+    
+    if (activeTunnel != null) {
+    tsListBase = activeTunnel.getTunnelSnapshots();
+    } else if (isTrajToAllTunnels()) {
+    // TODO If it is all Tunnels, why only taking the first one here??
+    tsListBase = getLatestActiveTunnelResultByStruct(struct).getTunnel(0).getTunnelSnapshots();
+    }
+    
+    for (TunnelSnapshot ts : tsListBase) {
+    if (ts.getName() != null) {
+    String[] stts = ts.getName().split(".pdb");
+    if (stts.length > 1) {
+    if (stts[1].equals("0.0") || stts[1].equals("0")) {
+    tsList.add(ts);
+    }
+    } else if (stts[0] == null ? getSelectedStructure().getName() == null : stts[0].equals(getSelectedStructure().getName())) {
+    tsList.add(ts);
+    }
+    }
+    }
+    
+    if (activeTunnel != null && activeTunnel.getTunnelSnapshots().stream().anyMatch(s -> s.getSnapshotId() == initialActiveTunnelSnapshotId)) {
+    tsListInitial = tsListBase.stream().filter(t -> t.getSnapshotId() == initialActiveTunnelSnapshotId).collect(Collectors.toList());
+    }
+    
+    try {
+    if (!tsList.isEmpty() || tsListInitial.size() == 1) {
+    // Keep original flow - just recenter
+    recenterTunnelTrajectory(modeTraj, isTunnelLoaded);
+    } else {
+    // Original flow for new tunnel snapshots
+    saveCurrentMidTunnelSnapshot(struct);
+    addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnelByStruct(struct), isTunnelLoaded);
+    
+    // Process other tunnels as in original
+    for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
+    if (!currentTunnel.equals(getActiveTunnelByStruct(struct))) {
+    int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnelByStruct(struct));
+    
+    modifyTunnelOnEDT(() -> {
+    TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId);
+    if (midTunnelSnapshot != null) {
+    midTunnelSnapshot.setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
+    setTunnelComputedByModeTraj(getActiveTunnelByStruct(struct), true);
+    } else if (currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId) != null) {
+    currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId).setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
+    setTunnelComputedByModeTraj(getActiveTunnelByStruct(struct), true);
+    }
+    });
+    } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
+    duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
+    }
+    }
+    
+    setActiveInitialStructureSnapshotIdFromModeTraj(modeTraj.getStructure());
+    }
+    } catch (IndexOutOfBoundsException | NullPointerException ex) {
+    LOG_NMA.error("Error in tunnel trajectory computation", ex);
+    
+    // Show dialog on EDT
+    modifyTunnelOnEDT(() -> {
+    Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
+    + "Please, try again.</body></html>",
+    "NMA trajectory Computation",
+    NotifyDescriptor.ERROR_MESSAGE);
+    });
+    
+    removeFirstActiveModeTrajectoryByStruct(struct);
+    }
+    }*/
+    /**
+     * Checks if tunnels have existing snapshots that need recentering
+     */
+    private boolean hasExistingTunnelSnapshots(Structure struct, Tunnel activeTunnel) {
+        int initialActiveTunnelSnapshotId
+                = activeTunnel != null ? getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel) : -1;
 
-        // Immediate return conditions
-        Tunnel activeTunnel = getActiveTunnelByStruct(struct);
-        if (activeTunnel == null) {
-            LOG_NMA.info("No active tunnel found, returning immediately");
-            return;
+        List<TunnelSnapshot> tsList = new ArrayList<>();
+        List<TunnelSnapshot> tsListBase = new ArrayList<>();
+        List<TunnelSnapshot> tsListInitial = new ArrayList<>();
+
+        if (activeTunnel != null) {
+            tsListBase = activeTunnel.getTunnelSnapshots();
+        } else if (isTrajToAllTunnels() && !tunnelController.getTunnelResults(struct).isEmpty()) {
+            tsListBase = getLatestActiveTunnelResultByStruct(struct)
+                    .getTunnel(0).getTunnelSnapshots();
         }
 
-        if (Thread.currentThread().isInterrupted()) {
-            LOG_NMA.info("Thread interrupted, returning immediately");
-            return;
-        }
-        tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
-        structureController.updateStructure(struct);
-        int initialActiveTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
-        if (activeTunnel != null || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(struct).isEmpty())) {
-            // detecting if the tunnels have been computed normally on a NMA trajectory
-            List<TunnelSnapshot> tsList = new ArrayList<>();
-            List<TunnelSnapshot> tsListBase = new ArrayList<>();
-            List<TunnelSnapshot> tsListInitial = new ArrayList<>();
-            if (activeTunnel != null) {
-                tsListBase = activeTunnel.getTunnelSnapshots();
-            } else if (isTrajToAllTunnels()) {
-                // TODO If it is all Tunnels, why only taking the first one here??
-                tsListBase = getLatestActiveTunnelResultByStruct(struct).getTunnel(0).getTunnelSnapshots();
-            }
-            for (TunnelSnapshot ts : tsListBase) {
-                if (ts.getName() != null) {
-                    String[] stts = ts.getName().split(".pdb");
-                    if (stts.length > 1) {
-                        if (stts[1].equals("0.0") || stts[1].equals("0")) {
-                            tsList.add(ts);
-                        }
-                    } else if (stts[0] == null ? getSelectedStructure().getName() == null : stts[0].equals(getSelectedStructure().getName())) {
+        // Find reference snapshots
+        for (TunnelSnapshot ts : tsListBase) {
+            if (ts.getName() != null) {
+                String[] stts = ts.getName().split(".pdb");
+                if (stts.length > 1) {
+                    if (stts[1].equals("0.0") || stts[1].equals("0")) {
                         tsList.add(ts);
                     }
+                } else if (stts[0].equals(getSelectedStructure().getName())) {
+                    tsList.add(ts);
                 }
-            }
-            if (activeTunnel != null && activeTunnel.getTunnelSnapshots().stream().anyMatch(s -> s.getSnapshotId() == initialActiveTunnelSnapshotId)) {
-                tsListInitial = tsListBase.stream().filter(t -> t.getSnapshotId() == initialActiveTunnelSnapshotId).collect(Collectors.toList());
-            }
-            if (!tsList.isEmpty() || tsListInitial.size() == 1) {
-                try {
-                    recenterTunnelTrajectory(modeTraj, isTunnelLoaded);
-                } catch (IndexOutOfBoundsException ex) {
-                    Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
-                            + "Please, try again.</body></html>",
-                            "NMA trajectory Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
-                    LOG_NMA.error("Tunnel chart computation error");
-                    removeFirstActiveModeTrajectoryByStruct(struct);
-                    return;
-                } catch (NullPointerException npe) {
-                    Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
-                            + "Please, try again.</body></html>",
-                            "NMA trajectory Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
-                    LOG_NMA.error("Tunnel chart computation error");
-                    return;
-                }
-            } else {
-                /**
-                 * TODO saving current mid tunnel snapshot in modeExploration??
-                 *
-                 * Useless here, there is no tunnel snapshot for the initial
-                 * midpoint id (4)
-                 */
-                //saveCurrentMidTunnelSnapshot(struct);
-
-                addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnelByStruct(struct), isTunnelLoaded);
-                // TODO fix saved mid tunnel snapshots for left over tunnels (neede only for computed tunnels?)
-
-                for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
-                    if (!currentTunnel.equals(getActiveTunnelByStruct(struct))) {
-                        int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnelByStruct(struct));
-                        TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId);
-                        if (midTunnelSnapshot != null) {
-                            midTunnelSnapshot.setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
-                            setTunnelComputedByModeTraj(getActiveTunnelByStruct(struct), true);
-                        } else if (currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId) != null) {
-                            currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId).setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
-                            setTunnelComputedByModeTraj(getActiveTunnelByStruct(struct), true);
-                        }
-                    } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
-                        duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
-                    }
-                }
-
-                setActiveInitialStructureSnapshotIdFromModeTraj(modeTraj.getStructure());
-
-                System.out.print("What if the tunnel has no snapshot in the base structure?");
             }
         }
+
+        // Check for initial snapshots
+        if (activeTunnel != null && activeTunnel.getTunnelSnapshots().stream()
+                .anyMatch(s -> s.getSnapshotId() == initialActiveTunnelSnapshotId)) {
+            tsListInitial = tsListBase.stream()
+                    .filter(t -> t.getSnapshotId() == initialActiveTunnelSnapshotId)
+                    .collect(Collectors.toList());
+        }
+
+        return !tsList.isEmpty() || tsListInitial.size() == 1;
     }
 
     private void initializeCorrelationCache() {
@@ -2148,52 +2386,128 @@ public class NMAController extends AbstractVisController implements StructureLis
         return isTunnelModeTraj && isTrajBeingComputed && isIMidId;
     }
 
-    public TunnelSnapshot updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, int i, Boolean isTunnelLoaded) {
-        TunnelSnapshot newTunSnapTest = null;
-        int midStructureSnapshotId = getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure());
-        int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel);
-        if (resolveIsMidTunnelSnapshot(currentTunnel, modeTraj, i, midStructureSnapshotId, midTunnelSnapshotId)) {
-            TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId);
-            midTunnelSnapshot.setSnapshotId(i + 1, i);
-            setTunnelComputedByModeTraj(getActiveTunnelByStruct(modeTraj.getStructure()), true);
-
-            // Getting Latest ModeExploration by structure
-            Optional<ModeExploration> latestModeExpl = getLatestModeExploration(currentTunnel.getStructure(), false);
-            if (latestModeExpl != null && latestModeExpl.isPresent()) {
-                latestModeExpl.get().setCurrentInitialTunnelSnapshot(midTunnelSnapshot);
-            }
-            return midTunnelSnapshot;
+    /**
+     * Ensures tunnel modifications happen on the EDT
+     */
+    private void modifyTunnelOnEDT(Runnable runnable) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            runnable.run();
         } else {
-            Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
-            List<Vector4f> tunnelSpheres = new ArrayList<>();
-            if (snap != null) {
-                HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
-                for (Atom atom : getInitialPositionMapByStruct(modeTraj.getStructure(), midStructureSnapshotId).get(modeTraj.getStructure()).keySet()) {
-                    snapTunnelMap.put(atom, snap.get(atom));
+            try {
+                final CountDownLatch latch = new CountDownLatch(1);
+                final AtomicReference<Throwable> exception = new AtomicReference<>();
+
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        runnable.run();
+                    } catch (Throwable t) {
+                        exception.set(t);
+                        LOG_NMA.error("Error in EDT operation", t);
+                    } finally {
+                        latch.countDown();
+                    }
+                });
+
+                // Wait with timeout to avoid deadlocks
+                if (!latch.await(5, TimeUnit.SECONDS)) {
+                    LOG_NMA.warn("Timeout waiting for EDT operation");
                 }
 
-                /**
-                 * =============================================================
-                 * Computation of local sphere displacement
-                 * =============================================================
-                 */
-                tunnelSpheres = compSphereVecLocal(currentTunnel,
-                        tunnelInitialSelection(midTunnelSnapshotId, currentTunnel), snapTunnelMap, true);
-            }
-
-            if (i != midTunnelSnapshotId) {
-                newTunSnapTest = new TunnelSnapshot(i + 1, i);
-                newTunSnapTest.setName("testSnaphot_" + i);
-                for (Vector4f sph : tunnelSpheres) {
-                    newTunSnapTest.addSphere(sph);
+                // Propagate exceptions
+                if (exception.get() != null) {
+                    if (exception.get() instanceof RuntimeException) {
+                        throw (RuntimeException) exception.get();
+                    } else {
+                        throw new RuntimeException(exception.get());
+                    }
                 }
-                currentTunnel.addTunnelSnapshot(newTunSnapTest);
-            } else {
-                throw new NullPointerException("TEST");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                LOG_NMA.warn("Interrupted while waiting for EDT operation");
             }
         }
+    }
 
-        return newTunSnapTest;
+    /**
+     * Thread-safe implementation of updateTunnelTrajectory
+     */
+    public TunnelSnapshot updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, int i, Boolean isTunnelLoaded) {
+        int midStructureSnapshotId = getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure());
+        int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel);
+
+        // Handle special case for mid snapshot
+        if (resolveIsMidTunnelSnapshot(currentTunnel, modeTraj, i, midStructureSnapshotId, midTunnelSnapshotId)) {
+            // THREAD SAFETY: Modify tunnel on EDT
+            final AtomicReference<TunnelSnapshot> midSnapshot = new AtomicReference<>();
+
+            modifyTunnelOnEDT(() -> {
+                TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId);
+                if (midTunnelSnapshot != null) {
+                    midTunnelSnapshot.setSnapshotId(i + 1, i);
+                    setTunnelComputedByModeTraj(getActiveTunnelByStruct(modeTraj.getStructure()), true);
+                    midSnapshot.set(midTunnelSnapshot);
+
+                    // Update mode exploration if needed
+                    Optional<ModeExploration> latestModeExpl = getLatestModeExploration(
+                            currentTunnel.getStructure(), false);
+                    if (latestModeExpl != null && latestModeExpl.isPresent()) {
+                        latestModeExpl.get().setCurrentInitialTunnelSnapshot(midTunnelSnapshot);
+                    }
+                }
+            });
+
+            return midSnapshot.get();
+        } // Handle normal snapshots
+        else {
+            // Get atom positions from structure snapshot
+            Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
+            if (snap == null) {
+                LOG_NMA.warn("Snapshot map not found for index: " + (i + 1));
+                return null;
+            }
+
+            // Prepare atom map using ORIGINAL approach - critical for calculation accuracy
+            HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
+            Map<Atom, Vector3f> initialPositions = getInitialPositionMapByStruct(
+                    modeTraj.getStructure(), midStructureSnapshotId)
+                    .get(modeTraj.getStructure());
+
+            if (initialPositions != null) {
+                for (Atom atom : initialPositions.keySet()) {
+                    if (snap.containsKey(atom)) {
+                        snapTunnelMap.put(atom, snap.get(atom));
+                    }
+                }
+
+                // Compute tunnel spheres - this is the key calculation
+                List<Vector4f> tunnelSpheres = compSphereVecLocal(
+                        currentTunnel,
+                        tunnelInitialSelection(midTunnelSnapshotId, currentTunnel),
+                        snapTunnelMap,
+                        true
+                );
+
+                // Create new snapshot
+                final TunnelSnapshot newSnapshot = new TunnelSnapshot(i + 1, i);
+                newSnapshot.setName("testSnaphot_" + i);
+
+                // Add spheres
+                for (Vector4f sph : tunnelSpheres) {
+                    newSnapshot.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
+                }
+
+                // THREAD SAFETY: Add snapshot on EDT
+                final TunnelSnapshot finalSnapshot = newSnapshot;
+                modifyTunnelOnEDT(() -> {
+                    currentTunnel.addTunnelSnapshot(finalSnapshot);
+                });
+
+                return newSnapshot;
+            } else {
+                LOG_NMA.warn("Initial positions not available for structure");
+                return null;
+            }
+        }
     }
 
     public void resolveTunnelLoadedFrames(Tunnel tunnel) {
@@ -2204,116 +2518,218 @@ public class NMAController extends AbstractVisController implements StructureLis
         tunnel.getTunnelResult().setLoadedFrames(frameSet);
     }
 
+    /**
+     * Adds tunnel snapshots from trajectory Thread-safe implementation that
+     * preserves original calculation approach
+     */
     public void addTunnelSnapshsotFromTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, Boolean isTunnelLoaded) {
-        List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
+        LOG_NMA.info("Computing tunnel trajectory for tunnel: " + currentTunnel.getName());
+
         int structureSnapshotCountId = modeTraj.getTrajRangeNegPos();
-        final int tsCount = currentTunnel.getTunnelSnapshotCount();
-        if (tsCount > modeTraj.getTrajRange()) {
-            for (int i = 0; i < tsCount; i += 1) {
-                final AtomicInteger tsCpt = new AtomicInteger(i);
-                currentTunnel.getTunnelSnapshots().removeIf(t -> t.getSnapshotId() == tsCpt.get()
-                        && t.getSnapshotId() != getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel));
+        int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel);
+
+        // THREAD SAFETY: Handle snapshot cleanup on EDT
+        modifyTunnelOnEDT(() -> {
+            final int tsCount = currentTunnel.getTunnelSnapshotCount();
+            if (tsCount > modeTraj.getTrajRange()) {
+                for (int i = 0; i < tsCount; i += 1) {
+                    final int snapshotId = i;
+                    currentTunnel.getTunnelSnapshots().removeIf(t
+                            -> t.getSnapshotId() == snapshotId
+                            && t.getSnapshotId() != midTunnelSnapshotId);
+                }
+                LOG_NMA.info("Cleaned up excess tunnel snapshots, keeping reference snapshot");
             }
-        }
+        });
 
+        // Store tunnel snapshots using original calculation approach
+        List<TunnelSnapshot> tunnelSnapshotList = new ArrayList<>();
+
+        // CRITICAL: Check for reference snapshot using same logic as original
         if (currentTunnel.getTunnelSnapshots().stream()
-                .anyMatch(s -> s.getSnapshotId() == getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel))) {
+                .anyMatch(s -> s.getSnapshotId() == midTunnelSnapshotId)) {
+
+            LOG_NMA.info("Reference snapshot found at ID " + midTunnelSnapshotId
+                    + ", computing trajectory");
+
+            // Compute trajectory snapshots - one by one
             for (int i = 0; i <= structureSnapshotCountId; i += 1) {
+                // Only compute if not interrupted
+                if (Thread.currentThread().isInterrupted()) {
+                    LOG_NMA.info("Tunnel computation interrupted");
+                    break;
+                }
 
-                /**
-                 * =============================================================
-                 * The new tunnel trajectory is recomputed
-                 * =============================================================
-                 */
                 TunnelSnapshot ts = updateTunnelTrajectory(modeTraj, currentTunnel, i, isTunnelLoaded);
-
                 if (ts != null) {
                     tunnelSnapshotList.add(ts);
+                    LOG_NMA.debug("Created snapshot " + i + " with "
+                            + (ts.getSpheres() != null ? ts.getSpheres().size() : 0) + " spheres");
                 }
             }
-        }
-        /**
-         * Detect here if we are in the case of tl_007_1 of 1bn6.pdb, where the
-         * tunnel has no tunnelSnapshot at the initial un-deformed structure
-         */
-        /*else if (tunnelSnapshotList.isEmpty() && !currentTunnel.getTunnelSnapshots().stream()
-        .anyMatch(s -> s.getSnapshotId() == getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel))) {
-        for (int i = 0; i <= structureSnapshotCountId; i += 1) {
-        
-        //TunnelSnapshot ts = updateTunnelTrajectory(modeTraj, currentTunnel, i);
-        TunnelSnapshot newTunSnapTest = null;
-        int midStructureSnapshotId = getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure());
-        int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(currentTunnel);
-        
-        // Test if the snapsshotId is the same as the available ones for the currentTunnel
-        final int snapId = i + 1;
-        if (currentTunnel.getTunnelSnapshots().stream().anyMatch(s -> s.getSnapshotId() == snapId)) {
-        
-        Map<Atom, Vector3f> snap = modeTraj.getCurrSnapMapBySnapId().get(i + 1);
-        List<Vector4f> tunnelSpheres = new ArrayList<>();
-        if (snap != null) {
-        HashMap<Atom, Vector3f> snapTunnelMap = new HashMap<>();
-        for (Atom atom : getInitialPositionMapByStruct(modeTraj.getStructure(), midStructureSnapshotId).get(modeTraj.getStructure()).keySet()) {
-        snapTunnelMap.put(atom, snap.get(atom));
-        }
-        
-        // find residues
-        LiningResidues liningResidues = new LiningResidues();
-        
-        // it is possible that the given tunnel does not have enough snapshots than the referenceSnapshotCount
-        Set<Residue> residues = liningResidues.getResidues(currentTunnel.getStructure(), currentTunnel, snapId);
-        
-        List<Residue> remain = new ArrayList<>(residues);
-        // Get corresponding initialStructurePositions
-        HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
-        for (Residue res : remain) {
-        if (res.isAminoAcid() && !res.isSolvent()) {
-        for (Atom at : res.getAtoms()) {
-        // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions
-        tempTunnelAtomMap.put(at, at.getPosition(snapId));
-        }
-        }
-        }
-        
-        tunnelSpheres = compSphereVecLocal(modeTraj, currentTunnel, tempTunnelAtomMap, snapTunnelMap, true);
-        }
-        
-        if (i != midTunnelSnapshotId) {
-        newTunSnapTest = new TunnelSnapshot(i + 1, i);
-        newTunSnapTest.setName("testSnaphot_" + i);
-        for (Vector4f sph : tunnelSpheres) {
-        newTunSnapTest.addSphere(sph);
-        }
-        currentTunnel.addTunnelSnapshot(newTunSnapTest);
-        }
-        
-        if (newTunSnapTest != null) {
-        tunnelSnapshotList.add(newTunSnapTest);
-        }
-        }
-        }
-        }*/
 
-        Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
-        int counter = 0;
-        for (TunnelSnapshot currentSnap : reverse) {
-            if (counter == 0) {
+            LOG_NMA.info("Forward trajectory computed with " + tunnelSnapshotList.size() + " snapshots");
+
+            // Handle mirroring for oscillation with proper EDT synchronization
+            Iterable<TunnelSnapshot> reverse = new IteratorIterable(new ReverseListIterator(tunnelSnapshotList));
+            int counter = 0;
+
+            for (TunnelSnapshot currentSnap : reverse) {
+                // Skip first entry in reverse list (already included in forward trajectory)
+                if (counter == 0) {
+                    counter += 1;
+                    continue;
+                }
+
+                // Create new snapshot with proper ID
+                final int snapshotId = tunnelSnapshotList.size() + counter;
+                final TunnelSnapshot newSnapshot = new TunnelSnapshot(
+                        snapshotId,
+                        tunnelSnapshotList.size() - 1 + counter
+                );
+                newSnapshot.setName("testSnaphot_" + (tunnelSnapshotList.size() - 1 + counter));
+
+                // Deep copy spheres to prevent modifications affecting the original
+                for (Vector4f sph : currentSnap.getSpheres()) {
+                    newSnapshot.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
+                }
+
+                // THREAD SAFETY: Add snapshot on EDT
+                final TunnelSnapshot finalSnapshot = newSnapshot;
+                modifyTunnelOnEDT(() -> {
+                    currentTunnel.addTunnelSnapshot(finalSnapshot);
+                    resolveTunnelLoadedFrames(currentTunnel);
+                });
+
                 counter += 1;
-                continue;
             }
-            TunnelSnapshot newTunSnapTest = new TunnelSnapshot(tunnelSnapshotList.size() + counter, tunnelSnapshotList.size() - 1 + counter);
-            newTunSnapTest.setName("testSnaphot_" + String.valueOf(tunnelSnapshotList.size() - 1 + counter));
-            for (Vector4f sph : currentSnap.getSpheres()) {
-                //if (tunnelSpheres.indexOf(sph) <= 93) {
-                newTunSnapTest.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
-                //}
-            }
-            currentTunnel.addTunnelSnapshot(newTunSnapTest);
-            //currentTunnel.getTunnelResult().getLoadedFrames().add(tunnelSnapshotList.size() + counter);        
-            resolveTunnelLoadedFrames(currentTunnel);
-            counter += 1;
+
+            // THREAD SAFETY: Update tunnel state on EDT
+            modifyTunnelOnEDT(() -> {
+                setActiveInitialTunnelSnapshotId(currentTunnel);
+                LOG_NMA.info("Tunnel trajectory computation complete: total snapshots = "
+                        + currentTunnel.getTunnelSnapshotCount());
+            });
+        } else {
+            LOG_NMA.warn("No reference snapshot found at ID " + midTunnelSnapshotId
+                    + ", cannot compute trajectory");
         }
-        setActiveInitialTunnelSnapshotId(currentTunnel);
+    }
+
+    /**
+     * Thread-safe implementation of fixTunnelSnapshotOnTrajectory
+     */
+    public void fixTunnelSnapshotOnTrajectory(ModeTrajectory modeTraj, Structure struct, boolean isTunnelLoaded) {
+        LOG_NMA.info("fixTunnelSnapshotOnTrajectory started for " + struct.getName());
+
+        // Immediate return conditions
+        Tunnel activeTunnel = getActiveTunnelByStruct(struct);
+        if (activeTunnel == null) {
+            LOG_NMA.info("No active tunnel found, returning immediately");
+            return;
+        }
+
+        if (Thread.currentThread().isInterrupted()) {
+            LOG_NMA.info("Thread interrupted, returning immediately");
+            return;
+        }
+
+        try {
+            // THREAD SAFETY: Update parameters ON EDT
+            final CountDownLatch paramUpdateLatch = new CountDownLatch(1);
+            modifyTunnelOnEDT(() -> {
+                try {
+                    tunnelController.getParams().setEndFrame(struct.getSnapshotCount());
+                    structureController.updateStructure(struct);
+                    LOG_NMA.info("Updated tunnel parameters on EDT");
+                } finally {
+                    paramUpdateLatch.countDown();
+                }
+            });
+
+            // Wait for EDT updates to complete (with timeout)
+            if (!paramUpdateLatch.await(2, TimeUnit.SECONDS)) {
+                LOG_NMA.warn("Timeout waiting for parameter updates on EDT");
+            }
+
+            int initialActiveTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
+
+            // Check tunnel snapshots - keep the original detection logic
+            List<TunnelSnapshot> tsList = new ArrayList<>();
+            List<TunnelSnapshot> tsListBase = new ArrayList<>();
+            List<TunnelSnapshot> tsListInitial = new ArrayList<>();
+
+            if (activeTunnel != null) {
+                tsListBase = activeTunnel.getTunnelSnapshots();
+            } else if (isTrajToAllTunnels()) {
+                tsListBase = getLatestActiveTunnelResultByStruct(struct).getTunnel(0).getTunnelSnapshots();
+            }
+
+            for (TunnelSnapshot ts : tsListBase) {
+                if (ts.getName() != null) {
+                    String[] stts = ts.getName().split(".pdb");
+                    if (stts.length > 1) {
+                        if (stts[1].equals("0.0") || stts[1].equals("0")) {
+                            tsList.add(ts);
+                        }
+                    } else if (stts[0] == null ? getSelectedStructure().getName() == null : stts[0].equals(getSelectedStructure().getName())) {
+                        tsList.add(ts);
+                    }
+                }
+            }
+
+            if (activeTunnel != null && activeTunnel.getTunnelSnapshots().stream().anyMatch(s -> s.getSnapshotId() == initialActiveTunnelSnapshotId)) {
+                tsListInitial = tsListBase.stream().filter(t -> t.getSnapshotId() == initialActiveTunnelSnapshotId).collect(Collectors.toList());
+            }
+
+            // Process tunnel based on snapshot existence
+            if (!tsList.isEmpty() || tsListInitial.size() == 1) {
+                LOG_NMA.info("Using recenterTunnelTrajectory approach");
+                recenterTunnelTrajectory(modeTraj, isTunnelLoaded);
+            } else {
+                LOG_NMA.info("Using full tunnel trajectory computation approach");
+
+                // Save mid tunnel snapshot
+                saveCurrentMidTunnelSnapshot(struct);
+
+                // Compute tunnel trajectory with thread-safe implementation
+                addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnelByStruct(struct), isTunnelLoaded);
+
+                // Process other tunnels
+                for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
+                    if (!currentTunnel.equals(getActiveTunnelByStruct(struct))) {
+                        final int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnelByStruct(struct));
+
+                        modifyTunnelOnEDT(() -> {
+                            TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId);
+                            if (midTunnelSnapshot != null) {
+                                midTunnelSnapshot.setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
+                                setTunnelComputedByModeTraj(getActiveTunnelByStruct(struct), true);
+                            } else if (currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId) != null) {
+                                currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId).setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
+                                setTunnelComputedByModeTraj(getActiveTunnelByStruct(struct), true);
+                            }
+                        });
+                    } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
+                        duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
+                    }
+                }
+
+                setActiveInitialStructureSnapshotIdFromModeTraj(modeTraj.getStructure());
+            }
+        } catch (IndexOutOfBoundsException | NullPointerException | InterruptedException ex) {
+            LOG_NMA.error("Error in tunnel trajectory computation", ex);
+
+            // Show dialog on EDT
+            modifyTunnelOnEDT(() -> {
+                Dialogs.showMessageDialog("<html><body>No tunnel residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />"
+                        + "Please, try again.</body></html>",
+                        "NMA trajectory Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            });
+
+            removeFirstActiveModeTrajectoryByStruct(struct);
+        }
     }
 
     public void saveCurrentMidTunnelSnapshot(Structure structure) {
@@ -2397,19 +2813,73 @@ public class NMAController extends AbstractVisController implements StructureLis
         setActiveInitialStructureSnapshotIdFromModeTraj(modeTraj.getStructure());
     }
 
+    /**
+     * Duplicates the last tunnel snapshot to ensure proper trajectory Runs on
+     * EDT for thread safety
+     *
+     * @param currentTunnel The tunnel to modify
+     */
     private void duplicatingLastTunnelSnapshotForTrajectory(Tunnel currentTunnel) {
-        // TODO Tunnels have been computed by caver3, last duplicated snapshot is needed?
-        TunnelSnapshot lastTs = currentTunnel.getTunnelSnapshotById(currentTunnel.getTunnelSnapshotCount() - 1);
-        TunnelSnapshot newTunSnapTest = new TunnelSnapshot(lastTs.getId() + 1, lastTs.getSnapshotId() + 1);
-        newTunSnapTest.setName("testSnaphot_" + String.valueOf(lastTs.getSnapshotId() + 1));
-        for (Vector4f sph : lastTs.getSpheres()) {
-            newTunSnapTest.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
-        }
-        currentTunnel.addTunnelSnapshot(newTunSnapTest);
-        resolveTunnelLoadedFrames(currentTunnel);
+        // Ensure we run on EDT
+        modifyTunnelOnEDT(() -> {
+            LOG_NMA.info("Duplicating last tunnel snapshot for " + currentTunnel.getName()
+                    + ", snapshot count: " + currentTunnel.getTunnelSnapshotCount());
+
+            // FIXED: Get the last snapshot by finding the one with the highest ID
+            // instead of assuming ID matches position
+            TunnelSnapshot lastTs = null;
+            List<TunnelSnapshot> snapshots = currentTunnel.getTunnelSnapshots();
+
+            if (snapshots != null && !snapshots.isEmpty()) {
+                // Find snapshot with highest ID
+                lastTs = snapshots.stream()
+                        .max(Comparator.comparingInt(TunnelSnapshot::getSnapshotId))
+                        .orElse(null);
+
+                LOG_NMA.info("Found last snapshot with ID: "
+                        + (lastTs != null ? lastTs.getSnapshotId() : "null"));
+            }
+
+            // Skip if no snapshots found
+            if (lastTs == null) {
+                LOG_NMA.warn("No snapshots found to duplicate for tunnel: " + currentTunnel.getName());
+                return;
+            }
+
+            // Create new snapshot based on the last one
+            TunnelSnapshot newTunSnapTest = new TunnelSnapshot(
+                    lastTs.getId() + 1, lastTs.getSnapshotId() + 1);
+            newTunSnapTest.setName("testSnaphot_" + (lastTs.getSnapshotId() + 1));
+
+            // Copy spheres from last snapshot
+            for (Vector4f sph : lastTs.getSpheres()) {
+                newTunSnapTest.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
+            }
+
+            // Add the new snapshot
+            currentTunnel.addTunnelSnapshot(newTunSnapTest);
+            resolveTunnelLoadedFrames(currentTunnel);
+
+            LOG_NMA.info("Successfully duplicated last tunnel snapshot to ID: "
+                    + newTunSnapTest.getSnapshotId());
+        });
     }
 
-    private void computeCombineFromChart(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
+    /**
+     * Computes a trajectory from chart selection but doesn't apply changes
+     * directly. Instead, returns a result object to be applied on the EDT.
+     *
+     * @param modeTraj The mode trajectory to compute
+     * @param progress Progress callback
+     * @return The computation result to be applied on EDT
+     * @throws InterruptedException If computation is interrupted
+     * @throws IOException If an IO error occurs
+     * @throws IncompleteDataException If the data is incomplete
+     */
+    private EDTStructureModifier.TrajectoryModificationResult computeCombineFromChart(
+            ModeTrajectory modeTraj, Consumer<Integer> progress)
+            throws InterruptedException, IOException, IncompleteDataException, Exception {
+
         // Support for cancellation
         if (Thread.interrupted()) {
             throw new InterruptedException();
@@ -2420,38 +2890,43 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         Structure structure = modeTraj.getStructure();
         if (structure == null) {
-            return;
+            return null;
         }
 
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent() && nmaResult.get().getNMAs().getResidueMassHashMap().isEmpty()) {
             nmaResult.get().getNMAs().loadMassesDataFromFile();
         }
+
+        // Use the lock but don't modify structure directly
         structureController.lockStructureWrite(structure);
         try {
-            // Perform Traj computation
-            modeTraj.compTrajectoryUnified(getActiveCombinationByStruct(getSelectedStructure()).getNmaSet());
+            // Compute trajectory but don't apply changes directly
+            // Instead, collect results to be applied on EDT
+            return modeTraj.compTrajectoryUnified(
+                    getActiveCombinationByStruct(getSelectedStructure()).getNmaSet(),
+                    progress);
         } catch (Exception ex) {
-            Dialogs.showMessageDialog("<html><body>Mode(s) trajectory computation failed due to one of the following reasons:<br />   - selected mode amplitude is too high<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                    "NMA Trajectory Computation",
-                    NotifyDescriptor.ERROR_MESSAGE);
-            LOG_NMA.error("NMA Trajectory Computation error");
-            Exceptions.printStackTrace(ex);
-            return;
+            LOG_NMA.error("Error in chart-based trajectory computation", ex);
+            throw ex;
         } finally {
             structureController.unlockStructureWrite(structure);
-            // Would be on a second for loop for all the snapshots of the trajectory
-            tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-            structureController.updateStructure(structure);
-        }
-
-        RenderingRefresher.requestRefresh();
-        if (getDataset(NMADataType.COMBINE) != null) {
-            getDataset(NMADataType.COMBINE).repaintJFreeChart();
         }
     }
 
-    public boolean computeCombine(ModeTrajectory modeTraj, Consumer<Integer> progress) throws InterruptedException, IOException, IncompleteDataException {
+    /**
+     * Computes a trajectory for a combination of normal modes.
+     *
+     * @param modeTraj The mode trajectory to compute
+     * @param progress Progress callback
+     * @return false if computation completed successfully, true if aborted
+     * @throws InterruptedException If computation is interrupted
+     * @throws IOException If IO error occurs
+     * @throws IncompleteDataException If data is incomplete
+     */
+    public boolean computeCombine(ModeTrajectory modeTraj, Consumer<Integer> progress)
+            throws InterruptedException, IOException, IncompleteDataException {
+
         LOG_NMA.info("computeCombine called for " + modeTraj.getStructure().getName());
 
         // Support for cancellation
@@ -2479,6 +2954,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         boolean isTrajectoryAborted = false;
+        EDTStructureModifier.TrajectoryModificationResult result = null;
 
         try {
             LOG_NMA.info("Loading masses data if needed");
@@ -2493,17 +2969,38 @@ public class NMAController extends AbstractVisController implements StructureLis
                 activeCombination.setPhases(new ArrayList<Float>());
             }
 
-            // Perform Traj computation - this doesn't touch the UI, so it can be done on the worker thread
-            LOG_NMA.info("About to call compTrajectoryUnified");
+            // Perform trajectory computation without modifying structure directly
+            LOG_NMA.info("About to compute trajectory for combined modes");
             try {
-                isTrajectoryAborted = modeTraj.compTrajectoryUnified(activeCombination.getNmaSet());
-                LOG_NMA.info("compTrajectoryUnified returned: " + isTrajectoryAborted);
+                // Compute but don't apply changes directly
+                result = modeTraj.compTrajectoryUnified(activeCombination.getNmaSet(), progress);
+                LOG_NMA.info("Trajectory computation completed for combined modes");
             } catch (Exception e) {
-                LOG_NMA.error("Error in compTrajectoryUnified", e);
+                LOG_NMA.error("Error in trajectory computation", e);
                 throw new IncompleteDataException(e.getMessage());
             }
 
-            // Move structure update to EDT to avoid concurrent modification
+            // Apply changes on EDT if computation was successful
+            if (result != null) {
+                LOG_NMA.info("Applying trajectory modifications on EDT");
+                try {
+                    // Apply changes on EDT
+                    if (result.getSnapshots().size() > 20) {
+                        // Use batch processing for better performance with large structures
+                        EDTStructureModifier.applyTrajectoryModificationsInBatches(
+                                structure, result, 10, progress).get();
+                    } else {
+                        // Apply all at once for small trajectories
+                        EDTStructureModifier.applyTrajectoryModifications(structure, result).get();
+                    }
+                    LOG_NMA.info("Trajectory modifications applied successfully");
+                } catch (Exception e) {
+                    LOG_NMA.error("Error applying trajectory modifications", e);
+                    throw new IncompleteDataException("Failed to apply trajectory modifications: " + e.getMessage());
+                }
+            }
+
+            // Update additional parameters on EDT
             CompletableFuture<Void> updateFuture = new CompletableFuture<>();
 
             WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -2535,8 +3032,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.error("Error waiting for structure update", e);
             }
 
-            LOG_NMA.info("Requesting rendering refresh");
-            RenderingRefresher.requestRefresh();
+            // Request rendering refresh on EDT
+            SwingUtilities.invokeLater(() -> {
+                RenderingRefresher.requestRefresh();
+            });
+
             LOG_NMA.info("computeCombine completed successfully");
             return isTrajectoryAborted;
         } catch (Exception ex) {
@@ -2560,41 +3060,115 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
-    private boolean computeSingle(ModeTrajectory modeTraj, NMA nma, Consumer<Integer> progress) throws InterruptedException, IncompleteDataException, IOException {
+    /**
+     * Computes a trajectory for a single normal mode.
+     *
+     * @param modeTraj The mode trajectory to compute
+     * @param nma The normal mode analysis object
+     * @param progress Progress callback
+     * @return false if computation completed successfully, true if aborted
+     * @throws InterruptedException If computation is interrupted
+     * @throws IncompleteDataException If data is incomplete
+     * @throws IOException If IO error occurs
+     */
+    private boolean computeSingle(ModeTrajectory modeTraj, NMA nma, Consumer<Integer> progress)
+            throws InterruptedException, IncompleteDataException, IOException {
+
+        LOG_NMA.info("computeSingle called for mode " + nma.getName());
+
         // Support for cancellation
         if (Thread.interrupted()) {
-            throw new InterruptedException();
+            LOG_NMA.info("Thread interrupted at start of computeSingle");
+            throw new InterruptedException("Computation interrupted");
         }
+
         if (progress != null) {
             progress.accept(1);
         }
-        // Would be necessary to check computation parameter file
-        // modeTrajectory object construction
+
+        // Get structure
         Structure structure = getSelectedStructure();
         if (structure == null) {
+            LOG_NMA.warn("Selected structure is null in computeSingle");
             return true;
         }
 
-        boolean isTrajectoryAborted = false;
-
+        // Set up for computation
+        LOG_NMA.info("Loading masses data if needed");
         if (nma.getNmas().getResidueMassHashMap().isEmpty()) {
+            LOG_NMA.info("Loading masses data from file for " + nma.getName());
             nma.getNmas().loadMassesDataFromFile();
         }
-        // Perform Traj computation
+
+        // Perform trajectory computation without modifying structure directly
+        EDTStructureModifier.TrajectoryModificationResult result = null;
+        boolean isTrajectoryAborted = false;
+
+        // Acquire structure write lock
         structureController.lockStructureWrite(structure);
         try {
-            isTrajectoryAborted = modeTraj.compTrajectoryUnified(new HashSet<>(Arrays.asList(nma)));
+            LOG_NMA.info("Computing trajectory for single mode: " + nma.getName());
+            // Compute but don't apply changes directly
+            result = modeTraj.compTrajectoryUnified(new HashSet<>(Arrays.asList(nma)), progress);
+            LOG_NMA.info("Trajectory computation completed for single mode");
         } catch (Exception e) {
+            LOG_NMA.error("Error computing single mode trajectory", e);
             throw new IncompleteDataException(e.getMessage());
         } finally {
             structureController.unlockStructureWrite(structure);
         }
 
-        // Would be on a second for loop for all the snapshots of the trajectory
-        tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-        structureController.updateStructure(structure);
+        // Apply changes on EDT if computation was successful
+        if (result != null) {
+            try {
+                LOG_NMA.info("Applying trajectory modifications on EDT");
+                // Apply modifications on EDT
+                if (result.getSnapshots().size() > 20) {
+                    // Use batch processing for better performance with large structures
+                    EDTStructureModifier.applyTrajectoryModificationsInBatches(
+                            structure, result, 10, progress).get();
+                } else {
+                    // Apply all at once for small trajectories
+                    EDTStructureModifier.applyTrajectoryModifications(structure, result).get();
+                }
+                LOG_NMA.info("Trajectory modifications applied successfully");
 
-        RenderingRefresher.requestRefresh();
+                // Update additional parameters on EDT
+                CompletableFuture<Void> updateFuture = new CompletableFuture<>();
+
+                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    try {
+                        LOG_NMA.info("Updating tunnel parameters and structure on EDT");
+                        tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
+                        structureController.updateStructure(structure);
+                        LOG_NMA.info("Structure updated, snapshot count: " + structure.getSnapshotCount());
+                        updateFuture.complete(null);
+                    } catch (Exception ex) {
+                        LOG_NMA.error("Error during structure update on EDT", ex);
+                        updateFuture.completeExceptionally(ex);
+                    }
+                });
+
+                // Wait for update to complete
+                try {
+                    updateFuture.get(5, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    LOG_NMA.warn("Error or timeout waiting for structure update: " + e.getMessage());
+                }
+
+                // Request rendering refresh
+                SwingUtilities.invokeLater(() -> {
+                    RenderingRefresher.requestRefresh();
+                });
+
+            } catch (Exception e) {
+                LOG_NMA.error("Error applying trajectory modifications", e);
+                throw new IncompleteDataException("Failed to apply trajectory modifications: " + e.getMessage());
+            }
+        }
+
+        LOG_NMA.info("computeSingle completed with result: "
+                + (isTrajectoryAborted ? "aborted" : "successful"));
         return isTrajectoryAborted;
     }
 
@@ -3477,12 +4051,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                 Structure struct = nmaRes.getStructure();
 
                 // Stop computation for more than 6 modes
-                int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
-                if (modeSize > 6 || modeSize < 2) {
-                    LOG_NMA.error("Loading Normal Modes failed");
-                    Dialogs.showMessageDialog("<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of 6 normal modes are supported<br />Please, try again.</body></html>",
-                            "NMA Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
+                if (getActiveCombinationByStruct(struct) != null) {
+                    int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
+                    if (modeSize > 6 || modeSize < 2) {
+                        LOG_NMA.error("Loading Normal Modes failed");
+                        Dialogs.showMessageDialog("<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of 6 normal modes are supported<br />Please, try again.</body></html>",
+                                "NMA Computation",
+                                NotifyDescriptor.ERROR_MESSAGE);
+                        return;
+                    }
+                } else {
                     return;
                 }
 
@@ -4337,7 +4915,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                                         remainingModes, estimatedBytesPerMode,
                                         Math.max(1, Runtime.getRuntime().availableProcessors())));
 
-                                LOG.info("Adjusted batch size to " + batchSize + " due to memory constraints");
+                                LOG.log(Level.INFO, "Adjusted batch size to {0} due to memory constraints", batchSize);
                             }
 
                             int batchEnd = Math.min(batchStart + batchSize, modeList.size());
@@ -5820,8 +6398,16 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.info("Processed " + end + " of " + validItems.size() + " items");
                 }
 
-                // Ensure required properties
-                dataset.ensureAllItemsHaveRequiredProperties();
+                // dataset.ensureAllItemsHaveRequiredProperties(); // This is now called at the start of NMADataset.updateDatasetProperties
+                // Explicitly call the overridden updateDatasetProperties after all items are in the dataset.
+                // This will also call ensureAllItemsHaveRequiredProperties internally.
+                LOG_NMA.info("Explicitly updating dataset properties after batch loading...");
+                dataset.updateDatasetProperties(); // This uses the NMADataset's overridden version
+
+                LOG_NMA.info("Rebuilding lookup tables for dataset");
+                dataset.rebuildLookupTables(); // This remains important for matrix view
+                LOG_NMA.info("Lookup table size: "
+                        + (dataset.getLookupTable() != null ? dataset.getMatrixLookupSize() : "null"));
 
                 // ADDED: Explicitly rebuild lookup tables
                 try {
@@ -5847,7 +6433,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 LOG_NMA.error("Error creating dataset: " + ex.getMessage(), ex);
                 return null;
             }
-        }, executorService).thenAcceptAsync(dataset -> {
+        }, executorService).thenAcceptAsync(dataset -> { // This block runs on EDT
             if (dataset != null && !dataset.getDataItems().isEmpty()) {
                 try {
                     // Cache the dataset (synchronize with existing cache)
@@ -5869,7 +6455,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     // Apply the dataset only if it's valid
                     if (isDatasetValidForDisplay(dataset)) {
-                        setDataset(dataType, dataset);
+                        setDataset(dataType, dataset); // This will fire onDatasetReplaced
+                        // which will lead to setActiveTunnel, etc.
+                        // AND it will fire its own JFreeChart datasetChanged event
                         LOG_NMA.info("Dataset displayed with " + dataset.getDataItems().size() + " items");
 
                         // Force chart repaint to ensure display
@@ -14092,67 +14680,73 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public ModeExploration testModeExploration(Structure structure, boolean isCombined) {
         if (structure == null || getTempComputedForChainListByStruct(structure) == null) {
-            LOG_NMA.warn("testModeExploration called with null structure");
+            LOG_NMA.warn("testModeExploration called with null structure or no computed chains");
             return null;
         }
 
         Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+        // It's possible activeTunnel is null if no tunnel is active for the structure yet.
+        // The ModeExploration.Builder should handle a null tunnel gracefully or might
+        // want to ensure a tunnel is active before this point if it's mandatory.
 
         ModeExploration.Builder modeExplorationBuilder = new ModeExploration.Builder(structure, activeTunnel)
                 .isCombined(isCombined)
-                .chains(new ArrayList<>(structure.getChains(new HashSet(getTempComputedForChainListByStruct(structure)))))
+                .chains(new ArrayList<>(structure.getChains(new HashSet<>(getTempComputedForChainListByStruct(structure)))))
                 .amplitude((float) getAmplitude2SliderValue())
                 .modeRange(getTrajectoryAmplitudeSliderValue());
 
-        int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         if (activeTunnel != null) {
+            int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
             TunnelSnapshot currentInitialTunnelSnapshot = activeTunnel.getTunnelSnapshotById(currentInitialTunnelSnapshotId);
             if (currentInitialTunnelSnapshot != null) {
                 modeExplorationBuilder.currentInitialTunnelSnapshot(currentInitialTunnelSnapshot);
             }
         }
 
-        this.modeExplorationTest = modeExplorationBuilder.build();
+        ModeExploration newOrUpdatedExploration = modeExplorationBuilder.build();
 
+        // Logic to set chains from NMATopComponent (simplified)
         NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
         if (ntc != null) {
             List<String> tempComputedChains = getTempComputedForChainListByStruct(structure);
-            if (tempComputedChains == null || tempComputedChains.isEmpty()) {
-                LOG_NMA.warn("No computed chains found for structure: " + structure.getName());
-            } else {
+            if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
                 List<Chain> structChains = structure.getChains().stream()
                         .filter(c -> tempComputedChains.contains(c.getIdentifier()))
                         .collect(Collectors.toList());
-
-                if (structChains.isEmpty()) {
-                    LOG_NMA.warn("No matching chains found for structure: " + structure.getName() + ". Computed chains: " + tempComputedChains);
+                if (!structChains.isEmpty()) {
+                    newOrUpdatedExploration.setChains(structChains);
                 } else {
-                    // TODO check .chains().build() VS setChains()
-                    this.modeExplorationTest.setChains((List<Chain>) structChains);
+                    LOG_NMA.warn("No matching chains found for structure: " + structure.getName() + ". Computed chains: " + tempComputedChains);
                 }
+            } else {
+                LOG_NMA.warn("No temp computed chains found for structure: " + structure.getName());
             }
         } else {
-            LOG_NMA.warn("NMATopComponent not found");
+            LOG_NMA.warn("NMATopComponent not found during testModeExploration");
         }
 
-        Optional<ModeExploration> existingModeExploration = getLatestModeExploration(structure, isCombined);
+        // Check if chains are valid before proceeding
+        if (newOrUpdatedExploration.getChains() == null || newOrUpdatedExploration.getChains().isEmpty()) {
+            LOG_NMA.warn("ModeExploration has no valid chains for structure: " + structure.getName() + ", isCombined: " + isCombined + ". Aborting update/add.");
+            // Optionally, you might want to clear any existing exploration if chains become invalid
+            // getMapForModeExploration(isCombined).remove(structure);
+            return null;
+        }
 
-        // Update or add the ModeExploration
-        if (existingModeExploration.isPresent()) {
-            // Update the existing ModeExploration
-            ModeExploration updatedModeExploration = updateExistingModeExploration(existingModeExploration.get(), modeExplorationTest);
-            putLatestModeExploration(structure, updatedModeExploration, isCombined);
+        Optional<ModeExploration> existingOpt = getLatestModeExploration(structure, isCombined);
+        ModeExploration finalExplorationToStore;
+
+        if (existingOpt.isPresent()) {
+            finalExplorationToStore = updateExistingModeExploration(existingOpt.get(), newOrUpdatedExploration);
             LOG_NMA.info("Updated existing ModeExploration for structure: " + structure.getName() + ", isCombined: " + isCombined);
-            return updatedModeExploration;
-        } else if (!modeExplorationTest.getChains().isEmpty()) {
-            // Add new ModeExploration
-            putLatestModeExploration(structure, modeExplorationTest, isCombined);
+        } else {
+            finalExplorationToStore = newOrUpdatedExploration;
             LOG_NMA.info("Added new ModeExploration for structure: " + structure.getName() + ", isCombined: " + isCombined);
-            return modeExplorationTest;
         }
 
-        LOG_NMA.warn("Unable to create or update ModeExploration for structure: " + structure.getName() + ", isCombined: " + isCombined);
-        return null;
+        putLatestModeExploration(structure, finalExplorationToStore, isCombined);
+
+        return finalExplorationToStore;
     }
 
     private ModeExploration updateExistingModeExploration(ModeExploration existing, ModeExploration newExploration) {
@@ -15190,7 +15784,9 @@ public class NMAController extends AbstractVisController implements StructureLis
                         dataset.validateRanges();
                     }
 
-                    setActiveTunnel(tunnel, false);
+                    if (!getActiveTunnelByStruct(structure).equals(tunnel)) {
+                        setActiveTunnel(tunnel, false);
+                    }
 
                     if (getSelectedStructure().equals(structure)) {
                         setDataset(NMADataType.NMA, dataset);
@@ -15286,9 +15882,14 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Sets a new active tunnel with improved dataset context management.
+     * Sets a new active tunnel and manages associated datasets.
+     *
+     * @param tunnel The tunnel to activate
+     * @param isSetActiveTunnel Whether to also set as active in
+     * tunnelController
      */
     public void setActiveTunnel(Tunnel tunnel, Boolean isSetActiveTunnel) {
+        // Validate input
         if (tunnel == null) {
             LOG_NMA.warn("Attempted to set null as active tunnel");
             return;
@@ -15312,52 +15913,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Store the tunnel in the active map
         this.activeTunnelByStruct.put(tunnelStructure, tunnel);
 
-        // MODIFICATION: Always check if we have a dataset for this tunnel in our cache
-        boolean foundDataset = false;
+        // Process datasets for both single mode and combined mode
+        boolean isSelectedStructure = tunnelStructure.equals(getSelectedStructure());
+        if (isSelectedStructure) {
+            // Handle single mode datasets
+            processDatasetType(tunnelStructure, tunnel, false);
 
-        // Search for datasets in the tunnel cache
-        if (tunnelPrecomputedDatasets != null && !tunnelPrecomputedDatasets.isEmpty()) {
-            for (Map.Entry<TunnelChartResult, NMADataset> entry : tunnelPrecomputedDatasets.entrySet()) {
-                TunnelChartResult key = entry.getKey();
-                if (key.getStructure().equals(tunnelStructure)
-                        && key.getTunnel() != null && tunnel != null
-                        && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+            // Handle combined mode datasets
+            processDatasetType(tunnelStructure, tunnel, true);
 
-                    NMADataset dataset = entry.getValue();
-                    if (dataset != null && !dataset.isEmpty()) {
-                        LOG_NMA.info("Found cached dataset for tunnel: " + tunnel.getName() + " with "
-                                + dataset.getDataItems().size() + " items");
-
-                        // Verify and apply the dataset
-                        verifyDatasetPropertyAccess(dataset);
-
-                        // Always apply dataset for the selected structure
-                        if (tunnelStructure.equals(getSelectedStructure())) {
-                            SwingUtilities.invokeLater(() -> {
-                                LOG_NMA.info("Setting dataset for tunnel: " + tunnel.getName());
-                                setDataset(NMADataType.NMA, dataset);
-                                dataset.repaintJFreeChart();
-                            });
-                        }
-
-                        foundDataset = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (!foundDataset) {
-            LOG_NMA.info("No cached dataset found for tunnel: " + tunnel.getName());
-
-            // Only apply dataset if this is for the selected structure
-            if (tunnelStructure.equals(getSelectedStructure())) {
-                // If no dataset found, call the existing context methods
-                applyDatasetForTunnelContext(tunnelStructure, tunnel, false);
-
-                // Ensure chart rendering is properly configured
-                ensureChartRendering(tunnelStructure);
-            }
+            // Ensure chart rendering is properly configured
+            ensureChartRendering(tunnelStructure);
         }
 
         // Invoke tunnel controller if requested
@@ -15372,6 +15938,116 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Final verification and update
         verifyDatasetState(tunnelStructure);
         updateChartsIfNeeded(tunnelStructure);
+    }
+
+    /**
+     * Processes a specific dataset type (single or combined) for the given
+     * tunnel.
+     *
+     * @param structure The structure
+     * @param tunnel The tunnel
+     * @param isCombined Whether to process combined mode datasets
+     */
+    private void processDatasetType(Structure structure, Tunnel tunnel, boolean isCombined) {
+        NMADataType dataType = isCombined ? NMADataType.COMBINE : NMADataType.NMA;
+        String modeType = isCombined ? "combined" : "single";
+
+        LOG_NMA.debug("Processing " + modeType + " mode datasets for tunnel: " + tunnel.getName());
+
+        // Get current mode exploration context
+        Optional<ModeExploration> currentModeExploration = getLatestModeExploration(structure, isCombined);
+        if (!currentModeExploration.isPresent()) {
+            LOG_NMA.debug("No current " + modeType + " mode exploration available for: " + structure.getName());
+            return;
+        }
+
+        // Attempt to find dataset with precise match
+        TunnelChartResult targetKey = buildTargetKey(currentModeExploration.get(), tunnel);
+        IDataset<? extends IDataItem_OLD> dataset = findDataset(targetKey, isCombined);
+
+        if (dataset != null && !dataset.isEmpty()) {
+            // Apply the precisely found dataset
+            LOG_NMA.info("Found precise match for " + modeType + " mode dataset: " + targetKey);
+            applyDataset(dataType, dataset);
+        } else {
+            // Fall back to general dataset application
+            LOG_NMA.info("No precise match for " + modeType + " mode, falling back to general dataset");
+            applyDatasetForTunnelContext(structure, tunnel, isCombined);
+        }
+    }
+
+    /**
+     * Builds a target key for dataset lookup based on a mode exploration and
+     * target tunnel.
+     */
+    private TunnelChartResult buildTargetKey(ModeExploration currentExploration, Tunnel targetTunnel) {
+        // Create builder with target tunnel
+        ModeExploration.Builder keyBuilder = new ModeExploration.Builder(
+                currentExploration.getStructure(), targetTunnel)
+                .amplitude(currentExploration.getAmplitude())
+                .modeRange(currentExploration.getModeRange())
+                .isCombined(currentExploration.isIsCombined())
+                .chains(currentExploration.getChains());
+
+        // Set initial tunnel snapshot
+        TunnelSnapshot initialSnapshot = targetTunnel.getTunnelSnapshotById(
+                getActiveInitialTunnelSnapshotIdByTunnel(targetTunnel));
+
+        if (initialSnapshot != null) {
+            keyBuilder.currentInitialTunnelSnapshot(initialSnapshot);
+        } else {
+            LOG_NMA.warn("Could not find initial snapshot for tunnel: " + targetTunnel.getName());
+
+            // Fall back to current exploration's snapshot if tunnels match
+            if (currentExploration.getTunnel() != null
+                    && currentExploration.getTunnel().getInternalId() == targetTunnel.getInternalId()) {
+                keyBuilder.currentInitialTunnelSnapshot(currentExploration.getCurrentInitialTunnelSnapshot());
+            }
+        }
+
+        return new TunnelChartResult(keyBuilder.build());
+    }
+
+    /**
+     * Finds a dataset matching the given key based on mode type.
+     */
+    private IDataset<? extends IDataItem_OLD> findDataset(TunnelChartResult key, boolean isCombined) {
+        Map<TunnelChartResult, ? extends IDataset<? extends IDataItem_OLD>> datasetMap
+                = isCombined ? combinationPrecomputedDatasets : tunnelPrecomputedDatasets;
+
+        if (datasetMap != null && datasetMap.containsKey(key)) {
+            IDataset<? extends IDataItem_OLD> dataset = datasetMap.get(key);
+            if (dataset != null && !dataset.isEmpty()) {
+                LOG_NMA.debug("Found dataset with " + dataset.getDataItems().size() + " items");
+                return dataset;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Applies a dataset for the given type and ensures proper rendering.
+     */
+    private void applyDataset(NMADataType dataType, IDataset<? extends IDataItem_OLD> dataset) {
+        if (dataset == null) {
+            return;
+        }
+
+        // Verify dataset property access
+        verifyDatasetPropertyAccess(dataset);
+
+        // Apply on EDT
+        final IDataset<? extends IDataItem_OLD> finalDataset = dataset;
+        SwingUtilities.invokeLater(() -> {
+            LOG_NMA.info("Setting dataset for type: " + dataType);
+            setDataset(dataType, finalDataset);
+
+            // Ensure chart is repainted
+            if (finalDataset instanceof NMADataset) {
+                ((NMADataset) finalDataset).repaintJFreeChart();
+            }
+        });
     }
 
     private void updateChartsIfNeeded(Structure structure) {
@@ -16790,6 +17466,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     @Override
     public void structureRemoved(StructureEvent e) {
         Structure removedStructure = e.getStructure();
+
+        beforeStructureRemoval(removedStructure);
 
         // Clean up disabled panel tracking
         if (disabledPanelsTimestamps.containsKey(removedStructure)) {
@@ -25087,7 +25765,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Verify that property access is working correctly for a dataset This helps
      * detect issues with property retrieval that would prevent chart rendering
      */
-    private void verifyDatasetPropertyAccess(NMADataset dataset) {
+    private void verifyDatasetPropertyAccess(IDataset<? extends IDataItem_OLD> dataset) {
         if (dataset == null || dataset.getDataItems().isEmpty()) {
             LOG_NMA.warn("Cannot verify properties - dataset is null or empty");
             return;

@@ -14,8 +14,8 @@ import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.controller.algorithm.alignment.CombinatorialExtensions;
 import cz.caver.controller.algorithm.alignment.StructureAlignment;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.util.EDTStructureModifier;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.visitlab.gui.molecule.tunnel.TunnelResultPanel;
@@ -33,6 +33,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
@@ -41,8 +45,6 @@ import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.TransformerUtils;
-import org.apache.commons.collections4.iterators.IteratorIterable;
-import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.ojalgo.function.UnaryFunction;
@@ -60,7 +62,7 @@ import org.openide.windows.WindowManager;
  */
 public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
-    private static final Log log = new Log(Functions.class);
+    private static final Log log = new Log(ModeTrajectory.class);
 
     private String outfileName = "";
     private int trajRange = 16;
@@ -430,74 +432,107 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    public boolean compTrajectoryUnified(Set<NMA> nmaList) {
-        DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude, i -> i + (this.amplitude / (this.trajRangeNegPos / 2.))).limit(this.trajRangeNegPos / 2);
-        DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2), i -> i + (this.amplitude / (this.trajRangeNegPos / 2))).limit(this.trajRangeNegPos / 2);
+    /**
+     * Computes trajectory for the structure based on active normal modes. This
+     * method collects computation results without directly modifying the
+     * structure, ensuring thread safety by returning a result object to be
+     * applied on the EDT.
+     *
+     * @param nmaList List of active normal modes for trajectory computation
+     * @param progressCallback Optional callback for progress reporting
+     * @return Computation result containing snapshots and metadata
+     * @throws Exception If computation fails
+     */
+    public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
+            Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
+
+        // Generate coefficient ranges for trajectory
+        // Negative values: from -amplitude to 0 in increments of amplitude/(trajRangeNegPos/2)
+        DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude,
+                i -> i + (this.amplitude / (this.trajRangeNegPos / 2.)))
+                .limit(this.trajRangeNegPos / 2);
+
+        // Positive values: from smallest increment to amplitude in increments of amplitude/(trajRangeNegPos/2)
+        DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2),
+                i -> i + (this.amplitude / (this.trajRangeNegPos / 2)))
+                .limit(this.trajRangeNegPos / 2);
+
+        // Include zero point for the middle
         DoubleStream stream1 = DoubleStream.of(0);
-        DoubleStream coeffList = DoubleStream.concat(DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
 
+        // Combine all coefficient streams: negative → zero → positive
+        DoubleStream coeffList = DoubleStream.concat(
+                DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
+
+        // Get atom positions for the structure
         AtomPositions ap = this.structure.getAtomPositions();
+
+        // The main index is half of the trajectory range (where amplitude = 0)
         int mainindex = this.trajRangeNegPos / 2;
-        int shift = 0;
-        if ((nmaController.getActiveTunnelByStruct(this.structure) != null && nmaController.getActiveTunnelByStruct(this.structure).getStructure().equals(this.structure))
-                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(this.structure))
-                    && nmaController.getActiveTunnelByStruct(this.structure).getTunnelSnapshotCount() > 1) {
 
-                resolveCaver3ComputedTunnelsBeforeTrajectory(mainindex);
-            }
-        }
-
-        while (ap.getSnapshotCount() > 1) {
-            if (ap.getSnapshotCount() == mainindex + 1) {
-                shift++;
-            }
-            ap.removeSnapshot(ap.getSnapshotCount() - 1 - shift);
-        }
-
-        /**
-         * Setting the mid trajectory if the this.structure is already dynamical
-         * else 0 if it is the first trajectory computation or imported from a
-         * MD
-         */
+        // Ensure the proper main index is tracked in the NMAController
         nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
 
-        List<Vector3f> positions = new ArrayList<>(ap.getSnapshot(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
-        List<File> files = new ArrayList<>(this.structure.getSources());
-        List<List<Vector3f>> currSnapList = new ArrayList<>();
+        // Store the original positions if not already stored - this is critical
+        // for preventing compounding deformations on repeated trajectory computations
+        if (nmaController.getInitialPositionMapByStruct(this.structure,
+                nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure))
+                .get(this.structure) == null) {
 
-        final List<Atom> allAtoms = nmaController.getStructureAllAtoms(this.structure);
+            log.info("Storing original positions for structure " + this.structure.getName());
 
-        List<Atom> calphaAtomsByChain = nmaController.getStructureCAlphaAtomsByChain(this.structure, this.chains, allAtoms);
+            // Store positions using the main index
+            nmaController.getInitialPositionMapByStruct(
+                    this.structure,
+                    nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
+        }
 
+        // Collections to store computed data (instead of directly modifying structure)
+        List<List<Vector3f>> snapshotsToAdd = new ArrayList<>();
         List<Double> coeffListDouble = new ArrayList<>();
+        List<File> filesToSet = new ArrayList<>(this.structure.getSources());
 
-        List<Map<Atom, Vector3f>> tempCurrSnapList = new ArrayList<>();
+        // For progress tracking
+        final int totalSteps = this.trajRangeNegPos + 1;
+        AtomicInteger currentStep = new AtomicInteger(0);
 
+        // Get all atoms and filter to relevant CA atoms
+        List<Atom> allAtoms = nmaController.getStructureAllAtoms(this.structure);
+        List<Atom> calphaAtomsByChain = nmaController.getStructureCAlphaAtomsByChain(
+                this.structure, this.chains, allAtoms);
+
+        // Process each coefficient to generate the corresponding snapshot
         coeffList.forEach((double coeff) -> {
-            if (!files.isEmpty()) {
-                files.add(new File(files.get(0).getAbsolutePath() + coeff));
+            // Support for interruption
+            if (Thread.currentThread().isInterrupted()) {
+                return;
+            }
+
+            // Add source file with coefficient appended to name
+            if (!filesToSet.isEmpty()) {
+                filesToSet.add(new File(filesToSet.get(0).getAbsolutePath() + coeff));
             }
             coeffListDouble.add(coeff);
 
-            /**
-             * ================================================================
-             * Perform the snapshot computation
-             * =================================================================
-             */
+            // Variables for snapshot computation
             Map<Atom, Vector3f> currSnapMap = null;
             List<Vector3f> currSnapTransList = null;
             Map<Atom, Vector3f> currSnapTransMap = null;
-            // Get the coeffs from the amplitude
+
+            // Generate coefficient list for each mode
             List<Float> coeffFloatList = new ArrayList<>();
             double divCpt = 0;
+
+            // Handle combinations vs single modes differently
             if (nmaController.getActiveCombinationByStruct(this.structure) != null) {
+                // For combinations without phases
                 if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
                     for (NMA nm : nmaList) {
                         divCpt = divCpt + (coeff / nmaList.size());
                         coeffFloatList.add((float) divCpt);
                     }
-                } else {
+                } // For combinations with phases
+                else {
                     for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
                         divCpt = divCpt + (coeff / nmaList.size());
                         if (Math.signum(phase) == -1) {
@@ -507,121 +542,113 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         }
                     }
                 }
-            } else {
-                // Single Active Mode 
-                coeffFloatList.add((float)coeff);
-            }
-            try {
-                currSnapMap = this.computeSnapshot(calphaAtomsByChain, new ArrayList(nmaList), coeffFloatList);
-            } catch (IOException ex) {
-                Exceptions.printStackTrace(ex);
-            } catch (Exception e) {
-                try {
-                    throw new IncompleteDataException(e.getMessage());
-                } catch (IncompleteDataException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
+            } // For single mode
+            else {
+                coeffFloatList.add((float) coeff);
             }
 
-            /**
-             * ================================================================
-             * Rebuild Side Chains
-             * =================================================================
-             */
+            try {
+                // Compute snapshot based on normal modes and coefficients
+                // This uses our modified method that prevents compounding deformations
+                currSnapMap = this.computeSnapshot(calphaAtomsByChain, new ArrayList<>(nmaList), coeffFloatList);
+            } catch (IOException | IncompleteDataException ex) {
+                // Log exception but continue
+                Logger.getLogger(ModeTrajectory.class.getName()).log(
+                        Level.SEVERE, "Error computing snapshot", ex);
+            }
+
+            // Rebuild side chains based on CA atom positions
             try {
                 if (nmaController.isScRebuildRMS()) {
-                    currSnapTransMap = this.rebuildSCReloadedRMSReworked(currSnapMap, calphaAtomsByChain, 1, 1);
+                    currSnapTransMap = this.rebuildSCReloadedRMSReworked(
+                            currSnapMap, calphaAtomsByChain, 1, 1);
                 } else {
-                    currSnapTransMap = this.rebuildSCReloaded(currSnapMap, calphaAtomsByChain, 2, 4);
+                    currSnapTransMap = this.rebuildSCReloaded(
+                            currSnapMap, calphaAtomsByChain, 2, 4);
                 }
-            } catch (NullPointerException npe) {
-                Exceptions.printStackTrace(npe);
-                return;
-            } catch (IOException ex) {
-                Exceptions.printStackTrace(ex);
+            } catch (IOException | NullPointerException ex) {
+                Logger.getLogger(ModeTrajectory.class.getName()).log(
+                        Level.SEVERE, "Error rebuilding side chains", ex);
             }
-            currSnapTransList = currSnapTransMap.entrySet().stream()
-                    .sorted(Comparator.comparing(Map.Entry::getKey))
-                    .map(Map.Entry::getValue)
-                    .collect(Collectors.toList());
-            // or to specify the list implementation:
-            //.collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
 
-            ap.addSnapshot(currSnapTransList);
-            currSnapList.add(currSnapTransList);
-            this.currSnapMapBySnapId.put(ap.getSnapshotCount() - 1, currSnapTransMap);
-            tempCurrSnapList.add(currSnapTransMap);
+            // Process computed snapshot if available
+            if (currSnapTransMap != null) {
+                // Convert map to ordered list of vectors
+                currSnapTransList = currSnapTransMap.entrySet().stream()
+                        .sorted(Comparator.comparing(Map.Entry::getKey))
+                        .map(Map.Entry::getValue)
+                        .collect(Collectors.toList());
 
-            // compute RMSD between snapshots
-            List<Vector3f> posi = new ArrayList<>(ap.getSnapshot(ap.getSnapshotCount() - 1));
-            this.computeRMSD(posi, positions);
+                // Add to our collection instead of directly modifying structure
+                snapshotsToAdd.add(currSnapTransList);
+                this.currSnapMapBySnapId.put(snapshotsToAdd.size(), currSnapTransMap);
+            }
+
+            // Report progress
+            if (progressCallback != null) {
+                int progress = (int) (100 * currentStep.incrementAndGet() / totalSteps);
+                progressCallback.accept(progress);
+            }
         });
 
-        nmaController.removeAllNonMidSnapshotsFromActiveTunnel(this.structure, mainindex, false);
+        // =========================================================================
+        // Create oscillation by mirroring snapshots
+        // =========================================================================
+        // First, keep track of the forward trajectory
+        List<List<Vector3f>> forwardSnapshots = new ArrayList<>(snapshotsToAdd);
 
-        /**
-         * When 1st loop, remove the 0 initialStruct this.structure
-         */
-        if (ap.getSnapshotCount() == trajRangeNegPos + 2) {
-            ap.removeSnapshot(0);
-            // Important to also clean up the opther data structures here!
-            
-            nmaController.saveOriginalTrajectorySourceByStructName(structure.getName(), files.get(0));
-            
-            files.remove(0);
-        }
+        // Collections for the reversed part
+        List<List<Vector3f>> reversedSnapshots = new ArrayList<>();
+        List<Double> reversedCoeffs = new ArrayList<>();
 
-        /**
-         * =====================================================================
-         * Add the snapshots for trajectory oscillation Remove the last
-         * this.structure snapshot (10) for oscillation
-         * =====================================================================
-         */
-        if (!currSnapList.isEmpty()) {
-            currSnapList.remove(currSnapList.size() - 1);
-        }
-        Iterable<List<Vector3f>> reverse = new IteratorIterable(new ReverseListIterator(currSnapList));
-        if (!tempCurrSnapList.isEmpty()) {
-            tempCurrSnapList.remove(currSnapList.size() - 1);
-        }
-        
-        coeffListDouble.remove(coeffListDouble.size() - 1);
+        // Process mirroring only if we have snapshots
+        if (!forwardSnapshots.isEmpty()) {
+            // This is the snapshot at the maximum amplitude (e.g., 10)
+            // We don't need to use it, but keeping reference for clarity
+            List<Vector3f> peakSnapshot = forwardSnapshots.get(forwardSnapshots.size() - 1);
 
-        Iterable<Double> reverseCoeffIterable = new IteratorIterable(new ReverseListIterator(coeffListDouble));
-        List<Double> result = new ArrayList<>();
-        for (Double coeffDouble : reverseCoeffIterable) {
-            result.add(coeffDouble);
-        }
-        int coeffListCpt = 0;
+            // Copy snapshots list for mirroring
+            List<List<Vector3f>> toMirror = new ArrayList<>(forwardSnapshots);
 
-        if (reverse.iterator().hasNext() && allAtoms.size() == reverse.iterator().next().size()) {
-            for (List<Vector3f> currentSnap : reverse) {
-                this.currSnapMapBySnapId.put(ap.getSnapshotCount() + 1, zipToMap(allAtoms, currentSnap));
-                ap.addSnapshot(currentSnap);
-                files.add(new File(files.get(0).getAbsolutePath() + "_2_" + result.get(coeffListCpt)));
-                coeffListCpt++;
+            // CRITICAL: Start from second-to-last snapshot (index size-2) to avoid 
+            // duplicating the peak amplitude, creating proper oscillation
+            for (int i = toMirror.size() - 2; i >= 0; i--) {
+                reversedSnapshots.add(toMirror.get(i));
+            }
+
+            // Handle coefficient list for reverse part
+            if (!coeffListDouble.isEmpty()) {
+                // Skip the peak value (index size-1) for the reverse coefficients
+                for (int i = coeffListDouble.size() - 2; i >= 0; i--) {
+                    reversedCoeffs.add(coeffListDouble.get(i));
+                }
+
+                // Add files for oscillation part
+                for (Double coeff : reversedCoeffs) {
+                    if (!filesToSet.isEmpty()) {
+                        filesToSet.add(new File(
+                                filesToSet.get(0).getAbsolutePath() + "_2_" + coeff));
+                    }
+                }
             }
         }
 
-        if (nmaController.isTrajToAllTunnels()) {
-            for (Tunnel tunnel : nmaController.getLatestActiveTunnelResultByStruct(this.structure).getTunnels()) {
-                nmaController.setActiveInitialTunnelSnapshotId(tunnel);
-            }
-        } else {
-            nmaController.setActiveInitialTunnelSnapshotId(nmaController.getActiveTunnelByStruct(this.structure));
+        // Combine forward and reverse trajectories for complete oscillation
+        List<List<Vector3f>> allSnapshots = new ArrayList<>();
+        allSnapshots.addAll(forwardSnapshots);     // Forward trajectory (includes peak)
+        allSnapshots.addAll(reversedSnapshots);    // Reversed trajectory (excludes peak)
+
+        // Should always remove initial PDB snapshot for proper oscillation
+        boolean shouldRemoveInitialSnapshot = true;
+
+        // If this is a first-time computation, add additional logging
+        if (ap.getSnapshotCount() <= 1) {
+            log.debug("First time trajectory computation for " + this.structure.getName());
         }
 
-        this.structure.setSources(files);
-        //setIsTrajAlreadyComputed(true);
-
-        /**
-         * The trajectory is now computed, regardless of if it was the first
-         * time, from an imported MD, or not. Now the initial Structure Id is
-         * set
-         */
-        nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
-
-        return false;
+        // Create and return result object
+        return new EDTStructureModifier.TrajectoryModificationResult(
+                allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot);
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
@@ -759,43 +786,111 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     /**
-     *
-     * @param combMap
-     * @param atomList
+     * Modified version of computeSnapshot that ensures proper position handling
      */
-    public Map<Atom, Vector3f> computeSnapshot(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList) throws IOException, IncompleteDataException {
+    public Map<Atom, Vector3f> computeSnapshot(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList)
+            throws IOException, IncompleteDataException {
 
-        List<Atom> result2 = nmaController.getStructureCAlphaAtomsByChain(this.structure, this.chains, atomList);
+        // Filter atoms to those relevant to the chains
+        List<Atom> relevantAtoms = nmaController.getStructureCAlphaAtomsByChain(
+                this.structure, this.chains, atomList);
 
+        // Ensure modes are in vibrational format
         for (NMA nma : nmaList) {
-            if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE) || !nma.isModeVibrationalMapCompForChain()) {
+            if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)
+                    || !nma.isModeVibrationalMapCompForChain()) {
                 nma.rawModeToVibrational();
             }
         }
-        Map<Atom, Vector3f> AtomVecMap = displaceAtomByVec(result2, nmaList, coeffList);
-        // Handle case when some atoms in atomList are part of another chain?
-        if (atomList.size() != result2.size()) {
-            List<Atom> list = new ArrayList<>(CollectionUtils.disjunction(atomList, result2));
-            for (Atom at : list) {
-                AtomVecMap.put(at, at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
+
+        // CRITICAL: Use original position handling - careful not to introduce extra copies
+        Map<Atom, Vector3f> atomVectors = displaceAtomByVecWithOriginalPositions(
+                relevantAtoms, nmaList, coeffList);
+
+        // Handle atoms from other chains
+        if (atomList.size() != relevantAtoms.size()) {
+            List<Atom> otherChainAtoms = new ArrayList<>(
+                    CollectionUtils.disjunction(atomList, relevantAtoms));
+
+            int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+            for (Atom atom : otherChainAtoms) {
+                atomVectors.put(atom, atom.getPosition(initialSnapId));
             }
         }
 
         // Handle normal mode space minimization
-        Map<Atom, Vector3f> minmizedCurrSnapCAMap = new HashMap<>();
+        Map<Atom, Vector3f> minimizedMap = atomVectors;
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(this.structure);
+
         if (nmaResult.isPresent()) {
             Map<Integer, String> filenames = nmaResult.get().getFilenames();
-            // Force minimization only on COMPUTED modes
-            if (nmaController.isTrajMinimized() && filenames.isEmpty()
-                    && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true)) {
-                minmizedCurrSnapCAMap = nmaController.miniNormalModeAtomMap(this.structure, AtomVecMap);
-            } else {
-                minmizedCurrSnapCAMap = AtomVecMap;
+            boolean shouldMinimize = nmaController.isTrajMinimized()
+                    && filenames.isEmpty()
+                    && (coeffList.size() == 1 ? !coeffList.contains(0.0f) : true);
+
+            if (shouldMinimize) {
+                minimizedMap = nmaController.miniNormalModeAtomMap(this.structure, atomVectors);
             }
         }
 
-        return minmizedCurrSnapCAMap;
+        return minimizedMap;
+    }
+
+    /**
+     * Displaces atoms using normal mode vectors while carefully preserving
+     * original positions
+     */
+    private Map<Atom, Vector3f> displaceAtomByVecWithOriginalPositions(
+            List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList) {
+
+        Map<Atom, Vector3f> resultMap = new HashMap<>();
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+
+        // Get original position map once
+        Map<Structure, Map<Atom, Vector3f>> posMap = nmaController.getInitialPositionMapByStruct(
+                this.structure, initialSnapId);
+
+        Map<Atom, Vector3f> originalPositions = null;
+        if (posMap != null) {
+            originalPositions = posMap.get(this.structure);
+        }
+
+        // Process each atom
+        for (Atom atom : atomList) {
+            // Get mode vectors for this atom
+            List<Vector3f> modeVectors = getAtomModeVecList(atom, nmaList);
+
+            // Compute displacement vector
+            Vector3f displacement = compLinearCombVec(modeVectors, coeffList);
+
+            // Get position - carefully check if original position exists
+            Vector3f originalPos = null;
+            if (originalPositions != null) {
+                originalPos = originalPositions.get(atom);
+            }
+
+            // If we have original position, use it; otherwise fall back to current position
+            if (originalPos != null) {
+                // Apply displacement to original position
+                Vector3f newPos = new Vector3f(
+                        (originalPos.x * 0.1f + displacement.x) / 0.1f,
+                        (originalPos.y * 0.1f + displacement.y) / 0.1f,
+                        (originalPos.z * 0.1f + displacement.z) / 0.1f
+                );
+                resultMap.put(atom, newPos);
+            } else {
+                // Fallback to current position
+                Vector3f currentPos = atom.getPosition(initialSnapId);
+                Vector3f newPos = new Vector3f(
+                        (currentPos.x * 0.1f + displacement.x) / 0.1f,
+                        (currentPos.y * 0.1f + displacement.y) / 0.1f,
+                        (currentPos.z * 0.1f + displacement.z) / 0.1f
+                );
+                resultMap.put(atom, newPos);
+            }
+        }
+
+        return resultMap;
     }
 
     public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException, IncompleteDataException {
@@ -2175,6 +2270,61 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             tempResNb = res.getId();
         }
         return resultVecList;
+    }
+
+    /**
+     * Modified version of displaceAtomByVec that ensures original positions are
+     * used This prevents compounding deformations during repeated trajectory
+     * computations
+     */
+    private Map<Atom, Vector3f> displaceAtomByVecFromOriginal(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList) {
+        Map<Atom, Vector3f> vecAtomMap = new HashMap<>();
+
+        // Get stored original positions if available
+        Map<Atom, Vector3f> originalPositions = null;
+        Map<Structure, Map<Atom, Vector3f>> posMap = nmaController.getInitialPositionMapByStruct(
+                this.structure, nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
+
+        if (posMap != null) {
+            originalPositions = posMap.get(this.structure);
+        }
+
+        // Fallback to standard method if no original positions stored
+        if (originalPositions == null || originalPositions.isEmpty()) {
+            return displaceAtomByVec(atomList, nmaList, coeffList);
+        }
+
+        // Process each atom using original positions
+        for (Atom at : atomList) {
+            // Get the mode vectors for this atom
+            List<Vector3f> listModeVec = getAtomModeVecList(at, nmaList);
+
+            // Compute the linear combination of mode vectors with coefficients
+            Vector3f modeDispl = compLinearCombVec(listModeVec, coeffList);
+
+            // Get original position from stored map
+            Vector3f originalPos = originalPositions.get(at);
+
+            // Use original position if available, otherwise fall back to current position
+            if (originalPos != null) {
+                Vector3f displTempVec = new Vector3f(
+                        (originalPos.x * 0.1f + modeDispl.x) / 0.1f,
+                        (originalPos.y * 0.1f + modeDispl.y) / 0.1f,
+                        (originalPos.z * 0.1f + modeDispl.z) / 0.1f);
+                vecAtomMap.put(at, displTempVec);
+            } else {
+                // Fallback to current position (which might be deformed)
+                Vector3f tempVec = new Vector3f(at.getPosition(
+                        nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
+                Vector3f displTempVec = new Vector3f(
+                        (tempVec.x * 0.1f + modeDispl.x) / 0.1f,
+                        (tempVec.y * 0.1f + modeDispl.y) / 0.1f,
+                        (tempVec.z * 0.1f + modeDispl.z) / 0.1f);
+                vecAtomMap.put(at, displTempVec);
+            }
+        }
+
+        return vecAtomMap;
     }
 
     /**

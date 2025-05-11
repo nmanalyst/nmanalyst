@@ -164,16 +164,21 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
     protected void onSelectionChanged() {
         super.onSelectionChanged();
         NMACombination currentNmaComb = this;
+
+        // Make sure we run on EDT for UI updates
         java.awt.EventQueue.invokeLater(() -> {
             System.out.println((isSelected() ? "selected: " : "deselected: ") + this.toString());
             NMADataset nmaDataset = nmaController.getDataset(NMADataType.COMBINE);
             if (nmaDataset != null) {
                 if (isSelected()) {
+                    // Update selection state
                     for (NMACombination nmc : selectedObj) {
                         nmc.setSelected(false, true);
                     }
                     selectedObj.clear();
                     selectedObj.add(currentNmaComb);
+
+                    // Update dataset items
                     for (NMADataItem d : nmaDataset.getDataItems()) {
                         if (d.getModeCombination() != null
                                 && d.getModeCombination() == currentNmaComb) {
@@ -182,29 +187,65 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                             d.setSelected(false, true);
                         }
                     }
-                    nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), currentNmaComb, true, false);
-                    // stops the animation playback if played?
+
+                    // Set active combination
+                    nmaController.setActiveCombinationByStruct(
+                            nmaController.getSelectedStructure(), currentNmaComb, true, false);
+
+                    // Stop animation if playing
                     if (structureController.getFirstActiveDataItem().isDynamic()) {
                         DynamicsController.getDefault().stop();
                     }
-                    try {
-                        nmaController.computeCombineTrajFromChart()
-                                .whenComplete((r, t) -> {
-                                    // Re-enable all GUI components after computation
-                                    WindowManager.getDefault().invokeWhenUIReady(() -> ((NMATopComponent) WindowManager.getDefault()
-                                            .findTopComponent(NMATopComponent.UNIQUE_NAME)).setGUIEnabled(true, false, false));
-                                });
-                    } catch (Exception ex) {
-                        Exceptions.printStackTrace(ex);
-                    }
-                    // Re-enable structure removing
+
+                    // Disable UI components during computation
                     StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
                             .findTopComponent(StructureTopComponent.UNIQUE_ID);
                     if (stc != null) {
-                        stc.getStructurePanel(structureController.getFirstActiveDataItem()).setCloseEnabled(true);
+                        stc.getStructurePanel(
+                                structureController.getFirstActiveDataItem()).setCloseEnabled(false);
                     }
+
+                    // Compute trajectory with the new EDT-safe implementation
+                    try {
+                        nmaController.computeCombineTrajFromChart()
+                                .whenComplete((r, t) -> {
+                                    // Re-enable all GUI components after computation on EDT
+                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                        // Re-enable UI components
+                                        ((NMATopComponent) WindowManager.getDefault()
+                                                .findTopComponent(NMATopComponent.UNIQUE_NAME))
+                                                .setGUIEnabled(true, false, false);
+
+                                        // Re-enable structure removal
+                                        StructureTopComponent stc2 = (StructureTopComponent) WindowManager.getDefault()
+                                                .findTopComponent(StructureTopComponent.UNIQUE_ID);
+                                        if (stc2 != null) {
+                                            stc2.getStructurePanel(
+                                                    structureController.getFirstActiveDataItem()).setCloseEnabled(true);
+                                        }
+                                    });
+                                });
+                    } catch (Exception ex) {
+                        Exceptions.printStackTrace(ex);
+
+                        // Re-enable UI on exception
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            ((NMATopComponent) WindowManager.getDefault()
+                                    .findTopComponent(NMATopComponent.UNIQUE_NAME))
+                                    .setGUIEnabled(true, false, false);
+
+                            // Re-enable structure removal
+                            if (stc != null) {
+                                stc.getStructurePanel(
+                                        structureController.getFirstActiveDataItem()).setCloseEnabled(true);
+                            }
+                        });
+                    }
+
+                    // Fire dataset event
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                 } else {
+                    // Handle deselection
                     for (NMADataItem d : nmaDataset.getDataItems()) {
                         if (d.getModeCombination() != null
                                 && d.getModeCombination() == currentNmaComb) {
@@ -212,7 +253,8 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                         }
                     }
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
-                    nmaController.setActiveCombinationByStruct(nmaController.getSelectedStructure(), null, true, false);
+                    nmaController.setActiveCombinationByStruct(
+                            nmaController.getSelectedStructure(), null, true, false);
                 }
             }
         });

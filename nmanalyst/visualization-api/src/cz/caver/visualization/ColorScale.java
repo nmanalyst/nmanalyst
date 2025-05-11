@@ -182,6 +182,10 @@ public class ColorScale implements PaintScale {
         this.neutralValue = neutralValue;
     }
 
+    public double getNeutralValue() {
+        return neutralValue;
+    }
+    
     /**
      * Returns a color corresponding to the lower bound value.
      *

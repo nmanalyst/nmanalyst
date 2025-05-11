@@ -145,7 +145,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
                 } else {
                     LOG.warn("No matching sphere found in mode trajectory snapshot");
                     // Only log diagnostics if debug is enabled to avoid excessive output
-                        SphereMatchingUtility.logSphereMatchingDiagnostics(sphere, modeTrajectoryMiddleTunnelSnap.getSpheres());
+                    SphereMatchingUtility.logSphereMatchingDiagnostics(sphere, modeTrajectoryMiddleTunnelSnap.getSpheres());
                 }
             }
 
@@ -326,21 +326,20 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     @Override
     public double getSphereRadiusChange() {
-        //if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) != null) {
         String key = vectorToStringKey(this.sphere);
         Double stringValue = sphereDStringMap.get(key);
-        if (stringValue != null) { // RadiusChange can legitimately be 0
+        if (stringValue != null) {
+            // LOG_NMA.debug("getSphereRadiusChange (item: " + getDataItemID() + ", sphereKey: " + key + ") -> from stringMap: " + stringValue);
             return stringValue;
         }
 
         Double coordValue = findByCoordinates(sphereD, this.sphere);
         if (coordValue != null) {
+            // LOG_NMA.debug("getSphereRadiusChange (item: " + getDataItemID() + ", sphere: " + sphere + ") -> from coordMap: " + coordValue);
             return coordValue;
         }
-
+        // LOG_NMA.debug("getSphereRadiusChange (item: " + getDataItemID() + ") -> from directField: " + directRadiusChange);
         return directRadiusChange;
-        //}
-        //return 0d;
     }
 
     @Override
