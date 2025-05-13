@@ -352,9 +352,9 @@ public class PropertyController_OLD extends AbstractController {
         double concurrentHitRate = (double) concurrentHit / total * 100;
         double registeredLookupRate = (double) registeredLookup / total * 100;
 
-        LOG.info(String.format(
-                "PropertyController performance: %d lookups, thread-local: %.1f%%, concurrent: %.1f%%, full: %.1f%%",
-                total, threadLocalHitRate, concurrentHitRate, registeredLookupRate));
+        /*LOG.info(String.format(
+        "PropertyController performance: %d lookups, thread-local: %.1f%%, concurrent: %.1f%%, full: %.1f%%",
+        total, threadLocalHitRate, concurrentHitRate, registeredLookupRate));*/
 
         // Identify hot properties (most frequently accessed)
         if (registeredLookup > STATS_LOGGING_THRESHOLD / 10) {

@@ -977,6 +977,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel11.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel11.border.title"))); // NOI18N
         jPanel11.setPreferredSize(new java.awt.Dimension(330, 45));
 
+        comparativeFeedbackLabel.setBackground(new java.awt.Color(255, 153, 153));
         org.openide.awt.Mnemonics.setLocalizedText(comparativeFeedbackLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.comparativeFeedbackLabel.text")); // NOI18N
 
         javax.swing.GroupLayout jPanel11Layout = new javax.swing.GroupLayout(jPanel11);
@@ -5722,6 +5723,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return isTrajMinimized;
     }
 
+    public ListSelectionListener getTestListSelSelectionListener() {
+        return testListSelSelectionListener;
+    }
+
+    public void setIsUpdatingTestList(boolean isUpdatingTestList) {
+        this.isUpdatingTestList = isUpdatingTestList;
+    }
+    
     /**
      * Resets all container panels and disables all GUI components.
      */
@@ -6025,6 +6034,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public JPanel getNmaComputationPanel() {
         return nmaComputationPanel;
+    }
+
+    public JList<NMA> getTestListSel() {
+        return testListSel;
     }
 
     @Override

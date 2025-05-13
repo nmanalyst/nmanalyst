@@ -9,24 +9,17 @@ import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
-import cz.caver.nma.NMADataset;
-import cz.caver.nma.gui.NMATopComponent;
-import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
-import org.openide.windows.WindowManager;
 
 /**
  *
@@ -558,114 +551,70 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
 
     @Override
     protected void onSelectionChanged() {
-        super.onSelectionChanged();
-        Structure struct = this.getStructure();
-        NMA mode = this;
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                // Wait for the GUIState to become ready
-                nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                    List<NMA> tempList = new ArrayList<>();
-                    tempList.add(mode);
-                    List<NMA> activeNmaListSel = nmaController.getActiveNmaListSelMapByStruct(struct);
-                    // Getting the latest ModeExploration by structure
-                    Optional<ModeExploration> modeExplOpt = nmaController.getLatestModeExploration(struct, false);
-                    if (modeExplOpt != null && modeExplOpt.isPresent()) {
-                        NMADataset nmaDataset = nmaController.tunnelPrecomputedDatasets
-                                .get(nmaController.getTunnelChartResult(modeExplOpt.get()));
-                        if (nmaDataset != null) {
-                            log.log(SeverityLevel.WARN, String.format("onSelectionChanged from NMA Mode: %s", this.toString()));
-                            if (isSelected()) {
-                                if (nmaController.getActiveCombinationByStruct(struct) != null) {
-                                    if (nmaController.getNmaListSelIndexSetByStruct(struct) != null
-                                            && activeNmaListSel.contains(mode)) {
-                                        nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                                    } else if (activeNmaListSel != null
-                                            && !activeNmaListSel.isEmpty()) {
-                                        // This selected mode was not in the the active NmaListSel (Removed)
-                                        int firstModeInListId = activeNmaListSel.get(0).getNumber();
-                                        int positioninList = mode.getNumber() - firstModeInListId;
-                                        nmaController.addToNmaListSelIndex(struct, positioninList);
-                                    }
-                                    if (nmaController.getActiveModeByStruct(struct) != null) {
-                                        List<NMA> tempSingleList = new ArrayList<>();
-                                        tempSingleList.add(nmaController.getActiveModeByStruct(struct));
-                                        tempSingleList.add(mode);
-                                        nmaController.addModeInActiveCombinationOrCreate(struct, tempSingleList);
-                                        nmaController.removeModeInActiveModeStructMap(struct, true);
-                                    } else if (nmaController.getActiveModeByStruct(struct) == null
-                                            && activeNmaListSel != null
-                                            && nmaController.getActiveCombinationByStruct(struct).getNmaSet().size() == activeNmaListSel.size()) {
-                                        if (activeNmaListSel.contains(mode)) {
-                                            HashSet<Integer> tempIntSet = new HashSet<>();
-                                            tempIntSet.add(activeNmaListSel.indexOf(mode));
-                                            nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
-                                        }
-                                        nmaController.setActiveModeByStruct(struct, mode, true);
-                                    } else {
-                                        nmaController.addModeInActiveCombinationOrCreate(struct, tempList);
-                                    }
-                                } else if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
-                                    List<NMA> tempListNMA = IntStream.range(0, activeNmaListSel.size()).mapToObj(activeNmaListSel::get).collect(Collectors.toList());
-                                    tempListNMA.add(mode);
-                                    nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                                    nmaController.addModeInActiveCombinationOrCreate(struct, tempListNMA);
-                                } else {
-                                    if (activeNmaListSel != null) {
-                                        HashSet<Integer> tempIntSet = new HashSet<>();
-                                        tempIntSet.add(activeNmaListSel.indexOf(mode));
-                                        nmaController.setNmaListSelIndexMapByStruct(struct, tempIntSet);
-                                    }
-                                    nmaController.setActiveModeByStruct(struct, mode, true);
-                                }
-                            } else {
-                                if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
-                                    if (activeNmaListSel.size() > 1) {
-                                        if (nmaController.getNmaListSelIndexSetByStruct(struct) != null) {
-                                            nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
-                                        }
-                                        nmaController.removeModeInActiveCombination(nmaController.getSelectedStructure(), tempList);
-                                    } else {
-                                        if (nmaController.getNmaListSelIndexSetByStruct(struct) != null) {
-                                            nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
-                                        }
-                                        nmaController.removeModeInActiveModeStructMap(nmaController.getSelectedStructure(), true);
-                                    }
-                                }
-                            }
-                        }
-                        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                        if (ntc != null) {
-                            ntc.setGUIEnabled(true, true, false);
-                        }
-                        SingleNMATopComponent sntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
-                        if (sntc != null) {
-                            sntc.setGUIEnabled(true, true);
-                        }
-                    } else {
-                        // Then we come from checkModeSelsForCombinationByStruct, and not from selecting a Mode on the SNMV
-                        /*if (isSelected()) {
-                        if (nmaController.getNmaListSelIndexSetByStruct(struct) != null
-                        && activeNmaListSel.contains(mode)) {
-                        nmaController.addToNmaListSelIndex(struct, activeNmaListSel.indexOf(mode));
-                        }
-                        } else {
-                        if (activeNmaListSel != null && !activeNmaListSel.isEmpty()) {
-                        if (activeNmaListSel.size() > 1) {
-                        if (nmaController.getNmaListSelIndexSetByStruct(struct) != null) {
-                        nmaController.removeModeIndexFromNmaListSelIndexSet(struct, activeNmaListSel.indexOf(mode));
-                        }
-                        } else {
-                        if (nmaController.getNmaListSelIndexSetByStruct(struct) != null) {
-                        nmaController.removeStructInNmaListSelIndexMapByStruct(struct);
-                        }
-                        }
-                        }
-                        }*/
-                    }
-                });
-            }
+        // Note: This method is called AFTER this.isSelected has been set,
+
+        super.onSelectionChanged(); // Call superclass method if necessary
+
+        final Structure struct = this.getStructure();
+        final NMA changedNma = this; // Reference to the NMA whose selection changed
+        final boolean nowSelected = this.isSelected(); // Get the new state
+
+        if (nmaController == null) {
+            log.warn("onSelectionChanged for NMA " + changedNma.getName() + ": NMAController not available. Cannot synchronize state.");
+            return;
+        }
+        if (struct == null) {
+            log.error("onSelectionChanged for NMA " + changedNma.getName() + ": Associated Structure is null. Cannot synchronize state.");
+            return;
+        }
+
+        // Use invokeLater and async handler if required by your threading model
+        java.awt.EventQueue.invokeLater(() -> {
+            // Ensure controller/state is ready if needed
+            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+                log.log(SeverityLevel.DEBUG, String.format(
+                        "NMA.onSelectionChanged triggered for: %s, isSelected is now: %b. Structure: %s",
+                        changedNma.getName(), nowSelected, struct.getName()
+                ));
+
+                // --- Primary Action: Ensure JList Selection Matches NMA State ---
+                // This synchronizes the JList if the NMA's state was changed programmatically.
+                // If the change came from clicking the JList, this might be redundant but
+                // should be harmless if the controller method handles it correctly.
+                try {
+                    // Ask the controller to update the selection state of the JList
+                    // corresponding to this NMA for this structure.
+                    // The controller needs to find the correct JList and the index.
+                    nmaController.synchronizeListSelectionForNMA(struct, changedNma, nowSelected);
+
+                    // --- Secondary Actions (Consider if truly needed here) ---
+                    // Avoid complex state logic (setting active mode/combination).
+                    // That logic belongs in the ListSelectionListener reacting to the
+                    // list changes triggered by synchronizeListSelectionForNMA (or user clicks).
+                    // Example: Maybe notify controller that *a* selection changed,
+                    // prompting a general state check or UI update if necessary,
+                    // *without* specifying single/combination here.
+                    // controller.notifyNmaSelectionChanged(struct, changedNma);
+                    // Example: GUI enabling/disabling. This is often better handled
+                    // by the ListSelectionListener based on the final list selection state.
+                    // Enabling/disabling here based on a single NMA change might be premature.
+                    /*
+                     NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                     if (ntc != null) {
+                         // Decide enablement based on overall state, not just this one change
+                         // ntc.setGUIEnabled(...);
+                     }
+                     SingleNMATopComponent sntc = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+                     if (sntc != null) {
+                          // Decide enablement based on overall state
+                         // sntc.setGUIEnabled(...);
+                     }
+                     */
+                } catch (Exception e) {
+                    log.error("Error during NMA.onSelectionChanged processing for " + changedNma.getName(), e);
+                }
+
+            });
         });
     }
 }

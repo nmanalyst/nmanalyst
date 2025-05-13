@@ -506,6 +506,9 @@
                   <SubComponents>
                     <Component class="javax.swing.JLabel" name="comparativeFeedbackLabel">
                       <Properties>
+                        <Property name="background" type="java.awt.Color" editor="org.netbeans.beaninfo.editors.ColorEditor">
+                          <Color blue="99" green="99" red="ff" type="rgb"/>
+                        </Property>
                         <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
                           <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.comparativeFeedbackLabel.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
                         </Property>

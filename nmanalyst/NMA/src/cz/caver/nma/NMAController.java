@@ -281,8 +281,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.zip.CRC32;
+import javax.swing.DefaultListModel;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JProgressBar;
+import javax.swing.ListModel;
+import javax.swing.ListSelectionModel;
 import net.tascalate.concurrent.CompletableTask;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
@@ -14178,6 +14182,47 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    public void synchronizeListSelectionForNMA(Structure struct, NMA nma, boolean shouldBeSelected) {
+        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        if (ntc == null) {
+            return;
+        }
+        JList<NMA> list = ntc.getTestListSel(); // Get the relevant JList
+        if (list == null) {
+            LOG_NMA.warn("Cannot sync list selection: JList not found for structure " + struct.getName());
+            return;
+        }
+
+        ListModel<NMA> model = list.getModel();
+        int index = -1;
+        for (int i = 0; i < model.getSize(); i++) {
+            // Use internalId or object equality for matching
+            if (model.getElementAt(i).getInternalId() == nma.getInternalId()) {
+                index = i;
+                break;
+            }
+        }
+
+        if (index != -1) {
+            boolean isCurrentlySelected = list.isSelectedIndex(index);
+
+            // IMPORTANT: Only change list selection if it doesn't match the desired state
+            // This helps prevent unnecessary ListSelectionEvents if the list already matches.
+            if (shouldBeSelected && !isCurrentlySelected) {
+                LOG_NMA.debug("Sync List: Adding selection for NMA " + nma.getName() + " at index " + index);
+                // Use ListSelectionModel directly for finer control if needed
+                list.addSelectionInterval(index, index);
+            } else if (!shouldBeSelected && isCurrentlySelected) {
+                LOG_NMA.debug("Sync List: Removing selection for NMA " + nma.getName() + " at index " + index);
+                list.removeSelectionInterval(index, index);
+            } else {
+                LOG_NMA.debug("Sync List: NMA " + nma.getName() + " at index " + index + " already matches desired state (" + shouldBeSelected + "). No change needed.");
+            }
+        } else {
+            LOG_NMA.warn("Cannot sync list selection: NMA " + nma.getName() + " not found in list model for structure " + struct.getName());
+        }
+    }
+
     public void removeModeInActiveModeStructMap(Structure struct,
             Boolean checkModeObjectsSelectedForCombination) {
         if (activeModeStructMap.containsKey(struct)) {
@@ -14189,7 +14234,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // TOOD check later if this was necessary here (separation of concerns)
         // removeStructInNmaListSelIndexMapByStruct(struct);
         if (checkModeObjectsSelectedForCombination) {
-            checkModeObjectSelectedForCombinationByStruct(struct, null);
+            checkModeObjectSelectedFromNmaListSelForCombinationByStruct(struct, null);
         }
 
         // Color change for FLuctuations
@@ -14240,6 +14285,16 @@ public class NMAController extends AbstractVisController implements StructureLis
     public void setActiveModeByStruct(Structure struct, NMA nma, boolean isActiveNmaChangedFired) {
         if (struct == null) {
             return;
+        }
+
+        // Before overriding any potential current active mode, toggle it off as a selected object
+        NMA nmaBeforeChange = getActiveModeByStruct(struct);
+        if (nmaBeforeChange != null && nmaBeforeChange.isSelected() && !nmaBeforeChange.equals(nma)) {
+            nmaBeforeChange.setSelected(false, true);
+
+            if (getDataset(NMADataType.NMA) != null) {
+                getDataset(NMADataType.NMA).repaintJFreeChart();
+            }
         }
 
         // 1. Update the active mode map
@@ -14464,11 +14519,28 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         if (nmaCombination.getNmaSet().size() > 1) {
             if (getActiveCombinationByStruct(struct) != null) {
+
+                // Check object selection before replacing them in the active combination
+                NMACombination nmaCombinationBeforeChange = getActiveCombinationByStruct(struct);
+                if (nmaCombinationBeforeChange != null) {
+                    boolean isAnySelectedFromCombination = nmaCombinationBeforeChange.getNmaSet().stream().anyMatch(n -> n.isSelected());
+
+                    if (isAnySelectedFromCombination && !nmaCombinationBeforeChange.equals(nmaCombination)) {
+                        nmaCombinationBeforeChange.getNmaSet().forEach(nma -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, false));
+
+                        if (getDataset(NMADataType.NMA) != null) {
+                            getDataset(NMADataType.NMA).repaintJFreeChart();
+                        }
+                    }
+                }
+
                 getActiveCombinationStructMap().replace(struct, nmaCombination);
             } else {
                 getActiveCombinationStructMap().put(struct, nmaCombination);
             }
-            checkModeObjectSelectedForCombinationByStruct(struct, null);
+            checkModeObjectSelectedFromNmaListSelForCombinationByStruct(struct, null);
+            //checkModeObjectSelectedFromTestListSelForCombinationByStruct(struct, null);
+            nmaCombination.getNmaSet().forEach(nma -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, true));
 
             removeModeInActiveModeStructMap(struct, true);
 
@@ -14479,10 +14551,351 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
+     * After workspace loading and chart processing, this method ensures that if
+     * an NMACombination is active for the given structure, its constituent NMA
+     * objects are properly marked as selected (primarily for visual feedback in
+     * charts/UI elements that might have loaded after the active state was
+     * set).
+     *
+     * It carefully manages selection events to avoid unnecessary processing or
+     * loops.
+     *
+     * @param structure The structure for which to check and update active
+     * combination selections.
+     */
+    public void checkModeObjectSelectedForCombinationByStructure(Structure structure) {
+        if (structure == null) {
+            LOG_NMA.warn("checkModeObjectSelectedForCombinationByStructure called with null structure.");
+            return;
+        }
+
+        NMACombination activeCombination = getActiveCombinationByStruct(structure);
+        if (activeCombination != null && !activeCombination.getNmaSet().isEmpty()) {
+            LOG_NMA.info("Re-asserting selection for active combination in structure: " + structure.getName()
+                    + " with " + activeCombination.getNmaSet().size() + " modes.");
+
+            Set<NMA> modesInCombination = activeCombination.getNmaSet();
+            Set<Integer> expectedSelectedIndices = new HashSet<>();
+
+            for (NMA nma : modesInCombination) {
+                if (nma == null) {
+                    continue;
+                }
+
+                // 1. Ensure NMA's internal selected flag is TRUE (without firing onSelectionChanged)
+                //    This is crucial if the chart directly checks nma.isSelected().
+                if (!nma.isSelected()) {
+                    nma.setSelected(true, false); // Set selected, DO NOT fire event
+                    LOG_NMA.debug("Force-set NMA " + nma.getName() + " to selected=true (no event).");
+                }
+
+                // 2. Get the index for JList synchronization
+                NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (ntc != null) {
+                    JList<NMA> list = ntc.getTestListSel(); // Method to get the JList
+                    if (list != null) {
+                        int indexInList = getIndexOfNMA(list, nma);
+                        if (indexInList != -1) {
+                            expectedSelectedIndices.add(indexInList);
+                        } else {
+                            LOG_NMA.warn("NMA " + nma.getName() + " from active combination not found in JList model for structure " + structure.getName());
+                        }
+                    }
+                }
+
+                // 3. Synchronize the JList with the expected selected indices.
+                //    The synchronizeListSelectionForNMA should handle adding/removing from list selection
+                //    and will trigger the ListSelectionListener if changes are made to the list selection model.
+                //    The ListSelectionListener will then call updateActiveStateFromListSelection,
+                //    which should be idempotent if the state is already correct.
+                if (ntc != null) {
+                    JList<NMA> list = ntc.getTestListSel(); // Method to get the JList
+                    if (list != null) {
+                        // First, clear current selection on the list carefully if it doesn't match
+                        // This prevents additive selection if the list was somehow out of sync.
+                        // We want the list to EXACTLY match expectedSelectedIndices.
+                        ListSelectionModel selectionModel = list.getSelectionModel();
+                        selectionModel.setValueIsAdjusting(true); // Batch changes
+
+                        // Get current list selection
+                        Set<Integer> currentListIndices = new HashSet<>();
+                        for (int i : list.getSelectedIndices()) {
+                            currentListIndices.add(i);
+                        }
+
+                        // Only proceed if different
+                        if (!currentListIndices.equals(expectedSelectedIndices)) {
+                            LOG_NMA.debug("JList selection for " + structure.getName() + " differs from expected. Syncing. Current: " + currentListIndices + ", Expected: " + expectedSelectedIndices);
+                            selectionModel.clearSelection(); // Clear it all first
+                            for (Integer indexToSelect : expectedSelectedIndices) {
+                                // This will add to selection and might trigger list selection listener if list model supports it.
+                                // synchronizeListSelectionForNMA internally handles the JList update,
+                                // so we can just call it for each NMA we expect to be selected.
+                                NMA nmaToSelect = getNMAAtIndex(list, indexToSelect);
+                                if (nmaToSelect != null) {
+                                    // Calling this ensures the specific NMA is selected in the JList.
+                                    // The synchronizeListSelectionForNMA will trigger ListSelectionListener
+                                    // if the list's actual selection state changes.
+                                    synchronizeListSelectionForNMA(structure, nmaToSelect, true);
+                                }
+                            }
+                        } else {
+                            LOG_NMA.debug("JList selection for " + structure.getName() + " already matches expected combination. No JList sync needed.");
+                        }
+                        withtTestListSelListenerDisabled(() -> {
+                            selectionModel.setValueIsAdjusting(false);
+                        });
+
+                        // 4. Force a chart repaint/update if it reads selection directly
+                        //    This might be a specific method on your chart component.
+                        forceChartDisplayRefresh(structure, NMADataType.NMA); // Or a more specific chart update method
+
+                    } else {
+                        LOG_NMA.debug("No active combination or combination is empty for structure: " + structure.getName() + ". No re-selection needed.");
+                    }
+                } else {
+                    LOG_NMA.warn("Could not find JList for structure " + structure.getName() + " to synchronize combination selection.");
+                }
+            }
+        }
+    }
+
+    private void withtTestListSelListenerDisabled(Runnable action) {
+        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        if (ntc != null) {
+            JList<NMA> list = ntc.getTestListSel();
+            ListSelectionModel model = list.getSelectionModel();
+            try {
+                model.removeListSelectionListener(ntc.getTestListSelSelectionListener());
+                ntc.setIsUpdatingTestList(true);
+                action.run(); // Execute the passed-in block of code
+            } finally {
+                ntc.setIsUpdatingTestList(false);
+                model.addListSelectionListener(ntc.getTestListSelSelectionListener());
+            }
+        }
+    }
+
+    /**
+     * After workspace loading and chart processing, this method ensures that if
+     * a single NMA is active for the given structure, it is properly marked as
+     * selected (primarily for visual feedback in charts/UI elements that might
+     * have loaded after the active state was set).
+     *
+     * It carefully manages selection events to avoid unnecessary processing or
+     * loops.
+     *
+     * @param structure The structure for which to check and update active mode
+     * selection.
+     */
+    public void checkModeObjectSelectedForActiveModeByStructure(Structure structure) {
+        if (structure == null) {
+            LOG_NMA.warn("checkModeObjectSelectedForActiveModeByStructure called with null structure.");
+            return;
+        }
+
+        NMA activeMode = getActiveModeByStruct(structure);
+        if (activeMode != null) {
+            LOG_NMA.info("Re-asserting selection for active single mode: " + activeMode.getName()
+                    + " in structure: " + structure.getName());
+
+            // 1. Ensure NMA's internal selected flag is TRUE (without firing onSelectionChanged)
+            if (!activeMode.isSelected()) {
+                activeMode.setSelected(true, false); // Set selected, DO NOT fire event
+                LOG_NMA.debug("Force-set NMA " + activeMode.getName() + " to selected=true (no event).");
+            }
+
+            // 2. Synchronize the JList to select only this mode.
+            //    The synchronizeListSelectionForNMA should handle this.
+            //    This will trigger the ListSelectionListener if the list selection changes.
+            NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+            if (ntc != null) {
+                JList<NMA> list = ntc.getTestListSel();
+                if (list != null) {
+                    int indexInList = getIndexOfNMA(list, activeMode);
+                    if (indexInList != -1) {
+                        ListSelectionModel selectionModel = list.getSelectionModel();
+
+                        // Check if current selection is already just this single item
+                        int[] selectedIndices = list.getSelectedIndices();
+                        boolean alreadyCorrectlySelected = (selectedIndices.length == 1 && selectedIndices[0] == indexInList);
+
+                        if (!alreadyCorrectlySelected) {
+                            LOG_NMA.debug("JList selection for " + structure.getName() + " needs sync for single active mode " + activeMode.getName() + ". Current selection length: " + selectedIndices.length);
+                            selectionModel.setValueIsAdjusting(true);
+                            // Using setSelectionInterval ensures only this item is selected.
+                            list.setSelectionInterval(indexInList, indexInList);
+                            selectionModel.setValueIsAdjusting(false);
+                            // synchronizeListSelectionForNMA(structure, activeMode, true); will also work
+                            // but setSelectionInterval is more direct for "select only this one".
+                            // The ListSelectionListener will be triggered by setSelectionInterval if it changed the selection.
+                        } else {
+                            LOG_NMA.debug("JList selection for " + structure.getName() + " already matches single active mode " + activeMode.getName() + ". No JList sync needed.");
+                        }
+                    } else {
+                        LOG_NMA.warn("Active mode " + activeMode.getName() + " not found in JList model for structure " + structure.getName());
+                    }
+
+                    // 3. Force a chart repaint/update
+                    forceChartDisplayRefresh(structure, NMADataType.NMA); // Or a more specific chart update method
+                }
+            } else {
+                LOG_NMA.warn("Could not find JList for structure " + structure.getName() + " to synchronize single mode selection.");
+            }
+
+        } else {
+            // If there's no single active mode, but there might be an active combination,
+            // we shouldn't clear selections here, as checkModeObjectSelectedForCombinationByStructure handles that.
+            // If neither is active, the JList should ideally be clear, which synchronizeListSelectionForNMA for a deselected NMA would do.
+            // However, since this is called at the end of loading, we assume the active state (single or combo) is what we want to enforce.
+            LOG_NMA.debug("No single active mode for structure: " + structure.getName() + ". No re-selection needed for single mode.");
+            // It might be prudent to ensure the JList is clear if NO mode or combination is active.
+            // This could be a separate call or integrated into the loading logic.
+            // For now, focusing on re-asserting existing active state.
+            NMACombination activeCombination = getActiveCombinationByStruct(structure);
+            if (activeCombination == null || activeCombination.getNmaSet().isEmpty()) {
+                NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (ntc != null) {
+                    JList<NMA> list = ntc.getTestListSel(); // Method to get the JList
+                    if (list != null) {
+                        if (list.getSelectedIndices().length > 0) {
+                            LOG_NMA.debug("No active mode or combination for " + structure.getName() + " but JList has selections. Clearing JList.");
+                            list.clearSelection(); // This will trigger ListSelectionListener to update state to "no selection"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Finds the index of a given NMA object within the JList (testListSel)
+     * associated with the specified structure.
+     *
+     * @param structure The structure context for the JList.
+     * @param nma The NMA object to find.
+     * @return The 0-based index of the NMA in the list, or -1 if not found or
+     * if the list/model is inaccessible.
+     */
+    public int getIndexOfNMA(JList<NMA> list, NMA nma) {
+        if (list == null) {
+            LOG_NMA.warn("Cannot get index of NMA " + nma.getName() + ": JList not found ");
+            return -1;
+        }
+
+        ListModel<NMA> model = list.getModel();
+        if (model == null) {
+            LOG_NMA.warn("Cannot get index of NMA " + nma.getName() + ": ListModel is null  ");
+            return -1;
+        }
+
+        for (int i = 0; i < model.getSize(); i++) {
+            NMA nmaInList = model.getElementAt(i);
+            if (nmaInList != null) {
+                // Primary comparison by internalId, as it's meant to be a unique identifier.
+                if (nmaInList.getInternalId() == nma.getInternalId()) {
+                    // Optional: secondary check by object reference if internalIds could somehow collide
+                    // across different NMA instances that are logically the same (unlikely if IDs are well-managed)
+                    // if (nmaInList == nma || nmaInList.getInternalId() == nma.getInternalId()) {
+                    return i;
+                }
+            }
+        }
+
+        LOG_NMA.debug("NMA " + nma.getName() + " (ID: " + nma.getInternalId()
+                + ") not found in JList model  ");
+        return -1; // Not found
+    }
+
+    /**
+     * Retrieves the NMA object at a specific index from the JList (testListSel)
+     * associated with the specified structure.
+     *
+     * @param structure The structure context for the JList.
+     * @param indexInList The 0-based index in the list.
+     * @return The NMA object at the given index, or null if the index is out of
+     * bounds or if the list/model is inaccessible.
+     */
+    public NMA getNMAAtIndex(JList<NMA> list, int indexInList) {
+
+        if (list == null) {
+            LOG_NMA.warn("Cannot get NMA at index " + indexInList + ": JList not found");
+            return null;
+        }
+
+        ListModel<NMA> model = list.getModel();
+        if (model == null) {
+            LOG_NMA.warn("Cannot get NMA at index " + indexInList + ": ListModel is null ");
+            return null;
+        }
+
+        if (indexInList >= 0 && indexInList < model.getSize()) {
+            NMA nma = model.getElementAt(indexInList);
+            if (nma == null) {
+                LOG_NMA.warn("NMA object at index " + indexInList + " in JList  is null.");
+            }
+            return nma;
+        } else {
+            LOG_NMA.warn("Index " + indexInList + " is out of bounds for JList model (size: "
+                    + model.getSize() + ")");
+            return null; // Index out of bounds
+        }
+    }
+
+    /**
+     * Retrieves a List of NMA objects corresponding to a given set of indices
+     * using Java Streams.
+     *
+     * @param structure The structure context for the JList.
+     * @param indices A Set of 0-based indices.
+     * @return A List containing the valid NMA objects found at the specified
+     * indices. Null indices or indices out of bounds are ignored. Null NMAs in
+     * the model are filtered out.
+     */
+    public List<NMA> getNMAListFromIndicesStream(JList<NMA> list, Set<Integer> indices) {
+        if (list == null || indices == null || indices.isEmpty()) {
+            // Same logging as the non-stream version
+            if (indices == null || indices.isEmpty()) {
+                LOG_NMA.debug("getNMAListFromIndicesStream: null/empty indices. Returning empty list.");
+            } else {
+                LOG_NMA.warn("getNMAListFromIndicesStream: null structure. Returning empty list.");
+            }
+            return Collections.emptyList();
+        }
+
+        if (list == null) {
+            LOG_NMA.warn("getNMAListFromIndicesStream: JList not found for structure ");
+            return Collections.emptyList();
+        }
+
+        ListModel<NMA> model = list.getModel();
+        if (model == null) {
+            LOG_NMA.warn("getNMAListFromIndicesStream: ListModel is null for structure ");
+            return Collections.emptyList();
+        }
+
+        int modelSize = model.getSize();
+
+        List<NMA> result = indices.stream() // Stream the indices
+                .filter(Objects::nonNull) // Ensure index is not null
+                .filter(index -> index >= 0 && index < modelSize) // Check bounds
+                .map(model::getElementAt) // Get NMA from model
+                .filter(Objects::nonNull) // Filter out null NMAs from model
+                .collect(Collectors.toList());           // Collect into a list
+
+        // Optional: Sorting can be added here too
+        // result.sort(Comparator.comparingInt(NMA::getInternalId));
+        LOG_NMA.debug("Retrieved " + result.size() + " NMA objects (stream) from " + indices.size()
+                + " indices for structure ");
+
+        return result;
+    }
+
+    /**
      *
      * @param struct
      */
-    public Set<NMA> checkModeObjectSelectedForCombinationByStruct(Structure struct, Set<NMA> nmaSetFromArgs) {
+    public Set<NMA> checkModeObjectSelectedFromNmaListSelForCombinationByStruct(Structure struct, Set<NMA> nmaSetFromArgs) {
         List<NMA> activeNmaListSel = getActiveNmaListSelMapByStruct(struct);
 
         if (getActiveCombinationByStruct(struct) == null || activeNmaListSel == null || activeNmaListSel.isEmpty()) {
@@ -14500,6 +14913,44 @@ public class NMAController extends AbstractVisController implements StructureLis
         if (updateNeeded) {
             // Update selection status for NMAs.
             activeNmaListSel.forEach(nma -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, nmaSetFromComb.contains(nma)));
+        }
+
+        return nmaSetFromComb;
+    }
+
+    /**
+     *
+     * @param struct
+     */
+    public Set<NMA> checkModeObjectSelectedFromTestListSelForCombinationByStruct(Structure struct, Set<NMA> nmaSetFromArgs) {
+        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+        if (ntc == null) {
+            return null;
+        }
+        JList<NMA> list = ntc.getTestListSel();
+        if (list == null) {
+            return null;
+        }
+
+        DefaultListModel<NMA> listmodel = (DefaultListModel<NMA>) list.getModel();
+
+        if (getActiveCombinationByStruct(struct) == null || Collections.list(listmodel.elements()).isEmpty()) {
+            return null;
+        }
+
+        // Use nmaSetFromArgs if not null, otherwise get from the active combination.
+        Set<NMA> nmaSetFromComb = nmaSetFromArgs != null ? nmaSetFromArgs : getActiveCombinationByStruct(struct).getNmaSet();
+
+        List<NMA> activeTestListSel = getNMAListFromIndicesStream(list, getTestListSelIndexSetByStruct(struct));
+
+        // Determine if update is needed based on the size, containment, and selection status.
+        boolean updateNeeded = !nmaSetFromComb.isEmpty() && (nmaSetFromComb.size() != activeTestListSel.size()
+                || !nmaSetFromComb.containsAll(activeTestListSel)
+                || nmaSetFromComb.stream().anyMatch(m -> !m.isSelected()));
+
+        if (updateNeeded) {
+            // Update selection status for NMAs.
+            activeTestListSel.forEach(nma -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, nmaSetFromComb.contains(nma)));
         }
 
         return nmaSetFromComb;
@@ -14555,14 +15006,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                 if (!activeCombination.getNmaSet().containsAll(nmaListForStruct)) {
                     addAllToActiveCombinationByStruct(struct, nmaListForStruct);
 
-                    checkModeObjectSelectedForCombinationByStruct(struct, null);
+                    checkModeObjectSelectedFromNmaListSelForCombinationByStruct(struct, null);
 
                     fireActiveNMACombinationsChangedEvent(struct, activeCombination, false);
                 } else if (activeCombination.getNmaSet().isEmpty()) {
                     // The case where the combination is NOT null but empty, coming from addModeButtonActionPerformed only?
                     addAllToActiveCombinationByStruct(struct, nmaListForStruct);
 
-                    checkModeObjectSelectedForCombinationByStruct(struct, null);
+                    checkModeObjectSelectedFromNmaListSelForCombinationByStruct(struct, null);
                 } else {
                     // Signal that the state is stable
                     getAsyncStateHandler().signalStateStable();
@@ -24318,67 +24769,67 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Before proceeding, ensure the core NMAResult for this structure is loaded and available.
             // This might involve waiting on the promise returned by waitForNMAResultAdded(structure)
             // or directly checking the nmaResults map. Choose the most reliable way based on your existing logic.
-            return waitForNMAResultAdded(structure).thenCompose(nmaResult -> {
-                Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
-                if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
-                    LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
-                    throw new RuntimeException("NMAResult not available for " + structure.getName());
+            //return waitForNMAResultAdded(structure).thenCompose(nmaResult -> {
+            Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
+            if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
+                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
+                throw new RuntimeException("NMAResult not available for " + structure.getName());
+            }
+
+            LOG_NMA.debug("Identity Hashcode for retreived nmaResult in processNMAChart: " + System.identityHashCode(nmaResultReturned.get()));
+            LOG_NMA.debug("The computationDirectory of the found nmaResult in processNMAChart for structure: " + structure.getName() + " is the following: "
+                    + nmaResultReturned.get().getComputationDirectory());
+
+            LOG_NMA.debug("latestCompletedNMAResultMap used for processNMAChart has the following keyset: "
+                    + latestCompletedNMAResultMap.keySet());
+            LOG_NMA.debug("activeNMAResultStructPromiseSetMap used for processNMAChart has the following keyset: "
+                    + activeNMAResultStructPromiseSetMap.keySet());
+
+            LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with NMA chart processing.");
+
+            // Get computed chains (ensure this logic is sound)
+            List<String> computedChains = waitForTempComputedForChains(structure); // Assuming this waits appropriately
+            if (computedChains == null || computedChains.isEmpty()) {
+                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": No computed chains found.");
+                throw new RuntimeException("No computed chains found for structure: " + structure.getName());
+            }
+            LOG_NMA.info("Computed chains found for NMA chart processing: " + String.join(", ", computedChains));
+
+            // Find active tunnel (ensure tunnelController state is ready)
+            Tunnel storedActiveTunnel = findStoredActiveTunnel(storableNMAChart, tunnelController.getTunnelResults());
+            // ... (rest of existing logic for ModeExploration, TunnelChartResult, settings update) ...
+            ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, false);
+            TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+
+            updateChartSettings(storableNMAChart, structure);
+
+            // *** CRITICAL: Use the NMAResult's computation directory ***               
+            File computationDirectory = nmaResultReturned.get().getComputationDirectory();
+            LOG_NMA.info("Attempting to find 'single-nma' file in directory: " + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
+
+            if (computationDirectory != null && computationDirectory.exists()) {
+                File file = null;
+                try {
+                    // Call getResultFileFromType with the *correct* directory
+                    file = getResultFileFromType("single-nma", computationDirectory);
+                } catch (IOException e) {
+                    LOG_NMA.error("IOException while searching for single-nma file in " + computationDirectory.getAbsolutePath(), e);
                 }
 
-                LOG_NMA.debug("Identity Hashcode for retreived nmaResult in processNMAChart: " + System.identityHashCode(nmaResultReturned.get()));
-                LOG_NMA.debug("The computationDirectory of the found nmaResult in processNMAChart for structure: " + structure.getName() + " is the following: "
-                        + nmaResultReturned.get().getComputationDirectory());
-
-                LOG_NMA.debug("latestCompletedNMAResultMap used for processNMAChart has the following keyset: "
-                        + latestCompletedNMAResultMap.keySet());
-                LOG_NMA.debug("activeNMAResultStructPromiseSetMap used for processNMAChart has the following keyset: "
-                        + activeNMAResultStructPromiseSetMap.keySet());
-
-                LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with NMA chart processing.");
-
-                // Get computed chains (ensure this logic is sound)
-                List<String> computedChains = waitForTempComputedForChains(structure); // Assuming this waits appropriately
-                if (computedChains == null || computedChains.isEmpty()) {
-                    LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": No computed chains found.");
-                    throw new RuntimeException("No computed chains found for structure: " + structure.getName());
-                }
-                LOG_NMA.info("Computed chains found for NMA chart processing: " + String.join(", ", computedChains));
-
-                // Find active tunnel (ensure tunnelController state is ready)
-                Tunnel storedActiveTunnel = findStoredActiveTunnel(storableNMAChart, tunnelController.getTunnelResults());
-                // ... (rest of existing logic for ModeExploration, TunnelChartResult, settings update) ...
-                ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, false);
-                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
-
-                updateChartSettings(storableNMAChart, structure);
-
-                // *** CRITICAL: Use the NMAResult's computation directory ***               
-                File computationDirectory = nmaResultReturned.get().getComputationDirectory();
-                LOG_NMA.info("Attempting to find 'single-nma' file in directory: " + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
-
-                if (computationDirectory != null && computationDirectory.exists()) {
-                    File file = null;
-                    try {
-                        // Call getResultFileFromType with the *correct* directory
-                        file = getResultFileFromType("single-nma", computationDirectory);
-                    } catch (IOException e) {
-                        LOG_NMA.error("IOException while searching for single-nma file in " + computationDirectory.getAbsolutePath(), e);
-                    }
-
-                    if (file != null && file.exists()) {
-                        LOG_NMA.info("Found 'single-nma' file: " + file.getAbsolutePath());
-                        // Load and process the file (this returns a Promise)
-                        return loadAndProcessSingleNMAFile(file, structure, storedActiveTunnel, modeExpl, storableNMAChart, tunnelChartResult);
-                    } else {
-                        LOG_NMA.error("Could not find 'single-nma' file in directory: " + computationDirectory.getAbsolutePath());
-                        throw new RuntimeException("No single-nma file found in expected directory for structure: " + structure.getName());
-                    }
+                if (file != null && file.exists()) {
+                    LOG_NMA.info("Found 'single-nma' file: " + file.getAbsolutePath());
+                    // Load and process the file (this returns a Promise)
+                    return loadAndProcessSingleNMAFile(file, structure, storedActiveTunnel, modeExpl, storableNMAChart, tunnelChartResult);
                 } else {
-                    // This case should ideally not happen if NMAResult loading was successful
-                    LOG_NMA.error("Computation directory is null or does not exist in NMAResult for structure: " + structure.getName());
-                    throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+                    LOG_NMA.error("Could not find 'single-nma' file in directory: " + computationDirectory.getAbsolutePath());
+                    throw new RuntimeException("No single-nma file found in expected directory for structure: " + structure.getName());
                 }
-            }); // End of thenCompose after waiting for NMAResult
+            } else {
+                // This case should ideally not happen if NMAResult loading was successful
+                LOG_NMA.error("Computation directory is null or does not exist in NMAResult for structure: " + structure.getName());
+                throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+            }
+            //}); // End of thenCompose after waiting for NMAResult
         }).handle((result, ex) -> handleProcessingError(ex, "NMA Chart processing", structure.getName())); // Outer error handling
     }
 
@@ -24388,48 +24839,48 @@ public class NMAController extends AbstractVisController implements StructureLis
             LOG_NMA.info("Starting to process Combine NMA Chart for structure: " + structure.getName());
 
             // Wait for NMAResult
-            return waitForNMAResultAdded(structure).thenCompose(nmaResult -> {
-                Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
-                if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
-                    LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
-                    throw new RuntimeException("NMAResult not available for " + structure.getName());
-                }
-                LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with Combine NMA chart processing.");
+            //return waitForNMAResultAdded(structure).thenCompose(nmaResult -> {
+            Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
+            if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
+                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
+                throw new RuntimeException("NMAResult not available for " + structure.getName());
+            }
+            LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with Combine NMA chart processing.");
 
-                // ... (Get computed chains, active tunnel, ModeExploration, etc.) ...
-                List<String> computedChains = waitForTempComputedForChains(structure);
-                if (computedChains == null || computedChains.isEmpty()) {
-                    throw new RuntimeException("No computed chains found for structure: " + structure.getName());
-                }
-                Tunnel storedActiveTunnel = findStoredActiveTunnel(storableCombineNMAChart, tunnelController.getTunnelResults());
-                ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, true); // isCombined=true
-                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
-                updateCombineChartSettings(storableCombineNMAChart, structure);
+            // ... (Get computed chains, active tunnel, ModeExploration, etc.) ...
+            List<String> computedChains = waitForTempComputedForChains(structure);
+            if (computedChains == null || computedChains.isEmpty()) {
+                throw new RuntimeException("No computed chains found for structure: " + structure.getName());
+            }
+            Tunnel storedActiveTunnel = findStoredActiveTunnel(storableCombineNMAChart, tunnelController.getTunnelResults());
+            ModeExploration modeExpl = getOrCreateModeExploration(structure, storedActiveTunnel, true); // isCombined=true
+            TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+            updateCombineChartSettings(storableCombineNMAChart, structure);
 
-                // *** CRITICAL: Use the NMAResult's computation directory ***
-                File computationDirectory = nmaResultReturned.get().getComputationDirectory();
-                LOG_NMA.info("Attempting to find 'combine-nma' file in directory: " + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
+            // *** CRITICAL: Use the NMAResult's computation directory ***
+            File computationDirectory = nmaResultReturned.get().getComputationDirectory();
+            LOG_NMA.info("Attempting to find 'combine-nma' file in directory: " + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
 
-                if (computationDirectory != null && computationDirectory.exists()) {
-                    File file = null;
-                    try {
-                        file = getResultFileFromType("combine-nma", computationDirectory);
-                    } catch (IOException e) {
-                        /* log error */ }
+            if (computationDirectory != null && computationDirectory.exists()) {
+                File file = null;
+                try {
+                    file = getResultFileFromType("combine-nma", computationDirectory);
+                } catch (IOException e) {
+                    /* log error */ }
 
-                    if (file != null && file.exists()) {
-                        LOG_NMA.info("Found 'combine-nma' file: " + file.getAbsolutePath());
-                        // Load and process (assuming a similar method exists or needs creation)
-                        return loadAndProcessCombineNMAFile(file, structure, storedActiveTunnel, modeExpl, storableCombineNMAChart, tunnelChartResult);
-                    } else {
-                        LOG_NMA.error("Could not find 'combine-nma' file in directory: " + computationDirectory.getAbsolutePath());
-                        throw new RuntimeException("No combine-nma file found for structure: " + structure.getName());
-                    }
+                if (file != null && file.exists()) {
+                    LOG_NMA.info("Found 'combine-nma' file: " + file.getAbsolutePath());
+                    // Load and process (assuming a similar method exists or needs creation)
+                    return loadAndProcessCombineNMAFile(file, structure, storedActiveTunnel, modeExpl, storableCombineNMAChart, tunnelChartResult);
                 } else {
-                    LOG_NMA.error("Computation directory missing or invalid for structure: " + structure.getName());
-                    throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+                    LOG_NMA.error("Could not find 'combine-nma' file in directory: " + computationDirectory.getAbsolutePath());
+                    throw new RuntimeException("No combine-nma file found for structure: " + structure.getName());
                 }
-            });
+            } else {
+                LOG_NMA.error("Computation directory missing or invalid for structure: " + structure.getName());
+                throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+            }
+            //});
         }).handle((result, ex) -> handleProcessingError(ex, "Combine NMA Chart processing", structure.getName()));
     }
 
@@ -24578,6 +25029,26 @@ public class NMAController extends AbstractVisController implements StructureLis
                     } else {
                         LOG_NMA.info("Successfully loaded and processed SingleNMA file for structure: "
                                 + structure.getName());
+
+                        // Small final SNMV update:
+                        LOG_NMA.info("Updating the loaded SingleNMA chart active mode(s) for structure: "
+                                + structure.getName());
+                        if (getActiveModeByStruct(structure) != null) {
+                            checkModeObjectSelectedForActiveModeByStructure(structure);
+                        } else if (getActiveCombinationByStruct(structure) != null) {
+                            checkModeObjectSelectedForCombinationByStructure(structure);
+                        } else {
+
+                            // Neither is active, ensure JList is clear (if not already handled)
+                            NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                            if (ntc != null) {
+                                JList<NMA> list = ntc.getTestListSel();
+                                if (list != null && list.getSelectedIndices().length > 0) {
+                                    LOG_NMA.debug("Workspace load: No active mode/combo for " + structure.getName() + ", clearing JList.");
+                                    list.clearSelection();
+                                }
+                            }
+                        }
                     }
 
                     return null;
