@@ -57,6 +57,325 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         this(new ArrayList<NMADataItem>());
     }
 
+    /**
+     * Ensures all items have the required properties Add this to NMADataset
+     * class
+     */
+    public void ensureAllItemsHaveRequiredProperties() {
+        if (getDataItems().isEmpty()) {
+            return;
+        }
+
+        // Get required properties once
+        GenericProperty propOverlap = PropertyController_OLD.getDefault()
+                .getProperty(NMAPropertyID.SPHERE_OVERLAP);
+        GenericProperty propRadius = PropertyController_OLD.getDefault()
+                .getProperty(NMAPropertyID.SPHERE_RADIUS);
+        GenericProperty propRadiusChange = PropertyController_OLD.getDefault()
+                .getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
+        GenericProperty propFluctuation = PropertyController_OLD.getDefault()
+                .getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
+        GenericProperty propSphereId = PropertyController_OLD.getDefault()
+                .getProperty(NMAPropertyID.SPHERE_ID);
+
+        // Process all items to ensure properties exist
+        int fixedItems = 0;
+        for (IDataItem_OLD item : getDataItems()) {
+            if (item != null) {
+                Set<GenericProperty> itemProps = item.getProperties();
+                boolean modified = false;
+
+                // Add missing properties
+                if (!itemProps.contains(propOverlap)) {
+                    itemProps.add(propOverlap);
+                    modified = true;
+                }
+                if (!itemProps.contains(propRadius)) {
+                    itemProps.add(propRadius);
+                    modified = true;
+                }
+                if (!itemProps.contains(propRadiusChange)) {
+                    itemProps.add(propRadiusChange);
+                    modified = true;
+                }
+                if (!itemProps.contains(propFluctuation)) {
+                    itemProps.add(propFluctuation);
+                    modified = true;
+                }
+                if (!itemProps.contains(propSphereId)) {
+                    itemProps.add(propSphereId);
+                    modified = true;
+                }
+
+                if (modified) {
+                    fixedItems++;
+                }
+            }
+        }
+
+        // Log results and update dataset properties if needed
+        if (fixedItems > 0) {
+            LOG_NMA.info("Added missing properties to " + fixedItems
+                    + " items out of " + getDataItems().size());
+
+            // Force update of dataset properties map
+            updateDatasetProperties();
+        }
+    }
+
+    /**
+     * Optimized property values range calculation Add this to NMADataset class
+     */
+    @Override
+    public Range getPropertyValuesRangeInBatches(IPropertyID propertyID, boolean visibleOnly) {
+        QuantitativeProperty_OLD<? extends IDataItem_OLD> property
+                = PropertyController_OLD.getDefault().getQuantitativeProperty(propertyID);
+
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+
+        int totalItems = data.size();
+        if (totalItems == 0 || (visibleOnly && !hasVisibleItems())) {
+            return new Range(0, 0);
+        }
+
+        int batchSize = Math.min(2000, totalItems / 10);
+
+        for (int i = 0; i < totalItems; i += batchSize) {
+            int end = Math.min(i + batchSize, totalItems);
+            for (int j = i; j < end; j++) {
+                IDataItem_OLD dataItem = data.get(j);
+                if (!visibleOnly || dataItem.isVisible()) {
+                    if (dataItem.getProperties().contains(property)) {
+                        try {
+                            double value = dataItem.getPropertyValue(property).doubleValue();
+                            min = Math.min(min, value);
+                            max = Math.max(max, value);
+                        } catch (Exception e) {
+                            // Skip on error
+                        }
+                    }
+                }
+            }
+        }
+
+        return min < max ? new Range(min, max) : new Range(0, 0);
+    }
+
+    /**
+     * Check if lookup table needs rebuilding Add this to NMADataset class
+     */
+    public boolean isLookupTableRebuildNeeded() {
+        // Fast checks first
+        if (getLookupTable() == null) {
+            return true;
+        }
+
+        // Check if lookup table is empty
+        if (getLookupTable().isEmpty() && !getDataItems().isEmpty()) {
+            return true;
+        }
+
+        // For very large datasets, use sampling instead of checking everything
+        if (getDataItems().size() > 1000) {
+            // Sample ~1% of items to check lookup table integrity
+            int sampleSize = Math.max(20, getDataItems().size() / 100);
+            int step = getDataItems().size() / sampleSize;
+
+            // Check a sample of row/column keys
+            int samplesChecked = 0;
+            int missingEntries = 0;
+
+            for (int i = 0; i < getDataItems().size(); i += step) {
+                if (i < getDataItems().size()) {
+                    NMADataItem item = (NMADataItem) getDataItems().get(i);
+                    if (item.getMode() != null && item.getSphere() != null) {
+                        PropertyValue_OLD rowKey = getRowKey(item);
+                        PropertyValue_OLD columnKey = getColumnKey(item);
+
+                        if (rowKey != null && columnKey != null) {
+                            if (!getLookupTable().containsKey(rowKey)
+                                    || !getLookupTable().get(rowKey).containsKey(columnKey)) {
+                                missingEntries++;
+                            }
+                        }
+                        samplesChecked++;
+                    }
+                }
+            }
+
+            // If more than 5% of sampled entries are missing, rebuild
+            return samplesChecked > 0 && missingEntries > 0
+                    && ((double) missingEntries / samplesChecked) > 0.05;
+        }
+
+        // For smaller datasets, do a quick row/column count check
+        int rowCount = getRowKeys().size();
+        int columnCount = getColumnKeys().size();
+
+        // If matrix is extremely sparse, we wouldn't expect full coverage
+        // Just check if we have at least some reasonable coverage (10%)
+        int expectedMinEntries = Math.max(1, (rowCount * columnCount) / 10);
+        int actualEntries = getMatrixLookupSize();
+
+        return actualEntries < expectedMinEntries;
+    }
+
+    /**
+     * Rebuild lookup tables with batching Add this to NMADataset class
+     */
+    public void rebuildLookupTables() {
+        LOG_NMA.info("Rebuilding NMADataset lookup tables with " + getDataItems().size() + " items");
+
+        // Force initialization of lookup table
+        ensureLookupTableExists();
+
+        // Clear existing lookup tables
+        getLookupTable().clear();
+        if (lookup != null) {
+            lookup.clear();
+        }
+        if (lookupSphere != null) {
+            lookupSphere.clear();
+        }
+
+        // Process each data item to rebuild the lookup tables
+        for (NMADataItem item : getDataItems()) {
+            try {
+                if (item == null || item.getMode() == null) {
+                    continue;
+                }
+
+                // Add to matrix lookup table
+                PropertyValue_OLD rowKey = getRowKey(item);
+                PropertyValue_OLD columnKey = getColumnKey(item);
+
+                if (rowKey != null && columnKey != null) {
+                    getLookupTable().put(rowKey, columnKey, item);
+                }
+
+                // Add to specialized lookup tables
+                if (NMAController.getDefault().getBoolSR() && item.getSphere() != null) {
+                    SimpleEntry<List<NMA>, Vector4f> key = new SimpleEntry<>(
+                            Collections.singletonList(item.getMode()), item.getSphere());
+                    lookupSphere.put(key, item);
+                } else {
+                    SimpleEntry<List<NMA>, Double> key = new SimpleEntry<>(
+                            Collections.singletonList(item.getMode()), item.getAmplitude());
+                    lookup.put(key, item);
+                }
+            } catch (Exception ex) {
+                LOG_NMA.error("Error adding item to lookup tables: " + ex.getMessage(), ex);
+            }
+        }
+
+        LOG_NMA.info("Lookup tables rebuilt - matrix entries: " + getLookupTable().size()
+                + ", primary entries: " + (NMAController.getDefault().getBoolSR()
+                ? lookupSphere.size() : lookup.size()));
+    }
+
+    /**
+     * Override updateDatasetProperties to ensure critical properties are
+     * included Overrides DefaultDataset.updateDatasetProperties()
+     */
+    @Override
+    public void updateDatasetProperties() {
+        // First make sure all items have properties
+        ensureAllItemsHaveRequiredProperties();
+
+        // Clear existing properties
+        this.datasetProperties.clear();
+
+        // Initialize with required properties to avoid missing entries
+        Set<GenericProperty> requiredProperties = new HashSet<>();
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE));
+        requiredProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.AMPLITUDE));
+
+        // Add properties from actual items
+        for (IDataItem_OLD item : getDataItems()) {
+            if (item != null) {
+                requiredProperties.addAll(item.getProperties());
+            }
+        }
+
+        // Process each property
+        for (GenericProperty property : requiredProperties) {
+            if (property == null) {
+                continue;
+            }
+
+            // Create property values container
+            DatasetPropertyValues values = new DatasetPropertyValues(property);
+            this.datasetProperties.put(property, values);
+
+            try {
+                // Calculate property values
+                if (property instanceof QuantitativeProperty_OLD) {
+                    Range range = calculatePropertyRange((QuantitativeProperty_OLD<?>) property);
+                    values.range = range;
+                    values.rangeFilter = new Range(range.getLowerBound(), range.getUpperBound());
+                } else if (property instanceof CategoricalProperty_OLD) {
+                    Set<String> catValues = getPropertyCategoricalValues(
+                            (CategoricalProperty_OLD<IDataItem_OLD>) property, false);
+                    values.categoricalValues = catValues;
+                    values.categoricalFilter = new HashSet<>(catValues);
+                }
+            } catch (Exception ex) {
+                LOG_NMA.warn("Error calculating property values for " + property.getName()
+                        + ": " + ex.getMessage());
+
+                // Set default values on error
+                if (property instanceof QuantitativeProperty_OLD) {
+                    values.range = new Range(0, 1);
+                    values.rangeFilter = new Range(0, 1);
+                } else if (property instanceof CategoricalProperty_OLD) {
+                    values.categoricalValues = new HashSet<>();
+                    values.categoricalFilter = new HashSet<>();
+                }
+            }
+        }
+
+        LOG_NMA.info("Updated dataset properties, total properties: " + datasetProperties.size());
+    }
+
+    /**
+     * Helper to calculate property range with better error handling
+     */
+    private Range calculatePropertyRange(QuantitativeProperty_OLD<?> property) {
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+        boolean foundValues = false;
+
+        for (IDataItem_OLD item : getDataItems()) {
+            try {
+                if (item.getProperties().contains(property)) {
+                    double value = item.getPropertyValue(property).doubleValue();
+                    if (!Double.isNaN(value) && !Double.isInfinite(value)) {
+                        min = Math.min(min, value);
+                        max = Math.max(max, value);
+                        foundValues = true;
+                    }
+                }
+            } catch (Exception ex) {
+                // Skip items with errors
+            }
+        }
+
+        if (foundValues) {
+            return new Range(min, max);
+        } else {
+            return property == PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID)
+                    ? new Range(0, 31) // Special case for SPHERE_ID
+                    : new Range(0, 1);  // Default range for other properties
+        }
+    }
+
     @Override
     public boolean addDataItem(NMADataItem item, boolean updateAndNotify) {
         // First call super which adds the item to data collection
@@ -130,76 +449,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     public NMADataset(@NonNull Collection<NMADataItem> data) throws IllegalArgumentException {
         super(data);
 //        nmaController.registerListener(this);
-    }
-
-    /**
-     * Ensures all items in dataset have required properties Optimized for large
-     * datasets with batched processing
-     */
-    public void ensureAllItemsHaveRequiredProperties() {
-        if (getDataItems().isEmpty()) {
-            return;
-        }
-
-        // Get required properties once
-        GenericProperty propOverlap = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
-        GenericProperty propRadius = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS);
-        GenericProperty propRadiusChange = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE);
-        GenericProperty propFluctuation = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION);
-        GenericProperty propSphereId = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
-
-        // Process items in small batches to avoid long UI freezes
-        int batchSize = 100;
-        int processedCount = 0;
-        int fixedItems = 0;
-
-        for (int i = 0; i < getDataItems().size(); i += batchSize) {
-            int end = Math.min(i + batchSize, getDataItems().size());
-
-            for (int j = i; j < end; j++) {
-                IDataItem_OLD item = getDataItems().get(j);
-                if (item != null) {
-                    Set<GenericProperty> itemProps = item.getProperties();
-                    boolean modified = false;
-
-                    // Add missing properties
-                    if (!itemProps.contains(propOverlap)) {
-                        itemProps.add(propOverlap);
-                        modified = true;
-                    }
-                    if (!itemProps.contains(propRadius)) {
-                        itemProps.add(propRadius);
-                        modified = true;
-                    }
-                    if (!itemProps.contains(propRadiusChange)) {
-                        itemProps.add(propRadiusChange);
-                        modified = true;
-                    }
-                    if (!itemProps.contains(propFluctuation)) {
-                        itemProps.add(propFluctuation);
-                        modified = true;
-                    }
-                    if (!itemProps.contains(propSphereId)) {
-                        itemProps.add(propSphereId);
-                        modified = true;
-                    }
-
-                    if (modified) {
-                        fixedItems++;
-                    }
-                }
-
-                processedCount++;
-            }
-        }
-
-        // Only log if any items were fixed
-        if (fixedItems > 0) {
-            LOG.info("Added missing properties to " + fixedItems + " items out of " + processedCount);
-
-            // Force update of dataset properties map
-            updateDatasetProperties();
-        }
     }
 
     public NMADataItem getDataItem(List<NMA> mode, double amplitude) {
@@ -409,68 +658,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     }
 
     /**
-     * Efficiently checks if lookup table rebuild is necessary Designed to be
-     * lightweight for large datasets
-     *
-     * @return true if rebuild is needed, false otherwise
-     */
-    public boolean isLookupTableRebuildNeeded() {
-        // Fast checks first
-        if (getLookupTable() == null) {
-            return true;
-        }
-
-        // Check if lookup table is empty
-        if (getLookupTable().isEmpty() && !getDataItems().isEmpty()) {
-            return true;
-        }
-
-        // For very large datasets, use sampling instead of checking everything
-        if (getDataItems().size() > 1000) {
-            // Sample ~1% of items to check lookup table integrity
-            int sampleSize = Math.max(20, getDataItems().size() / 100);
-            int step = getDataItems().size() / sampleSize;
-
-            // Check a sample of row/column keys
-            int samplesChecked = 0;
-            int missingEntries = 0;
-
-            for (int i = 0; i < getDataItems().size(); i += step) {
-                if (i < getDataItems().size()) {
-                    NMADataItem item = (NMADataItem) getDataItems().get(i);
-                    if (item.getMode() != null && item.getSphere() != null) {
-                        PropertyValue_OLD rowKey = createRowKey(item);
-                        PropertyValue_OLD columnKey = createColumnKey(item);
-
-                        if (rowKey != null && columnKey != null) {
-                            if (!getLookupTable().containsKey(rowKey)
-                                    || !getLookupTable().get(rowKey).containsKey(columnKey)) {
-                                missingEntries++;
-                            }
-                        }
-                        samplesChecked++;
-                    }
-                }
-            }
-
-            // If more than 5% of sampled entries are missing, rebuild
-            return samplesChecked > 0 && missingEntries > 0
-                    && ((double) missingEntries / samplesChecked) > 0.05;
-        }
-
-        // For smaller datasets, do a quick row/column count check
-        int rowCount = getRowKeys().size();
-        int columnCount = getColumnKeys().size();
-
-        // If matrix is extremely sparse, we wouldn't expect full coverage
-        // Just check if we have at least some reasonable coverage (10%)
-        int expectedMinEntries = Math.max(1, (rowCount * columnCount) / 10);
-        int actualEntries = getMatrixLookupSize();
-
-        return actualEntries < expectedMinEntries;
-    }
-
-    /**
      * Rebuilds the matrix lookup table
      */
     private void rebuildMatrixLookup() {
@@ -496,97 +683,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
                 getLookupTable().put(rowKey, columnKey, item);
             }
         }
-    }
-
-    /**
-     * Rebuilds the matrix lookup table
-     */
-    public void rebuildLookupTables() {
-        // First check if rebuild is actually needed
-        if (!isLookupTableRebuildNeeded()) {
-            LOG_NMA.debug("Skipping unnecessary lookup table rebuild");
-            return;
-        }
-
-        LOG_NMA.info("Rebuilding dataset lookup tables");
-
-        // Clear existing lookup tables
-        if (lookup != null) {
-            lookup.clear();
-        }
-        if (lookupSphere != null) {
-            lookupSphere.clear();
-        }
-
-        // Initialize if needed
-        if (lookup == null) {
-            lookup = new HashMap<>();
-        }
-        if (lookupSphere == null) {
-            lookupSphere = new HashMap<>();
-        }
-
-        // For larger datasets, use batched processing
-        int dataSize = getDataItems().size();
-        if (dataSize > 5000) {
-            LOG_NMA.info("Using batched processing for " + dataSize + " items");
-            int batchSize = 1000;
-
-            for (int i = 0; i < dataSize; i += batchSize) {
-                int end = Math.min(i + batchSize, dataSize);
-                LOG_NMA.debug("Processing batch " + (i / batchSize + 1)
-                        + " (" + i + "-" + end + " of " + dataSize + ")");
-
-                // Process this batch
-                for (int j = i; j < end; j++) {
-                    NMADataItem item = (NMADataItem) getDataItems().get(j);
-                    if (item.getMode() == null || item.getSphere() == null) {
-                        continue;
-                    }
-
-                    // Add to primary lookup
-                    if (NMAController.getDefault().getBoolSR()) {
-                        SimpleEntry<List<NMA>, Vector4f> key = new SimpleEntry<>(
-                                Collections.singletonList(item.getMode()), item.getSphere());
-                        lookupSphere.put(key, item);
-                    } else {
-                        SimpleEntry<List<NMA>, Double> key = new SimpleEntry<>(
-                                Collections.singletonList(item.getMode()), item.getAmplitude());
-                        lookup.put(key, item);
-                    }
-                }
-            }
-        } else {
-            // For smaller datasets, process all at once
-            for (IDataItem_OLD item : getDataItems()) {
-                if (item instanceof NMADataItem) {
-                    NMADataItem nmaItem = (NMADataItem) item;
-                    if (nmaItem.getMode() == null || nmaItem.getSphere() == null) {
-                        continue;
-                    }
-
-                    // Add to primary lookup
-                    if (NMAController.getDefault().getBoolSR()) {
-                        SimpleEntry<List<NMA>, Vector4f> key = new SimpleEntry<>(
-                                Collections.singletonList(nmaItem.getMode()), nmaItem.getSphere());
-                        lookupSphere.put(key, nmaItem);
-                    } else {
-                        SimpleEntry<List<NMA>, Double> key = new SimpleEntry<>(
-                                Collections.singletonList(nmaItem.getMode()), nmaItem.getAmplitude());
-                        lookup.put(key, nmaItem);
-                    }
-                }
-            }
-        }
-
-        // Rebuild matrix lookup table
-        rebuildMatrixLookup();
-
-        // Log completion
-        LOG_NMA.info("Lookup tables rebuilt - primary size: "
-                + (NMAController.getDefault().getBoolSR()
-                ? lookupSphere.size() : lookup.size())
-                + ", matrix size: " + getMatrixLookupSize());
     }
 
     /**
@@ -627,91 +723,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         validatePropertyRange(NMAPropertyID.SPHERE_FLUCTUATION);
     }
 
-    // Override in NMADataset class to ensure critical properties are included
-    @Override
-    public void updateDatasetProperties() {
-        // 1. Ensure all items have the fundamental NMA properties registered on them.
-        //    This step modifies the IDataItem_OLD instances directly.
-        ensureAllItemsHaveRequiredProperties();
-
-        // 2. Clear the existing datasetProperties map (from DefaultDataset).
-        //    This map stores aggregated info (like ranges) for each property across the dataset.
-        this.datasetProperties.clear();
-
-        // 3. Collect all unique GenericProperty objects present across all data items.
-        Set<GenericProperty> uniqueOverallProperties = new HashSet<>();
-        for (NMADataItem dataItem : getDataItems()) { // Iterate over the actual data items
-            if (dataItem != null) {
-                uniqueOverallProperties.addAll(dataItem.getProperties());
-            }
-        }
-
-        // Ensure core NMA quantitative properties are considered, even if not on every item initially
-        // (though ensureAllItemsHaveRequiredProperties should have added them to items)
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID));
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK)); // If quantitative
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.MODE)); // If quantitative for some reason, or handle as categorical below
-        uniqueOverallProperties.add(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.AMPLITUDE));
-
-        LOG_NMA.info("Updating dataset properties. Unique properties found/ensured: " + uniqueOverallProperties.size());
-
-        // 4. For each unique property, create a DatasetPropertyValues entry and calculate its range/values.
-        for (GenericProperty property : uniqueOverallProperties) {
-            if (property == null) {
-                continue;
-            }
-
-            DatasetPropertyValues datasetPropertyValues = new DatasetPropertyValues(property);
-            this.datasetProperties.put(property, datasetPropertyValues); // Use 'this' to ensure it's the TreeMap
-
-            if (property instanceof QuantitativeProperty_OLD) {
-                QuantitativeProperty_OLD<IDataItem_OLD> quantProp = (QuantitativeProperty_OLD<IDataItem_OLD>) property;
-                try {
-                    // Use the getPropertyValuesRange from DefaultDataset, which iterates items
-                    Range propertyRange = super.getPropertyValuesRange(quantProp, false); // 'super' is important here
-                    datasetPropertyValues.range = propertyRange;
-                    if (propertyRange != null) {
-                        // Initialize filter range to the full data range
-                        datasetPropertyValues.rangeFilter = new Range(propertyRange.getLowerBound(), propertyRange.getUpperBound());
-                        LOG_NMA.debug("Calculated range for " + property.getName() + ": " + propertyRange.getLowerBound() + " to " + propertyRange.getUpperBound());
-                    } else {
-                        // Fallback if range is null (e.g., no items have this property, or all values are NaN)
-                        datasetPropertyValues.rangeFilter = new Range(0, 0);
-                        LOG_NMA.warn("Calculated null range for " + property.getName() + ". Defaulting to (0,0).");
-                    }
-                } catch (IllegalArgumentException e) {
-                    // This can happen if a property is in uniqueOverallProperties but not actually on any item
-                    // or if items don't have values for it (e.g. all NaN for a quantitative prop)
-                    LOG_NMA.warn("Could not get range for quantitative property '" + property.getName() + "': " + e.getMessage() + ". Setting default range (0,0).");
-                    datasetPropertyValues.range = new Range(0, 0); // Default/fallback range
-                    datasetPropertyValues.rangeFilter = new Range(0, 0);
-                }
-            } else if (property instanceof CategoricalProperty_OLD) {
-                CategoricalProperty_OLD<IDataItem_OLD> catProp = (CategoricalProperty_OLD<IDataItem_OLD>) property;
-                try {
-                    Set<String> catValues = super.getPropertyCategoricalValues(catProp, false); // 'super'
-                    datasetPropertyValues.categoricalValues = catValues;
-                    if (catValues != null) {
-                        datasetPropertyValues.categoricalFilter = new HashSet<>(catValues);
-                    } else {
-                        datasetPropertyValues.categoricalFilter = new HashSet<>();
-                    }
-                } catch (IllegalArgumentException e) {
-                    LOG_NMA.warn("Could not get categorical values for property '" + property.getName() + "': " + e.getMessage());
-                    datasetPropertyValues.categoricalValues = new HashSet<>();
-                    datasetPropertyValues.categoricalFilter = new HashSet<>();
-                }
-            }
-        }
-        LOG_NMA.info("Finished updating dataset properties. Map size: " + this.datasetProperties.size());
-        // After all properties are processed and ranges calculated:
-        fireDatasetModifiedEvent(getDataItems(), false);
-    }
-
     /**
      * Verifies dataset properties map contains all required properties Adds
      * them directly if missing
@@ -722,7 +733,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
         // Check for SPHERE_ID and SPHERE_OVERLAP specifically as these are causing issues
         if (!datasetProperties.keySet().contains(propSphereId) && !getDataItems().isEmpty()) {
-            LOG.warning("SPHERE_ID property missing from datasetProperties - forcing addition");
+            LOG_NMA.warn("SPHERE_ID property missing from datasetProperties - forcing addition");
 
             // Create values object and add it to map
             DatasetPropertyValues values = new DatasetPropertyValues(propSphereId);
@@ -750,19 +761,19 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
                 values.range = new Range(min, max);
                 values.rangeFilter = new Range(min, max);
                 datasetProperties.put(propSphereId, values);
-                LOG.info("Added SPHERE_ID property with range " + min + " to " + max);
+                LOG_NMA.info("Added SPHERE_ID property with range " + min + " to " + max);
             } else {
                 // Default range if no valid values found
                 values.range = new Range(0, 31);  // Typical number of spheres
                 values.rangeFilter = new Range(0, 31);
                 datasetProperties.put(propSphereId, values);
-                LOG.info("Added SPHERE_ID property with default range 0 to 31");
+                LOG_NMA.info("Added SPHERE_ID property with default range 0 to 31");
             }
         }
 
         // Similar check for SPHERE_OVERLAP
         if (!datasetProperties.keySet().contains(propOverlap) && !getDataItems().isEmpty()) {
-            LOG.warning("SPHERE_OVERLAP property missing from datasetProperties - forcing addition");
+            LOG_NMA.warn("SPHERE_OVERLAP property missing from datasetProperties - forcing addition");
 
             // Create values object and add it to map
             DatasetPropertyValues values = new DatasetPropertyValues(propOverlap);
@@ -770,7 +781,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
             values.rangeFilter = new Range(0, 1);
             datasetProperties.put(propOverlap, values);
 
-            LOG.info("Added SPHERE_OVERLAP property with default range 0 to 1");
+            LOG_NMA.info("Added SPHERE_OVERLAP property with default range 0 to 1");
         }
     }
 

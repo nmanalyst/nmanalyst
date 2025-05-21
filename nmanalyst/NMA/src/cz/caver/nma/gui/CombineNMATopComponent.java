@@ -334,7 +334,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-
+        refreshComboBoxes(true);
     }
 
     @Override

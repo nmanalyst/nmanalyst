@@ -191,7 +191,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private ModeTrajectory modeTrajectoryTest = null;
 
     private boolean advancedSettings = false;
-    private static final Log log = new Log(Functions.class);
+    private static final Log log = new Log(NMATopComponent.class);
 
     private final ListSelectionListener mySelectionListener;
     private final ListSelectionListener testListSelSelectionListener;

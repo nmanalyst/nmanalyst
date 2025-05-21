@@ -13,12 +13,10 @@ import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
-import cz.caver.nma.NMADataset;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
@@ -52,6 +50,9 @@ import java.util.concurrent.CancellationException;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import net.tascalate.concurrent.Promise;
+import net.tascalate.concurrent.Promises;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 
@@ -95,7 +96,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      * The default model for Chart combo box.
      */
     public final DefaultComboBoxModel<GenericProperty> chartComboBoxModel = new DefaultComboBoxModel<>();
-    private static final Log log = new Log(Functions.class);
+    private static final Log log = new Log(SingleNMATopComponent.class);
+
+    // Add state tracking for button and UI feedback
+    private boolean computationPending = false;
 
     protected HashMap<Structure, Integer> maxModeValueByStruct = new HashMap<>();
 
@@ -521,9 +525,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_chartComboBoxActionPerformed
 
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
-        // Disable GUI components BEFORE starting computation
-        setGUIEnabled(false, false);
+        // Disable button immediately to prevent spamming
+        spheresButton.setEnabled(false);
 
+        // Show loading indicator
+        //progressLabel.setText("Preparing computation...");
+        //progressLabel.setVisible(true);
         // Create reference to progress handle for proper cleanup in all cases
         final ProgressHandle[] progressHandleRef = new ProgressHandle[1];
 
@@ -534,119 +541,162 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 throw new IllegalArgumentException("No structure selected");
             }
 
-            // Set up mode exploration
+            // Prepare parameters
             nmaController.testModeExploration(selectedStructure, false);
             nmaController.setBoolSR(true);
 
-            // Create a progress handle with cancellation support
-            ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
-                    "Computing Sphere Chart",
+            // Validation checks
+            Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+            if (!nmaResultOpt.isPresent()) {
+                throw new IllegalArgumentException("No normal mode analysis result available.");
+            }
+
+            Tunnel tunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
+            if (tunnel == null) {
+                throw new IllegalArgumentException("No active tunnel found.");
+            }
+
+            // Progress Handle Setup with status updates
+            ProgressHandle progressHandle = ProgressHandleFactory.createHandle("Computing Sphere Chart",
                     () -> {
-                        // Cancel handler
                         log.info("User cancelled sphere chart computation");
                         nmaController.cancelCurrentOperation();
+                        // Clear pending flag on user cancellation
+                        computationPending = false;
                         return true;
                     });
             progressHandleRef[0] = progressHandle;
-            progressHandle.start();
 
-            // Validate NMA result availability
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-            if (!nmaResult.isPresent()) {
-                throw new IllegalArgumentException("No normal mode analysis result available. Please compute normal modes first.");
-            }
+            // Set parameters
+            final boolean isWholeSet = nmaController.isIsWholeSet();
+            final boolean isMassWeighted = nmaController.isIsMassWeighted();
+            final boolean isRawModes = nmaController.isIsRawModes();
+            final boolean isOnlyCalphas = nmaController.isIsOnlyCalphas();
+            final boolean isNmVecNormalized = nmaController.isIsNmVecNormalized();
 
-            // Validate tunnel selection
-            Tunnel tunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
-            if (tunnel == null) {
-                throw new IllegalArgumentException("No active tunnel found. Please select a tunnel first.");
-            }
+            // Set pending flag
+            computationPending = true;
 
-            // Execute computation with proper error handling
-            nmaController.computeLocalSpheresChart(
-                    nmaResult.get(),
+            // Call the enhanced computation method
+            Promise<Void> computationPromise = nmaController.computeLocalSpheresChart(
+                    nmaResultOpt.get(),
                     tunnel,
-                    nmaController.isIsWholeSet(),
-                    nmaController.isIsMassWeighted(),
-                    nmaController.isIsRawModes(),
-                    nmaController.isIsOnlyCalphas(),
-                    nmaController.isIsNmVecNormalized()
-            ).whenComplete((r, error) -> {
-                // Always finish progress handle
+                    isWholeSet,
+                    isMassWeighted,
+                    isRawModes,
+                    isOnlyCalphas,
+                    isNmVecNormalized
+            );
+
+            if (computationPromise != null) {
+                // Start progress only when computation actually begins
+                progressHandle.start();
+                //progressLabel.setText("Computing...");
+
+                // Handle completion with improved UI feedback
+                computationPromise.whenComplete((result, error) -> {
+                    // Always clean up progress handle
+                    if (progressHandleRef[0] != null) {
+                        progressHandleRef[0].finish();
+                    }
+
+                    // Provide appropriate UI feedback based on result
+                    // We don't directly re-enable the button in all cases - 
+                    // we'll check task status with the controller
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        // Clear pending flag
+                        computationPending = false;
+
+                        // Check if this is a null promise (request queued)
+                        Promise<?> bottlenecksPromise = Promises.success(null);
+                        if (computationPromise == bottlenecksPromise) {
+                            //progressLabel.setText("Request queued...");
+
+                            // Re-enable button after a short delay
+                            Timer timer = new Timer(800, e -> {
+                                //progressLabel.setVisible(false);
+                                setGUIEnabled(true, false);
+                                refresh();
+                            });
+                            timer.setRepeats(false);
+                            timer.start();
+                        } else if (error != null) {
+                            // Error feedback
+                            if (error instanceof CancellationException) {
+                                //progressLabel.setText("Computation cancelled");
+                            } else {
+                                //progressLabel.setText("Computation error");
+                                log.error("Error in sphere chart computation", error);
+                            }
+
+                            // Re-enable UI after showing error briefly
+                            Timer timer = new Timer(1500, e -> {
+                                //progressLabel.setVisible(false);
+                                setGUIEnabled(true, false);
+                                refresh();
+                            });
+                            timer.setRepeats(false);
+                            timer.start();
+                        } else {
+                            // Success feedback
+                            //progressLabel.setText("Computation complete");
+
+                            // Brief success message, then re-enable UI
+                            Timer timer = new Timer(800, e -> {
+                                //progressLabel.setVisible(false);
+                                setGUIEnabled(true, false);
+                                refresh();
+                            });
+                            timer.setRepeats(false);
+                            timer.start();
+                        }
+                    });
+                });
+            } else {
+                // Computation was not started (debounced or queued)
                 if (progressHandleRef[0] != null) {
                     progressHandleRef[0].finish();
                 }
 
-                // Process result
-                if (error != null) {
-                    // Handle errors with proper unwrapping
-                    final String errorMessage;
-                    if (error instanceof CancellationException) {
-                        log.info("Sphere chart computation was cancelled");
-                        errorMessage = "Computation was cancelled.";
-                    } else {
-                        // Extract root cause for better error reporting
-                        Throwable rootCause = error;
-                        while (rootCause.getCause() != null) {
-                            rootCause = rootCause.getCause();
-                        }
-
-                        String rootMessage = rootCause.getMessage() != null
-                                ? rootCause.getMessage()
-                                : "Unknown error occurred";
-
-                        log.error("Error computing sphere chart: " + rootMessage, error);
-                        errorMessage = "Error computing sphere chart: " + rootMessage;
-                    }
-
-                    // Show error to user in EDT thread
-                    final String finalMessage = errorMessage;
-                    SwingUtilities.invokeLater(() -> {
-                        if (!(error instanceof CancellationException)) {
-                            JOptionPane.showMessageDialog(
-                                    null,
-                                    finalMessage,
-                                    "Computation Error",
-                                    JOptionPane.ERROR_MESSAGE
-                            );
-                        }
-                    });
-                } else {
-                    log.info("Sphere chart computation completed successfully");
-                }
-
-                // Update chart if dataset exists
-                NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
-                if (dataset != null) {
-                    dataset.repaintJFreeChart();
-                }
-
-                // Always re-enable GUI components in EDT thread
+                // Provide queued/debounced feedback
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    setGUIEnabled(true, false);
-                    // Move refresh() here to update UI AFTER computation completes
-                    refresh();
-                });
-            });
-        } catch (Exception ex) {
-            // Handle setup errors
-            log.error("Error setting up sphere chart computation: " + ex.getMessage(), ex);
+                    //progressLabel.setText("Request queued...");
 
-            // Clean up progress handle if created
+                    // Re-enable UI after brief feedback
+                    Timer timer = new Timer(800, e -> {
+                        //progressLabel.setVisible(false);
+                        setGUIEnabled(true, false);
+                    });
+                    timer.setRepeats(false);
+                    timer.start();
+                });
+            }
+        } catch (IllegalArgumentException ex) {
+            // Handle validation errors
+            log.error("Setup error for sphere chart computation: " + ex.getMessage(), ex);
             if (progressHandleRef[0] != null) {
                 progressHandleRef[0].finish();
             }
 
-            // Show error dialog with user-friendly message
-            String message = ex.getMessage() != null ? ex.getMessage() : "Unknown error setting up computation";
-            JOptionPane.showMessageDialog(
-                    null,
-                    "Error setting up computation: " + message,
-                    "Setup Error",
-                    JOptionPane.ERROR_MESSAGE
-            );
+            // Clear pending flag
+            computationPending = false;
 
-            // Always re-enable GUI
+            // Show error
+            JOptionPane.showMessageDialog(null, "Error setting up computation: " + ex.getMessage(),
+                    "Setup Error", JOptionPane.ERROR_MESSAGE);
+            setGUIEnabled(true, false);
+        } catch (Exception ex) {
+            // Catch unexpected errors
+            log.error("Unexpected error setting up sphere chart computation: " + ex.getMessage(), ex);
+            if (progressHandleRef[0] != null) {
+                progressHandleRef[0].finish();
+            }
+
+            // Clear pending flag
+            computationPending = false;
+
+            JOptionPane.showMessageDialog(null, "Unexpected error: " + ex.getMessage(),
+                    "Setup Error", JOptionPane.ERROR_MESSAGE);
             setGUIEnabled(true, false);
         }
     }//GEN-LAST:event_spheresButtonActionPerformed
@@ -787,62 +837,79 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public void refreshComboBoxes(boolean refreshNmaProperty) {
         Structure selectedStructure = getSelectedStructure();
-        if (refreshNmaProperty) {
-            chartComboBoxModel.removeAllElements();
-            if (chartComboBoxModel.getSelectedItem() != null) {
-                nmaController.setSelGenericPropByStruct(getSelectedStructure(), (GenericProperty) chartComboBoxModel.getSelectedItem());
-            }
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
-            chartComboBoxModel.addElement((GenericProperty) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
-
-            if (nmaController.getSelGenericPropByStruct(selectedStructure) != null) {
-                chartComboBoxModel.setSelectedItem(nmaController.getSelGenericPropByStruct(selectedStructure));
-            }
+        if (selectedStructure == null) {
+            return;
         }
-        if (selectedStructure != null) {
-            /*final ActionListener[] actionListeners = tunnelComboBox.getActionListeners();
-            for (final ActionListener listener : actionListeners) {
-            tunnelComboBox.removeActionListener(listener);
-            }*/
-            if (tunnelController.getLastActiveTunnel() != null
-                    && nmaController.getActiveTunnelByStruct(selectedStructure) != null) {
-                if (nmaController.getActiveTunnelByStruct(selectedStructure) != null) {
-                    if (nmaController.getSelTunnelChartMapByStruct().containsKey(selectedStructure)) {
-                        nmaController.getSelTunnelChartMapByStruct().replace(selectedStructure, nmaController.getActiveTunnelByStruct(selectedStructure));
-                    } else {
-                        nmaController.getSelTunnelChartMapByStruct().put(selectedStructure, nmaController.getActiveTunnelByStruct(selectedStructure));
-                    }
+
+        // Update chart property combo box if needed
+        if (refreshNmaProperty) {
+            updateChartPropertyComboBox(selectedStructure);
+        }
+
+        // CRITICAL CHANGE: Only update active tunnel if it's actually different
+        if (nmaController.getSelTunnelChartMapByStruct().containsKey(selectedStructure)) {
+            Tunnel tunnelFromMap = nmaController.getSelTunnelChartMapByStruct().get(selectedStructure);
+            Tunnel currentActiveTunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
+
+            if (tunnelFromMap != null
+                    && (currentActiveTunnel == null
+                    || currentActiveTunnel.getInternalId() != tunnelFromMap.getInternalId())) {
+
+                log.info("Setting active tunnel to: " + tunnelFromMap.getName()
+                        + " (ID: " + tunnelFromMap.getInternalId() + ")");
+
+                // Prevent NMAController from firing dataset events during this update
+                nmaController.setUpdatingTunnelsFromUI(true);
+                try {
+                    nmaController.setActiveTunnel(tunnelFromMap, false);
+                } finally {
+                    nmaController.setUpdatingTunnelsFromUI(false);
                 }
             }
-
-            if (nmaController.getSelTunnelChartMapByStruct().get(selectedStructure) != null) {
-
-                Tunnel t = nmaController.getSelTunnelChartMapByStruct().get(selectedStructure);
-                nmaController.setActiveTunnel(t, false);
-
-            }
-            /*else {
-            Tunnel firstTunnel = tunnelComboBoxModel.getElementAt(0);
-            if (firstTunnel != null) {
-            tunnelComboBoxModel.setSelectedItem(firstTunnel);
-            nmaController.setActiveTunnel(firstTunnel);
-            //tunnelController.fireActiveTunnelSetsChanged();
-            }
-            }*/
-
- /*            for (final ActionListener listener : actionListeners) {
-            tunnelComboBox.addActionListener(listener);
-            }*/
         }
-        // enable/disable rest of GUI
+
+        // Enable/disable GUI based on structure state
+        updateGUIEnabledState(selectedStructure);
+    }
+
+    /**
+     * Updates the enabled state of GUI components based on structure state
+     *
+     * @param selectedStructure The currently selected structure
+     */
+    private void updateGUIEnabledState(Structure selectedStructure) {
         if (selectedStructure != null
                 && nmaController.getTempComputedForChainListByStruct(selectedStructure) != null
-                && !new ArrayList<>(selectedStructure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(selectedStructure)))).isEmpty()) {
+                && !new ArrayList<>(selectedStructure.getChains(
+                        new HashSet<>(nmaController.getTempComputedForChainListByStruct(selectedStructure)))).isEmpty()) {
+            // Structure has computed chains - enable the GUI
             setGUIEnabled(true, true);
         } else {
+            // Structure is null or has no computed chains - disable the GUI
             setGUIEnabled(false, true);
+        }
+    }
+
+    private void updateChartPropertyComboBox(Structure structure) {
+        // Extract chart combo box update logic here
+        chartComboBoxModel.removeAllElements();
+
+        // Save current selection if available
+        GenericProperty currentSelected
+                = (GenericProperty) chartComboBoxModel.getSelectedItem();
+        if (currentSelected != null) {
+            nmaController.setSelGenericPropByStruct(structure, currentSelected);
+        }
+
+        // Add property options
+        chartComboBoxModel.addElement(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP));
+        chartComboBoxModel.addElement(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS));
+        chartComboBoxModel.addElement(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE));
+        chartComboBoxModel.addElement(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_FLUCTUATION));
+
+        // Restore previous selection if available
+        if (nmaController.getSelGenericPropByStruct(structure) != null) {
+            chartComboBoxModel.setSelectedItem(nmaController.getSelGenericPropByStruct(structure));
         }
     }
 
@@ -959,10 +1026,36 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         return NMADataType.NMA;
     }
 
+// Add state tracking to prevent reentrant cycles
+    private boolean updatingFromDatasetEvent = false;
+
     @Override
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
-        SwingUtilities.invokeLater(() -> refreshComboBoxes(true));
-        repaint();
+        // Only process events for our data type
+        if (!NMADataType.NMA.equals(visType)) {
+            return;
+        }
+
+        // Guard against reentrant event processing
+        if (updatingFromDatasetEvent) {
+            log.debug("Skipping onDatasetReplaced - already updating from dataset event");
+            return;
+        }
+
+        updatingFromDatasetEvent = true;
+        try {
+            // Use a single SwingUtilities.invokeLater to batch UI updates
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    refreshComboBoxes(true);
+                    repaint();
+                } catch (Exception ex) {
+                    log.error("Error in dataset replaced event handler: " + ex.getMessage(), ex);
+                }
+            });
+        } finally {
+            updatingFromDatasetEvent = false;
+        }
     }
 
     @Override

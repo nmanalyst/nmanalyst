@@ -140,92 +140,148 @@ public abstract class AbstractVisPlot<T extends IDataset> extends Plot {
         return "UNKNOWN_PLOT_TYPE (TODO: FIX THIS)";
     }
 
+    private int visibilityCheckCounter = 0;
+
     /**
-     * {@inheritDoc}
-     * <p>
-     * This basic implementation provides a basic functionality needed in most
-     * visualizations. It computes a data area based on the
+     * Helps stabilize visibility state during dataset transitions Enhanced to
+     * better handle empty states and transient conditions
+     */
+    protected boolean handleVisibilityInconsistency() {
+        if (dataset == null) {
+            return false;
+        }
+
+        // Handle possibly empty dataset
+        if (dataset.isEmpty()) {
+            // Allow short recovery attempt for brand new datasets
+            if (visibilityCheckCounter < 1) {
+                visibilityCheckCounter++;
+                return true; // Try to proceed with drawing anyway
+            }
+            return false;
+        }
+
+        // Dataset has items but none are visible, this might be a temporary state
+        if (!dataset.hasVisibleItems()) {
+            // Only show the "no visible items" message if we've checked multiple times
+            // This prevents flickering during dataset transitions
+            if (visibilityCheckCounter > 3) {
+                // We've checked multiple times - probably a real visibility issue
+                visibilityCheckCounter = 0; // Reset for next time
+                return false; // Don't proceed - show the no data message
+            } else {
+                // Increment counter and try to recover visibility
+                visibilityCheckCounter++;
+
+                // Try to make items visible
+                dataset.showDataItems();
+
+                // If we've recovered visibility, proceed with drawing
+                if (dataset.hasVisibleItems()) {
+                    visibilityCheckCounter = 0;
+                    return true; // Proceed with drawing
+                } else if (visibilityCheckCounter == 1) {
+                    // On first check, just try to continue drawing anyway
+                    return true;
+                } else {
+                    return false;
+                }
+            }
+        } else {
+            // Reset counter when visibility is good
+            visibilityCheckCounter = 0;
+            return true; // Normal case - have visible items
+        }
+    }
+
+    /**
+     * Enhanced draw method with better handling of dataset state transitions
      */
     @Override
     public void draw(Graphics2D g2d, Rectangle2D area, Point2D anchor, PlotState parentState, PlotRenderingInfo info) {
-        // If the plot area is too small, just return.
+        // Standard size check
         if (area.getWidth() <= MINIMUM_WIDTH_TO_DRAW || area.getHeight() <= MINIMUM_HEIGHT_TO_DRAW) {
             return;
         }
 
-        // Enables fractional font metrics in the Graphics2D instance to avoid rounding errors
+        // Graphics setup
         g2d.setRenderingHint(
                 RenderingHints.KEY_FRACTIONALMETRICS,
                 RenderingHints.VALUE_FRACTIONALMETRICS_ON);
 
-        // Adjusts the drawing area for the plot insets (if any)...
+        // Area adjustment
         RectangleInsets insets = getInsets();
         insets.trim(area);
-
         Rectangle2D dataArea = integerise(area);
 
-        // Sets the current plot info.
+        // Info setup
         this.info = info;
-        // Records the plot area.
         if (info != null) {
             info.setPlotArea(area);
             info.setDataArea(dataArea);
         }
-        //Creates a plot entity that contains a reference to the plot and the data area as shape.
+
+        // Entity creation
         createAndAddEntity((Rectangle2D) dataArea.clone(), info, getToolTipText(), null);
 
-        // Clears the shapes set. It should be regenerated each time to ensure consistency.
-        // shapes.clear();
+        // Check for null dataset - show clean message
         if (dataset == null) {
-            drawNoDataMessage(g2d, area);
-        } else {
-            // Draws the plot background & outline.
             drawBackground(g2d, dataArea);
             drawOutline(g2d, dataArea);
-
-            // Draw no visible message
-            if (!dataset.hasVisibleItems()) {
-                String noDataMessage = getNoDataMessage();
-                setNoDataMessage("There are no data items satisfying the defined criteria.");
-                drawNoDataMessage(g2d, area);
-                setNoDataMessage(noDataMessage);
-                return;
-            }
-
-            // Ensure no drawing occurs outside data area.
-            Shape savedClip = g2d.getClip();
-            g2d.setClip(dataArea);
-
-            // Sets default font and color.
-            g2d.setFont(DEFAULT_FONT);
-            g2d.setPaint(DEFATUL_PAINT);
-
-            // Keeps ratio if requested.
-            /* if (keepRatio) {
-                g2.scale(1 / g2.getTransform().getScaleX(), 1 / g2.getTransform().getScaleY());
-            }*/
-            // Stores the transformation for future reference.
-            AffineTransform savedTransrom = g2d.getTransform();
-            // Renders a custom visualization.
-            if (!dataset.isEmpty()) {
-                draw(g2d, dataArea);
-            }
-            // Restores the previous transfromation.
-            g2d.setTransform(savedTransrom);
-            // Resets clipping to the data area.
-            g2d.setClip(dataArea);
-
-            // Renders a selection shape.
-            if (this.selectionShape != null) {
-                g2d.setColor(DefaultColors.SELECTOR_SHAPE.toColor());
-                Shape shape = selectionShape.getShape();
-                g2d.fill(shape);
-                g2d.draw(shape);
-            }
-
-            // Restores the stored clip values.
-            g2d.setClip(savedClip);
+            drawNoDataMessage(g2d, area);
+            return;
         }
+
+        // Draw background elements
+        drawBackground(g2d, dataArea);
+        drawOutline(g2d, dataArea);
+
+        // Enhanced dataset visibility check
+        boolean hasItems = !dataset.isEmpty();
+        boolean hasVisibleItems = dataset.hasVisibleItems();
+        boolean shouldProceed = hasItems && (hasVisibleItems || handleVisibilityInconsistency());
+
+        if (!shouldProceed) {
+            // Determine appropriate message based on dataset state
+            String originalMessage = getNoDataMessage();
+            String messageToShow;
+
+            if (!hasItems) {
+                messageToShow = "There are no data items to display, please compute some data first.";
+            } else {
+                messageToShow = "There are no data items satisfying the defined criteria.";
+            }
+
+            setNoDataMessage(messageToShow);
+            drawNoDataMessage(g2d, area);
+            setNoDataMessage(originalMessage);
+            return;
+        }
+
+        // Proceed with normal drawing when we have data
+        Shape savedClip = g2d.getClip();
+        g2d.setClip(dataArea);
+        g2d.setFont(DEFAULT_FONT);
+        g2d.setPaint(DEFATUL_PAINT);
+        AffineTransform savedTransrom = g2d.getTransform();
+
+        // Core rendering logic
+        draw(g2d, dataArea);
+
+        // Restore graphics state
+        g2d.setTransform(savedTransrom);
+        g2d.setClip(dataArea);
+
+        // Draw selection shape if present
+        if (this.selectionShape != null) {
+            g2d.setColor(DefaultColors.SELECTOR_SHAPE.toColor());
+            Shape shape = selectionShape.getShape();
+            g2d.fill(shape);
+            g2d.draw(shape);
+        }
+
+        // Restore original clip
+        g2d.setClip(savedClip);
     }
 
     /**

@@ -432,7 +432,7 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     /**
      * Updates the property cache - called only when needed
      */
-    private void updatePropertyCache() {
+    public void updatePropertyCache() {
         GenericProperty currentZPropertyFromDataset = (dataset != null) ? dataset.getZProperty() : null;
 
         if (dataset == null) {
@@ -644,6 +644,15 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         int x1 = (int) Math.floor(rect.getMaxX());
         int y1 = (int) Math.floor(rect.getMaxY());
         return new Rectangle(x0, y0, (x1 - x0), (y1 - y0));
+    }
+
+    /**
+     * Gets the cached Z property for external checks
+     *
+     * @return The currently cached Z property
+     */
+    public GenericProperty getCachedZProperty() {
+        return cachedZProperty;
     }
 
     /**
