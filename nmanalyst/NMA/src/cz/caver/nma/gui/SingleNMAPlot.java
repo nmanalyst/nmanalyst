@@ -25,6 +25,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.Shape;
+import java.awt.geom.Area;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
@@ -70,9 +71,21 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     protected GraphCursor cursorHorizontalUp = new GraphCursor();
     protected Rectangle2D rightLabelSphereArea = new Rectangle2D.Double();
 
+    // === Add bounds validation for cursor drawing ===
+    private Rectangle2D effectiveCursorBounds = null;
+    // === Store reference to effective bounds ===
+    private Rectangle2D effectivePlotBounds = null;
+    private boolean boundsUpdateNeeded = true;
+
     public SingleNMAPlot(IMatrixDataset dataset) {
         super(dataset);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
+    }
+
+    // === Method to receive bounds from panel ===
+    public void setEffectivePlotBounds(Rectangle2D bounds) {
+        this.effectivePlotBounds = bounds;
+        this.boundsUpdateNeeded = false;
     }
 
     /**
@@ -204,6 +217,9 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             return;
         }
 
+        // Mark that bounds need updating
+        boundsUpdateNeeded = true;
+
         if (datasetNMA.getDataItems() != null && !datasetNMA.getDataItems().isEmpty()) {
             // Check if SPHERE_ID property is missing from datasetProperties
             try {
@@ -301,41 +317,127 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g2d.setColor(Color.black);
 
-        // At end, draw cursors efficiently
+        // === Save the current clip for cursor drawing ===
+        Shape originalClip = g2d.getClip();
+
+        // === Create intersection clip with the actual data area ===
+        // This ensures nothing can be drawn outside the plot area
+        if (cursorsPlotArea != null && !cursorsPlotArea.isEmpty()) {
+            Rectangle2D safeDrawingArea = new Rectangle2D.Double(
+                    cursorsPlotArea.getX(),
+                    cursorsPlotArea.getY(),
+                    cursorsPlotArea.getWidth(),
+                    cursorsPlotArea.getHeight()
+            );
+
+            // If there's an existing clip, intersect with it
+            if (originalClip != null) {
+                Area clipArea = new Area(originalClip);
+                clipArea.intersect(new Area(safeDrawingArea));
+                g2d.setClip(clipArea);
+            } else {
+                g2d.setClip(safeDrawingArea);
+            }
+        }
+
+        // Draw cursors with the restricted clip
         drawCursors(g2d);
+
+        // === Restore original clip ===
+        g2d.setClip(originalClip);
     }
 
     /**
      * Optimized cursor drawing
      */
+    // === Enhanced drawCursors with absolute boundary enforcement ===
     private void drawCursors(Graphics2D g2d) {
-        // Set graphics state once
+        // Don't draw if we don't have valid plot area
+        if (cursorsPlotArea == null || cursorsPlotArea.isEmpty()) {
+            return;
+        }
+
+        // === Get the actual bounds we can draw in ===
+        Rectangle2D drawingBounds = cursorsPlotArea;
+        Shape currentClip = g2d.getClip();
+        if (currentClip != null) {
+            // Use intersection of current clip and cursors plot area
+            Rectangle2D clipBounds = currentClip.getBounds2D();
+            drawingBounds = cursorsPlotArea.createIntersection(clipBounds);
+        }
+
+        // Don't proceed if drawing bounds are invalid
+        if (drawingBounds.isEmpty() || drawingBounds.getWidth() <= 0 || drawingBounds.getHeight() <= 0) {
+            return;
+        }
+
+        // Set graphics state
         g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g2d.setColor(Color.black);
 
-        // Draw vertical cursors if in range
-        if (cursorVertLeft.getValue() < cursorsPlotArea.getWidth()
-                && cursorVertRight.getValue() > BLOCK_WIDTH) {
+        // === Calculate exact boundaries ===
+        double minX = drawingBounds.getX();
+        double maxX = drawingBounds.getX() + drawingBounds.getWidth();
+        double minY = drawingBounds.getY();
+        double maxY = drawingBounds.getY() + drawingBounds.getHeight();
 
-            g2d.draw(new Line2D.Double(
-                    cursorVertLeft.getValue(), cursorsPlotArea.getY(),
-                    cursorVertLeft.getValue(), cursorsPlotArea.getHeight()));
+        // === CRITICAL: Only draw lines that are completely within bounds ===
+        // Vertical cursors
+        double leftCursorX = cursorVertLeft.getValue();
+        double rightCursorX = cursorVertRight.getValue();
 
-            g2d.draw(new Line2D.Double(
-                    cursorVertRight.getValue(), cursorsPlotArea.getY(),
-                    cursorVertRight.getValue(), cursorsPlotArea.getHeight()));
+        // Only draw left cursor if it's within bounds
+        if (leftCursorX >= minX && leftCursorX <= maxX && leftCursorX > 0) {
+            // Ensure line doesn't extend beyond bounds
+            double lineTop = Math.max(minY, cursorsPlotArea.getY());
+            double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
+
+            if (lineTop < lineBottom) {
+                g2d.draw(new Line2D.Double(leftCursorX, lineTop, leftCursorX, lineBottom));
+            }
         }
 
-        // Draw horizontal cursors if in range  
-        double minY = TOP_AXIS_SIZE + 2 * 5 + areaOffsetY;
-        if (cursorHorizontalUp.getValue() >= minY) {
-            g2d.draw(new Line2D.Double(
-                    cursorsPlotArea.getX(), cursorHorizontalDown.getValue(),
-                    cursorsPlotArea.getWidth(), cursorHorizontalDown.getValue()));
+        // Only draw right cursor if it's within bounds
+        if (rightCursorX >= minX && rightCursorX <= maxX && rightCursorX > 0) {
+            double lineTop = Math.max(minY, cursorsPlotArea.getY());
+            double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
 
-            g2d.draw(new Line2D.Double(
-                    cursorsPlotArea.getX(), cursorHorizontalUp.getValue(),
-                    cursorsPlotArea.getWidth(), cursorHorizontalUp.getValue()));
+            if (lineTop < lineBottom) {
+                g2d.draw(new Line2D.Double(rightCursorX, lineTop, rightCursorX, lineBottom));
+            }
+        }
+
+        // Horizontal cursors
+        double topCursorY = cursorHorizontalDown.getValue();
+        double bottomCursorY = cursorHorizontalUp.getValue();
+
+        // Only draw top cursor if it's within bounds
+        if (topCursorY >= minY && topCursorY <= maxY && topCursorY > 0) {
+            double lineLeft = Math.max(minX, cursorsPlotArea.getX());
+            double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
+
+            if (lineLeft < lineRight) {
+                g2d.draw(new Line2D.Double(lineLeft, topCursorY, lineRight, topCursorY));
+            }
+        }
+
+        // Only draw bottom cursor if it's within bounds
+        if (bottomCursorY >= minY && bottomCursorY <= maxY && bottomCursorY > 0) {
+            double lineLeft = Math.max(minX, cursorsPlotArea.getX());
+            double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
+
+            if (lineLeft < lineRight) {
+                g2d.draw(new Line2D.Double(lineLeft, bottomCursorY, lineRight, bottomCursorY));
+            }
+        }
+    }
+
+    // === Method to update rightLabelSphereArea with bounds awareness ===
+    public void updateRightLabelSphereArea(Rectangle2D effectiveBounds) {
+        if (effectiveBounds != null && !effectiveBounds.isEmpty()) {
+            rightLabelSphereArea.setRect(effectiveBounds);
+
+            LOG.info("Updated rightLabelSphereArea to: " + rightLabelSphereArea);
         }
     }
 

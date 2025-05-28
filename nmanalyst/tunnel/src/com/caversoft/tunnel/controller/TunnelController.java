@@ -151,8 +151,9 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     /**
      * Removes the tunnel result from the specified structure.
      *
-     * @param structure the structure from which the tunnel result will be removed
-     * @param result    the tunnel result to remove
+     * @param structure the structure from which the tunnel result will be
+     * removed
+     * @param result the tunnel result to remove
      */
     public void removeTunnelResult(Structure structure, TunnelResult result) {
         if (tunnelResults.get(structure) != null) {
@@ -185,7 +186,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
      * <p>
      * The method internally calls {@link #removeTunnelResults(Structure)}
      *
-     * @param structures the collection of structures from which all tunnel results will be removed
+     * @param structures the collection of structures from which all tunnel
+     * results will be removed
      */
     public void removeTunnelResults(Collection<Structure> structures) {
         structures.forEach(this::removeTunnelResults);
@@ -194,7 +196,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     /**
      * Removes all tunnel results from the specified structure.
      *
-     * @param structure the structure from which all tunnel results will be removed
+     * @param structure the structure from which all tunnel results will be
+     * removed
      */
     public void removeTunnelResults(Structure structure) {
         if (tunnelResults.get(structure) != null) {
@@ -247,7 +250,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     private TunnelResult lastActiveTunnelResult;
     private Tunnel lastActiveTunnel;
     /**
-     * Residue types included into tunnel computation (eg. HOH - water, AA - amino acids, ...).
+     * Residue types included into tunnel computation (eg. HOH - water, AA -
+     * amino acids, ...).
      */
     private Set<String> includedResidueTypes;
     private Set<String> includedResidues;
@@ -255,6 +259,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
 
     private Map<TunnelResult, Caver3Params> resultParams = new HashMap<>();
     private File lastComputationDirectory = null;
+
+    private volatile boolean isGlobalLoadingFromWorkspace = false;
 
     public TunnelController() {
         tunnelEventListeners = new ArrayList<>();
@@ -315,7 +321,7 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     public int getTunnelResultIdCounter() {
         return tunnelResultIdCounter;
     }
-    
+
     /**
      * Determines, whether structure has any channels.
      *
@@ -336,7 +342,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Returns all channel sets (= set of tunnels obtained by single computation) belonging to the structure.
+     * Returns all channel sets (= set of tunnels obtained by single
+     * computation) belonging to the structure.
      *
      * @param structure
      *
@@ -393,7 +400,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Gets the set of residues included into tunnel computation - detailed option was selected.
+     * Gets the set of residues included into tunnel computation - detailed
+     * option was selected.
      *
      * @return
      */
@@ -411,8 +419,9 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Eliminates atoms of currently activeDataItems structure given by currently selected activeDataItems binding site
-     * and according to items included into computation.
+     * Eliminates atoms of currently activeDataItems structure given by
+     * currently selected activeDataItems binding site and according to items
+     * included into computation.
      *
      * @return eliminated list of atoms
      */
@@ -424,8 +433,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Eliminates atoms of structure given by activeDataItems binding site and according to items included into
-     * computation.
+     * Eliminates atoms of structure given by activeDataItems binding site and
+     * according to items included into computation.
      *
      * @param structure
      * @param residueTypes
@@ -470,8 +479,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Returns list of included atoms for given tunel, considering selection of included residues in the time of
-     * computation of given tunnel.
+     * Returns list of included atoms for given tunel, considering selection of
+     * included residues in the time of computation of given tunnel.
      *
      * @param tunnel
      *
@@ -529,15 +538,16 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     /**
      * Runs CAVER 3 computation.
      * <p>
-     * Surrounding residues are computed only when the detected tunnels count is not too high. See
-     * {@link Caver3#compute}.
+     * Surrounding residues are computed only when the detected tunnels count is
+     * not too high. See {@link Caver3#compute}.
      *
      * @param result
      * @param structure
      * @param snapIds
      * @param params
      *
-     * @return {@code true} if surrounding residues were computed, {@code false} otherwise
+     * @return {@code true} if surrounding residues were computed, {@code false}
+     * otherwise
      *
      * @throws CalculationException
      * @throws IOException
@@ -620,11 +630,12 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     /**
      * Computes tunnels in a first snapshot of {@code structure}.
      * <p>
-     * Surrounding residues will always be computed. Trajectory visualization will not be computed.
+     * Surrounding residues will always be computed. Trajectory visualization
+     * will not be computed.
      *
-     * @param structure      structure
+     * @param structure structure
      * @param tunnelResultId tunnel result ID
-     * @param params         CAVER 3 params
+     * @param params CAVER 3 params
      *
      * @return computed tunnels
      */
@@ -778,7 +789,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     /**
      * Checks whether there are some tunnels activeDataItems.
      *
-     * @return {@code true} if there are some activeDataItems tunnels; {@code false} otherwise
+     * @return {@code true} if there are some activeDataItems tunnels;
+     * {@code false} otherwise
      */
     public boolean hasActiveTunnels() {
         return !activeDataItems.isEmpty();
@@ -970,7 +982,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
 
     /**
      * ************************************************************************
-     * Event Listeners Management ************************************************************************
+     * Event Listeners Management
+     * ************************************************************************
      */
     /**
      * Adds given tunnel event listener to collection of listeners.
@@ -1009,7 +1022,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Lets all the registered listeners know, that tunnels have been computed or recomputed.
+     * Lets all the registered listeners know, that tunnels have been computed
+     * or recomputed.
      *
      * @param structure structure for which the computation has been performed
      * @param result
@@ -1034,7 +1048,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Lets all the registered listeners know, that a set of channels has been removed.
+     * Lets all the registered listeners know, that a set of channels has been
+     * removed.
      *
      * @param structure
      * @param result
@@ -1066,7 +1081,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Lets all the registered listeners know, that activeDataItems tunnels have been changed.
+     * Lets all the registered listeners know, that activeDataItems tunnels have
+     * been changed.
      *
      * @param result
      * @param tunnel
@@ -1087,7 +1103,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Lets all the registered listeners know, that tunnels have been added to graphs.
+     * Lets all the registered listeners know, that tunnels have been added to
+     * graphs.
      *
      * @param structure structure for which the computation has been performed
      * @param result
@@ -1103,7 +1120,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
     }
 
     /**
-     * Lets all the registered listeners know, that a set of channels has been removed from graphs.
+     * Lets all the registered listeners know, that a set of channels has been
+     * removed from graphs.
      *
      * @param structure
      * @param result
@@ -1223,6 +1241,9 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
         resetTunnelResultIdGenerator();
         resetTunnelIdGenerator();
 
+        // Now proceed with the actual processing using local variables
+        setGlobalLoadingFromWorkspace(true); // Set flag now
+
         // TODO is there a way to do less work on EDT?
         EventQueueUtils.invokeAndWait(() -> {
             Configuration c = Lookup.getDefault().lookup(Configuration.class);
@@ -1261,7 +1282,7 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                     tr.setExternalConfigFile(str.externalConfigFile);
                     tr.setFilenames(str.filenames);
                     tr.setLoadedFrames(str.loadedFrames);
-                    
+
                     boolean caver3Reloaded = false;
                     if (str.computationDirectory != null) {
                         // use CAVER 3 to reload its data
@@ -1343,6 +1364,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                 }
             }
 
+            setGlobalLoadingFromWorkspace(false); // Reset flag after update
+
             // set activeDataItems tunnels
             if (storableTunnels.activeTunnels != null) {
                 try {
@@ -1362,6 +1385,14 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
 
         // set CAVER 3 config
         Caver3.saveConfig(storableTunnels.caverConfig);
+    }
+
+    public boolean isGlobalLoadingFromWorkspace() {
+        return isGlobalLoadingFromWorkspace;
+    }
+
+    public void setGlobalLoadingFromWorkspace(boolean loading) {
+        this.isGlobalLoadingFromWorkspace = loading;
     }
 
     @Override
@@ -1504,7 +1535,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
      * @param tr
      * @param frame
      *
-     * @deprecated It seems that there is no reason to buffer such small data as tunnels.
+     * @deprecated It seems that there is no reason to buffer such small data as
+     * tunnels.
      */
     @Deprecated
     public static void bufferResult(final Structure struct, final TunnelResult tr, final int frame) {

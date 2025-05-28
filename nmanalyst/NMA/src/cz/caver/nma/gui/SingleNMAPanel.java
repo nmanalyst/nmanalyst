@@ -20,11 +20,13 @@ import cz.caver.visualization.shapes.AbstractDataItemShape;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
@@ -42,8 +44,10 @@ import java.util.stream.Collectors;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import org.jfree.chart.ChartPanel;
+import org.jfree.chart.ChartRenderingInfo;
 import org.jfree.chart.plot.Plot;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
@@ -73,6 +77,19 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         COOLDOWN     // Brief cooldown period after reset
     }
 
+    // === Bounds Management Fields ===
+    private final Object boundsCacheLock = new Object();
+    private Rectangle2D cachedEffectivePlotArea = null;
+    private boolean boundsValid = false;
+    private Dimension lastComponentSize = null;
+    private boolean lastFilterPanelState = false;
+    private Timer resizeDebounceTimer = null;
+    private static final int RESIZE_DEBOUNCE_DELAY = 50; // milliseconds
+
+    // === Track the actual chart drawing area ===
+    private Rectangle2D actualChartArea = null;
+    private boolean chartAreaValid = false;
+
     // State management
     private CursorState cursorState = CursorState.NORMAL;
     private long stateChangeTime = 0;
@@ -98,12 +115,121 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 }
             }
         });
+
+        // === Initialize resize debounce timer ===
+        resizeDebounceTimer = new Timer(RESIZE_DEBOUNCE_DELAY, e -> {
+            SwingUtilities.invokeLater(() -> {
+                invalidateBoundsCache("Resize debounce triggered");
+                forceChartRedraw();
+            });
+        });
+        resizeDebounceTimer.setRepeats(false);
     }
 
-    /**
-     * Creates a cursor overlay component that will be added to the panel's
-     * parent container
-     */
+    @Override
+    public void paint(Graphics g) {
+        // === Set a clip for the entire panel to prevent any overflow ===
+        Graphics2D g2d = (Graphics2D) g.create();
+
+        // Get the actual bounds we should draw in
+        Rectangle bounds = new Rectangle(0, 0, getWidth(), getHeight());
+
+        // If filter panel is visible, reduce the drawable width
+        /*        if (isFilterPanelVisible()) {
+        bounds.width = Math.max(0, bounds.width - getFilterPanelWidth());
+        }*/
+        // Set the clip
+        g2d.setClip(bounds);
+
+        try {
+            // Do the actual painting with clipped graphics
+            super.paint(g2d);
+        } finally {
+            g2d.dispose();
+        }
+    }
+
+    // === Bounds invalidation method ===
+    private void invalidateBoundsCache(String reason) {
+        synchronized (boundsCacheLock) {
+            boundsValid = false;
+            cachedEffectivePlotArea = null;
+
+            //LOG_NMA.info("Bounds cache invalidated - Reason: " + reason);
+        }
+    }
+
+    // === Calculate effective plot area considering all constraints ===
+    private Rectangle2D calculateEffectivePlotArea() {
+        SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+        if (plot == null) {
+            return new Rectangle2D.Double();
+        }
+
+        // Get the base plot area
+        Rectangle2D basePlotArea = plot.getCursorsPlotArea();
+        if (basePlotArea == null || basePlotArea.isEmpty()) {
+            return new Rectangle2D.Double();
+        }
+
+        // Calculate available width considering filter panel
+        double effectiveWidth = basePlotArea.getWidth();
+        double effectiveX = basePlotArea.getX();
+
+        // Check if filter panel is visible and adjust
+        if (isFilterPanelVisible()) {
+            int filterWidth = getFilterPanelWidth();
+            effectiveWidth = Math.max(0, effectiveWidth - filterWidth);
+
+            //LOG_NMA.info("Filter panel detected - reducing width by: " + filterWidth);
+        }
+
+        // Apply safety margins to prevent edge overflow
+        double safetyMargin = 2.0; // pixels
+        effectiveWidth = Math.max(0, effectiveWidth - safetyMargin);
+
+        Rectangle2D effectiveArea = new Rectangle2D.Double(
+                effectiveX,
+                basePlotArea.getY(),
+                effectiveWidth,
+                basePlotArea.getHeight()
+        );
+
+        //LOG_NMA.info("Calculated effective plot area: " + effectiveArea);
+        return effectiveArea;
+    }
+
+    // === Get cached or recalculated effective plot area ===
+    public Rectangle2D getEffectivePlotArea() {
+        synchronized (boundsCacheLock) {
+            // Check if cache is valid
+            Dimension currentSize = getSize();
+            boolean filterVisible = isFilterPanelVisible();
+
+            boolean sizeChanged = lastComponentSize == null
+                    || !lastComponentSize.equals(currentSize);
+            boolean filterStateChanged = lastFilterPanelState != filterVisible;
+
+            if (!boundsValid || sizeChanged || filterStateChanged || cachedEffectivePlotArea == null) {
+                // Recalculate bounds
+                cachedEffectivePlotArea = calculateEffectivePlotArea();
+                boundsValid = true;
+                lastComponentSize = new Dimension(currentSize);
+                lastFilterPanelState = filterVisible;
+
+                //LOG_NMA.info("Bounds recalculated - Size: " + currentSize
+                //        + ", Filter: " + filterVisible);
+            }
+
+            return new Rectangle2D.Double(
+                    cachedEffectivePlotArea.getX(),
+                    cachedEffectivePlotArea.getY(),
+                    cachedEffectivePlotArea.getWidth(),
+                    cachedEffectivePlotArea.getHeight()
+            );
+        }
+    }
+
     private void setupCursorOverlay() {
         try {
             // Create overlay panel
@@ -124,13 +250,16 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
             Rectangle bounds = getBounds();
             cursorOverlay.setBounds(bounds);
 
-            // Add component listener to keep overlay sized with this panel
+            // === Enhanced component listener ===
             addComponentListener(new ComponentAdapter() {
                 @Override
                 public void componentResized(ComponentEvent e) {
                     if (cursorOverlay != null) {
                         cursorOverlay.setBounds(getBounds());
                         cursorOverlay.revalidate();
+
+                        // === Trigger bounds recalculation with debounce ===
+                        resizeDebounceTimer.restart();
                     }
                 }
 
@@ -143,17 +272,47 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 }
             });
 
-            // Disable built-in cursor visualization if possible
-            if (getChart() != null && getChart().getPlot() instanceof SingleNMAPlot) {
-                SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
-                // For JFreeChart: try to set cursors to be invisible or zero-width
-                // This will depend on JFreeChart implementation details
-            }
-
-            LOG_NMA.info("Successfully created cursor overlay");
+            LOG_NMA.info("Successfully created cursor overlay with bounds management");
         } catch (Exception ex) {
             LOG_NMA.error("Error creating cursor overlay: " + ex.getMessage());
         }
+    }
+
+    // === Override paintComponent to capture actual drawing area ===
+    @Override
+    public void paintComponent(Graphics g) {
+        // Capture the actual chart area before painting
+        if (getChart() != null && getChart().getPlot() instanceof SingleNMAPlot) {
+            ChartRenderingInfo info = getChartRenderingInfo();
+            if (info != null && info.getPlotInfo() != null) {
+                actualChartArea = info.getPlotInfo().getDataArea();
+                chartAreaValid = true;
+            }
+        }
+
+        super.paintComponent(g);
+    }
+
+    // === Override hideFilterPanel to invalidate bounds ===
+    @Override
+    protected void hideFilterPanel() {
+        super.hideFilterPanel();
+        invalidateBoundsCache("Filter panel hidden");
+        // Allow layout update before redrawing
+        SwingUtilities.invokeLater(this::forceChartRedraw);
+    }
+
+    // === Helper methods for filter panel state ===
+    private boolean isFilterPanelVisible() {
+        return filterPanel != null && filterPanel.isVisible() && filterPanel.getParent() != null;
+    }
+
+    private int getFilterPanelWidth() {
+        if (isFilterPanelVisible()) {
+            // Use actual width if available, otherwise use default
+            return filterPanel.getWidth() > 0 ? filterPanel.getWidth() : PropertyFilterPanel.WIDTH;
+        }
+        return 0;
     }
 
     /**
@@ -186,9 +345,81 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         }
     }
 
+    // === Override actionPerformed to catch filter panel events ===
+    @Override
+    public void actionPerformed(ActionEvent event) {
+        // Let parent handle the action first
+        super.actionPerformed(event);
+
+        // Check if this was a filter panel toggle
+        if (SHOW_FILTERS.equals(event.getActionCommand())) {
+            // Schedule bounds invalidation after filter panel layout
+            SwingUtilities.invokeLater(() -> {
+                invalidateBoundsCache("Filter panel toggled");
+                forceChartRedraw();
+            });
+        }
+    }
+
+    // === Helper method to adjust plot area for filter panel ===
+    private Rectangle2D adjustPlotAreaForFilterPanel(Rectangle2D plotArea) {
+        if (plotArea == null) {
+            return new Rectangle2D.Double();
+        }
+
+        // Start with original area
+        double x = plotArea.getX();
+        double y = plotArea.getY();
+        double width = plotArea.getWidth();
+        double height = plotArea.getHeight();
+
+        // Adjust for filter panel if visible
+        if (isFilterPanelVisible()) {
+            // The filter panel reduces the available width
+            // We need to clip the plot area to not extend under the filter
+            int filterWidth = getFilterPanelWidth();
+
+            // Calculate the maximum x-coordinate considering panel bounds
+            double panelWidth = getWidth();
+            double maxPlotRight = panelWidth - filterWidth - 10; // 10px safety margin
+
+            // If plot extends beyond available area, reduce its width
+            if (x + width > maxPlotRight) {
+                width = Math.max(0, maxPlotRight - x);
+            }
+        }
+
+        return new Rectangle2D.Double(x, y, width, height);
+    }
+
+    // === Clear cursor artifacts on state changes ===
+    private void clearCursorArtifacts() {
+        // Clear any lingering cursor drawings
+        if (cursorOverlay != null) {
+            cursorOverlay.cursorVisible = false;
+            cursorOverlay.repaint();
+        }
+
+        // Force clear the plot cursors too
+        SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+        if (plot != null) {
+            clearAllJFreeChartCursors(plot);
+            fireChartChangeEvent();
+        }
+
+        // Force full component repaint to clear artifacts
+        repaint();
+
+        // Repaint parent to clear any overflow
+        if (getParent() != null) {
+            getParent().repaint();
+        }
+    }
+
     /**
      * Transparent overlay panel that draws only the cursors
      */
+    // === Enhanced CursorOverlay with strict clipping ===
     private class CursorOverlay extends JPanel {
 
         private boolean cursorVisible = false;
@@ -198,75 +429,134 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
         public CursorOverlay() {
             setOpaque(false);
-            setLayout(null); // No layout manager needed
+            setLayout(null);
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
 
-            if (!cursorVisible) {
+            if (!cursorVisible || cursorCell == null || cursorCell.isEmpty()) {
                 return;
             }
 
-            // Draw cursors
-            Graphics2D g2d = (Graphics2D) g;
-            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-            // Get plot for coordinate calculations
             SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
             if (plot == null) {
                 return;
             }
 
-            // Set cursor drawing properties
-            g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2d.setColor(Color.BLACK);
+            Graphics2D g2d = (Graphics2D) g;
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-            // Get plot area
+            // === CRITICAL: Get the ACTUAL plot area, not just cursorsPlotArea ===
             Rectangle2D plotArea = plot.getCursorsPlotArea();
+            if (plotArea == null || plotArea.isEmpty()) {
+                return;
+            }
 
-            // Draw vertical lines for cell
-            g2d.draw(new Line2D.Double(cursorCell.x, plotArea.getY(),
-                    cursorCell.x, plotArea.getY() + plotArea.getHeight()));
+            // === Adjust plot area for filter panel ===
+            Rectangle2D effectivePlotArea = adjustPlotAreaForFilterPanel(plotArea);
 
-            g2d.draw(new Line2D.Double(cursorCell.x + cursorCell.width, plotArea.getY(),
-                    cursorCell.x + cursorCell.width, plotArea.getY() + plotArea.getHeight()));
+            // === CRITICAL: Set strict clipping to prevent artifacts ===
+            Shape oldClip = g2d.getClip();
+            // Create intersection of current clip and effective plot area
+            Rectangle2D clipBounds = new Rectangle2D.Double(
+                    effectivePlotArea.getX(),
+                    effectivePlotArea.getY(),
+                    effectivePlotArea.getWidth(),
+                    effectivePlotArea.getHeight()
+            );
+            g2d.setClip(clipBounds);
 
-            // Draw horizontal lines for cell
-            g2d.draw(new Line2D.Double(plotArea.getX(), cursorCell.y,
-                    plotArea.getX() + plotArea.getWidth(), cursorCell.y));
+            try {
+                // Set cursor drawing properties
+                g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2d.setColor(Color.BLACK);
 
-            g2d.draw(new Line2D.Double(plotArea.getX(), cursorCell.y + cursorCell.height,
-                    plotArea.getX() + plotArea.getWidth(), cursorCell.y + cursorCell.height));
+                // === Only draw if cursor is fully within bounds ===
+                // Check vertical lines
+                double leftX = cursorCell.x;
+                double rightX = cursorCell.x + cursorCell.width;
+
+                if (leftX >= effectivePlotArea.getX()
+                        && leftX <= effectivePlotArea.getX() + effectivePlotArea.getWidth()) {
+                    g2d.draw(new Line2D.Double(leftX, effectivePlotArea.getY(),
+                            leftX, effectivePlotArea.getY() + effectivePlotArea.getHeight()));
+                }
+
+                if (rightX >= effectivePlotArea.getX()
+                        && rightX <= effectivePlotArea.getX() + effectivePlotArea.getWidth()) {
+                    g2d.draw(new Line2D.Double(rightX, effectivePlotArea.getY(),
+                            rightX, effectivePlotArea.getY() + effectivePlotArea.getHeight()));
+                }
+
+                // Check horizontal lines
+                double topY = cursorCell.y;
+                double bottomY = cursorCell.y + cursorCell.height;
+
+                if (topY >= effectivePlotArea.getY()
+                        && topY <= effectivePlotArea.getY() + effectivePlotArea.getHeight()) {
+                    g2d.draw(new Line2D.Double(effectivePlotArea.getX(), topY,
+                            effectivePlotArea.getX() + effectivePlotArea.getWidth(), topY));
+                }
+
+                if (bottomY >= effectivePlotArea.getY()
+                        && bottomY <= effectivePlotArea.getY() + effectivePlotArea.getHeight()) {
+                    g2d.draw(new Line2D.Double(effectivePlotArea.getX(), bottomY,
+                            effectivePlotArea.getX() + effectivePlotArea.getWidth(), bottomY));
+                }
+            } finally {
+                g2d.setClip(oldClip);
+            }
         }
 
         /**
-         * Update cursor position based on screen coordinates
+         * Update cursor position with filter panel awareness
          */
         public void updateCursorFromPoint(double x, double y) {
             SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
             if (plot == null) {
+                cursorVisible = false;
+                repaint();
                 return;
             }
 
+            Rectangle2D plotArea = plot.getCursorsPlotArea();
+            if (plotArea == null || plotArea.isEmpty()) {
+                cursorVisible = false;
+                repaint();
+                return;
+            }
+
+            // === Adjust for filter panel ===
+            Rectangle2D effectivePlotArea = adjustPlotAreaForFilterPanel(plotArea);
+
             // Check if point is in valid chart area
-            Rectangle2D rightLabelArea = plot.getRightLabelSphereArea();
-            if (rightLabelArea.contains(x, y)) {
+            if (effectivePlotArea.contains(x, y)) {
                 cursorVisible = true;
 
                 // Calculate cell coordinates
-                Rectangle2D cursorsPlotArea = plot.getCursorsPlotArea();
                 double cellWidth = plot.getBLOCK_WIDTH();
                 double cellHeight = plot.getBLOCK_HEIGHT();
 
-                // Calculate X position
-                double relativeX = x - cursorsPlotArea.getX();
-                int cellX = (int) (Math.floor(relativeX / cellWidth) * cellWidth + cursorsPlotArea.getX());
+                // Calculate position relative to effective area
+                double relativeX = x - effectivePlotArea.getX();
+                double relativeY = y - effectivePlotArea.getY();
 
-                // Calculate Y position
-                double relativeY = y - cursorsPlotArea.getY();
-                int cellY = (int) (Math.floor(relativeY / cellHeight) * cellHeight + cursorsPlotArea.getY());
+                // Calculate cell indices
+                int cellXIndex = (int) Math.floor(relativeX / cellWidth);
+                int cellYIndex = (int) Math.floor(relativeY / cellHeight);
+
+                // Clamp indices to valid range
+                int maxXCells = (int) Math.floor(effectivePlotArea.getWidth() / cellWidth);
+                int maxYCells = (int) Math.floor(effectivePlotArea.getHeight() / cellHeight);
+
+                cellXIndex = Math.max(0, Math.min(cellXIndex, maxXCells - 1));
+                cellYIndex = Math.max(0, Math.min(cellYIndex, maxYCells - 1));
+
+                // Calculate actual cell position
+                double cellX = effectivePlotArea.getX() + cellXIndex * cellWidth;
+                double cellY = effectivePlotArea.getY() + cellYIndex * cellHeight;
 
                 // Update cursor cell
                 cursorCell.setRect(cellX, cellY, cellWidth, cellHeight);
@@ -308,25 +598,19 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         return plot;
     }
 
-    /**
-     * Handle mouse exit by clearing cursors
-     */
+    // === Override mouseExited to clear cursors when leaving panel ===
     @Override
     public void mouseExited(MouseEvent e) {
         super.mouseExited(e);
 
-        // Get plot
-        SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
-        if (plot == null) {
-            return;
+        // Hide cursor overlay
+        if (cursorOverlay != null) {
+            cursorOverlay.cursorVisible = false;
+            cursorOverlay.repaint();
         }
 
-        // Reset cursor positions
-        plot.getCursorVertLeft().setValue(0);
-        plot.getCursorHorizontalDown().setValue(0);
-
-        // Repaint to clear cursors
-        repaint();
+        // Clear any artifacts
+        clearCursorArtifacts();
     }
 
     // Add these fields to track cursor reset state
@@ -340,6 +624,9 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     public void mouseClicked(MouseEvent event) {
         // Store mouse position
         lastMousePosition.setLocation(event.getPoint());
+
+        // Clear any existing artifacts before processing
+        clearCursorArtifacts();
 
         // Let standard event processing happen
         super.mouseClicked(event);

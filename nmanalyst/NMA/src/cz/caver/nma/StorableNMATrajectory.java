@@ -23,7 +23,7 @@ import com.caversoft.log.Log;
  * essential data needed to restore or reconstruct a normal mode trajectory.
  */
 @WorkspaceType(uuid = "349beaef-eacc-402f-8528-3b6726609f12",
-        fieldOrder = {"amplitude", "trajRangeNegPos", "sourceFilePattern",
+        fieldOrder = {"amplitude", "trajRangeNegPos", "chainIdentifiers", "sourceFilePattern",
             "snapshotCount", "persistAtomPositions", "isCompressed",
             "atomPositionsData", "compressedAtomPositionsData",
             "initialSnapshotId", "externalDataFile", "activeTrajectoryModes"})
@@ -43,6 +43,9 @@ public class StorableNMATrajectory implements Serializable {
      */
     @XStreamAlias("trajRangeNegPos")
     public int trajRangeNegPos;
+
+    @XStreamAlias("chainIdentifiers")
+    public List<String> chainIdentifiers; // List of chain IDs (e.g., "A", "B") used for this trajectory
 
     /**
      * The base filename pattern for trajectory sources
@@ -111,11 +114,12 @@ public class StorableNMATrajectory implements Serializable {
      * Constructor for creating a StorableTrajectory with minimal data (for
      * recomputation)
      */
-    public StorableNMATrajectory(float amplitude, int trajRangeNegPos,
+    public StorableNMATrajectory(float amplitude, int trajRangeNegPos, List<String> chainIdentifiers,
             String sourceFilePattern, int snapshotCount,
             int initialSnapshotId, List<Integer> activeModes) {
         this.amplitude = amplitude;
         this.trajRangeNegPos = trajRangeNegPos;
+        this.chainIdentifiers = chainIdentifiers;
         this.sourceFilePattern = sourceFilePattern;
         this.snapshotCount = snapshotCount;
         this.initialSnapshotId = initialSnapshotId;
@@ -126,11 +130,11 @@ public class StorableNMATrajectory implements Serializable {
     /**
      * Constructor for creating a StorableTrajectory with full atom positions
      */
-    public StorableNMATrajectory(float amplitude, int trajRangeNegPos,
+    public StorableNMATrajectory(float amplitude, int trajRangeNegPos, List<String> chainIdentifiers,
             String sourceFilePattern, int snapshotCount,
             int initialSnapshotId, List<Integer> activeModes,
             AtomPositions positions, boolean useCompression) {
-        this(amplitude, trajRangeNegPos, sourceFilePattern, snapshotCount, initialSnapshotId, activeModes);
+        this(amplitude, trajRangeNegPos, chainIdentifiers, sourceFilePattern, snapshotCount, initialSnapshotId, activeModes);
 
         if (positions != null) {
             this.persistAtomPositions = true;
