@@ -7,6 +7,7 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
+import com.caversoft.structure.primary.Chain;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
@@ -19,6 +20,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.SuggestionComputationManager;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.renderer.NMAActiveChainListener;
@@ -47,6 +49,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletionException;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -55,6 +58,8 @@ import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.awt.StatusDisplayer;
+import org.openide.util.Cancellable;
 
 /**
  * The normal mode analysis example top component.
@@ -96,7 +101,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      * The default model for Chart combo box.
      */
     public final DefaultComboBoxModel<GenericProperty> chartComboBoxModel = new DefaultComboBoxModel<>();
-    private static final Log log = new Log(SingleNMATopComponent.class);
+    private static final Log LOG_NMA = new Log(SingleNMATopComponent.class);
 
     // Add state tracking for button and UI feedback
     private boolean computationPending = false;
@@ -158,6 +163,28 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     public float getAmplitudeSlider2Value() {
         return ((float) this.amplitudeSlider2.getValue());
+    }
+
+    private void handleSuggestionError(Throwable throwable, Structure structure, String type) {
+        Throwable rootCause = throwable;
+        while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
+            rootCause = rootCause.getCause();
+        }
+
+        if (rootCause instanceof InterruptedException || rootCause instanceof CancellationException) {
+            StatusDisplayer.getDefault().setStatusText(
+                    "Suggestion " + type + " cancelled for " + structure.getName());
+        } else if (rootCause instanceof IllegalStateException
+                && rootCause.getMessage().contains("Structure has been removed")) {
+            JOptionPane.showMessageDialog(this,
+                    "The structure has been removed during computation",
+                    "Structure Removed", JOptionPane.WARNING_MESSAGE);
+        } else {
+            LOG_NMA.error("Error computing " + type + " suggestions for " + structure.getName(), rootCause);
+            JOptionPane.showMessageDialog(this,
+                    "Error computing suggestions: " + rootCause.getMessage(),
+                    "Computation Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
@@ -452,37 +479,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             return;
         }
 
-        // Gather modeTrajectory object state
-        nmaController.testModeExploration(selectedStructure, false);
-
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-        if (nmaResult.isPresent()) {
-            nmaController.suggestCompositionChartTunnel(nmaResult.get(),
-                    //(Tunnel) tunnelComboBoxModel.getSelectedItem()
-                    // =================== tunnelController.getLastActiveTunnel()
-                    nmaController.getActiveTunnelByStruct(selectedStructure)
-            )
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                    });
+        // Check if computation is already running
+        if (nmaController.getSuggestionManager().isComputationActive(selectedStructure)) {
+            LOG_NMA.info("Suggestion computation already running for " + selectedStructure.getName());
+            return;
         }
 
-        //        nmaController.suggestCompositionChart((NMAResult) nmaController.getNMAResults(getSelectedStructure()).get(0), (List<String>) chainList.getSelectedValuesList(),
-        //                (List<NMA>) nmaList.getSelectedValuesList(),
-        //                (Tunnel) tunnelComboBoxModel.getSelectedItem())
-        //                .whenComplete((r, t) -> {
-        //                    // either fnished or failed, re-enable all GUI components
-        //                    WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-        //                });
-    }//GEN-LAST:event_computeSuggestButtonActionPerformed
-
-    private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
-
-        // Gather modeTrajectory object state
-        //nmaController.testModeExploration(selectedStructure, false);
-        Structure selectedStructure = getSelectedStructure();
-        if (selectedStructure == null) {
+        // Try to start computation (handles debouncing)
+        if (!nmaController.getSuggestionManager().tryStartComputation(
+                selectedStructure, SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION)) {
             return;
         }
 
@@ -490,18 +495,154 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.testModeExploration(selectedStructure, false);
 
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-        if (nmaResult.isPresent()) {
-            nmaController.suggestEnhanceChartTunnel(nmaResult.get(),
-                    new ArrayList<>(selectedStructure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(selectedStructure)))),
-                    //(Tunnel) tunnelComboBoxModel.getSelectedItem()
-                    // =================== tunnelController.getLastActiveTunnel()
-                    nmaController.getActiveTunnelByStruct(selectedStructure)
-            )
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false));
-                    });
+        if (!nmaResult.isPresent()) {
+            JOptionPane.showMessageDialog(this,
+                    "No NMA result available for structure: " + selectedStructure.getName(),
+                    "Missing Data", JOptionPane.WARNING_MESSAGE);
+            return;
         }
+
+        // Disable UI during computation
+        setGUIEnabled(false, false);
+
+        // Create progress handle
+        final ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
+                "Computing composition suggestions for " + selectedStructure.getName(),
+                new Cancellable() {
+            @Override
+            public boolean cancel() {
+                nmaController.cancelSuggestionComputation(selectedStructure);
+                return true;
+            }
+        }
+        );
+        progressHandle.start();
+        progressHandle.switchToIndeterminate();
+
+        // Create progress listener
+        SuggestionComputationManager.ProgressListener progressListener
+                = (struct, type, percentage, message) -> {
+                    if (struct.equals(selectedStructure)
+                    && type == SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION) {
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            progressHandle.progress(message, percentage);
+                        });
+                    }
+                };
+
+        nmaController.getSuggestionManager().addProgressListener(progressListener);
+
+        // Execute computation
+        nmaController.suggestCompositionChartTunnelSecure(
+                nmaResult.get(),
+                nmaController.getActiveTunnelByStruct(selectedStructure)
+        ).whenComplete((result, throwable) -> {
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                // Cleanup
+                nmaController.getSuggestionManager().removeProgressListener(progressListener);
+                progressHandle.finish();
+                setGUIEnabled(true, false);
+
+                if (throwable != null) {
+                    handleSuggestionError(throwable, selectedStructure, "composition");
+                } else {
+                    // Refresh display
+                    nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                    StatusDisplayer.getDefault().setStatusText(
+                            "Composition suggestions completed for " + selectedStructure.getName());
+                }
+            });
+        });
+    }//GEN-LAST:event_computeSuggestButtonActionPerformed
+
+    private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
+        Structure selectedStructure = getSelectedStructure();
+        if (selectedStructure == null) {
+            return;
+        }
+
+        // Check if computation is already running
+        if (nmaController.getSuggestionManager().isComputationActive(selectedStructure)) {
+            LOG_NMA.info("Enhancement computation already running for " + selectedStructure.getName());
+            return;
+        }
+
+        // Try to start computation (handles debouncing)
+        if (!nmaController.getSuggestionManager().tryStartComputation(
+                selectedStructure, SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION)) {
+            return;
+        }
+
+        // Gather modeTrajectory object state
+        nmaController.testModeExploration(selectedStructure, false);
+
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+        if (!nmaResult.isPresent()) {
+            JOptionPane.showMessageDialog(this,
+                    "No NMA result available for structure: " + selectedStructure.getName(),
+                    "Missing Data", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        // Disable UI during computation
+        setGUIEnabled(false, false);
+
+        // Create progress handle
+        final ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
+                "Computing enhancement suggestions for " + selectedStructure.getName(),
+                new Cancellable() {
+            @Override
+            public boolean cancel() {
+                nmaController.cancelSuggestionComputation(selectedStructure);
+                return true;
+            }
+        }
+        );
+        progressHandle.start();
+        progressHandle.switchToIndeterminate();
+
+        // Create progress listener
+        SuggestionComputationManager.ProgressListener progressListener
+                = (struct, type, percentage, message) -> {
+                    if (struct.equals(selectedStructure)
+                    && type == SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION) {
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            progressHandle.progress(message, percentage);
+                        });
+                    }
+                };
+
+        nmaController.getSuggestionManager().addProgressListener(progressListener);
+
+        // Prepare chains
+        List<Chain> chains = new ArrayList<>(
+                selectedStructure.getChains(
+                        new HashSet<>(nmaController.getTempComputedForChainListByStruct(selectedStructure))
+                )
+        );
+
+        // Execute computation
+        nmaController.suggestEnhanceChartTunnelSecure(
+                nmaResult.get(),
+                chains,
+                nmaController.getActiveTunnelByStruct(selectedStructure)
+        ).whenComplete((result, throwable) -> {
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                // Cleanup
+                nmaController.getSuggestionManager().removeProgressListener(progressListener);
+                progressHandle.finish();
+                setGUIEnabled(true, false);
+
+                if (throwable != null) {
+                    handleSuggestionError(throwable, selectedStructure, "enhancement");
+                } else {
+                    // Refresh display
+                    nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                    StatusDisplayer.getDefault().setStatusText(
+                            "Enhancement suggestions completed for " + selectedStructure.getName());
+                }
+            });
+        });
     }//GEN-LAST:event_computeSuggestEnhanceButtonActionPerformed
 
     private void sortByAverageOverlapCheckBox4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_sortByAverageOverlapCheckBox4ActionPerformed
@@ -559,7 +700,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             // Progress Handle Setup with status updates
             ProgressHandle progressHandle = ProgressHandleFactory.createHandle("Computing Sphere Chart",
                     () -> {
-                        log.info("User cancelled sphere chart computation");
+                        LOG_NMA.info("User cancelled sphere chart computation");
                         nmaController.cancelCurrentOperation();
                         // Clear pending flag on user cancellation
                         computationPending = false;
@@ -626,7 +767,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                                 //progressLabel.setText("Computation cancelled");
                             } else {
                                 //progressLabel.setText("Computation error");
-                                log.error("Error in sphere chart computation", error);
+                                LOG_NMA.error("Error in sphere chart computation", error);
                             }
 
                             // Re-enable UI after showing error briefly
@@ -673,7 +814,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         } catch (IllegalArgumentException ex) {
             // Handle validation errors
-            log.error("Setup error for sphere chart computation: " + ex.getMessage(), ex);
+            LOG_NMA.error("Setup error for sphere chart computation: " + ex.getMessage(), ex);
             if (progressHandleRef[0] != null) {
                 progressHandleRef[0].finish();
             }
@@ -687,7 +828,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             setGUIEnabled(true, false);
         } catch (Exception ex) {
             // Catch unexpected errors
-            log.error("Unexpected error setting up sphere chart computation: " + ex.getMessage(), ex);
+            LOG_NMA.error("Unexpected error setting up sphere chart computation: " + ex.getMessage(), ex);
             if (progressHandleRef[0] != null) {
                 progressHandleRef[0].finish();
             }
@@ -855,7 +996,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     && (currentActiveTunnel == null
                     || currentActiveTunnel.getInternalId() != tunnelFromMap.getInternalId())) {
 
-                log.info("Setting active tunnel to: " + tunnelFromMap.getName()
+                LOG_NMA.info("Setting active tunnel to: " + tunnelFromMap.getName()
                         + " (ID: " + tunnelFromMap.getInternalId() + ")");
 
                 // Prevent NMAController from firing dataset events during this update
@@ -1005,6 +1146,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
         refreshComboBoxes(false);
+        
+        refresh();
     }
 
     @Override
@@ -1038,7 +1181,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Guard against reentrant event processing
         if (updatingFromDatasetEvent) {
-            log.debug("Skipping onDatasetReplaced - already updating from dataset event");
+            LOG_NMA.debug("Skipping onDatasetReplaced - already updating from dataset event");
             return;
         }
 
@@ -1050,7 +1193,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     refreshComboBoxes(true);
                     repaint();
                 } catch (Exception ex) {
-                    log.error("Error in dataset replaced event handler: " + ex.getMessage(), ex);
+                    LOG_NMA.error("Error in dataset replaced event handler: " + ex.getMessage(), ex);
                 }
             });
         } finally {
@@ -1189,6 +1332,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
         refreshComboBoxes(false);
+        
+        refresh();
     }
 
     @Override

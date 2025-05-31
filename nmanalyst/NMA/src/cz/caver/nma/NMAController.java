@@ -514,6 +514,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private final CorrelationComputationManager correlationManager = new CorrelationComputationManager();
     private final ExecutorService computationExecutor = CorrelationComputationManager.createOptimizedExecutor();
 
+    private final SuggestionComputationManager suggestionManager = new SuggestionComputationManager();
+
     // New computation state tracking
     private final Map<Structure, AtomicReference<LifecycleState>> normalModeComputationStates = new ConcurrentHashMap<>();
 
@@ -4038,120 +4040,217 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestEnhanceChartTunnel(@NonNull NMAResult nmaRes, List<Chain> chains, Tunnel tunnel) throws IllegalArgumentException {
-        // Getting Latest ModeExploration by structure
-        Optional<ModeExploration> modeTraj = getLatestModeExploration(nmaRes.getStructure(), false);
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
+    public Promise<Void> suggestEnhanceChartTunnelSecure(@NonNull NMAResult nmaRes,
+            List<Chain> chains, Tunnel tunnel) {
+
+        Structure structure = nmaRes.getStructure();
+
+        // Create cancellable computation
+        CompletableFuture<Void> computationFuture = new CompletableFuture<>();
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                Structure structure = getSelectedStructure();
-                if (structure == null) {
+                try {
+                    // Check if structure still exists
+                    if (!isStructureValid(structure)) {
+                        throw new IllegalStateException("Structure has been removed: " + structure.getName());
+                    }
+
+                    // Check if computation was cancelled
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new InterruptedException("Computation cancelled");
+                    }
+
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                            10, "Initializing enhancement computation");
+
+                    // Check mass weighting
+                    NMAs nma_s = nmaRes.getNMAs();
+                    if (nma_s.getResidueMassHashMap().isEmpty()) {
+                        suggestionManager.notifyProgress(structure,
+                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                                20, "Loading mass data");
+                        nma_s.loadMassesDataFromFile();
+                    }
+
+                    // Check cancellation
+                    checkCancellation();
+
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                            30, "Preparing mode analysis");
+
+                    float amplitude = 5f;
+                    List<Float> coeffArrayInit = new ArrayList<>();
+                    coeffArrayInit.add(amplitude);
+
+                    List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
+                            .skip(6).limit(94)
+                            .filter(m -> !m.equals(getActiveModeByStruct(structure)))
+                            .collect(Collectors.toList());
+
+                    Optional<ModeExploration> modeTraj = getLatestModeExploration(structure, false);
+
+                    if (modeTraj != null && modeTraj.isPresent()) {
+                        checkCancellation();
+
+                        suggestionManager.notifyProgress(structure,
+                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                                40, "Computing mode overlaps");
+
+                        returnSortedMapSingleModeByStruct.put(structure,
+                                computeSuggestOverlapMode(getActiveModeByStruct(structure),
+                                        extractModeList, coeffArrayInit, modeTraj.get()));
+
+                        checkCancellation();
+
+                        suggestionManager.notifyProgress(structure,
+                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                                60, "Processing mode combinations");
+
+                        // Process return sorted map
+                        processModeEnhancements(structure);
+
+                        // Final structure validity check
+                        if (!isStructureValid(structure)) {
+                            throw new IllegalStateException("Structure was removed during computation");
+                        }
+
+                        suggestionManager.notifyProgress(structure,
+                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                                90, "Finalizing results");
+
+                        NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
+
+                        suggestionManager.notifyProgress(structure,
+                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                                100, "Enhancement computation complete");
+                    }
+
+                    computationFuture.complete(null);
+
+                } catch (Exception e) {
+                    computationFuture.completeExceptionally(e);
+                    throw new RuntimeException(e);
+                }
+            }
+
+            private void checkCancellation() throws InterruptedException {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Computation cancelled");
+                }
+            }
+
+            private void processModeEnhancements(Structure structure) throws InterruptedException {
+                // Extract the color list and combination logic from original method
+                List<Color> colorList = Arrays.asList(
+                        new Color(0xff7f00), new Color(0xfdbf6f), new Color(0xcab2d6),
+                        new Color(0x6a3d9a), new Color(0xffff99), new Color(0xb15928),
+                        new Color(0x1f78b4), new Color(0x33a02c), new Color(0xfb9a99),
+                        new Color(0xe31a1c)
+                );
+
+                LinkedHashMap<NMA, Double> tempSortedMapSingleMode
+                        = getReturnSortedMapSingleModeMapByStruct(structure);
+
+                if (tempSortedMapSingleMode == null || tempSortedMapSingleMode.isEmpty()) {
+                    LOG_NMA.warn("No sorted single mode map available for structure: " + structure.getName());
                     return;
                 }
 
-                // Check mass weighting
-                NMAs nma_s = nmaRes.getNMAs();
-
-                if (nma_s.getResidueMassHashMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
-                }
-                float amplitude = 5f;
-                List<Float> coeffArrayInit = new ArrayList<>();
-                coeffArrayInit.add(amplitude);
-
-                List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream().skip(6).limit(94).filter(m -> !m.equals(getActiveModeByStruct(structure)))
-                        .collect(Collectors.toList());
-                // TODO: Be careful gere, modeExpl has a structure which can be different from getSelectedStructure!
-                if (modeTraj != null & modeTraj.isPresent()) {
-                    returnSortedMapSingleModeByStruct.put(structure,
-                            computeSuggestOverlapMode(getActiveModeByStruct(structure),
-                                    extractModeList, coeffArrayInit, modeTraj.get()));
+                // Check if we have enough modes to create combinations
+                int availableModes = tempSortedMapSingleMode.size();
+                if (availableModes < 2) {
+                    LOG_NMA.warn("Not enough modes (" + availableModes + ") to create combinations for structure: "
+                            + structure.getName());
+                    return;
                 }
 
-                // Process return sorted map
-                // Random Color qualitative for combination
-                List<Color> colorList = new ArrayList<>();
-                colorList.add(new Color(0xff7f00));
-                colorList.add(new Color(0xfdbf6f));
-                colorList.add(new Color(0xcab2d6));
-                colorList.add(new Color(0x6a3d9a));
-                colorList.add(new Color(0xffff99));
-                colorList.add(new Color(0xb15928));
-                colorList.add(new Color(0x1f78b4));
-                colorList.add(new Color(0x33a02c));
-                colorList.add(new Color(0xfb9a99));
-                colorList.add(new Color(0xe31a1c));
-
-                LinkedHashSet<NMA> setforCombination = new LinkedHashSet<>();
-                List<Float> phasesList = new ArrayList<>();
-
-                double value = 0;
-                LinkedHashMap<NMA, Double> tempSortedMapSingleMode = getReturnSortedMapSingleModeMapByStruct(structure);
-                for (int i = 1; i < 3; i++) {
-                    Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) tempSortedMapSingleMode.entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
-                    setforCombination.addAll(Collections.singleton(suggestEntry.getKey()));
-                    if (Math.signum(suggestEntry.getValue()) == 1) {
-                        phasesList.add(1f);
-                    } else if (Math.signum(suggestEntry.getValue()) == -1) {
-                        phasesList.add(-1f);
-                    }
-                    value += suggestEntry.getValue();
-                }
                 HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
-
                 Random rand = new Random();
-                // Instantiate NMACombination
-                NMACombination nmaComb = new NMACombination(
-                        generateNMACombinationId(),
-                        structure,
-                        setforCombination,
-                        colorList.get(rand.nextInt()));
-                tempNmaCombinationMap.put(nmaComb, value);
 
-                NMACombination nmaComb2 = new NMACombination(
-                        generateNMACombinationId(),
-                        structure,
-                        new LinkedHashSet<>(),
-                        new Color(0, 0, 0));
-                double value2 = 0;
-                for (int i = 1; i < 4; i++) {
-                    Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
-                    nmaComb2.addToNmaSet(Collections.singleton(suggestEntry.getKey()));
-                    if (Math.signum(suggestEntry.getValue()) == 1) {
-                        nmaComb2.getPhases().add(1f);
-                    } else if (Math.signum(suggestEntry.getValue()) == -1) {
-                        nmaComb2.getPhases().add(-1f);
-                    }
-                    value2 += suggestEntry.getValue();
-                    nmaComb2.setColor(colorList.get((i + 2) - 1));
+                // Create 2-mode combination if we have at least 2 modes
+                if (availableModes >= 2) {
+                    checkCancellation();
+                    createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
+                            colorList, rand, 2);
                 }
-                tempNmaCombinationMap.put(nmaComb2, value2);
-                NMACombination nmaComb3 = new NMACombination(
-                        generateNMACombinationId(),
-                        structure,
-                        new LinkedHashSet<>(),
-                        new Color(0, 0, 0));
-                double value3 = 0;
-                for (int i = 1; i < 5; i++) {
-                    Entry<NMA, Double> suggestEntry = (Entry<NMA, Double>) getReturnSortedMapSingleModeMapByStruct(structure).entrySet().toArray()[getReturnSortedMapSingleModeMapByStruct(structure).size() - i];
-                    nmaComb3.addToNmaSet(Collections.singleton(suggestEntry.getKey()));
-                    if (Math.signum(suggestEntry.getValue()) == 1) {
-                        nmaComb3.getPhases().add(1f);
-                    } else if (Math.signum(suggestEntry.getValue()) == -1) {
-                        nmaComb3.getPhases().add(-1f);
-                    }
-                    value3 += suggestEntry.getValue();
-                    nmaComb3.setColor(colorList.get((i + 5) - 1));
+
+                // Create 3-mode combination if we have at least 3 modes
+                if (availableModes >= 3) {
+                    checkCancellation();
+                    createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
+                            colorList, rand, 3);
                 }
-                tempNmaCombinationMap.put(nmaComb3, value3);
-                nmaCombinationMapByStruct.put(structure, tempNmaCombinationMap);
-                NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
+
+                // Create 4-mode combination if we have at least 4 modes
+                if (availableModes >= 4) {
+                    checkCancellation();
+                    createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
+                            colorList, rand, 4);
+                }
+
+                // Only update the map if we created at least one combination
+                if (!tempNmaCombinationMap.isEmpty()) {
+                    nmaCombinationMapByStruct.put(structure, tempNmaCombinationMap);
+                } else {
+                    LOG_NMA.warn("No valid combinations could be created for structure: " + structure.getName());
+                }
+            }
+
+            private void createModeCombination(Structure structure,
+                    LinkedHashMap<NMA, Double> sortedMap,
+                    HashMap<NMACombination, Double> combinationMap,
+                    List<Color> colorList, Random rand, int modeCount) {
+
+                // First, collect all NMAs for this combination
+                LinkedHashSet<NMA> nmaSetForCombination = new LinkedHashSet<>();
+                List<Float> phases = new ArrayList<>();
+                double totalValue = 0;
+
+                // Start from the end of the sorted map (highest values)
+                int totalEntries = sortedMap.size();
+                int startIdx = Math.max(0, totalEntries - modeCount);
+
+                // Collect the required number of modes
+                for (int i = 0; i < modeCount && (startIdx + i) < totalEntries; i++) {
+                    Entry<NMA, Double> entry = (Entry<NMA, Double>) sortedMap.entrySet().toArray()[startIdx + i];
+
+                    nmaSetForCombination.add(entry.getKey());
+                    phases.add(Math.signum(entry.getValue()) == 1 ? 1f : -1f);
+                    totalValue += entry.getValue();
+                }
+
+                // Only create the combination if we have at least 2 NMAs
+                if (nmaSetForCombination.size() >= 2) {
+                    // Create the combination with the complete set
+                    NMACombination nmaComb = new NMACombination(
+                            generateNMACombinationId(),
+                            structure,
+                            nmaSetForCombination, // Pass the complete set
+                            colorList.get((modeCount - 1) % colorList.size())
+                    );
+
+                    // Set the phases after creation
+                    nmaComb.setPhases(phases);
+
+                    // Add to combination map
+                    combinationMap.put(nmaComb, totalValue);
+                } else {
+                    // Log warning if we couldn't create a valid combination
+                    LOG_NMA.warn("Could not create " + modeCount + "-mode combination: "
+                            + "only " + nmaSetForCombination.size() + " modes available");
+                }
             }
         };
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Suggesting Normal Mode enhancement.", runnable)
+
+        // Register computation
+        suggestionManager.registerComputation(structure, computationFuture);
+
+        // Execute and return promise
+        return computeAsyncTask("Computing enhancement suggestions", runnable)
                 .thenApply(r -> null);
     }
 
@@ -4162,76 +4261,175 @@ public class NMAController extends AbstractVisController implements StructureLis
         return null;
     }
 
-    public Promise<Void> suggestCompositionChartTunnel(@NonNull NMAResult nmaRes, Tunnel tunnel) throws IllegalArgumentException {
-        // Getting Latest ModeExploration by structure
-        Optional<ModeExploration> modeTrajOpt = getLatestModeExploration(nmaRes.getStructure(), false);
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
+    public Promise<Void> suggestCompositionChartTunnelSecure(@NonNull NMAResult nmaRes, Tunnel tunnel) {
+        Structure structure = nmaRes.getStructure();
+
+        // Create cancellable computation
+        CompletableFuture<Void> computationFuture = new CompletableFuture<>();
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                Structure selectedStructure = getSelectedStructure();
-                if (selectedStructure == null) {
-                    return;
-                }
+                try {
+                    // Check if structure still exists
+                    if (!isStructureValid(structure)) {
+                        throw new IllegalStateException("Structure has been removed: " + structure.getName());
+                    }
 
-                // Check mass weighting
-                NMAs nma_s = nmaRes.getNMAs();
+                    // Check if computation was cancelled
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new InterruptedException("Computation cancelled");
+                    }
 
-                if (nma_s.getResidueMassHashMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
-                }
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                            10, "Initializing computation");
 
-                // Tunnel selection
-                if (tunnel != null) {
-                    modeTrajOpt.ifPresent(modeTraj -> {
-                        try {
-                            float amplitude = modeTraj.getAmplitude();
-                            List<Float> coeffArrayInit = new ArrayList<>();
-                            coeffArrayInit.add(amplitude);
-                            Map<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
+                    // Check mass weighting
+                    NMAs nma_s = nmaRes.getNMAs();
+                    if (nma_s.getResidueMassHashMap().isEmpty()) {
+                        suggestionManager.notifyProgress(structure,
+                                SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                20, "Loading mass data");
+                        nma_s.loadMassesDataFromFile();
+                    }
 
-                            List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(
-                                    getTempComputedForChainListByStruct(selectedStructure), new ArrayList<>(tunnelAllAtomMap.keySet()));
+                    // Check cancellation
+                    checkCancellation();
 
-                            List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
-                            sphereAtomMap = new HashMap<>();
-                            Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
-                            // Old Sphere atom detection
-                            for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-                                Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
-                                ArrayList<Atom> atomList = new ArrayList<>();
-                                HashSet<Residue> resSet = new HashSet<>();
-                                for (Atom atom : tunnelAllAtomList) {
-                                    double dist = Math.abs(VecmathUtils.distance(realCenter, atom.getPosition(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()))));
-                                    double epsilon = 0.;
-                                    if (dist >= sphere.getW()) {
-                                        epsilon = 3;
-                                    } else {
-                                        epsilon = 1e-30 * dist;
+                    // Tunnel selection
+                    if (tunnel != null) {
+                        Optional<ModeExploration> modeTrajOpt = getLatestModeExploration(structure, false);
+                        modeTrajOpt.ifPresent(modeTraj -> {
+                            try {
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        30, "Processing tunnel data");
+
+                                float amplitude = modeTraj.getAmplitude();
+                                List<Float> coeffArrayInit = new ArrayList<>();
+                                coeffArrayInit.add(amplitude);
+
+                                // Check cancellation before heavy computation
+                                checkCancellation();
+
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        40, "Selecting tunnel atoms");
+
+                                Map<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(
+                                        getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
+
+                                List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(
+                                        getTempComputedForChainListByStruct(structure),
+                                        new ArrayList<>(tunnelAllAtomMap.keySet()));
+
+                                // Check cancellation
+                                checkCancellation();
+
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        50, "Analyzing sphere atoms");
+
+                                // Sphere atom detection
+                                List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
+                                sphereAtomMap = new HashMap<>();
+                                Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
+
+                                int sphereCount = tunnel.getTunnelSnapshotById(
+                                        getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().size();
+                                int sphereIndex = 0;
+
+                                for (Vector4f sphere : tunnel.getTunnelSnapshotById(
+                                        getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
+
+                                    // Check cancellation in loop
+                                    checkCancellation();
+
+                                    Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
+                                    ArrayList<Atom> atomList = new ArrayList<>();
+                                    HashSet<Residue> resSet = new HashSet<>();
+
+                                    for (Atom atom : tunnelAllAtomList) {
+                                        double dist = Math.abs(VecmathUtils.distance(realCenter,
+                                                atom.getPosition(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()))));
+                                        double epsilon = (dist >= sphere.getW()) ? 3 : 1e-30 * dist;
+
+                                        if (Math.abs(dist - sphere.getW()) <= epsilon) {
+                                            atomList.add(atom);
+                                            resSet.add(atom.getResidue());
+                                        }
                                     }
-                                    if (Math.abs(dist - sphere.getW()) <= epsilon) {
-                                        atomList.add(atom);
-                                        resSet.add(atom.getResidue());
-                                    }
+
+                                    sphereAtomMap.put(sphere, atomList);
+                                    sphereResidueMapByStructTemp.put(sphere, resSet);
+
+                                    // Update progress
+                                    int progress = 50 + (sphereIndex * 20 / sphereCount);
+                                    suggestionManager.notifyProgress(structure,
+                                            SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                            progress, "Processing sphere " + (sphereIndex + 1) + " of " + sphereCount);
+                                    sphereIndex++;
                                 }
-                                sphereAtomMap.put(sphere, atomList);
-                                sphereResidueMapByStructTemp.put(sphere, resSet);
-                                sphereResidueMapByStruct.put(selectedStructure, sphereResidueMapByStructTemp);
-                            }
-                            List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream().skip(6).limit(94).collect(Collectors.toList());
-                            returnSortedMapByStruct.put(selectedStructure, computeSuggestOverlapTunnel(extractModeList, calphaInitTunnelList, coeffArrayInit, modeTraj, tunnel));
 
-                            NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
-                        } catch (Exception e) {
-                            LOG_NMA.error("Error in suggestCompositionChartTunnel", e);
-                        }
-                    });
+                                sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
+
+                                // Check cancellation before final computation
+                                checkCancellation();
+
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        70, "Computing mode overlaps");
+
+                                List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
+                                        .skip(6).limit(94).collect(Collectors.toList());
+
+                                // Final computation
+                                returnSortedMapByStruct.put(structure,
+                                        computeSuggestOverlapTunnel(extractModeList, calphaInitTunnelList,
+                                                coeffArrayInit, modeTraj, tunnel));
+
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        90, "Finalizing results");
+
+                                // Final structure validity check
+                                if (!isStructureValid(structure)) {
+                                    throw new IllegalStateException("Structure was removed during computation");
+                                }
+
+                                NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
+
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        100, "Computation complete");
+
+                            } catch (Exception e) {
+                                throw new RuntimeException("Error in composition suggestion", e);
+                            }
+                        });
+                    }
+
+                    computationFuture.complete(null);
+
+                } catch (Exception e) {
+                    computationFuture.completeExceptionally(e);
+                    throw new RuntimeException(e);
+                }
+            }
+
+            private void checkCancellation() throws InterruptedException {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Computation cancelled");
                 }
             }
         };
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Suggesting Normal Mode combination.", runnable)
+
+        // Register computation
+        suggestionManager.registerComputation(structure, computationFuture);
+
+        // Execute and return promise
+        return computeAsyncTask("Computing composition suggestions", runnable)
                 .thenApply(r -> null);
     }
 
@@ -7969,6 +8167,18 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     public CorrelationComputationManager getCorrelationManager() {
         return correlationManager;
+    }
+
+    public SuggestionComputationManager getSuggestionManager() {
+        return suggestionManager;
+    }
+
+    public void cancelSuggestionComputation(Structure structure) {
+        suggestionManager.cancelComputation(structure);
+    }
+
+    public void cancelAllSuggestionComputations() {
+        suggestionManager.cancelAllComputations();
     }
 
     /**
@@ -18951,6 +19161,15 @@ public class NMAController extends AbstractVisController implements StructureLis
         removeFromModeDataMapsByStruct(removedStructure);
         removeFromStructureDataMapsByStruct(removedStructure);
         structureWithShortestResidueSeq = null;
+
+        // Cancel any running suggestion computations
+        suggestionManager.cancelComputation(removedStructure);
+
+        // Clean up any cached data
+        returnSortedMapByStruct.remove(removedStructure);
+        returnSortedMapSingleModeByStruct.remove(removedStructure);
+        sphereResidueMapByStruct.remove(removedStructure);
+        nmaCombinationMapByStruct.remove(removedStructure);
     }
 
     public void removeFromStructureDataMapsByStruct(Structure struct) {
