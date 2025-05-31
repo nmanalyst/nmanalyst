@@ -746,7 +746,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jLabel16 = new javax.swing.JLabel();
         jToggleCorrButton1 = new javax.swing.JToggleButton();
         jPanel1 = new javax.swing.JPanel();
-        chartButton = new javax.swing.JButton();
         VoronoiButton = new javax.swing.JButton();
         isWholeSetRadioButton = new javax.swing.JRadioButton();
         isMassWeightedRadioButton = new javax.swing.JRadioButton();
@@ -997,7 +996,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaGetPanel.setLayout(nmaGetPanelLayout);
         nmaGetPanelLayout.setHorizontalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 740, Short.MAX_VALUE)
+            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 902, Short.MAX_VALUE)
             .addGroup(nmaGetPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(advancedSettingsCheckBox)
@@ -1517,13 +1516,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel1.border.title"))); // NOI18N
         jPanel1.setPreferredSize(new java.awt.Dimension(440, 200));
 
-        org.openide.awt.Mnemonics.setLocalizedText(chartButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.chartButton.text")); // NOI18N
-        chartButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                chartButtonActionPerformed(evt);
-            }
-        });
-
         org.openide.awt.Mnemonics.setLocalizedText(VoronoiButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.VoronoiButton.text")); // NOI18N
         VoronoiButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -1645,9 +1637,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             .addComponent(isMassWeightedRadioButton))))
                 .addGap(179, 179, 179))
             .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
-                    .addComponent(solutionComboBox, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(chartButton, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addComponent(solutionComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel1Layout.createSequentialGroup()
@@ -1673,9 +1663,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(vertexThresholdSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(chartButton)
-                        .addComponent(VoronoiButton))
+                    .addComponent(VoronoiButton)
                     .addComponent(isMassWeightedRadioButton, javax.swing.GroupLayout.Alignment.TRAILING))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
@@ -1723,9 +1711,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaComputationPanelLayout.setHorizontalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 752, Short.MAX_VALUE)
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 914, Short.MAX_VALUE)
                 .addGap(2, 2, 2))
-            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 754, Short.MAX_VALUE)
+            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 916, Short.MAX_VALUE)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
                 .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
@@ -2010,33 +1998,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setGUIEnabled(true, true, true);
         });
     }
-
-    private void chartButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartButtonActionPerformed
-        // disable all GUI components
-        setGUIEnabled(false, false, false);
-        nmaController.setBoolSR(false);
-        Tunnel tunnelFromComp = null;
-
-        Structure structure = nmaController.getSelectedStructure();
-        if (structure == null) {
-            return;
-        }
-
-        nmaController.testModeExploration(structure, false);
-
-        tunnelFromComp = nmaController.getActiveTunnelByStruct(structure);
-
-        Optional<NMAResult> latestResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (latestResult.isPresent()) {
-            nmaController.computeChart(latestResult.get(), nmaController.getTempComputedForChainListByStruct(structure),
-                    tunnelFromComp)
-                    .whenComplete((r, t) -> {
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                    });
-        }
-        SwingUtilities.invokeLater(() -> this.refresh(false));
-    }//GEN-LAST:event_chartButtonActionPerformed
 
     private void VoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_VoronoiButtonActionPerformed
         Tunnel tunnel = nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure());
@@ -3739,7 +3700,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel amplitudeLabel;
     private javax.swing.JList<String> chainCompSelList;
     private javax.swing.JList<String> chainList;
-    private javax.swing.JButton chartButton;
     private javax.swing.JLabel comparativeFeedbackLabel;
     private javax.swing.JButton computeModes;
     private javax.swing.JButton computeTrajButton;

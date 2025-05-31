@@ -14,7 +14,6 @@ import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.gui.AbstractVisPlot;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPanel;
-import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import java.awt.BasicStroke;
@@ -34,12 +33,15 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Area;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
@@ -53,8 +55,8 @@ import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
 /**
- *
- * @author Jan Byska
+ * Enhanced SingleNMAPanel with spatial index for efficient sphere header
+ * detection
  */
 public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
@@ -66,6 +68,11 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
     // For efficient rendering
     private long lastRepaintTime = 0;
+
+    /**
+     * ThreadLocal for passing rendering context to the plot
+     */
+    private static final ThreadLocal<SingleNMAPanel> RENDERING_PANEL = new ThreadLocal<>();
 
     /**
      * Enum representing the possible cursor states
@@ -100,9 +107,375 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
     private static final Log LOG_NMA = new Log(Functions.class);
 
+    // === Track tooltip state ===
+    private boolean tooltipVisible = false;
+    private Rectangle2D lastTooltipBounds = null;
+
+    // === SPATIAL INDEX FOR SPHERE HEADERS ===
+    private final SphereHeaderSpatialIndex sphereHeaderIndex = new SphereHeaderSpatialIndex();
+
+    // === SPATIAL INDEX FOR MODE HEADERS ===
+    private final ModeHeaderSpatialIndex modeHeaderIndex = new ModeHeaderSpatialIndex();
+
+    // === NEW: Cursor enable/disable control ===
+    private boolean cursorsEnabled = true;
+    private boolean cursorsPreviouslyVisible = false;
+
+    /**
+     * Temporarily disables cursor rendering
+     *
+     * @return true if cursors were visible before disabling (for restoration)
+     */
+    public boolean disableCursors() {
+        boolean wasVisible = cursorsEnabled;
+        cursorsEnabled = false;
+
+        // Hide cursor overlay immediately
+        if (cursorOverlay != null) {
+            cursorsPreviouslyVisible = cursorOverlay.cursorVisible;
+            cursorOverlay.cursorVisible = false;
+            cursorOverlay.repaint();
+        }
+
+        // Clear any existing cursor artifacts
+        clearCursorArtifacts();
+
+        return wasVisible;
+    }
+
+    /**
+     * Re-enables cursor rendering
+     *
+     * @param restoreVisibility if true, restores previous cursor visibility
+     * state
+     */
+    public void enableCursors(boolean restoreVisibility) {
+        cursorsEnabled = true;
+
+        // Optionally restore previous visibility
+        if (restoreVisibility && cursorsPreviouslyVisible && cursorOverlay != null) {
+            // Update cursor position if mouse is over chart
+            Point mousePos = getMousePosition();
+            if (mousePos != null) {
+                cursorOverlay.updateCursorFromPoint(mousePos.x, mousePos.y);
+            }
+        }
+
+        repaint();
+    }
+
+    /**
+     * Simple enable cursors without restoration
+     */
+    public void enableCursors() {
+        enableCursors(false);
+    }
+
+    /**
+     * Check if cursors are currently enabled
+     */
+    public boolean areCursorsEnabled() {
+        return cursorsEnabled;
+    }
+
+    /**
+     * Spatial index for efficient mode header hit testing
+     */
+    private class ModeHeaderSpatialIndex {
+
+        // Thread-safe list of header entries sorted by X position
+        private final CopyOnWriteArrayList<ModeHeaderEntry> entries = new CopyOnWriteArrayList<>();
+
+        // Generation counter to detect stale cache
+        private volatile long generation = 0;
+        private volatile long lastValidGeneration = -1;
+
+        // Cache validity flags
+        private volatile boolean cacheValid = false;
+        private volatile Rectangle2D lastPlotArea = null;
+
+        /**
+         * Entry representing a mode header's spatial bounds
+         */
+        private class ModeHeaderEntry implements Comparable<ModeHeaderEntry> {
+
+            final double xStart;
+            final double xEnd;
+            final IDataItem_OLD item;  // Can be NMA or other mode representation
+            final Rectangle2D bounds;
+
+            ModeHeaderEntry(double xStart, double xEnd, IDataItem_OLD item, Rectangle2D bounds) {
+                this.xStart = xStart;
+                this.xEnd = xEnd;
+                this.item = item;
+                this.bounds = new Rectangle2D.Double(bounds.getX(), bounds.getY(),
+                        bounds.getWidth(), bounds.getHeight());
+            }
+
+            @Override
+            public int compareTo(ModeHeaderEntry other) {
+                return Double.compare(this.xStart, other.xStart);
+            }
+
+            boolean containsX(double x) {
+                return x >= xStart && x <= xEnd;
+            }
+        }
+
+        /**
+         * Clear the spatial index
+         */
+        synchronized void clear() {
+            entries.clear();
+            cacheValid = false;
+            generation++;
+            LOG_NMA.debug("Mode header spatial index cleared (generation: " + generation + ")");
+        }
+
+        /**
+         * Add a mode header to the index
+         */
+        synchronized void addHeader(Rectangle2D bounds, IDataItem_OLD item) {
+            if (bounds == null || item == null) {
+                return;
+            }
+
+            ModeHeaderEntry entry = new ModeHeaderEntry(
+                    bounds.getX(),
+                    bounds.getX() + bounds.getWidth(),
+                    item,
+                    bounds
+            );
+
+            entries.add(entry);
+        }
+
+        /**
+         * Finalize the index after all headers are added
+         */
+        synchronized void finalizeIndex(Rectangle2D plotArea) {
+            if (entries.isEmpty()) {
+                LOG_NMA.debug("No mode headers to index");
+                return;
+            }
+
+            // Sort entries by X position for binary search
+            Collections.sort(entries);
+
+            cacheValid = true;
+            lastValidGeneration = generation;
+            lastPlotArea = plotArea == null ? null
+                    : new Rectangle2D.Double(plotArea.getX(), plotArea.getY(),
+                            plotArea.getWidth(), plotArea.getHeight());
+
+            LOG_NMA.debug("Mode header index finalized with " + entries.size()
+                    + " entries (generation: " + generation + ")");
+        }
+
+        /**
+         * Find mode header at given screen coordinates
+         */
+        IDataItem_OLD findHeaderAt(double screenX, double screenY) {
+            if (!cacheValid || entries.isEmpty()) {
+                return null;
+            }
+
+            // Binary search for the entry containing this X coordinate
+            int low = 0;
+            int high = entries.size() - 1;
+
+            while (low <= high) {
+                int mid = (low + high) >>> 1;
+                ModeHeaderEntry entry = entries.get(mid);
+
+                if (screenX < entry.xStart) {
+                    high = mid - 1;
+                } else if (screenX > entry.xEnd) {
+                    low = mid + 1;
+                } else {
+                    // X is within range, now check Y
+                    if (screenY >= entry.bounds.getY()
+                            && screenY <= entry.bounds.getY() + entry.bounds.getHeight()) {
+                        return entry.item;
+                    }
+                    // X matches but Y doesn't - no hit
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        /**
+         * Get debug information about the index
+         */
+        String getDebugInfo() {
+            return String.format("ModeHeaderIndex[valid=%b, entries=%d, gen=%d/%d]",
+                    cacheValid, entries.size(), generation, lastValidGeneration);
+        }
+    }
+
+    /**
+     * Spatial index for efficient sphere header hit testing
+     */
+    private class SphereHeaderSpatialIndex {
+
+        // Thread-safe list of header entries sorted by Y position
+        private final CopyOnWriteArrayList<SphereHeaderEntry> entries = new CopyOnWriteArrayList<>();
+
+        // Generation counter to detect stale cache
+        private volatile long generation = 0;
+        private volatile long lastValidGeneration = -1;
+
+        // Cache validity flags
+        private volatile boolean cacheValid = false;
+        private volatile Rectangle2D lastPlotArea = null;
+
+        /**
+         * Entry representing a sphere header's spatial bounds
+         */
+        private class SphereHeaderEntry implements Comparable<SphereHeaderEntry> {
+
+            final double yStart;
+            final double yEnd;
+            final DefaultStringDataItem item;
+            final int sphereIndex;
+            final Rectangle2D bounds;
+
+            SphereHeaderEntry(double yStart, double yEnd, DefaultStringDataItem item,
+                    int sphereIndex, Rectangle2D bounds) {
+                this.yStart = yStart;
+                this.yEnd = yEnd;
+                this.item = item;
+                this.sphereIndex = sphereIndex;
+                this.bounds = new Rectangle2D.Double(bounds.getX(), bounds.getY(),
+                        bounds.getWidth(), bounds.getHeight());
+            }
+
+            @Override
+            public int compareTo(SphereHeaderEntry other) {
+                return Double.compare(this.yStart, other.yStart);
+            }
+
+            boolean containsY(double y) {
+                return y >= yStart && y <= yEnd;
+            }
+        }
+
+        /**
+         * Clear the spatial index
+         */
+        synchronized void clear() {
+            entries.clear();
+            cacheValid = false;
+            generation++;
+            LOG_NMA.debug("Sphere header spatial index cleared (generation: " + generation + ")");
+        }
+
+        /**
+         * Add a sphere header to the index
+         */
+        synchronized void addHeader(Rectangle2D bounds, DefaultStringDataItem item, int sphereIndex) {
+            if (bounds == null || item == null) {
+                return;
+            }
+
+            SphereHeaderEntry entry = new SphereHeaderEntry(
+                    bounds.getY(),
+                    bounds.getY() + bounds.getHeight(),
+                    item,
+                    sphereIndex,
+                    bounds
+            );
+
+            entries.add(entry);
+        }
+
+        /**
+         * Finalize the index after all headers are added
+         */
+        synchronized void finalizeIndex(Rectangle2D plotArea) {
+            if (entries.isEmpty()) {
+                LOG_NMA.debug("No sphere headers to index");
+                return;
+            }
+
+            // Sort entries by Y position for binary search
+            Collections.sort(entries);
+
+            cacheValid = true;
+            lastValidGeneration = generation;
+            lastPlotArea = plotArea == null ? null
+                    : new Rectangle2D.Double(plotArea.getX(), plotArea.getY(),
+                            plotArea.getWidth(), plotArea.getHeight());
+
+            LOG_NMA.debug("Sphere header index finalized with " + entries.size()
+                    + " entries (generation: " + generation + ")");
+        }
+
+        /**
+         * Find sphere header at given screen coordinates
+         */
+        DefaultStringDataItem findHeaderAt(double screenX, double screenY) {
+            if (!cacheValid || entries.isEmpty()) {
+                return null;
+            }
+
+            // Binary search for the entry containing this Y coordinate
+            int low = 0;
+            int high = entries.size() - 1;
+
+            while (low <= high) {
+                int mid = (low + high) >>> 1;
+                SphereHeaderEntry entry = entries.get(mid);
+
+                if (screenY < entry.yStart) {
+                    high = mid - 1;
+                } else if (screenY > entry.yEnd) {
+                    low = mid + 1;
+                } else {
+                    // Y is within range, now check X
+                    if (screenX >= entry.bounds.getX()
+                            && screenX <= entry.bounds.getX() + entry.bounds.getWidth()) {
+                        return entry.item;
+                    }
+                    // Y matches but X doesn't - no hit
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        /**
+         * Check if cache needs invalidation
+         */
+        boolean needsInvalidation(Rectangle2D currentPlotArea) {
+            if (!cacheValid || lastPlotArea == null || currentPlotArea == null) {
+                return true;
+            }
+
+            // Check if plot area has changed significantly (> 1 pixel difference)
+            return Math.abs(lastPlotArea.getX() - currentPlotArea.getX()) > 1
+                    || Math.abs(lastPlotArea.getY() - currentPlotArea.getY()) > 1
+                    || Math.abs(lastPlotArea.getWidth() - currentPlotArea.getWidth()) > 1
+                    || Math.abs(lastPlotArea.getHeight() - currentPlotArea.getHeight()) > 1;
+        }
+
+        /**
+         * Get debug information about the index
+         */
+        String getDebugInfo() {
+            return String.format("SphereHeaderIndex[valid=%b, entries=%d, gen=%d/%d]",
+                    cacheValid, entries.size(), generation, lastValidGeneration);
+        }
+    }
+
     public SingleNMAPanel() {
         super(NMADataType.NMA, NMAController.class);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
+
+        this.useShapeStreamingForSelection = false;
 
         // Setup components after initial layout
         addHierarchyListener(new HierarchyListener() {
@@ -120,32 +493,89 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         resizeDebounceTimer = new Timer(RESIZE_DEBOUNCE_DELAY, e -> {
             SwingUtilities.invokeLater(() -> {
                 invalidateBoundsCache("Resize debounce triggered");
+                sphereHeaderIndex.clear(); // Clear spatial index on resize
                 forceChartRedraw();
             });
         });
         resizeDebounceTimer.setRepeats(false);
     }
 
+    /**
+     * Get the current rendering panel from ThreadLocal context Used by
+     * SingleNMAPlot during rendering
+     */
+    static SingleNMAPanel getCurrentRenderingPanel() {
+        return RENDERING_PANEL.get();
+    }
+
+    /**
+     * Notify the panel that sphere headers are being rendered This method
+     * should be called by SingleNMAPlot during rendering
+     */
+    public void notifySphereHeaderRendered(Rectangle2D bounds, DefaultStringDataItem item, int sphereIndex) {
+        sphereHeaderIndex.addHeader(bounds, item, sphereIndex);
+    }
+
+    /**
+     * Notify the panel that mode headers are being rendered This method should
+     * be called by SingleNMAPlot during rendering
+     */
+    public void notifyModeHeaderRendered(Rectangle2D bounds, IDataItem_OLD item) {
+        modeHeaderIndex.addHeader(bounds, item);
+    }
+
+    /**
+     * Notify the panel that rendering is starting
+     */
+    public void notifyRenderingStarted() {
+        sphereHeaderIndex.clear();
+        modeHeaderIndex.clear();
+    }
+
+    /**
+     * Notify the panel that rendering is complete
+     */
+    public void notifyRenderingComplete(Rectangle2D plotArea) {
+        sphereHeaderIndex.finalizeIndex(plotArea);
+        modeHeaderIndex.finalizeIndex(plotArea);
+    }
+
     @Override
     public void paint(Graphics g) {
-        // === Set a clip for the entire panel to prevent any overflow ===
+        // === Ensure tooltip rendering doesn't affect cursor clipping ===
         Graphics2D g2d = (Graphics2D) g.create();
 
-        // Get the actual bounds we should draw in
-        Rectangle bounds = new Rectangle(0, 0, getWidth(), getHeight());
-
-        // If filter panel is visible, reduce the drawable width
-        /*        if (isFilterPanelVisible()) {
-        bounds.width = Math.max(0, bounds.width - getFilterPanelWidth());
-        }*/
-        // Set the clip
-        g2d.setClip(bounds);
-
+        // === Set rendering context for spatial index ===
+        RENDERING_PANEL.set(this);
         try {
-            // Do the actual painting with clipped graphics
-            super.paint(g2d);
+
+            // Get the actual bounds we should draw in
+            Rectangle bounds = new Rectangle(0, 0, getWidth(), getHeight());
+
+            // Get the chart area bounds
+            if (getChart() != null && getChart().getPlot() instanceof SingleNMAPlot) {
+                SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+                Rectangle2D plotArea = plot.getCursorsPlotArea();
+
+                if (plotArea != null && !plotArea.isEmpty()) {
+                    // Ensure nothing can draw below the plot area
+                    bounds.height = (int) Math.min(bounds.height,
+                            plotArea.getY() + plotArea.getHeight() + 5);
+                }
+            }
+
+            // Set the clip
+            g2d.setClip(bounds);
+
+            try {
+                // Do the actual painting with clipped graphics
+                super.paint(g2d);
+            } finally {
+                g2d.dispose();
+            }
         } finally {
-            g2d.dispose();
+            // === Clear rendering context ===
+            RENDERING_PANEL.remove();
         }
     }
 
@@ -154,8 +584,8 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         synchronized (boundsCacheLock) {
             boundsValid = false;
             cachedEffectivePlotArea = null;
-
-            //LOG_NMA.info("Bounds cache invalidated - Reason: " + reason);
+            // Also invalidate sphere header cache
+            sphereHeaderIndex.clear();
         }
     }
 
@@ -180,8 +610,6 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         if (isFilterPanelVisible()) {
             int filterWidth = getFilterPanelWidth();
             effectiveWidth = Math.max(0, effectiveWidth - filterWidth);
-
-            //LOG_NMA.info("Filter panel detected - reducing width by: " + filterWidth);
         }
 
         // Apply safety margins to prevent edge overflow
@@ -195,7 +623,6 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 basePlotArea.getHeight()
         );
 
-        //LOG_NMA.info("Calculated effective plot area: " + effectiveArea);
         return effectiveArea;
     }
 
@@ -216,9 +643,6 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 boundsValid = true;
                 lastComponentSize = new Dimension(currentSize);
                 lastFilterPanelState = filterVisible;
-
-                //LOG_NMA.info("Bounds recalculated - Size: " + currentSize
-                //        + ", Filter: " + filterVisible);
             }
 
             return new Rectangle2D.Double(
@@ -278,19 +702,29 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         }
     }
 
-    // === Override paintComponent to capture actual drawing area ===
+    /**
+     * Override to ensure ThreadLocal context is set during entire chart
+     * rendering
+     */
     @Override
     public void paintComponent(Graphics g) {
-        // Capture the actual chart area before painting
-        if (getChart() != null && getChart().getPlot() instanceof SingleNMAPlot) {
-            ChartRenderingInfo info = getChartRenderingInfo();
-            if (info != null && info.getPlotInfo() != null) {
-                actualChartArea = info.getPlotInfo().getDataArea();
-                chartAreaValid = true;
+        // === Set rendering context for spatial index ===
+        RENDERING_PANEL.set(this);
+        try {
+            // Capture the actual chart area before painting
+            if (getChart() != null && getChart().getPlot() instanceof SingleNMAPlot) {
+                ChartRenderingInfo info = getChartRenderingInfo();
+                if (info != null && info.getPlotInfo() != null) {
+                    actualChartArea = info.getPlotInfo().getDataArea();
+                    chartAreaValid = true;
+                }
             }
-        }
 
-        super.paintComponent(g);
+            super.paintComponent(g);
+        } finally {
+            // === Clear rendering context ===
+            RENDERING_PANEL.remove();
+        }
     }
 
     // === Override hideFilterPanel to invalidate bounds ===
@@ -319,29 +753,59 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
      * Add a hook for cursor reset on cell selection
      */
     public void setSphereSelectionFromNmaPanel(DefaultStringDataItem tempItem) {
+        // Toggle the selection state first
+        tempItem.toggleSelect();
+
+        // Now proceed with the logic based on the new state
         if (tempItem.isSelected()) {
             nmaController.addActiveSphereId(Double.parseDouble(tempItem.getName()));
-        } else if (!tempItem.isSelected()) {
+        } else {
             nmaController.removeActiveSphereId(Double.parseDouble(tempItem.getName()));
         }
-        // Why Type COMBINE?
+
+        // Update COMBINE view if needed
         if (nmaController.getDataset(NMADataType.COMBINE) != null) {
             WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
             CombineNMATopComponent tc = (CombineNMATopComponent) wm.findTopComponent("CombineNMATopComponent");
-            CombineNMAPlot combPlot = (CombineNMAPlot) tc.getCombineNMAPanel1().getChart().getPlot();
-            combPlot.getShapes().stream().forEach((AbstractDataItemShape combShape) -> {
-                if (combShape.getDataItem() instanceof DefaultStringDataItem) {
-                    DefaultStringDataItem tempCombItem = (DefaultStringDataItem) combShape.getDataItem();
-                    if (tempCombItem.getName().equals(tempItem.getName())) {
-                        if (!tempCombItem.isSelected()) {
-                            tempCombItem.setSelection(true);
-                        } else {
-                            tempCombItem.setSelection(false);
+            if (tc != null && tc.getCombineNMAPanel1() != null) {
+                CombineNMAPlot combPlot = (CombineNMAPlot) tc.getCombineNMAPanel1().getChart().getPlot();
+                combPlot.getShapes().stream().forEach((AbstractDataItemShape combShape) -> {
+                    if (combShape.getDataItem() instanceof DefaultStringDataItem) {
+                        DefaultStringDataItem tempCombItem = (DefaultStringDataItem) combShape.getDataItem();
+                        if (tempCombItem.getName().equals(tempItem.getName())) {
+                            // Sync the selection state
+                            tempCombItem.setSelection(tempItem.isSelected());
                         }
                     }
-                }
-            });
-            nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
+                });
+                nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
+            }
+        }
+    }
+
+    /**
+     * Handle mode (column) header selection
+     */
+    public void setModeSelectionFromNmaPanel(IDataItem_OLD modeItem) {
+        // Toggle the selection state first
+        modeItem.toggleSelect();
+
+        // Handle mode-specific logic based on the item type
+        if (modeItem instanceof NMA) {
+            NMA nma = (NMA) modeItem;
+            LOG_NMA.debug("Mode header clicked: " + nma.getName() + " (selected: " + nma.isSelected() + ")");
+
+            // TODO: Add your mode selection logic here
+            // For example:
+            // - Update active mode in controller
+            // - Synchronize with other views
+            // - Trigger mode-specific visualizations
+            // Force chart repaint to show selection change
+            if (nmaController.getDataset(NMADataType.NMA) != null) {
+                nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+            }
+        } else {
+            LOG_NMA.debug("Non-NMA mode header clicked: " + modeItem.getClass().getSimpleName());
         }
     }
 
@@ -417,9 +881,129 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     }
 
     /**
+     * Enhanced mouseClicked using spatial index for sphere headers
+     */
+    @Override
+    public void mouseClicked(MouseEvent event) {
+        // Store mouse position
+        lastMousePosition.setLocation(event.getPoint());
+
+        // Clear any existing artifacts before processing
+        clearCursorArtifacts();
+
+        // Check if this is a CTRL+click (selection)
+        int modifiers = event.getModifiers();
+        boolean isSelectionClick = (modifiers & selectionMask) == selectionMask;
+        boolean handledBySpatialIndex = false;
+
+        if (isSelectionClick) {
+            // First try sphere header (Y-axis)
+            DefaultStringDataItem sphereHeader = sphereHeaderIndex.findHeaderAt(
+                    lastMousePosition.x, lastMousePosition.y);
+
+            if (sphereHeader != null) {
+                // Found a sphere header efficiently!
+                LOG_NMA.debug("Sphere header found via spatial index: " + sphereHeader.getName());
+                setSphereSelectionFromNmaPanel(sphereHeader);
+                handledBySpatialIndex = true;
+            } else {
+                // Try mode header (X-axis)
+                IDataItem_OLD modeHeader = modeHeaderIndex.findHeaderAt(
+                        lastMousePosition.x, lastMousePosition.y);
+
+                if (modeHeader != null) {
+                    // Found a mode header efficiently!
+                    LOG_NMA.debug("Mode header found via spatial index: "
+                            + (modeHeader instanceof NMA ? ((NMA) modeHeader).getName() : modeHeader.getClass().getSimpleName()));
+                    setModeSelectionFromNmaPanel(modeHeader);
+                    handledBySpatialIndex = true;
+                } else {
+                    LOG_NMA.debug("No header found via spatial index at ("
+                            + lastMousePosition.x + ", " + lastMousePosition.y + ")");
+                }
+            }
+        }
+
+        // Only call super.mouseClicked() if:
+        // 1. It's not a selection click, OR
+        // 2. It's a selection click but not on any header
+        if (!isSelectionClick || !handledBySpatialIndex) {
+            // For non-selection clicks, always call super
+            // For selection clicks NOT on headers, call super (but this will be expensive)
+            super.mouseClicked(event);
+        }
+
+        // Apply state machine logic for cursor management
+        SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+
+        if (cursorState == CursorState.NORMAL || cursorState == CursorState.COOLDOWN) {
+            // Cancel any pending timers
+            if (cursorStateTimer != null && cursorStateTimer.isRunning()) {
+                cursorStateTimer.stop();
+            }
+
+            // Transition to CLICKED state
+            cursorState = CursorState.CLICKED;
+            stateChangeTime = System.currentTimeMillis();
+            updateCursorOverlayVisibility();
+
+            // Clear JFreeChart cursors immediately
+            if (plot != null) {
+                clearAllJFreeChartCursors(plot);
+            }
+
+            // Force immediate repaints to clear artifacts
+            repaint();
+
+            // Schedule transition to RESETTING state
+            cursorStateTimer = new Timer(RESET_DELAY, e -> {
+                // Transition to RESETTING state
+                cursorState = CursorState.RESETTING;
+                stateChangeTime = System.currentTimeMillis();
+                updateCursorOverlayVisibility();
+
+                // Restore cursor overlay
+                if (cursorOverlay != null) {
+                    cursorOverlay.updateCursorFromPoint(lastMousePosition.x, lastMousePosition.y);
+                    cursorOverlay.repaint();
+                }
+
+                // Schedule transition to COOLDOWN state
+                cursorStateTimer = new Timer(COOLDOWN_PERIOD, e2 -> {
+                    cursorState = CursorState.COOLDOWN;
+                    stateChangeTime = System.currentTimeMillis();
+                    updateCursorOverlayVisibility();
+
+                    // Schedule transition back to NORMAL
+                    cursorStateTimer = new Timer(COOLDOWN_PERIOD, e3 -> {
+                        cursorState = CursorState.NORMAL;
+                        stateChangeTime = System.currentTimeMillis();
+                        updateCursorOverlayVisibility();
+                    });
+                    cursorStateTimer.setRepeats(false);
+                    cursorStateTimer.start();
+                });
+                cursorStateTimer.setRepeats(false);
+                cursorStateTimer.start();
+            });
+            cursorStateTimer.setRepeats(false);
+            cursorStateTimer.start();
+        }
+    }
+
+    /**
+     * Get plot instance for spatial index integration
+     */
+    public SingleNMAPlot getSingleNMAPlot() {
+        if (getChart() != null && getChart().getPlot() instanceof SingleNMAPlot) {
+            return (SingleNMAPlot) getChart().getPlot();
+        }
+        return null;
+    }
+
+    /**
      * Transparent overlay panel that draws only the cursors
      */
-    // === Enhanced CursorOverlay with strict clipping ===
     private class CursorOverlay extends JPanel {
 
         private boolean cursorVisible = false;
@@ -434,50 +1018,80 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
         @Override
         protected void paintComponent(Graphics g) {
-            super.paintComponent(g);
-
-            if (!cursorVisible || cursorCell == null || cursorCell.isEmpty()) {
+            // === NEW: Don't draw if cursors are disabled ===
+            if (!cursorsEnabled) {
+                super.paintComponent(g);
                 return;
             }
 
-            SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
-            if (plot == null) {
-                return;
-            }
-
-            Graphics2D g2d = (Graphics2D) g;
-            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-            // === CRITICAL: Get the ACTUAL plot area, not just cursorsPlotArea ===
-            Rectangle2D plotArea = plot.getCursorsPlotArea();
-            if (plotArea == null || plotArea.isEmpty()) {
-                return;
-            }
-
-            // === Adjust plot area for filter panel ===
-            Rectangle2D effectivePlotArea = adjustPlotAreaForFilterPanel(plotArea);
-
-            // === CRITICAL: Set strict clipping to prevent artifacts ===
-            Shape oldClip = g2d.getClip();
-            // Create intersection of current clip and effective plot area
-            Rectangle2D clipBounds = new Rectangle2D.Double(
-                    effectivePlotArea.getX(),
-                    effectivePlotArea.getY(),
-                    effectivePlotArea.getWidth(),
-                    effectivePlotArea.getHeight()
-            );
-            g2d.setClip(clipBounds);
+            // === Create a defensive copy of graphics to ensure isolation ===
+            Graphics2D g2d = (Graphics2D) g.create();
 
             try {
-                // Set cursor drawing properties
+                super.paintComponent(g2d);
+
+                if (!cursorVisible || cursorCell == null || cursorCell.isEmpty()) {
+                    return;
+                }
+
+                SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+                if (plot == null) {
+                    return;
+                }
+
+                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+                // === CRITICAL: Get the ACTUAL plot area, not just cursorsPlotArea ===
+                Rectangle2D plotArea = plot.getCursorsPlotArea();
+                if (plotArea == null || plotArea.isEmpty()) {
+                    return;
+                }
+
+                // === Adjust plot area for filter panel ===
+                Rectangle2D effectivePlotArea = adjustPlotAreaForFilterPanel(plotArea);
+
+                // === CRITICAL: Set strict clipping to prevent artifacts ===
+                Shape existingClip = g2d.getClip();
+
+                // Create intersection of current clip and effective plot area
+                Rectangle2D clipBounds = new Rectangle2D.Double(
+                        effectivePlotArea.getX(),
+                        effectivePlotArea.getY(),
+                        effectivePlotArea.getWidth(),
+                        effectivePlotArea.getHeight()
+                );
+
+                // If there's an existing clip, intersect with it
+                if (existingClip != null) {
+                    Area clipArea = new Area(existingClip);
+                    clipArea.intersect(new Area(clipBounds));
+                    g2d.setClip(clipArea);
+                } else {
+                    g2d.setClip(clipBounds);
+                }
+
+                // === NEW: Additional safety check - don't draw if cursor extends beyond bounds ===
+                if (!effectivePlotArea.contains(cursorCell)) {
+                    // Check if at least part of cursor is in bounds
+                    Rectangle2D intersection = effectivePlotArea.createIntersection(cursorCell);
+                    if (intersection.isEmpty()) {
+                        return; // Cursor completely outside bounds
+                    }
+                }
+
+                // Draw cursor lines with strict bounds checking
                 g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2d.setColor(Color.BLACK);
 
-                // === Only draw if cursor is fully within bounds ===
-                // Check vertical lines
-                double leftX = cursorCell.x;
-                double rightX = cursorCell.x + cursorCell.width;
+                // Draw only the parts within bounds
+                double leftX = Math.max(cursorCell.x, effectivePlotArea.getX());
+                double rightX = Math.min(cursorCell.x + cursorCell.width,
+                        effectivePlotArea.getX() + effectivePlotArea.getWidth());
+                double topY = Math.max(cursorCell.y, effectivePlotArea.getY());
+                double bottomY = Math.min(cursorCell.y + cursorCell.height,
+                        effectivePlotArea.getY() + effectivePlotArea.getHeight());
 
+                // Vertical lines - ensure they don't extend beyond bounds
                 if (leftX >= effectivePlotArea.getX()
                         && leftX <= effectivePlotArea.getX() + effectivePlotArea.getWidth()) {
                     g2d.draw(new Line2D.Double(leftX, effectivePlotArea.getY(),
@@ -490,10 +1104,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                             rightX, effectivePlotArea.getY() + effectivePlotArea.getHeight()));
                 }
 
-                // Check horizontal lines
-                double topY = cursorCell.y;
-                double bottomY = cursorCell.y + cursorCell.height;
-
+                // Horizontal lines - ensure they don't extend beyond bounds
                 if (topY >= effectivePlotArea.getY()
                         && topY <= effectivePlotArea.getY() + effectivePlotArea.getHeight()) {
                     g2d.draw(new Line2D.Double(effectivePlotArea.getX(), topY,
@@ -506,7 +1117,8 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                             effectivePlotArea.getX() + effectivePlotArea.getWidth(), bottomY));
                 }
             } finally {
-                g2d.setClip(oldClip);
+                // === CRITICAL: Always dispose of the graphics copy ===
+                g2d.dispose();
             }
         }
 
@@ -514,6 +1126,13 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
          * Update cursor position with filter panel awareness
          */
         public void updateCursorFromPoint(double x, double y) {
+            // === NEW: Don't update if cursors are disabled ===
+            if (!cursorsEnabled) {
+                cursorVisible = false;
+                repaint();
+                return;
+            }
+
             SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
             if (plot == null) {
                 cursorVisible = false;
@@ -581,10 +1200,16 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
      * Forces a full chart redraw
      */
     public void forceChartRedraw() {
-        super.fireChartChangeEvent();
-        repaint();
-        if (cursorOverlay != null) {
-            cursorOverlay.repaint();
+        // Set ThreadLocal context for redraws triggered outside paint cycle
+        RENDERING_PANEL.set(this);
+        try {
+            super.fireChartChangeEvent();
+            repaint();
+            if (cursorOverlay != null) {
+                cursorOverlay.repaint();
+            }
+        } finally {
+            RENDERING_PANEL.remove();
         }
     }
 
@@ -593,8 +1218,9 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
      */
     @Override
     protected Plot generatePlot(IMatrixDataset dataset) {
-        MatrixPlot plot = new SingleNMAPlot(dataset);
-        //plot.setColorX(Color.BLUE); FIX ME
+        SingleNMAPlot plot = new SingleNMAPlot(dataset);
+        // Establish reference for spatial index integration
+        plot.setParentPanel(this);
         return plot;
     }
 
@@ -616,92 +1242,6 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     // Add these fields to track cursor reset state
     private boolean cursorResetInProgress = false;
     private Timer cursorRestorationTimer = null;
-
-    /**
-     * State-machine based mouseClicked implementation
-     */
-    @Override
-    public void mouseClicked(MouseEvent event) {
-        // Store mouse position
-        lastMousePosition.setLocation(event.getPoint());
-
-        // Clear any existing artifacts before processing
-        clearCursorArtifacts();
-
-        // Let standard event processing happen
-        super.mouseClicked(event);
-
-        // Process selection - important to preserve
-        SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
-        int modifiers = event.getModifiers();
-
-        if (plot != null && !plot.getShapes().isEmpty()) {
-            plot.getShapes().stream()
-                    .filter((shape) -> ((modifiers & shape.getSelectionMask()) == shape.getSelectionMask()
-                    && shape.contains(lastMousePosition.x, lastMousePosition.y)))
-                    .forEach((AbstractDataItemShape shape) -> {
-                        if (shape.getDataItem() instanceof DefaultStringDataItem) {
-                            DefaultStringDataItem tempItem = (DefaultStringDataItem) shape.getDataItem();
-                            setSphereSelectionFromNmaPanel(tempItem);
-                        }
-                    });
-        }
-
-        // Apply state machine logic
-        if (cursorState == CursorState.NORMAL || cursorState == CursorState.COOLDOWN) {
-            // Cancel any pending timers
-            if (cursorStateTimer != null && cursorStateTimer.isRunning()) {
-                cursorStateTimer.stop();
-            }
-
-            // Transition to CLICKED state
-            cursorState = CursorState.CLICKED;
-            stateChangeTime = System.currentTimeMillis();
-            updateCursorOverlayVisibility(); // Add this call
-
-            // Clear JFreeChart cursors immediately
-            if (plot != null) {
-                clearAllJFreeChartCursors(plot);
-            }
-
-            // Force immediate repaints to clear artifacts
-            repaint();
-
-            // Schedule transition to RESETTING state
-            cursorStateTimer = new Timer(RESET_DELAY, e -> {
-                // Transition to RESETTING state
-                cursorState = CursorState.RESETTING;
-                stateChangeTime = System.currentTimeMillis();
-                updateCursorOverlayVisibility(); // Add this call
-
-                // Restore cursor overlay
-                if (cursorOverlay != null) {
-                    cursorOverlay.updateCursorFromPoint(lastMousePosition.x, lastMousePosition.y);
-                    cursorOverlay.repaint();
-                }
-
-                // Schedule transition to COOLDOWN state
-                cursorStateTimer = new Timer(COOLDOWN_PERIOD, e2 -> {
-                    cursorState = CursorState.COOLDOWN;
-                    stateChangeTime = System.currentTimeMillis();
-                    updateCursorOverlayVisibility(); // Add this call
-
-                    // Schedule transition back to NORMAL
-                    cursorStateTimer = new Timer(COOLDOWN_PERIOD, e3 -> {
-                        cursorState = CursorState.NORMAL;
-                        stateChangeTime = System.currentTimeMillis();
-                        updateCursorOverlayVisibility(); // Add this call
-                    });
-                    cursorStateTimer.setRepeats(false);
-                    cursorStateTimer.start();
-                });
-                cursorStateTimer.setRepeats(false);
-                cursorStateTimer.start();
-            });
-            cursorStateTimer.setRepeats(false);
-            cursorStateTimer.start();
-        }
-    }
 
     /**
      * Helper method to clear all JFreeChart cursors
@@ -748,8 +1288,13 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
             return;
         }
 
-        // For all other events, proceed with normal chart change
-        super.fireChartChangeEvent();
+        // For all other events, set ThreadLocal and proceed with normal chart change
+        RENDERING_PANEL.set(this);
+        try {
+            super.fireChartChangeEvent();
+        } finally {
+            RENDERING_PANEL.remove();
+        }
     }
 
     /**
@@ -762,6 +1307,11 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
         // Call super for other behavior
         super.mouseMoved(event);
+
+        // Only update cursors if enabled
+        if (!cursorsEnabled) {
+            return;
+        }
 
         // Apply state machine logic for cursor updates
         switch (cursorState) {
@@ -880,11 +1430,56 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         });
     }
 
+// === MODIFIED: Override getToolTipText to track tooltip state ===
     @Override
-    public String getToolTipText(MouseEvent e) {
+    public String getToolTipText(MouseEvent event) {
         ((ChartPanel) this).setDismissDelay(3000);
         ((ChartPanel) this).setReshowDelay(1000);
-        return super.getToolTipText(e);
+
+        String tooltipText = super.getToolTipText(event);
+
+        // Track tooltip visibility
+        tooltipVisible = (tooltipText != null && !tooltipText.isEmpty());
+
+        // If tooltip is visible but mouse is outside chart area, suppress cursor updates
+        if (tooltipVisible && cursorOverlay != null) {
+            SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+            if (plot != null) {
+                Rectangle2D plotArea = plot.getCursorsPlotArea();
+                if (plotArea != null && !plotArea.contains(event.getX(), event.getY())) {
+                    // Hide cursor when tooltip drags outside bounds
+                    cursorOverlay.cursorVisible = false;
+                    cursorOverlay.repaint();
+                }
+            }
+        }
+
+        return tooltipText;
+    }
+
+    // === Override mouseDragged to handle tooltip dragging ===
+    @Override
+    public void mouseDragged(MouseEvent event) {
+        // If tooltip is visible and we're dragging outside bounds, don't update cursors
+        if (tooltipVisible) {
+            SingleNMAPlot plot = (SingleNMAPlot) getChart().getPlot();
+            if (plot != null) {
+                Rectangle2D plotArea = plot.getCursorsPlotArea();
+                if (plotArea != null && !plotArea.contains(event.getX(), event.getY())) {
+                    // Suppress cursor updates when dragging tooltip outside bounds
+                    if (cursorOverlay != null) {
+                        cursorOverlay.cursorVisible = false;
+                        cursorOverlay.repaint();
+                    }
+                    // Still process other drag events
+                    super.mouseDragged(event);
+                    return;
+                }
+            }
+        }
+
+        // Normal processing
+        super.mouseDragged(event);
     }
 
     /**
@@ -901,4 +1496,12 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         return null;
     }
 
+    /**
+     * Debug method to print spatial index state
+     */
+    public void debugSpatialIndex() {
+        LOG_NMA.info("Sphere " + sphereHeaderIndex.getDebugInfo());
+        LOG_NMA.info("Mode " + modeHeaderIndex.getDebugInfo());
+        LOG_NMA.info("Current rendering panel in ThreadLocal: " + (RENDERING_PANEL.get() != null ? "Set" : "Null"));
+    }
 }

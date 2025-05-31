@@ -14,7 +14,6 @@ import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
-import cz.visitlab.core.collections.NestedHashMap;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.AbstractMap;
 import java.util.AbstractMap.SimpleEntry;
@@ -41,8 +40,7 @@ import org.openide.util.Lookup;
  */
 public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZDataset, IMatrixDataset<NMADataItem> {
 
-    private Map<AbstractMap.SimpleEntry<List<NMA>, Double>, NMADataItem> lookup = new HashMap<>();
-    private Map<AbstractMap.SimpleEntry<List<NMA>, Vector4f>, NMADataItem> lookupSphere = new HashMap<>();
+    private final Map<AbstractMap.SimpleEntry<List<NMA>, Vector4f>, NMADataItem> lookupSphere = new HashMap<>();
 
     private HashMap<String, DefaultStringDataItem> rowItems = new HashMap<>();
 
@@ -230,11 +228,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         // Force initialization of lookup table
         ensureLookupTableExists();
 
-        // Clear existing lookup tables
-        getLookupTable().clear();
-        if (lookup != null) {
-            lookup.clear();
-        }
+        // Clear existing lookup table
         if (lookupSphere != null) {
             lookupSphere.clear();
         }
@@ -255,14 +249,10 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
                 }
 
                 // Add to specialized lookup tables
-                if (NMAController.getDefault().getBoolSR() && item.getSphere() != null) {
+                if (NMAController.getDefault().getBooleanIsSphereRadius() && item.getSphere() != null) {
                     SimpleEntry<List<NMA>, Vector4f> key = new SimpleEntry<>(
                             Collections.singletonList(item.getMode()), item.getSphere());
                     lookupSphere.put(key, item);
-                } else {
-                    SimpleEntry<List<NMA>, Double> key = new SimpleEntry<>(
-                            Collections.singletonList(item.getMode()), item.getAmplitude());
-                    lookup.put(key, item);
                 }
             } catch (Exception ex) {
                 LOG_NMA.error("Error adding item to lookup tables: " + ex.getMessage(), ex);
@@ -270,8 +260,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         }
 
         LOG_NMA.info("Lookup tables rebuilt - matrix entries: " + getLookupTable().size()
-                + ", primary entries: " + (NMAController.getDefault().getBoolSR()
-                ? lookupSphere.size() : lookup.size()));
+                + ", primary entries: " + lookupSphere.size());
     }
 
     /**
@@ -382,15 +371,10 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         boolean result = super.addDataItem(item, updateAndNotify);
 
         // Update our specialized lookup maps
-        if (NMAController.getDefault().getBoolSR()) {
+        if (NMAController.getDefault().getBooleanIsSphereRadius()) {
             SimpleEntry<List<NMA>, Vector4f> test = new SimpleEntry<>(Collections.singletonList(item.getMode()), item.getSphere());
             if (!lookupSphere.containsKey(test)) {
                 lookupSphere.put(test, item);
-            }
-        } else {
-            SimpleEntry<List<NMA>, Double> test = new SimpleEntry<>(Collections.singletonList(item.getMode()), item.getAmplitude());
-            if (!lookup.containsKey(test)) {
-                lookup.put(test, item);
             }
         }
 
@@ -451,11 +435,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 //        nmaController.registerListener(this);
     }
 
-    public NMADataItem getDataItem(List<NMA> mode, double amplitude) {
-        SimpleEntry<List<NMA>, Double> test = new SimpleEntry(mode, amplitude);
-        return lookup.get(test);
-    }
-
     public NMADataItem getDataItem(List<NMA> mode, Vector4f sphere) {
         SimpleEntry<List<NMA>, Vector4f> test = new SimpleEntry(mode, sphere);
         return lookupSphere.get(test);
@@ -493,7 +472,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     @Override
     public double getYValue(int series, int item) {
-        if (NMAController.getDefault().getBoolSR()) {
+        if (NMAController.getDefault().getBooleanIsSphereRadius()) {
             return NMAController.getDefault().getActiveTunnelByStruct(nmaController.getSelectedStructure()).getTunnelSnapshotById(0).getSpheres().indexOf(getDataItem(item).sphere);
         } else {
             return getDataItem(item).amplitude;
@@ -527,11 +506,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
     @Override
     public GenericProperty getYProperty() {
-        if (NMAController.getDefault().getBoolSR()) {
-            return PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
-        } else {
-            return PropertyController_OLD.getDefault().getProperty(NMAPropertyID.AMPLITUDE);
-        }
+        return PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
     }
 
     @Override
@@ -658,45 +633,15 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     }
 
     /**
-     * Rebuilds the matrix lookup table
-     */
-    private void rebuildMatrixLookup() {
-        // Initialize lookup table if needed
-        if (getLookupTable() == null) {
-            setLookupTable(new NestedHashMap<>());
-        } else {
-            getLookupTable().clear();
-        }
-
-        // For each item, use the virtual method system for key creation
-        for (NMADataItem item : getDataItems()) {
-            if (item.getMode() == null) {
-                continue;
-            }
-
-            // Use virtual method calls instead of private implementations
-            // This allows subclasses to override the key creation logic
-            PropertyValue_OLD rowKey = getRowKey(item);
-            PropertyValue_OLD columnKey = getColumnKey(item);
-
-            if (rowKey != null && columnKey != null) {
-                getLookupTable().put(rowKey, columnKey, item);
-            }
-        }
-    }
-
-    /**
      * Creates a row key using direct property access
      */
     private PropertyValue_OLD createRowKey(NMADataItem item) {
-        if (NMAController.getDefault().getBoolSR()) {
+        if (NMAController.getDefault().getBooleanIsSphereRadius()) {
             // Using sphere ID
             double sphereId = item.getSphereId(item.getMode().getStructure());
             return new PropertyValue_OLD(sphereId);
-        } else {
-            // Using amplitude
-            return new PropertyValue_OLD(item.getAmplitude());
         }
+        return new PropertyValue_OLD(0d);
     }
 
     /**

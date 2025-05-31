@@ -1,9 +1,6 @@
 package cz.caver.nma;
 
 import cz.caver.nma.util.MemoryMonitor;
-import cz.caver.nma.util.PathResolver;
-import cz.caver.nma.util.CrossPlatformWorkspaceManager;
-import com.caversoft.loader.TrajectoryPlaceholderRegistry;
 import algorithms.search.DijkstraTunnelComputation;
 import algorithms.search.VoronoiDiagramSearches;
 import algorithms.triangulation.VoronoiDiagram;
@@ -79,7 +76,6 @@ import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.nma.model.NMAsCorrelationChartResult;
-import cz.caver.nma.model.ResidueKey;
 import cz.caver.nma.model.TunnelChartResult;
 import cz.caver.nma.properties.AmplitudeProperty;
 import cz.caver.nma.properties.CorrelationProperty;
@@ -96,7 +92,6 @@ import cz.caver.nma.renderer.NMAActiveChainListener;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.nma.renderer.NMARenderingType;
-import cz.caver.nma.renderer.NMAVoronoiListener;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import cz.caver.renderer.TunnelRenderingType;
@@ -115,7 +110,6 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
-import cz.caver.visualization.workspace.old.StorableDataset;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
@@ -144,7 +138,6 @@ import java.io.IOException;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.text.SimpleDateFormat;
 import java.util.AbstractMap;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
@@ -152,7 +145,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -189,7 +181,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import org.apache.commons.lang3.tuple.Pair;
 import javax.swing.JOptionPane;
@@ -201,7 +192,6 @@ import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.builder.HashCodeBuilder;
@@ -228,6 +218,7 @@ import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
+import com.caversoft.loader.TrajectoryPlaceholderRegistry;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import cz.caver.asymmetric.search.SearchResult;
@@ -240,13 +231,18 @@ import cz.caver.nma.gui.correlation.RenderingContext;
 import cz.caver.nma.gui.correlation.StructureRenderingState;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.NMAComputationContext;
+import cz.caver.nma.model.ResidueKey;
+import cz.caver.nma.renderer.NMAVoronoiListener;
 import cz.caver.nma.util.CorrelationPathCache;
+import cz.caver.nma.util.CrossPlatformWorkspaceManager;
 import cz.caver.nma.util.EDTStructureModifier;
+import cz.caver.nma.util.PathResolver;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.nma.util.SphereMatchingUtility;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
+import cz.caver.visualization.workspace.old.StorableDataset;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.caver.workspace.impl.PostLoadProcessor;
 import healpix.essentials.HealpixMapFloat;
@@ -265,6 +261,8 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.OptionalInt;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -293,6 +291,7 @@ import javax.swing.JProgressBar;
 import javax.swing.ListModel;
 import javax.swing.ListSelectionModel;
 import net.tascalate.concurrent.CompletableTask;
+import org.apache.commons.io.FileUtils;
 import org.jfree.chart.JFreeChart;
 import org.jfree.chart.event.ChartChangeEvent;
 import org.jfree.data.Range;
@@ -388,7 +387,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private boolean sortingByAverageOverlap = true;
     private boolean coloringByAverageOveralp = true;
     private Boolean isRMSDSel = false;
-    private Boolean isSR = false;
+    private Boolean isSphereRadius = false;
     private boolean isAChainFilter = false;
     private boolean isVectorField = false;
     private boolean isWholeSet = false;
@@ -5846,8 +5845,74 @@ public class NMAController extends AbstractVisController implements StructureLis
                     enableStructurePanel(modeExpl.getStructure());
                     structurePanelDisabled = false;
                 }
+
+                // Manage the on-going rendering with information to the end user
+                setSingleNMAPlotNoDataMessage("The Single Normal Mode chart is rendering in the background...");
+                clearDataset(NMADataType.NMA);
+
+                // === NEW: Disable cursors during rendering ===
+                disableSingleNMACursors();
             }
         };
+    }
+
+    /**
+     * Disables cursors on the Single NMA Panel during rendering
+     */
+    public void disableSingleNMACursors() {
+        SingleNMATopComponent tc = getSingleNMATopComponent();
+        if (tc != null && tc.getSingleNMAPanel2() != null) {
+            tc.getSingleNMAPanel2().disableCursors();
+            LOG_NMA.debug("Single NMA cursors disabled for rendering");
+        }
+    }
+
+    /**
+     * Re-enables cursors on the Single NMA Panel after rendering
+     */
+    public void enableSingleNMACursors() {
+        SingleNMATopComponent tc = getSingleNMATopComponent();
+        if (tc != null && tc.getSingleNMAPanel2() != null) {
+            tc.getSingleNMAPanel2().enableCursors();
+            LOG_NMA.debug("Single NMA cursors re-enabled after rendering");
+        }
+    }
+
+    /**
+     * Helper method to get the SingleNMATopComponent
+     */
+    private SingleNMATopComponent getSingleNMATopComponent() {
+        WindowManager wm = WindowManager.getDefault();
+        return (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
+    }
+
+    private void setSingleNMAPlotNoDataMessage(String message) {
+        // Find SingleNMATopComponent
+        SingleNMATopComponent component = (SingleNMATopComponent) WindowManager.getDefault()
+                .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+
+        if (component == null) {
+            LOG_NMA.warn("SingleNMATopComponent not found");
+            return;
+        }
+
+        // Get the panel and chart
+        SingleNMAPanel panel = component.getSingleNMAPanel2();
+        if (panel == null) {
+            LOG_NMA.warn("SingleNMAPanel not found");
+            return;
+        }
+
+        // Use a single EDT update to prevent cascading events
+        SwingUtilities.invokeLater(() -> {
+
+            // Force chart to use updated dataset
+            JFreeChart chart = panel.getChart();
+            if (chart != null && chart.getPlot() instanceof SingleNMAPlot) {
+                SingleNMAPlot plot = (SingleNMAPlot) chart.getPlot();
+                plot.setNoDataMessage(message);
+            }
+        });
     }
 
     /**
@@ -7218,6 +7283,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Set dataset in controller
                 setDataset(dataType, dataset);
 
+                // Ensure the NoDataMessage is set back correctly to default
+                setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
+
+                // === NEW: Re-enable cursors after dataset is set ===
+                enableSingleNMACursors();
+
                 // Verify the dataset was properly set
                 if (getDataset(dataType) == dataset) {
                     LOG_NMA.info("Successfully set dataset with " + dataset.getDataItems().size()
@@ -7346,308 +7417,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 //                                tunnel.getTunnelResult().getLoadedFrames().add(i.updateAndGet(unaryOperator));
         structureController.updateStructure(struct);
         tunnelSphereListBySnapId.put(struct.getAtomPositions().getSnapshotCount() - 1, sphereVecListTest);
-    }
-
-    public Promise<Void> computeChart(@NonNull NMAResult nmaRes, List<String> chains, Tunnel tunnel) throws IllegalArgumentException {
-
-        // Getting the latest ModeExploration by structure
-        Optional<ModeExploration> modeTrajOpt = getLatestModeExploration(nmaRes.getStructure(), false);
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
-                NMADataset mergedDataset = new NMADataset();
-                Structure struct = nmaRes.getStructure();
-                AtomPositions ap = struct.getAtomPositions();
-                modeTrajOpt.ifPresent(modeTraj -> {
-                    try {
-                        final List<Vector3f> positions;
-                        if (getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure()) < ap.getSnapshotCount()) {
-                            positions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                        } else {
-                            positions = new ArrayList<>(0);
-                        }
-                        List<Atom> atoms = new ArrayList<>(struct.getAllAtoms());
-                        HashMap<Atom, Vector3f> posInitMap = new HashMap<>();
-                        for (Atom ato : atoms) {
-                            posInitMap.put(ato, ato.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                        }
-                        NMAs nma_s = nmaRes.getNMAs();
-                        List<Chain> structChains = struct.getChains().stream()
-                                .filter(c -> chains.contains(c.getIdentifier()))
-                                .collect(Collectors.toList());
-                        modeTraj.setChains(structChains);
-                        if (nma_s.getResidueMassHashMap().isEmpty()) {
-                            nma_s.loadMassesDataFromFile();
-                        }
-
-                        // Tunnel selection
-                        HashMap<Atom, Vector3f> posInitTunnel = new HashMap<>();
-                        if (tunnel != null) {
-//                    selectionController.removeEmptySelections();
-//                    GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
-                            // find residues
-                            LiningResidues liningResidues = new LiningResidues();
-                            //Set<Atom> structureAllAtoms = liningResidues.getAtoms(structure, tunnel, 0);
-                            Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, 0);
-                            Set<Chain> residuesChainsId = residues.stream().map(x -> x.getChain()).collect(Collectors.toSet());
-                            if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeTraj.getChains())) {
-                                Dialogs.showMessageDialog("<html><body>No residues were found due to one of the following reasons:<br />   - selected chains are not close to the active tunnel<br />   - results were computed by an incompatible older version<br />Please, try again.</body></html>",
-                                        "Single NMA Chart Computation",
-                                        NotifyDescriptor.ERROR_MESSAGE);
-                                LOG_NMA.error("Tunnel chart computation error");
-                                // TODO With memoization: removeFirstActiveModeExplorationByStruct(struct)
-                                singleModeExplorationByStruct.keySet().removeIf(k -> k.equals(struct));
-                                combinedModeExplorationByStruct.keySet().removeIf(k -> k.equals(struct));
-                                return;
-                            }
-//                    for (Residue element : residues) {
-//                        ge.select(element);
-//                    }
-                            List<Residue> remain = new ArrayList<>(residues);
-                            // Get corresponding initialStructurePositions
-                            for (Residue res : remain) {
-                                for (Atom at : res.getAtoms()) {
-                                    // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions
-                                    posInitTunnel.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                                }
-                            }
-                            List<Vector4f> initialTunnelSphereList = new ArrayList<>();
-                            initialTunnelSphereList = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres();
-                            tunnelSphereListBySnapId.put(0, initialTunnelSphereList);
-                        }
-                        float amplitude = (float) modeTraj.getAmplitude();
-                        if (!precomputedDatasets.containsKey(modeTraj.getStructure())) {
-                            List<NMADataItem> dataItems = new ArrayList<>();
-
-                            DoubleStream coeffListN = DoubleStream.iterate(-amplitude, i -> i + (amplitude / (modeTraj.getTrajRange() / 4.))).limit(modeTraj.getTrajRange() / 4);
-                            DoubleStream coeffListP = DoubleStream.iterate(amplitude / (modeTraj.getTrajRange() / 4), i -> i + (amplitude / (modeTraj.getTrajRange() / 4))).limit(modeTraj.getTrajRange() / 4);
-                            DoubleStream stream2 = DoubleStream.of(0);
-                            DoubleStream coeffL = DoubleStream.concat(DoubleStream.concat(coeffListN, stream2), coeffListP);
-
-                            final AtomicInteger i = new AtomicInteger(1);
-                            final AtomicInteger snapId1 = new AtomicInteger(1);
-                            ArrayList<Float> ampList = new ArrayList<>();
-                            ampList.add(0f);
-                            ampList.add(amplitude);
-
-                            addTunnelForSnapWithCompSphereLocal(struct, i, snapId1, 0f, modeTraj, nma_s,
-                                    tunnel, positions, posInitMap, posInitTunnel);
-                            addTunnelForSnapWithCompSphereLocal(struct, i, snapId1, amplitude, modeTraj, nma_s,
-                                    tunnel, positions, posInitMap, posInitTunnel);
-
-                            // Selecting all atoms position atom map
-                            Map<Atom, Vector3f> posAtomMap = modeTraj.zipToMap(atoms, positions);
-
-                            nma_s.getNMAList().stream().skip(6).limit(1).forEach((NMA nma) -> {
-//                    nma_s.getNMAList().stream().limit(94).forEach((nma) -> {
-////                        DoubleStream.iterate(0, n -> n + 1).limit(10).forEach((double amp) -> {
-//                        coeffL.forEach((double amp) -> {
-//                        if (nma.getInternalId() >= 7) {
-//                        for (double amp = -amplitude; amp <= amplitude; amp += 1f) {
-                                for (float amp : ampList) {
-//                        float amp = amplitude;                        
-                                    List<Vector3f> snap = new ArrayList<>();
-                                    if (amp == 0f) {
-                                        // 0 => Reference Structure
-                                        snap = positions;
-                                    } else {
-                                        try {
-                                            snap = modeTraj.compSnapshot(nma, amp, posAtomMap);
-                                        } catch (IOException ex) {
-                                            Exceptions.printStackTrace(ex);
-                                        } catch (Exception e) {
-                                            try {
-                                                throw new IncompleteDataException(e.getMessage());
-                                            } catch (IncompleteDataException ex) {
-                                                Exceptions.printStackTrace(ex);
-                                            }
-                                        }
-                                    }
-                                    // Convert List<Vector3f> snap into a Map<Atom, Vector3f>
-                                    HashMap<Atom, Vector3f> snapMap = new HashMap<>();
-
-                                    // Handle Tunnel BR if possible
-                                    // Creating Tunnel feature maps
-                                    NMADataItem result = new NMADataItem(0., new HashMap<>(), amp, new Vector4f(), new HashMap<>(), new HashMap<>());
-                                    result.setMode(nma);
-                                    if (tunnel != null) {
-                                        // Small jitter for all tunnel structureAllAtoms
-//                                List<Vector3f> currSnap = tunnelAtomsJittering(modeExpl, ap, snap, posInitTunnel);
-                                        List<Vector3f> currSnap = snap;
-
-                                        for (Atom atom : posInitMap.keySet()) {
-                                            snapMap.put(atom, currSnap.get(atom.getId()));
-                                        }
-//                            SimpleEntry<Double, Double> rmsdEntry = compFeaturesFromAtoms(modeExpl, nma, amp, posInitMapByStruct, snapTunnelMap, posInitTunnel);
-
-//                                ap.addSnapshot(currSnap); //==================
-                                        struct.addSnapshot(currSnap);
-                                        ArrayList<Vector4f> sphereVecList = new ArrayList<>();
-                                        if (null != activeTunnelSolution) {
-                                            if ("Solution 1: Avg + Vd corr".equals(activeTunnelSolution)) {
-                                                sphereVecList = compSphereVecVoronoi(tunnel, posInitTunnel, snapMap, struct);
-                                            } else if ("Solution 2: VdVert closest to 3".equals(activeTunnelSolution)) {
-                                                sphereVecList = compSphereVecVoronoiSolution2(tunnel, posInitTunnel, snapMap, struct);
-                                            } else if ("Solution 3: VdVert closest to 3,2,1".equals(activeTunnelSolution)) {
-                                                sphereVecList = compSphereVecVoronoiSolution3(tunnel, posInitTunnel, snapMap, struct);
-                                            } else if ("Solution 6: Threshold Proj".equals(activeTunnelSolution)) {
-                                                try {
-                                                    sphereVecList = compSphereVecVoronoiSolution6Proj(tunnel, posInitTunnel, snapMap, struct);
-                                                } catch (IOException ex) {
-                                                    Exceptions.printStackTrace(ex);
-                                                } catch (CalculationException ex) {
-                                                    Exceptions.printStackTrace(ex);
-                                                }
-                                            } else if ("Solution 4: Sol1 + Thresh + Vis".equals(activeTunnelSolution)) {
-                                                sphereVecList = compSphereVecVoronoiSolution4(tunnel, posInitTunnel, snapMap, struct);
-                                            }
-                                        }
-//                              ArrayList<Vector4f> sphereVecList = compSphereVec(tunnel, posInitTunnel, snapTunnelMap);
-//                                ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, posInitTunnel, snapTunnelMap);
-                                        // Create new tunnel from new spheres
-                                        Tunnel newTun = new Tunnel(tunnelController.generateTunnelId());
-                                        Set<String> involvedTunnels = new HashSet<>();
-                                        involvedTunnels.add(tunnel.getName() + "_test");
-                                        TunnelResult newTunResult = new TunnelResult(tunnelController.generateTunnelResultId(),
-                                                tunnel.getTunnelResult().getBindingSite(), involvedTunnels);
-                                        TunnelSnapshot newTunSnap = new TunnelSnapshot(0, i.get());
-                                        int sphereCpt = 0;
-                                        float sphereRadiusSum = 0f;
-                                        for (Vector4f vec4 : sphereVecList) {
-                                            newTunSnap.addSphere(vec4);
-                                            sphereRadiusSum += vec4.getZ();
-                                            sphereCpt += 1;
-                                        }
-                                        newTun.addTunnelSnapshot(newTunSnap);
-                                        tunnelSphereListBySnapId.put(struct.getAtomPositions().getSnapshotCount() - 1, sphereVecList);
-
-//                            newTunSnap.addSphere(sphereVecList.get(0));
-//                            sphereRadiusSum += sphereVecList.get(0).getZ();
-//                            sphereCpt += 1;
-//                            newTunSnap.addSphere(sphereVecList.get(10));
-//                            sphereRadiusSum += sphereVecList.get(10).getZ();
-//                            sphereCpt += 1;
-                                        // Selct structureAllAtoms for sphere id 10
-//                            selectionController.removeEmptySelections();
-//                            GlobalSelection gs = new GlobalSelection(selectionController.generateSelectionId(), "Residues of " + tunnel.getName());
-//                            for (Atom at : getSphereAtomMap().get(tunnel.getTunnelSnapshotById(0).getSphere(10))) {
-//                                gs.select(at);
-//                            }
-//                            selectionController.addSelection("residues of " + tunnel.getName(), gs);
-//                            newTunSnap.addSphere(sphereVecList.get(30));
-//                            sphereRadiusSum += sphereVecList.get(30).getZ();
-//                            sphereCpt += 1;
-//
-                                        newTunResult.addTunnel(newTun);//===================================================================
-                                        tunnelController.addTunnelResult(struct, newTunResult, null);//=====================================
-                                        tunnelColorController.setColor(newTun, TunnelColorController.getDefault().UNIFORM_COLORING_TYPE,
-                                                newTun.getId(), com.caversoft.color.Color.randomBright());
-                                        structureController.updateStructure(struct);//======================================================
-                                        RenderingRefresher.requestRefresh();//==============================================================
-                                        i.getAndAdd(1);//==================================================================================
-//
-//                            result = new NMADataItem(rmsdEntry.getKey(), rmsdEntry.getValue(), nma, amp, (double) newTunSnap.getBottleneckRadius());
-//                                result.setRmsd(rmsdEntry.getKey());
-//                                SimpleEntry<Tunnel, Double> inRmsd = new SimpleEntry(tunnel, rmsdEntry.getValue());
-//                                result.setRmsdSel(inRmsd);
-//                                SimpleEntry<Tunnel, Double> inBR = new SimpleEntry(tunnel, (double) newTunSnap.getBottleneckRadius());
-//                                result.setBottleR(inBR);
-//                                SimpleEntry<Tunnel, Double> inTR = new SimpleEntry(tunnel, (double) sphereRadiusSum);
-//                                result.setTunnelR(inTR);
-                                    } else {
-//                                result.setRmsd(rmsdEntry.getKey());
-                                    }
-//                            dataItems.add(result);
-//                            }
-//                        });
-//                    });
-//                        }
-                                }
-                            });
-//                    NMADataset dataset = new NMADataset();
-//                    dataset.addDataItems(dataItems);
-                            Entry<Float, Float> testError = calculateCorrectedTunnelError(tunnelSphereListBySnapId.get(firstSnapshot),
-                                    tunnelSphereListBySnapId.get(secondSnapshot));
-                            System.err.println(testError.getKey().toString() + "---" + testError.getValue().toString());
-                        } else if (tunnel != null && precomputedDatasets.get(modeTraj.getStructure()).getDataItem(0).getBottleR().get(tunnel) == null) {
-                            NMADataset dataSet = precomputedDatasets.get(modeTraj.getStructure());
-                            final AtomicInteger i = new AtomicInteger(1);
-
-                            Map<Atom, Vector3f> posAtomMap = new HashMap<>();
-
-                            nma_s.getNMAList().stream().skip(6).limit(modeTraj.getModeRange() - 6).forEach((nma) -> {
-//                        DoubleStream.iterate(0, n -> n + 1).limit(15).forEach((double amp) -> {
-                                List<NMA> listNMA = new ArrayList<>();
-                                listNMA.add(nma);
-                                for (double amp = -amplitude; amp <= amplitude; amp += 1f) {
-                                    List<Vector3f> snap = null;
-                                    try {
-                                        snap = modeTraj.compSnapshot(nma, amp, posAtomMap);
-                                    } catch (IOException ex) {
-                                        Exceptions.printStackTrace(ex);
-                                    } catch (Exception e) {
-                                        try {
-                                            throw new IncompleteDataException(e.getMessage());
-                                        } catch (IncompleteDataException ex) {
-                                            Exceptions.printStackTrace(ex);
-                                        }
-                                    }
-                                    // Convert List<Vector3f> snap into a Map<Atom, Vector3f>
-                                    HashMap<Atom, Vector3f> snapMap = new HashMap<>();
-                                    for (Atom atom : posInitMap.keySet()) {
-                                        snapMap.put(atom, snap.get(atom.getId()));
-                                    }
-                                    Double rmsdTunnel = compTunnelRMSD(modeTraj, nma, amp, snapMap, posInitTunnel);
-
-                                    //                            ap.addSnapshot(snapTest);
-                                    ArrayList<Vector4f> sphereVecList = compSphereVec(tunnel, posInitTunnel, snapMap);
-
-                                    // Create new tunnel from new spheres
-                                    Tunnel newTun = new Tunnel(tunnelController.generateTunnelId());
-                                    Set<String> involvedTunnels = new HashSet<>();
-                                    involvedTunnels.add(tunnel.getName() + "_test");
-                                    TunnelResult newTunResult = new TunnelResult(tunnelController.generateTunnelResultId(),
-                                            tunnel.getTunnelResult().getBindingSite(), involvedTunnels);
-                                    TunnelSnapshot newTunSnap = new TunnelSnapshot(0, i.get());
-                                    newTun.addTunnelSnapshot(newTunSnap);
-                                    int sphereCpt = 0;
-                                    float sphereRadiusSum = 0f;
-                                    for (Vector4f vec4 : sphereVecList) {
-                                        newTunSnap.addSphere(vec4);
-                                        sphereRadiusSum += vec4.getZ();
-                                        sphereCpt += 1;
-                                    }
-                                    newTunResult.addTunnel(newTun);
-//                            tunnelController.addTunnelResult(struct, newTunResult, null);
-//                            structureController.updateStructure(struct);
-//                            RenderingRefresher.requestRefresh();
-                                    i.getAndAdd(1);
-
-                                    SimpleEntry<Tunnel, Double> inRmsd = new SimpleEntry(tunnel, rmsdTunnel);
-                                    SimpleEntry<Tunnel, Double> inBR = new SimpleEntry(tunnel, (double) newTunSnap.getBottleneckRadius());
-                                    SimpleEntry<Tunnel, Double> inTR = new SimpleEntry(tunnel, (double) sphereRadiusSum);
-                                    NMADataItem dataItem = dataSet.getDataItem(listNMA, amp);
-                                    dataItem.setRmsdSel(inRmsd);
-                                    //dataItem.setBottleR(inBR);
-                                    dataItem.setTunnelR(inTR);
-//                        });
-                                }
-                            });
-                        } else {
-                            // dataset is already computed
-                            progress(nmaRes.getStructure().getKeyframeCount());
-                        }
-                    } catch (Exception e) {
-                        LOG_NMA.error("Error in suggestCompositionChartTunnel", e);
-                    }
-                });
-            }
-        };
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Computing structure chart.", runnable)
-                .thenApply(r -> null);
     }
 
     public Entry<Float, Float> calculateCorrectedTunnelError(List<Vector4f> spheresInitialTunnel, List<Vector4f> spheresCorrectedTunnel) {
@@ -17197,16 +16966,16 @@ public class NMAController extends AbstractVisController implements StructureLis
         return isRMSDSel;
     }
 
-    public Boolean getBoolSR() {
-        return isSR;
+    public Boolean getBooleanIsSphereRadius() {
+        return isSphereRadius;
     }
 
     public void setBoolRMSDSel(Boolean isSel) {
         this.isRMSDSel = isSel;
     }
 
-    public void setBoolSR(Boolean isSR) {
-        this.isSR = isSR;
+    public void setBooleanIsSphereRadius(Boolean isSR) {
+        this.isSphereRadius = isSR;
     }
 
     public Map<Vector4f, List<Atom>> getSphereAtomMap() {
@@ -17558,8 +17327,8 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Apply the precisely found dataset
             applyDataset(dataType, dataset);
         } else {
-            // Fall back to general dataset application
-            applyDatasetForTunnelContext(structure, tunnel, false);
+            // Fallback to general dataset application
+            applyDatasetForTunnelContext(structure, tunnel, false); // Single mode
         }
     }
 
@@ -17585,7 +17354,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         } else {
             LOG_NMA.warn("Could not find initial snapshot for tunnel: " + targetTunnel.getName());
 
-            // Fall back to current exploration's snapshot if tunnels match
+            // Fallback to current exploration's snapshot if tunnels match
             if (currentExploration.getTunnel() != null
                     && currentExploration.getTunnel().getInternalId() == targetTunnel.getInternalId()) {
                 keyBuilder.currentInitialTunnelSnapshot(currentExploration.getCurrentInitialTunnelSnapshot());
@@ -17651,7 +17420,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Prevent redundant dataset updates
         IDataset<? extends IDataItem_OLD> currentDataset = this.getDataset(type);
 
-        if (currentDataset == dataset) {
+        if (currentDataset != null && currentDataset.equals(dataset)) {
             LOG_NMA.debug("Skipping redundant dataset update for type: " + type);
             return;
         }
@@ -22715,7 +22484,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     LOG_NMA.warn("Failed to resolve NMA file path for structure: " + structureName);
     }
     } else {
-    // Fall back to previous method if PathResolver is not available
+    // Fallback to previous method if PathResolver is not available
     try {
     file = getResultFileFromType("nma", computationDirectory);
     } catch (IOException e) {
@@ -24326,7 +24095,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                     LOG_NMA.error("OutOfMemoryError during workspace trajectory processing for: " + structureName, oome);
                     setTrajectoryComputationState(structure, ComputationState.FAILED);
                     try {
-                        LOG_NMA.info("Attempting to fall back to recomputation due to OOM for " + structureName);
+                        LOG_NMA.info("Attempting to fallback to recomputation due to OOM for " + structureName);
                         scheduleTrajectoryRecomputation(structure, storableTrajectory); // This re-queues it, ensure it doesn't loop infinitely on OOM
                         future.complete(null); // Complete this attempt, recomputation is scheduled
                     } catch (Exception e_oom_fallback) {
@@ -24900,7 +24669,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
 
-            // If no matching modes found, fall back to all modes in range
+            // If no matching modes found, fallback to all modes in range
             if (combinationModeLsitForStructure.isEmpty()) {
                 combinationModeLsitForStructure = allModesInRange;
             }
@@ -26299,6 +26068,12 @@ public class NMAController extends AbstractVisController implements StructureLis
                     // Apply dataset to view with explicit mode
                     if (getSelectedStructure().equals(structure)) {
                         setDataset(NMADataType.NMA, dataset);
+
+                        // Ensure the NoDataMessage is set back correctly to default
+                        setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
+
+                        // === NEW: Re-enable cursors after dataset is set ===
+                        enableSingleNMACursors();
                     }
 
                     // Force chart property configuration
@@ -27359,7 +27134,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 populateTunnelDataMapsSafely(structure, storedActiveTunnel, modeExpl,
                         selectionController, posInitTunnelMapByTunnel);
 
-                setBoolSR(true);
+                setBooleanIsSphereRadius(true);
 
                 // MODIFICATION: Ensure tunnel is set as active for proper context
                 if (storedActiveTunnel != null) {

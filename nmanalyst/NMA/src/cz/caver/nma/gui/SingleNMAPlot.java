@@ -36,23 +36,22 @@ import org.jfree.chart.axis.NumberTickUnit;
 import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
+import cz.caver.visualization.dataitem.DefaultStringDataItem;
+import java.lang.ref.WeakReference;
 
 /**
- *
- * @author Jan Byska
+ * Enhanced SingleNMAPlot with spatial index integration for efficient sphere
+ * header detection
  */
 public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     private final NMAController nmaController;
-
     private static final Log LOG = new Log(Functions.class);
 
     /**
      * The domain axis.
      */
     private NumberAxis domainAxis = new NumberAxis();
-    //private final Rectangle2D area = new Rectangle2D.Double(0, 0, 800, 800);
-    //cursorsPlotArea = integerise(area);
     private Rectangle2D cursorsPlotArea = new Rectangle2D.Double();
     private double areaOffsetX = 0d;
     private double areaOffsetY = 0d;
@@ -77,9 +76,51 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     private Rectangle2D effectivePlotBounds = null;
     private boolean boundsUpdateNeeded = true;
 
+    // Cache for property information to avoid recalculation
+    private NMAPropertyID cachedPropertyID = null;
+    private Range cachedRange = null;
+    private GenericProperty cachedZProperty = null;
+    private long lastPropertyUpdateTime = 0;
+
+    // === SPATIAL INDEX INTEGRATION ===
+    private WeakReference<SingleNMAPanel> cachedPanelRef = null;
+
     public SingleNMAPlot(IMatrixDataset dataset) {
         super(dataset);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
+    }
+
+    /**
+     * Set reference to parent panel for spatial index integration This is
+     * called from SingleNMAPanel.generatePlot()
+     */
+    void setParentPanel(SingleNMAPanel panel) {
+        this.cachedPanelRef = new WeakReference<>(panel);
+    }
+
+    /**
+     * Get parent panel through ThreadLocal rendering context with caching
+     * fallback This is the most robust approach for rendering pipelines
+     */
+    private SingleNMAPanel getParentPanel() {
+        // First try ThreadLocal
+        SingleNMAPanel panel = SingleNMAPanel.getCurrentRenderingPanel();
+
+        if (panel != null) {
+            // Cache it for future use
+            cachedPanelRef = new WeakReference<>(panel);
+            return panel;
+        }
+
+        // Fallback to cached reference
+        if (cachedPanelRef != null) {
+            panel = cachedPanelRef.get();
+            if (panel != null) {
+                return panel;
+            }
+        }
+
+        return null;
     }
 
     // === Method to receive bounds from panel ===
@@ -203,12 +244,20 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     }
 
     /**
-     * Overridden draw method with robust property checking
+     * Overridden draw method with spatial index integration
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
         if (nmaController.getSelectedStructure() == null) {
             return;
+        }
+
+        // === NOTIFY PARENT PANEL THAT RENDERING IS STARTING ===
+        SingleNMAPanel parentPanel = getParentPanel();
+        if (parentPanel != null) {
+            parentPanel.notifyRenderingStarted();
+        } else {
+            LOG.debug("Parent panel is null at start of draw() - spatial indexing disabled");
         }
 
         NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
@@ -321,7 +370,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         Shape originalClip = g2d.getClip();
 
         // === Create intersection clip with the actual data area ===
-        // This ensures nothing can be drawn outside the plot area
         if (cursorsPlotArea != null && !cursorsPlotArea.isEmpty()) {
             Rectangle2D safeDrawingArea = new Rectangle2D.Double(
                     cursorsPlotArea.getX(),
@@ -345,12 +393,19 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
         // === Restore original clip ===
         g2d.setClip(originalClip);
+
+        // === NOTIFY PARENT PANEL THAT RENDERING IS COMPLETE ===
+        if (parentPanel != null) {
+            parentPanel.notifyRenderingComplete(cursorsPlotArea);
+            LOG.debug("Spatial index populated during rendering");
+        } else {
+            LOG.debug("Parent panel is null at end of draw() - spatial index not populated");
+        }
     }
 
     /**
      * Optimized cursor drawing
      */
-    // === Enhanced drawCursors with absolute boundary enforcement ===
     private void drawCursors(Graphics2D g2d) {
         // Don't draw if we don't have valid plot area
         if (cursorsPlotArea == null || cursorsPlotArea.isEmpty()) {
@@ -443,12 +498,53 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     @Override
     protected SimpleDataItemShape<? extends Shape> getColumnLabelItemShape(IDataItem_OLD item, Rectangle2D area) {
-        return new SimpleDataItemNMALabelShape(item, area, new Color(224, 236, 244), true);
+        SimpleDataItemShape<? extends Shape> shape
+                = new SimpleDataItemNMALabelShape(item, area, new Color(224, 236, 244), true);
+
+        // === SPATIAL INDEX INTEGRATION ===
+        // Notify the parent panel about this mode header's location
+        if (item != null && area != null) {
+            SingleNMAPanel parentPanel = getParentPanel();
+            if (parentPanel != null) {
+                parentPanel.notifyModeHeaderRendered(area, item);
+            } else {
+                LOG.debug("Parent panel is null in getColumnLabelItemShape - spatial indexing disabled for modes");
+            }
+        }
+
+        return shape;
     }
 
+    /**
+     * Enhanced getRowLabelItemShape that notifies parent panel for spatial
+     * indexing
+     */
     @Override
     protected SimpleDataItemShape<? extends Shape> getRowLabelItemShape(IDataItem_OLD item, Rectangle2D area) {
-        return new SimpleDataItemSphereLabelShape(item, area, new Color(224, 236, 244), true);
+        SimpleDataItemShape<? extends Shape> shape
+                = new SimpleDataItemSphereLabelShape(item, area, new Color(224, 236, 244), true);
+
+        // === SPATIAL INDEX INTEGRATION ===
+        // If this is a sphere label (DefaultStringDataItem), notify the parent panel
+        if (item instanceof DefaultStringDataItem && area != null) {
+            SingleNMAPanel parentPanel = getParentPanel();
+            if (parentPanel != null) {
+                try {
+                    // Extract sphere index from the item
+                    String sphereIdStr = ((DefaultStringDataItem) item).getName();
+                    int sphereIndex = (int) Double.parseDouble(sphereIdStr);
+
+                    // Notify parent panel about this sphere header's location
+                    parentPanel.notifySphereHeaderRendered(area, (DefaultStringDataItem) item, sphereIndex);
+                } catch (NumberFormatException ex) {
+                    // If not a numeric sphere ID, skip spatial indexing
+                    LOG.debug("Non-numeric sphere ID, skipping spatial index: "
+                            + ((DefaultStringDataItem) item).getName());
+                }
+            }
+        }
+
+        return shape;
     }
 
     /**
@@ -475,23 +571,11 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                 value = item.getPropertyValue(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_RADIUS_CHANGE)).doubleValue();
             } catch (Exception e) {/*ignore*/
             }
-
-            // Log the value and the calculated color's RGB
-            /*System.out.printf("SingleNMAPlot[SRC_Cell]: itemValue=%.5f, colorRGB=[%d,%d,%d], cachedRange=[%.5f,%.5f]%n",
-            value, cellColor.getRed(), cellColor.getGreen(), cellColor.getBlue(),
-            cachedRange != null ? cachedRange.getLowerBound() : Double.NaN,
-            cachedRange != null ? cachedRange.getUpperBound() : Double.NaN);*/
         }
 
         // Create shape only with essential settings
         return new SimpleDataItemNMAShape(item, area, cellColor, true);
     }
-
-// Cache for property information to avoid recalculation
-    private NMAPropertyID cachedPropertyID = null;
-    private Range cachedRange = null;
-    private GenericProperty cachedZProperty = null;
-    private long lastPropertyUpdateTime = 0;
 
     /**
      * Gets cell color using cached property information for performance
@@ -762,9 +846,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      */
     @Override
     public void onDatasetModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items, boolean removed) {
-        /*LOG.info("Dataset modified notification received with "
-        + (items != null ? items.size() : 0) + " items, removed: " + removed);*/
-
         Structure structure = nmaController.getSelectedStructure() != null ? nmaController.getSelectedStructure()
                 : nmaController.getSelectedStructuresFromFirst().iterator().next();
 
@@ -776,8 +857,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                 if (dataset != null && selectedProperty instanceof QuantitativeProperty_OLD) {
                     QuantitativeProperty_OLD<?> property = (QuantitativeProperty_OLD<?>) selectedProperty;
                     Range range = dataset.getPropertyValuesRange(property, true);
-                    /*                    LOG.info("Recalculated range for " + property.getName()
-                    + ": " + range.getLowerBound() + " to " + range.getUpperBound());*/
                 }
             } catch (Exception ex) {
                 LOG.warn("Error recalculating property range: " + ex.getMessage());
@@ -793,11 +872,11 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-
+        // Implementation if needed
     }
 
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        // Implementation if needed
     }
 }

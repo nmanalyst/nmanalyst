@@ -543,7 +543,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
             // Prepare parameters
             nmaController.testModeExploration(selectedStructure, false);
-            nmaController.setBoolSR(true);
+            nmaController.setBooleanIsSphereRadius(true);
 
             // Validation checks
             Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);

@@ -75,10 +75,10 @@
             <DimensionLayout dim="0">
               <Group type="103" groupAlignment="0" attributes="0">
                   <Group type="102" attributes="0">
-                      <Component id="nmaGetPanel" pref="752" max="32767" attributes="0"/>
+                      <Component id="nmaGetPanel" pref="914" max="32767" attributes="0"/>
                       <EmptySpace min="-2" pref="2" max="-2" attributes="0"/>
                   </Group>
-                  <Component id="nmaTrajectoryPanel" alignment="0" pref="754" max="32767" attributes="0"/>
+                  <Component id="nmaTrajectoryPanel" alignment="0" pref="916" max="32767" attributes="0"/>
                   <Group type="102" alignment="1" attributes="0">
                       <Component id="testListSelSelectionPanel" min="-2" max="-2" attributes="0"/>
                       <EmptySpace type="separate" max="-2" attributes="0"/>
@@ -137,7 +137,7 @@
               <Layout>
                 <DimensionLayout dim="0">
                   <Group type="103" groupAlignment="0" attributes="0">
-                      <Component id="jPanel5" alignment="0" pref="740" max="32767" attributes="0"/>
+                      <Component id="jPanel5" alignment="0" pref="902" max="32767" attributes="0"/>
                       <Group type="102" attributes="0">
                           <EmptySpace max="-2" attributes="0"/>
                           <Component id="advancedSettingsCheckBox" min="-2" max="-2" attributes="0"/>
@@ -1410,10 +1410,7 @@
                           <EmptySpace min="-2" pref="179" max="-2" attributes="0"/>
                       </Group>
                       <Group type="102" alignment="0" attributes="0">
-                          <Group type="103" groupAlignment="1" max="-2" attributes="0">
-                              <Component id="solutionComboBox" alignment="1" max="32767" attributes="0"/>
-                              <Component id="chartButton" alignment="1" max="32767" attributes="0"/>
-                          </Group>
+                          <Component id="solutionComboBox" min="-2" max="-2" attributes="0"/>
                           <EmptySpace type="unrelated" max="-2" attributes="0"/>
                           <Group type="103" groupAlignment="0" attributes="0">
                               <Group type="102" alignment="0" attributes="0">
@@ -1444,10 +1441,7 @@
                           </Group>
                           <EmptySpace max="-2" attributes="0"/>
                           <Group type="103" groupAlignment="0" attributes="0">
-                              <Group type="103" alignment="0" groupAlignment="3" attributes="0">
-                                  <Component id="chartButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                                  <Component id="VoronoiButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                              </Group>
+                              <Component id="VoronoiButton" alignment="0" min="-2" max="-2" attributes="0"/>
                               <Component id="isMassWeightedRadioButton" alignment="1" min="-2" max="-2" attributes="0"/>
                           </Group>
                           <EmptySpace max="-2" attributes="0"/>
@@ -1476,16 +1470,6 @@
                 </DimensionLayout>
               </Layout>
               <SubComponents>
-                <Component class="javax.swing.JButton" name="chartButton">
-                  <Properties>
-                    <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
-                      <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.chartButton.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
-                    </Property>
-                  </Properties>
-                  <Events>
-                    <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="chartButtonActionPerformed"/>
-                  </Events>
-                </Component>
                 <Component class="javax.swing.JButton" name="VoronoiButton">
                   <Properties>
                     <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
