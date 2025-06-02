@@ -149,6 +149,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     // Flag to prevent reentrant recomputation
     private volatile boolean isRecomputingSelections = false;
 
+    private volatile boolean isWorkspaceLoading = false;
+    private volatile boolean fluctuationsReady = false;
+
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -386,14 +389,23 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Reset the key generator
         seriesKeyGenerator.getAndSet(-1l);
 
-        // Check if fluctuations are ready
+        // Check if fluctuations are ready (modify existing check)
         if ((structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) == null
                 || (structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) != null
                 && !controller.getFluctuationsComputationCompleteByStruct(structure)))
                 && (nmaController.isComparativeModeFlucts
                 && structAllList.stream().allMatch(s -> controller.getFluctuationsComputationCompleteByStruct(structure) != null
                 && !controller.getFluctuationsComputationCompleteByStruct(structure)))) {
-            // Fluctuations are not ready yet, skip computation
+
+            // During workspace loading, just return without error
+            if (isWorkspaceLoading) {
+                LOG_FLUCTS.debug("Fluctuations not ready during workspace loading - deferring dataset computation");
+                plot.setDataset(null);
+                plot.isNoMessageDrawn = true;
+                return;
+            }
+
+            // Normal case - show message
             plot.setDataset(null);
             plot.isNoMessageDrawn = true;
             return;
@@ -583,7 +595,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
         }
 
-        recomputeSelections();
+        if (!isWorkspaceLoading && plot.getDataset() != null && mainCollection.getSeriesCount() > 0) {
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    recomputeSelections();
+                } catch (Exception e) {
+                    LOG_FLUCTS.error("Error recomputing selections", e);
+                }
+            });
+        }
 
         Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
         if ((fluctMap != null && !fluctMap.isEmpty())
@@ -857,6 +877,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
      * implementation that handles key collisions.
      */
     private void recomputeSelections() {
+        // Skip if workspace is loading and fluctuations aren't ready
+        if (isWorkspaceLoading && !fluctuationsReady) {
+            LOG_FLUCTS.debug("Skipping selection recomputation - waiting for fluctuations");
+            return;
+        }
+
         // Protect against reentrant calls
         if (isRecomputingSelections) {
             LOG_FLUCTS.info("Skipping reentrant recomputeSelections call");
@@ -872,6 +898,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             Structure structure = getActiveStructure();
+            if (structure != null) {
+                Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+                if (fluctMap == null || fluctMap.isEmpty()) {
+                    LOG_FLUCTS.debug("No fluctuation data available for structure, skipping selection recomputation");
+                    return;
+                }
+            }
 
             // Clear the collection
             synchronized (selectedCollectionLock) {
@@ -921,13 +954,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void onWorkspaceLoadStarted() {
+        isWorkspaceLoading = true;
+        fluctuationsReady = false;
         resetSeriesState();
-
     }
 
     @Override
     public void onWorkspaceLoadFinished() {
-
+        isWorkspaceLoading = false;
+        // Don't recompute yet - wait for fluctuations to be ready
     }
 
     /**
@@ -2010,12 +2045,28 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
-        recomputeSelections();
+        if (isWorkspaceLoading) {
+            return;
+        }
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeSelections();
+            }
+        });
     }
 
     @Override
     public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
-        recomputeSelections();
+        if (isWorkspaceLoading) {
+            return;
+        }
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeSelections();
+            }
+        });
     }
 
 //==============================================================================
@@ -2088,6 +2139,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void selectionChanged(GlobalSelection selection) {
+        if (isWorkspaceLoading && !fluctuationsReady) {
+            LOG_FLUCTS.debug("Deferring selection change during workspace loading");
+            return;
+        }
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
@@ -2114,6 +2169,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     @Override
     public void onFluctuationsComputed(List<Structure> structList) {
         SwingUtilities.invokeLater(() -> {
+            // Mark that fluctuations are ready
+            fluctuationsReady = true;
+
             structList.stream().forEach(struct -> {
                 if (struct != null) {
                     if (seriesByStruct.get(struct) != null) {

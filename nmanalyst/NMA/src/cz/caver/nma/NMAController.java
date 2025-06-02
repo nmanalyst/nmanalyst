@@ -470,8 +470,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
     private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
     private Map<Structure, Tunnel> activeTunnelByStruct = new HashMap<>();
-    private Map<Structure, Map<NMA, Map<Residue, Double>>> fluctMapByStruct = new HashMap<>();
-    private ConcurrentHashMap<Structure, HashMap<Residue, Double>> fluctMapAllByStruct = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Structure, ConcurrentHashMap<NMA, Map<Residue, Double>>> fluctMapByStruct = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Structure, ConcurrentHashMap<Residue, Double>> fluctMapAllByStruct = new ConcurrentHashMap<>();
+
     private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new HashMap<>();
     private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
     private HashMap<Structure, Boolean> isStructAlternateMap = new HashMap<>();
@@ -19431,23 +19432,11 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public Map<NMA, Map<Residue, Double>> getFluctMapByStruct(Structure struct) {
-        if (fluctMapByStruct.get(struct) == null) {
-            Map<NMA, Map<Residue, Double>> outputFluctMap = new HashMap<>();
-            fluctMapByStruct.put(struct, outputFluctMap);
-        }
-        return fluctMapByStruct.get(struct);
+        return fluctMapByStruct.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
     }
 
-    public Map<Structure, Map<NMA, Map<Residue, Double>>> getFluctMapByStruct() {
-        return fluctMapByStruct;
-    }
-
-    public HashMap<Residue, Double> getFluctMapAllByStruct(Structure struct) {
-        if (fluctMapAllByStruct.get(struct) == null) {
-            HashMap<Residue, Double> outputFluctMap = new HashMap<>();
-            fluctMapAllByStruct.put(struct, outputFluctMap);
-        }
-        return fluctMapAllByStruct.get(struct);
+    public Map<Residue, Double> getFluctMapAllByStruct(Structure struct) {
+        return fluctMapAllByStruct.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
     }
 
     public double getFluctuationByStruct(Structure struct, Residue residue) {
@@ -22233,9 +22222,23 @@ public class NMAController extends AbstractVisController implements StructureLis
                 NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
                 if (nmaResult != null && nmaResult.getNMAs() != null) {
                     Map<ResidueKey, Double> massMap = nmaResult.getNMAs().getResidueMassHashMap();
+
+                    // ADD: Check for expected residue count
+                    int expectedCount = (int) structure.getResidues().stream()
+                            .filter(res -> res.isAminoAcid()
+                            && nmaResult.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier()))
+                            .count();
+
                     if (massMap != null && !massMap.isEmpty()) {
-                        LOG_NMA.info("Mass data loaded successfully for structure: " + structure.getName() + ". Mass map size: " + massMap.size());
-                        return;
+                        // ADD: Verify mass data completeness
+                        if (massMap.size() >= expectedCount * 0.95) { // 95% threshold
+                            LOG_NMA.info("Mass data loaded successfully for structure: " + structure.getName()
+                                    + ". Mass map size: " + massMap.size() + " (expected ~" + expectedCount + ")");
+                            return;
+                        } else {
+                            LOG_NMA.debug("Mass data partially loaded. Current: " + massMap.size()
+                                    + ", Expected: ~" + expectedCount);
+                        }
                     } else {
                         // Attempt to load mass data
                         try {
@@ -22783,17 +22786,36 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
 
                 setIsFromWorkspaceVolatile(true);
+
+                // ADD: Create a completion future to track the computation
+                CompletableFuture<Void> computationComplete = new CompletableFuture<>();
+
                 computeFluctuations(nmaResultLatest)
                         .whenComplete((r, t) -> {
-                            // Moving the fluctuation fireing at whenComplete
-                            fireFluctuationsComputed(Collections.singletonList(structure));
-
-                            // Either finished or failed; re-enable all GUI components
-                            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                setFluctuationsComputationComplete(structure, true);
-                                setComputationState(structure, ComputationState.COMPLETED);
-                            });
+                            try {
+                                if (t != null) {
+                                    computationComplete.completeExceptionally(t);
+                                } else {
+                                    // ADD: Verify fluctuation data before firing completion
+                                    Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapByStruct(structure);
+                                    if (fluctMap != null && !fluctMap.isEmpty()) {
+                                        fireFluctuationsComputed(Collections.singletonList(structure));
+                                        computationComplete.complete(null);
+                                    } else {
+                                        computationComplete.completeExceptionally(
+                                                new RuntimeException("Fluctuation computation produced empty results"));
+                                    }
+                                }
+                            } finally {
+                                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                    setFluctuationsComputationComplete(structure, true);
+                                    setComputationState(structure, ComputationState.COMPLETED);
+                                });
+                            }
                         });
+
+                // ADD: Wait for computation to complete
+                computationComplete.get(30, TimeUnit.SECONDS);
 
             } catch (Exception e) {
                 LOG_NMA.error("Failed to compute fluctuations for structure: " + structure.getName(), e);
@@ -22887,46 +22909,102 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         waitForMassDataLoaded(structure);
 
+        // ADD: Force complete mass data loading for ALL modes before processing
+        LOG_NMA.info("Ensuring complete mass data loading for all modes...");
+        boolean massDataComplete = false;
+        int attempts = 0;
+        while (!massDataComplete && attempts < 3) {
+            attempts++;
+            try {
+                // Load mass data if not already loaded
+                if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
+                    nmaRes.getNMAs().loadMassesDataFromFile();
+                }
+
+                // Convert ALL modes to vibrational first
+                for (NMA mode : nmaRes.getNMAs().getNMAList()) {
+                    if (!mode.getIsVibrational() && mode.getNumber() >= 6) {
+                        mode.rawModeToVibrational();
+                    }
+                }
+
+                // Verify mass data completeness
+                int expectedResidueCount = structure.getResidues().stream()
+                        .filter(res -> res.isAminoAcid()
+                        && nmaRes.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier()))
+                        .mapToInt(res -> 1)
+                        .sum();
+
+                int actualMassCount = nmaRes.getNMAs().getResidueMassHashMap().size();
+
+                if (actualMassCount >= expectedResidueCount * 0.95) { // Allow 5% tolerance
+                    massDataComplete = true;
+                    LOG_NMA.info("Mass data loading complete. Expected: ~" + expectedResidueCount
+                            + ", Actual: " + actualMassCount);
+                } else {
+                    LOG_NMA.warn("Mass data incomplete. Expected: ~" + expectedResidueCount
+                            + ", Actual: " + actualMassCount + ". Retrying...");
+                    Thread.sleep(500);
+                }
+            } catch (Exception e) {
+                LOG_NMA.error("Error during mass data loading attempt " + attempts, e);
+            }
+        }
+
+        if (!massDataComplete) {
+            throw new IOException("Failed to load complete mass data after " + attempts + " attempts");
+        }
+
         // Initialize fluctuation maps
         initializeFluctuationMaps(structure, nmaRes);
 
-        // Compute fluctuations for each mode
-        nmaRes.getNMAs().getNMAList().stream().skip(6).forEach(mode -> {
+        // CHANGE: Process modes sequentially to avoid concurrent modification
+        List<NMA> modesToProcess = nmaRes.getNMAs().getNMAList().stream()
+                .skip(6)
+                .collect(Collectors.toList());
+
+        LOG_NMA.info("Processing " + modesToProcess.size() + " modes sequentially for structure: " + structure.getName());
+
+        for (NMA mode : modesToProcess) {
             try {
                 processMode(mode, structure, nmaRes);
             } catch (IOException ex) {
-                LOG_NMA.error(String.format("Error processing mode {} for structure {}", mode.getNumber(), structure.getName()), ex);
+                LOG_NMA.error(String.format("Error processing mode %d for structure %s",
+                        mode.getNumber(), structure.getName()), ex);
             }
-        });
+        }
 
         // Normalize and finalize fluctuations
         normalizeFluctuations(structure, nmaRes);
     }
 
     private void initializeFluctuationMaps(Structure structure, NMAResult nmaRes) {
+        // Ensure maps exist
+        getFluctMapByStruct(structure);  // This will create if not exists
+        Map<Residue, Double> allFluctMap = getFluctMapAllByStruct(structure);
+
+        // Clear any existing data
+        clearFluctuationMaps(structure);
+
+        // Initialize with zero values
         for (Residue res : structure.getResidues()) {
-            // Filtering residues on getComputedForChainList
             if (res.isAminoAcid() && nmaRes.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier())) {
-                getFluctMapAllByStruct(structure).put(res, 0d);
+                allFluctMap.put(res, 0d);
             }
         }
     }
 
     private void processMode(NMA mode, Structure structure, NMAResult nmaRes) throws IOException {
+        // REMOVE the mass loading logic here since it's now handled in compFlucts
+        // Just verify the mode is vibrational
         if (!mode.getIsVibrational()) {
-            if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
-                nmaRes.getNMAs().loadMassesDataFromFile();
-            }
-            if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
-                LOG_NMA.warn("Mass data missing for structure: " + structure.getName() + ". Reloading...");
-                nmaRes.getNMAs().loadMassesDataFromFile();
-            }
-
-            mode.rawModeToVibrational();
+            LOG_NMA.error("Mode " + mode.getNumber() + " is not vibrational. This should not happen.");
+            return;
         }
 
         if (mode.getVibrationalAtomMap() == null || mode.getVibrationalAtomMap().isEmpty()) {
-            LOG_NMA.warn(String.format("Vibrational atom map is empty for mode {} in structure: {}", mode.getNumber(), structure.getName()));
+            LOG_NMA.warn(String.format("Vibrational atom map is empty for mode {} in structure: {}",
+                    mode.getNumber(), structure.getName()));
             return;
         }
 
@@ -22975,11 +23053,40 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private void normalizeAndStoreModeFluctuations(HashMap<Residue, Double> fluctResMap, double sum, Structure structure, NMA mode) {
+        // Create a new map for the normalized values to avoid modifying while iterating
+        Map<Residue, Double> normalizedMap = new HashMap<>();
+
         for (Map.Entry<Residue, Double> entry : fluctResMap.entrySet()) {
             double norm = 100d * entry.getValue() / sum;
-            fluctResMap.put(entry.getKey(), norm);
+            normalizedMap.put(entry.getKey(), norm);
         }
-        getFluctMapByStruct(structure).put(mode, fluctResMap);
+
+        // Thread-safe put into the concurrent map
+        Map<NMA, Map<Residue, Double>> structFluctMap = getFluctMapByStruct(structure);
+        if (structFluctMap instanceof ConcurrentHashMap) {
+            ((ConcurrentHashMap<NMA, Map<Residue, Double>>) structFluctMap).put(mode, normalizedMap);
+        } else {
+            // Fallback with synchronization if needed
+            synchronized (structFluctMap) {
+                structFluctMap.put(mode, normalizedMap);
+            }
+        }
+    }
+
+    public void clearFluctuationMaps(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        ConcurrentHashMap<NMA, Map<Residue, Double>> modeMap = fluctMapByStruct.get(structure);
+        if (modeMap != null) {
+            modeMap.clear();
+        }
+
+        ConcurrentHashMap<Residue, Double> allMap = fluctMapAllByStruct.get(structure);
+        if (allMap != null) {
+            allMap.clear();
+        }
     }
 
     private void normalizeFluctuations(Structure structure, NMAResult nmaRes) {

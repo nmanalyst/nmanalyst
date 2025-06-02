@@ -128,7 +128,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
             boolean anyEnable = selectedStructures.stream()
                     .anyMatch(structure -> {
                         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct().get(structure);
+                        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
                         return fluctMap != null /*&& !fluctMap.isEmpty()*/
                                 && nmaResult.isPresent();
                     });
