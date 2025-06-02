@@ -22787,6 +22787,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                 setIsFromWorkspaceVolatile(true);
 
+                int modeCount = nmaResultLatest.getNMAs().getNMAList().size() - 6; // Skip first 6
+                long timeoutSeconds = Math.max(30, 30 + (modeCount * 50 / 1000)); // Min 30s
+
                 // ADD: Create a completion future to track the computation
                 CompletableFuture<Void> computationComplete = new CompletableFuture<>();
 
@@ -22815,7 +22818,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                         });
 
                 // ADD: Wait for computation to complete
-                computationComplete.get(30, TimeUnit.SECONDS);
+                computationComplete.get(timeoutSeconds, TimeUnit.SECONDS);
 
             } catch (Exception e) {
                 LOG_NMA.error("Failed to compute fluctuations for structure: " + structure.getName(), e);
@@ -22965,9 +22968,23 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         LOG_NMA.info("Processing " + modesToProcess.size() + " modes sequentially for structure: " + structure.getName());
 
+        // In the mode processing loop
+        int processedCount = 0;
+        int totalModes = modesToProcess.size();
+        long startTime = System.currentTimeMillis();
+
         for (NMA mode : modesToProcess) {
             try {
                 processMode(mode, structure, nmaRes);
+                processedCount++;
+
+                // Log progress every 100 modes or 10%
+                if (processedCount % 100 == 0 || processedCount % (totalModes / 10) == 0) {
+                    long elapsed = System.currentTimeMillis() - startTime;
+                    double rate = processedCount / (elapsed / 1000.0);
+                    LOG_NMA.info(String.format("Processed %d/%d modes for %s (%.1f modes/sec)",
+                            processedCount, totalModes, structure.getName(), rate));
+                }
             } catch (IOException ex) {
                 LOG_NMA.error(String.format("Error processing mode %d for structure %s",
                         mode.getNumber(), structure.getName()), ex);
