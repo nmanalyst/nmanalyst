@@ -507,4 +507,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     public void activeNMACombinationSetsChanged() {
 
     }
+
+    @Override
+    public void nmaBatchProcessingComplete() {
+        
+    }
 }

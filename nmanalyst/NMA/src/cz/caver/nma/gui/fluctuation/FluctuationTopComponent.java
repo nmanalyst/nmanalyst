@@ -19,6 +19,7 @@ import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
+import cz.caver.nma.NMAFluctuationResult;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.NMATopComponent;
@@ -271,40 +272,150 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     @Override
     protected void componentOpened() {
         super.componentOpened();
-        initializeGUIFromData();
+        // Get the list of structures
+        List<Structure> structures = structureController.getStructures();
+
+        // Get the selected structure from NMAController or use the first available
+        Structure selectedStructure = nmaController.getSelectedStructure();
+        if (selectedStructure == null) {
+            selectedStructure = getSelectedStructure();
+            if (selectedStructure == null) {
+                if (!structures.isEmpty()) {
+                    selectedStructure = structures.get(0);
+                }
+            }
+        }
+
+        if (selectedStructure != null) {
+            initializeGUIFromData(selectedStructure);
+        }
     }
 
-    private void initializeGUIFromData() {
-        SwingUtilities.invokeLater(() -> {
-            // Get the list of structures
-            List<Structure> structures = structureController.getStructures();
+    /**
+     * Retrieves the current slider values from the main NMATopComponent.
+     * Returns null if the component is not available or not in comparative
+     * mode.
+     *
+     * @return Map.Entry with key=lower value, value=upper value, or null
+     */
+    private Map.Entry<Integer, Integer> getMainComponentSliderValues() {
+        if (!comparativeMode) {
+            return null;
+        }
 
-            // Get the selected structure from NMAController or use the first available
-            Structure selectedStructure = nmaController.getSelectedStructure();
-            if (selectedStructure == null) {
-                selectedStructure = getSelectedStructure();
-                if (selectedStructure == null) {
-                    if (!structures.isEmpty()) {
-                        selectedStructure = structures.get(0);
-                    }
+        NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault()
+                .findTopComponent(NMATopComponent.UNIQUE_NAME);
+
+        if (nmaTC != null && nmaTC.isOpened()) {
+            // Use the existing public methods you already have
+            int mainLower = nmaTC.getModeRangeSliderValueLower();
+            int mainUpper = nmaTC.getModeRangeSliderValueUpper();
+            return new java.util.AbstractMap.SimpleEntry<>(mainLower, mainUpper);
+        }
+
+        return null;
+    }
+
+    private void initializeGUIFromData(Structure structure) {
+        SwingUtilities.invokeLater(() -> {
+            // Determine the maximum mode value
+            setMaxModeValueToSliderAndLabel(structure);
+
+            // In comparative mode, prefer main component values over stored values
+            if (comparativeMode) {
+                Map.Entry<Integer, Integer> mainValues = getMainComponentSliderValues();
+                if (mainValues != null) {
+                    // We have main component values - these take precedence
+                    int currentMax = modeRangeSlider.getMaximum();
+                    configureSliderAndSpinners(null, currentMax, mainValues.getKey(), mainValues.getValue());
+                    refresh();
+                    return;
                 }
             }
 
-            if (selectedStructure != null) {
-                setMaxModeValueToSliderAndLabel(selectedStructure);
+            // Not in comparative mode or no main values available - use stored values
+            Map.Entry<Integer, Integer> storedRange = nmaController.getModeRangeSliderComparativeFluctsValue(structure);
+            Integer lowerValue = (storedRange != null) ? storedRange.getKey() : null;
+            Integer upperValue = (storedRange != null) ? storedRange.getValue() : null;
 
-                // Let's get the pre-stored range for "comparative flucts" or normal
-                Map.Entry<Integer, Integer> storedRange = nmaController.getModeRangeSliderComparativeFluctsValue(selectedStructure);
-                int lowerValue = (storedRange != null) ? storedRange.getKey() : 7;
-                int upperValue = (storedRange != null) ? storedRange.getValue() : modeRangeSlider.getMaximum();
-
-                // set the slider to that range
-                modeRangeSlider.setLowerValue(lowerValue);
-                modeRangeSlider.setUpperValue(upperValue);
-                initializeSpinners();
-                refresh();
+            // If we have a stored range, use it; otherwise the unified method will use current values
+            if (lowerValue != null && upperValue != null) {
+                // Get the current max from the structure
+                Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResultOpt.isPresent()) {
+                    int maxMode = nmaResultOpt.get().getNMAs().getNMAList().size();
+                    configureSliderAndSpinners(structure, maxMode, lowerValue, upperValue);
+                }
             }
+            // Note: setMaxModeValueToSliderAndLabel will have already configured if needed
+
+            refresh();
         });
+    }
+
+    /**
+     * Unified method to configure the mode range slider and spinners. This is
+     * the single point of entry for all slider configuration.
+     *
+     * @param structure The structure for single-structure mode, or null for
+     * comparative mode
+     * @param maxModeValue The maximum mode value to set
+     * @param initialLower The initial lower bound (optional, uses current if
+     * null)
+     * @param initialUpper The initial upper bound (optional, uses current if
+     * null)
+     */
+    private void configureSliderAndSpinners(Structure structure, int maxModeValue,
+            Integer initialLower, Integer initialUpper) {
+        // Get the fixed minimum value
+        int minValue = modeRangeSlider.getMinimum();
+
+        // Determine actual values to use
+        int lowerValue = initialLower != null ? initialLower : (Integer) modeRangeLowerSpinner.getValue();
+        int upperValue = initialUpper != null ? initialUpper : (Integer) modeRangeUpperSpinner.getValue();
+
+        // Clamp values to new bounds
+        lowerValue = Math.max(minValue, Math.min(lowerValue, maxModeValue));
+        upperValue = Math.max(minValue, Math.min(upperValue, maxModeValue));
+
+        // Ensure lower <= upper
+        if (lowerValue > upperValue) {
+            upperValue = lowerValue;
+        }
+
+        // Update UI components with flags to prevent feedback loops
+        isUpdatingFromSlider = true;
+        isUpdatingFromSpinner = true;
+        try {
+            // Update slider bounds and values
+            modeRangeSlider.setMaximum(maxModeValue);
+            modeRangeSlider.setLowerValue(lowerValue);
+            modeRangeSlider.setUpperValue(upperValue);
+
+            // Update spinner models
+            SpinnerNumberModel lowerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
+            SpinnerNumberModel upperModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
+
+            lowerModel.setMinimum(minValue);
+            lowerModel.setMaximum(maxModeValue);
+            upperModel.setMinimum(minValue);
+            upperModel.setMaximum(maxModeValue);
+
+            // Set spinner values (models are already updated)
+            modeRangeLowerSpinner.setValue(lowerValue);
+            modeRangeUpperSpinner.setValue(upperValue);
+
+        } finally {
+            isUpdatingFromSlider = false;
+            isUpdatingFromSpinner = false;
+        }
+
+        // Store state for the specific structure (if provided)
+        if (structure != null) {
+            initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+            initialUpperSliderValueMapByStruct.put(structure, upperValue);
+            maxModeValueByStruct.put(structure, maxModeValue);
+        }
     }
 
     /**
@@ -318,10 +429,11 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         isUpdatingFromSlider = true;
         isUpdatingFromOtherComponent = true;
         try {
-            modeRangeSlider.setLowerValue(mainLower);
-            modeRangeSlider.setUpperValue(mainUpper);
-            modeRangeLowerSpinner.setValue(mainLower);
-            modeRangeUpperSpinner.setValue(mainUpper);
+            // Get the current maximum value (should already be set)
+            int currentMax = modeRangeSlider.getMaximum();
+
+            // Use the unified configuration method with explicit values from main
+            configureSliderAndSpinners(null, currentMax, mainLower, mainUpper);
 
             // Apply the standard finalization logic for local combos/modes:
             handleComparativeModeSliderFinished(mainLower, mainUpper);
@@ -395,20 +507,20 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }
 
-// Called when a structure’s NMA result is available in single-structure mode.
+    // Called when a structure’s NMA result is available in single-structure mode.
     private void setSingleStructureMaxMode(Structure structure) {
         Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (!nmaResultOpt.isPresent()) {
             return;
         }
-        int modeCount = nmaResultOpt.get().getNMAs().getNMAList().size();
-        // Store individual maximum for this structure if needed
-        maxModeValueByStruct.put(structure, modeCount);
 
-        // Delegate the slider/spinner update to the helper method
-        updateSliderForStructure(structure, modeCount);
+        int modeCount = nmaResultOpt.get().getNMAs().getNMAList().size();
+
+        // Use unified configuration method
+        configureSliderAndSpinners(structure, modeCount, null, null);
     }
 
+    // Called in comparative mode to set the global maximum based on all active structures.
     // Called in comparative mode to set the global maximum based on all active structures.
     private void setComparativeModeMaxMode() {
         // Compute the global maximum among all active structures.
@@ -419,7 +531,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .max()
                 .orElse(modeRangeSlider.getMinimum());
 
-        // Optionally, store each structure's own maximum for future reference.
+        // Store each structure's own maximum for future reference.
         for (Structure struct : structureController.getStructures()) {
             Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(struct);
             if (nmaResultOpt.isPresent()) {
@@ -428,8 +540,18 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         }
 
-        // Update the slider and spinners using the computed global maximum.
-        updateSliderForStructure(null, globalMax);
+        // Try to get values from main component first
+        Map.Entry<Integer, Integer> mainValues = getMainComponentSliderValues();
+        Integer initialLower = null;
+        Integer initialUpper = null;
+
+        if (mainValues != null) {
+            initialLower = mainValues.getKey();
+            initialUpper = mainValues.getValue();
+        }
+
+        // Use unified configuration method with main component values if available
+        configureSliderAndSpinners(null, globalMax, initialLower, initialUpper);
     }
 
     private List<String> getChainIdentifiers(Structure structure) {
@@ -2072,5 +2194,37 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     @Override
     public void activeNMACombinationSetsChanged() {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void nmaBatchProcessingComplete() {
+        if (!isOpened()) {
+            return;
+        }
+
+        boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
+
+        java.awt.EventQueue.invokeLater(() -> {
+            nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
+
+                if (isFromWorkspace) {
+                    // Only execute this block when loading from workspace
+                    Set<NMAFluctuationResult> nmaFluctuationResults = nmaController.getAllStructureWithFluctuationResult();
+
+                    for (NMAFluctuationResult fluctResult : nmaFluctuationResults) {
+                        Structure structure = fluctResult.getStructure();
+
+                        if (structure != null) {
+                            // structure logic for matching structures when not loading from workspace
+                            setMaxModeValueToSliderAndLabel(structure);
+                        }
+                    }
+                }
+
+                refresh();
+            });
+            revalidate();
+            repaint();
+        });
     }
 }

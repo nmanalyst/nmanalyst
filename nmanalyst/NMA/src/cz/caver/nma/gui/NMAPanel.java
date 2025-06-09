@@ -53,6 +53,10 @@ public class NMAPanel extends AbstractVisPanel<NMADataset, NMAController> implem
         initComponents();
     }
 
+    @Override
+    public void nmaBatchProcessingComplete() {
+    }
+
     public class SpectrumPaintScale implements PaintScale {
 
         private final double lowerBound;

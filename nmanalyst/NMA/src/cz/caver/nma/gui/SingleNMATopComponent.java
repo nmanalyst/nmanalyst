@@ -1146,7 +1146,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
         refreshComboBoxes(false);
-        
+
         refresh();
     }
 
@@ -1332,7 +1332,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMACombinationsChanged(NMACombinationEvent e) {
         refreshComboBoxes(false);
-        
+
         refresh();
     }
 
@@ -1349,6 +1349,19 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void onNMAActiveFluctuationsChainChanged() {
 
+    }
+
+    @Override
+    public void nmaBatchProcessingComplete() {
+        if (!structureController.getActiveStructures().isEmpty()) {
+            setMaxModeValueToSliderAndLabel(structureController.getActiveStructures().iterator().next());
+
+            setGUIEnabled(true, false);
+        }
+
+        refresh();
+        refreshComboBoxes(true);
+        repaint();
     }
 
 }

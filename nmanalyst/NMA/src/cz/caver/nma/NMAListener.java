@@ -31,5 +31,5 @@ public interface NMAListener extends VisualizationEventListener {
 
     public void refreshNMAResultEvent(NMAEvent e);
 
-   
+    public void nmaBatchProcessingComplete();
 }

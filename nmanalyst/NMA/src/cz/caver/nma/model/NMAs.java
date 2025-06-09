@@ -103,6 +103,64 @@ public class NMAs implements Comparable<NMAs> {
         list = null;
     }
 
+    public void addAll(List<NMA> t) {
+        if (t == null || t.isEmpty()) {
+            return;
+        }
+
+        // For maximum performance with large datasets
+        if (nmas_.isEmpty()) {
+            // If the set is empty, we can add all without checking
+            nmas_.addAll(t);
+            list = null;
+            return;
+        }
+
+        // For better performance, we'll collect duplicates first
+        // then log them all at once, rather than checking each individually
+        List<NMA> duplicates = null;
+        int addedCount = 0;
+
+        // Use bulk operation for better performance
+        for (NMA nma : t) {
+            if (!nmas_.add(nma)) {
+                // Only create the list if we actually have duplicates
+                if (duplicates == null) {
+                    duplicates = new ArrayList<>();
+                }
+                duplicates.add(nma);
+            } else {
+                addedCount++;
+            }
+        }
+
+        // Log duplicates if any (single log operation is more efficient)
+        if (duplicates != null && !duplicates.isEmpty()) {
+            if (duplicates.size() == 1) {
+                Logger.getLogger("caver").log(Level.WARNING,
+                        "NMA {0} already exists.", duplicates.get(0).getNumber());
+            } else {
+                // For multiple duplicates, create a summary message
+                StringBuilder sb = new StringBuilder("NMAs already exist: ");
+                for (int i = 0; i < Math.min(10, duplicates.size()); i++) {
+                    if (i > 0) {
+                        sb.append(", ");
+                    }
+                    sb.append(duplicates.get(i).getNumber());
+                }
+                if (duplicates.size() > 10) {
+                    sb.append(" and ").append(duplicates.size() - 10).append(" more");
+                }
+                Logger.getLogger("caver").log(Level.WARNING, sb.toString());
+            }
+        }
+
+        // Invalidate cached list only if we actually added something
+        if (addedCount > 0) {
+            list = null;
+        }
+    }
+
     public int size() {
         return nmas_.size();
     }
@@ -112,7 +170,7 @@ public class NMAs implements Comparable<NMAs> {
     }
 
     public List<NMA> getNMAList() {
-        if(list == null){
+        if (list == null) {
             list = new ArrayList<>(nmas_);
         }
         return list;

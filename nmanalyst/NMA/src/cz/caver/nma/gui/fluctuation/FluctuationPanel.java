@@ -42,8 +42,10 @@ import java.awt.BasicStroke;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.Paint;
 import java.awt.Rectangle;
 import java.awt.Shape;
+import java.awt.Stroke;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -76,12 +78,14 @@ import org.jfree.chart.axis.NumberAxis;
 import org.jfree.chart.axis.ValueAxis;
 import org.jfree.chart.entity.ChartEntity;
 import org.jfree.chart.entity.XYItemEntity;
+import org.jfree.chart.plot.CrosshairState;
 import org.jfree.chart.plot.Plot;
 import org.jfree.chart.plot.PlotOrientation;
 import org.jfree.chart.plot.PlotRenderingInfo;
 import org.jfree.chart.plot.PlotState;
 import org.jfree.chart.plot.XYPlot;
 import org.jfree.chart.renderer.xy.XYItemRenderer;
+import org.jfree.chart.renderer.xy.XYItemRendererState;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.data.xy.XYDataset;
 import org.jfree.data.xy.XYSeries;
@@ -152,6 +156,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private volatile boolean isWorkspaceLoading = false;
     private volatile boolean fluctuationsReady = false;
 
+    private final Object datasetRecomputeLock = new Object();
+    private volatile boolean isRecomputingDataset = false;
+
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -221,6 +228,48 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
 // Methods
 //==============================================================================
+    private void computeSeriesForStructure(Structure structure) {
+        if (structure == null || controller == null) {
+            return;
+        }
+
+        // Check if fluctuations are ready for this structure
+        if (controller.getFluctuationsComputationCompleteByStruct(structure) == null
+                || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
+            LOG_FLUCTS.debug("Fluctuations not ready for structure: " + structure.getName());
+            return;
+        }
+
+        // Check if we have fluctuation data
+        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+        if (fluctMap == null || fluctMap.isEmpty()) {
+            LOG_FLUCTS.debug("No fluctuation data available for structure: " + structure.getName());
+            return;
+        }
+
+        // Remove old series data if it exists
+        if (seriesByStruct.containsKey(structure)) {
+            seriesByStruct.remove(structure);
+        }
+
+        // Compute new series data based on current mode
+        if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
+            // Comparative mode with structural alignment
+            List<String> residuesWithGaps = controller.getReturnAlignment().get(structure);
+            if (residuesWithGaps != null) {
+                String resWithGapsConcat = String.join("", residuesWithGaps);
+                computeSeriesDataComparative(structure, resWithGapsConcat);
+            }
+        } else {
+            // Normal mode or comparative without alignment
+            computeSeriesData(structure);
+        }
+
+        LOG_FLUCTS.info("Computed series data for structure: " + structure.getName()
+                + ", series count: " + (seriesByStruct.get(structure) != null
+                ? seriesByStruct.get(structure).size() : 0));
+    }
+
     public void createSelection() {
         if (globalSelection == null) {
             Structure structure = getActiveStructure();
@@ -363,7 +412,38 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return needsRepair;
     }
 
+    // Modified recomputeDataset method with synchronization
     public void recomputeDataset(Boolean isActiveModeChanged) {
+        // Prevent concurrent recomputation
+        synchronized (datasetRecomputeLock) {
+            if (isRecomputingDataset) {
+                LOG_FLUCTS.debug("Skipping concurrent recomputeDataset call");
+                return;
+            }
+            isRecomputingDataset = true;
+        }
+
+        try {
+            // Suspend chart change events during update
+            JFreeChart chart = getChart();
+            boolean oldNotify = chart.isNotify();
+            chart.setNotify(false);
+
+            try {
+                recomputeDatasetInternal(isActiveModeChanged);
+            } finally {
+                // Re-enable chart notifications
+                chart.setNotify(oldNotify);
+            }
+        } finally {
+            synchronized (datasetRecomputeLock) {
+                isRecomputingDataset = false;
+            }
+        }
+    }
+
+    // Rename the original recomputeDataset to recomputeDatasetInternal
+    private void recomputeDatasetInternal(Boolean isActiveModeChanged) {
         Structure structure = getActiveStructure();
         MyXYPlot plot = (MyXYPlot) getChart().getPlot();
 
@@ -411,69 +491,138 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             return;
         }
 
-        // Clear existing data to prevent key conflicts
-        if (mainCollection.getSeriesCount() > 0) {
-            mainCollection.removeAllSeries();
+        // Pause chart notifications during updates
+        if (mainCollection != null) {
+            mainCollection.setNotify(false);
+        }
+        if (selectedCollection != null) {
+            selectedCollection.setNotify(false);
         }
 
-        // Clear the seriesByStruct map to avoid reusing old XYSeries instances
-        if (seriesByStruct != null) {
-            seriesByStruct.clear();
-        }
-
-        // Similarly, clear other maps if necessary
-        if (mappingResidueSequResidueIndexComparativeByStruct != null) {
-            mappingResidueSequResidueIndexComparativeByStruct.clear();
-        }
-
-        List<Structure> allComputedStructureList = structAllList.stream()
-                .filter(s -> nmaController.getFluctMapByStruct(s) != null
-                && !nmaController.getFluctMapByStruct(s).isEmpty())
-                .collect(Collectors.toList());
-
-        // Comparative mode flucts + Structural alignment
-        if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
-            StringBuilder sb = new StringBuilder("Comparative:");
-
-            for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
-                sb.append(" ").append(struct.getName());
-                sb.append(", ");
+        try {
+            // Clear existing data to prevent key conflicts
+            if (mainCollection.getSeriesCount() > 0) {
+                mainCollection.removeAllSeries();
             }
-            sb.append(" Mode(s): ");
-            sb = getActiveModeStringBuider(structure, sb);
-            sb.trimToSize();
-            // set the chart title
-            if (getChart() != null) {
-                getChart().setTitle(sb.toString());
+
+            // Clear the seriesByStruct map to avoid reusing old XYSeries instances
+            if (seriesByStruct != null) {
+                seriesByStruct.clear();
             }
-            // create the data for comparative mode
-            for (Structure struct : structureController.getStructures()) {
-                if (struct != null) {
-                    // TODO will throw NPE if Align Structures has not been run
-                    List<String> residuesWithGaps = controller.getReturnAlignment().get(struct);
-                    if (residuesWithGaps != null) {
-                        String resWithGapsConcat = String.join("", residuesWithGaps);
-                        createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
+
+            // Similarly, clear other maps if necessary
+            if (mappingResidueSequResidueIndexComparativeByStruct != null) {
+                mappingResidueSequResidueIndexComparativeByStruct.clear();
+            }
+
+            List<Structure> allComputedStructureList = structAllList.stream()
+                    .filter(s -> nmaController.getFluctMapByStruct(s) != null
+                    && !nmaController.getFluctMapByStruct(s).isEmpty())
+                    .collect(Collectors.toList());
+
+            // Comparative mode flucts + Structural alignment
+            if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
+                StringBuilder sb = new StringBuilder("Comparative:");
+
+                for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
+                    sb.append(" ").append(struct.getName());
+                    sb.append(", ");
+                }
+                sb.append(" Mode(s): ");
+                sb = getActiveModeStringBuider(structure, sb);
+                sb.trimToSize();
+                // set the chart title
+                if (getChart() != null) {
+                    getChart().setTitle(sb.toString());
+                }
+                // create the data for comparative mode
+                for (Structure struct : structureController.getStructures()) {
+                    if (struct != null) {
+                        // TODO will throw NPE if Align Structures has not been run
+                        List<String> residuesWithGaps = controller.getReturnAlignment().get(struct);
+                        if (residuesWithGaps != null) {
+                            String resWithGapsConcat = String.join("", residuesWithGaps);
+                            createDataComparative(struct, isActiveModeChanged, resWithGapsConcat);
+                        }
                     }
                 }
-            }
 
-            // customize line thickness based on controller.isComparativeModeFlucts
-            XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
-            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
-                renderer.setSeriesStroke(i, new BasicStroke(1.0f));
-            }
+                // customize line thickness based on controller.isComparativeModeFlucts
+                XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+                for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                    renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                }
 
-            // Set xAxis label to AlignmentID
-            plot.getDomainAxis().setLabel("Alignment ID");
+                // Set xAxis label to AlignmentID
+                plot.getDomainAxis().setLabel("Alignment ID");
 
-            // Set unique color for each structure's series
-            int structureIndex = 0;
-            for (Structure struct : structureController.getStructures()) {
-                if (seriesByStruct.get(struct) != null) {
-                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
-                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        if (seriesIndex >= 0) {
+                // Set unique color for each structure's series
+                int structureIndex = 0;
+                for (Structure struct : structureController.getStructures()) {
+                    if (seriesByStruct.get(struct) != null) {
+                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
+                            int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                            if (seriesIndex >= 0) {
+                                if (struct.getName().toLowerCase().contains("3mvr")) {
+                                    renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
+                                } else {
+                                    renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                                }
+                            }
+                        }
+                    }
+                    structureIndex++;
+                }
+
+                // Update line thickness for the selected structure
+                if (structure != null && seriesByStruct.get(structure) != null) {
+                    int structureSelectedIndex = structureController.getStructures().indexOf(structure);
+                    if (structureSelectedIndex >= 0) {
+                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
+                            int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                            renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
+                        }
+                    }
+                }
+
+                // Compartive mode flucts + NOT Structural alignment
+            } else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
+                StringBuilder sb = new StringBuilder("Comparative:");
+
+                // Set xAxis label to AlignmentID
+                plot.getDomainAxis().setLabel("Residue ID");
+
+                for (Structure struct : allComputedStructureList) {
+                    sb.append(" ").append(struct.getName());
+                    sb.append(", ");
+                }
+                sb.append(" Mode(s): ");
+                sb = getActiveModeStringBuider(selectedStructSet.iterator().next(), sb);
+                sb.trimToSize();
+                // set the chart title
+                if (getChart() != null) {
+                    getChart().setTitle(sb.toString());
+                }
+
+                // create the data for comparative mode WITHOUT structural alignment
+                for (Structure struct : allComputedStructureList) {
+                    if (struct != null) {
+                        createData(struct, isActiveModeChanged);
+                    }
+                }
+
+                // customize line thickness based on controller.isComparativeModeFlucts
+                XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+                for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                    renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                }
+
+                // Set unique color for each structure's series
+                int structureIndex = 0;
+                for (Structure struct : allComputedStructureList) {
+                    if (seriesByStruct.get(struct) != null) {
+                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
+                            int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                             if (struct.getName().toLowerCase().contains("3mvr")) {
                                 renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
                             } else {
@@ -481,159 +630,114 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             }
                         }
                     }
+                    structureIndex++;
                 }
-                structureIndex++;
-            }
 
-            // Update line thickness for the selected structure
-            if (structure != null && seriesByStruct.get(structure) != null) {
-                int structureSelectedIndex = structureController.getStructures().indexOf(structure);
-                if (structureSelectedIndex >= 0) {
-                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
-                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
-                    }
-                }
-            }
-
-            // Compartive mode flucts + NOT Structural alignment
-        } else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
-            StringBuilder sb = new StringBuilder("Comparative:");
-
-            // Set xAxis label to AlignmentID
-            plot.getDomainAxis().setLabel("Residue ID");
-
-            for (Structure struct : allComputedStructureList) {
-                sb.append(" ").append(struct.getName());
-                sb.append(", ");
-            }
-            sb.append(" Mode(s): ");
-            sb = getActiveModeStringBuider(selectedStructSet.iterator().next(), sb);
-            sb.trimToSize();
-            // set the chart title
-            if (getChart() != null) {
-                getChart().setTitle(sb.toString());
-            }
-
-            // create the data for comparative mode WITHOUT structural alignment
-            for (Structure struct : allComputedStructureList) {
-                if (struct != null) {
-                    createData(struct, isActiveModeChanged);
-                }
-            }
-
-            // customize line thickness based on controller.isComparativeModeFlucts
-            XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
-            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
-                renderer.setSeriesStroke(i, new BasicStroke(1.0f));
-            }
-
-            // Set unique color for each structure's series
-            int structureIndex = 0;
-            for (Structure struct : allComputedStructureList) {
-                if (seriesByStruct.get(struct) != null) {
-                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
-                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        if (struct.getName().toLowerCase().contains("3mvr")) {
-                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.BLUE);
-                        } else {
-                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                // Update line thickness for the selected structure
+                if (structure != null && seriesByStruct.get(structure) != null
+                        || (structure != null && nmaController.isComparativeModeFlucts
+                        && structAllList.stream().anyMatch(s -> {
+                            return controller.getFluctuationsComputationCompleteByStruct(s) != null
+                                    && controller.getFluctuationsComputationCompleteByStruct(s);
+                        }))) {
+                    int structureSelectedIndex = structureController.getStructures().indexOf(structure);
+                    if (structureSelectedIndex >= 0 && seriesByStruct.get(structure) != null) {
+                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
+                            int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                            renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
                         }
                     }
                 }
-                structureIndex++;
+                // NOT Comparative + NOT Structural alignment
+            } else if (structure != null) {
+                // Set xAxis label to AlignmentID
+                plot.getDomainAxis().setLabel("Residue ID");
+
+                // Set chains and title strings
+                StringBuilder sb = new StringBuilder(structure.getName());
+                List<Chain> listChainFromFluctTopComp = controller.getActiveChainFluctuationsListByStruct(structure);
+                if (listChainFromFluctTopComp != null) {
+                    List<String> listChains = listChainFromFluctTopComp.stream().map(Chain::getIdentifier).collect(Collectors.toList());
+                    if (listChains != null) {
+                        sb.append(" Chain(s): ");
+                        for (String chain : listChains) {
+                            sb.append(chain).append(", ");
+                        }
+                        sb.setLength(sb.length() - 2);
+                        sb.append(" ");
+                    }
+                }
+                sb.append(" Mode(s): ");
+
+                sb = getActiveModeStringBuider(structure, sb);
+                sb.trimToSize();
+                // set the chart title
+                if (getChart() != null) {
+                    getChart().setTitle(sb.toString());
+                }
+
+                createData(structure, isActiveModeChanged);
+
+                XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+                for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                    renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                }
             }
 
-            // Update line thickness for the selected structure
-            if (structure != null && seriesByStruct.get(structure) != null
+            if (!isWorkspaceLoading && plot.getDataset() != null && mainCollection.getSeriesCount() > 0) {
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        recomputeSelections();
+                    } catch (Exception e) {
+                        LOG_FLUCTS.error("Error recomputing selections", e);
+                    }
+                });
+            }
+
+            Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+            if ((fluctMap != null && !fluctMap.isEmpty())
                     || (structure != null && nmaController.isComparativeModeFlucts
                     && structAllList.stream().anyMatch(s -> {
                         return controller.getFluctuationsComputationCompleteByStruct(s) != null
                                 && controller.getFluctuationsComputationCompleteByStruct(s);
+                    }))
+                    || (structure == null && !structAllList.isEmpty()
+                    && structAllList.stream().anyMatch(s -> {
+                        return controller.getFluctuationsComputationCompleteByStruct(s) != null
+                                && controller.getFluctuationsComputationCompleteByStruct(s);
                     }))) {
-                int structureSelectedIndex = structureController.getStructures().indexOf(structure);
-                if (structureSelectedIndex >= 0 && seriesByStruct.get(structure) != null) {
-                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
-                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                        renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
+                // Only set dataset if we have data
+                if (mainCollection.getSeriesCount() > 0) {
+                    plot.setDataset(mainCollection);
+                    plot.isNoMessageDrawn = false;
+                } else {
+                    plot.setDataset(null);
+                    plot.isNoMessageDrawn = true;
+                }
+            } else {
+                plot.setDataset(null);
+                plot.isNoMessageDrawn = true;
+            }
+
+            // Call recomputeSelections on the EDT to avoid threading issues
+            // Only if mainCollection has data and is not null
+            if (plot.getDataset() != null && mainCollection.getSeriesCount() > 0) {
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        recomputeSelections();
+                    } catch (Exception e) {
+                        LOG_FLUCTS.error("Error recomputing selections", e);
                     }
-                }
+                });
             }
-            // NOT Comparative + NOT Structural alignment
-        } else if (structure != null) {
-            // Set xAxis label to AlignmentID
-            plot.getDomainAxis().setLabel("Residue ID");
-
-            // Set chains and title strings
-            StringBuilder sb = new StringBuilder(structure.getName());
-            List<Chain> listChainFromFluctTopComp = controller.getActiveChainFluctuationsListByStruct(structure);
-            if (listChainFromFluctTopComp != null) {
-                List<String> listChains = listChainFromFluctTopComp.stream().map(Chain::getIdentifier).collect(Collectors.toList());
-                if (listChains != null) {
-                    sb.append(" Chain(s): ");
-                    for (String chain : listChains) {
-                        sb.append(chain).append(", ");
-                    }
-                    sb.setLength(sb.length() - 2);
-                    sb.append(" ");
-                }
+        } finally {
+            // Resume notifications
+            if (mainCollection != null) {
+                mainCollection.setNotify(true);
             }
-            sb.append(" Mode(s): ");
-
-            sb = getActiveModeStringBuider(structure, sb);
-            sb.trimToSize();
-            // set the chart title
-            if (getChart() != null) {
-                getChart().setTitle(sb.toString());
+            if (selectedCollection != null) {
+                selectedCollection.setNotify(true);
             }
-
-            createData(structure, isActiveModeChanged);
-
-            XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
-            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
-                renderer.setSeriesStroke(i, new BasicStroke(1.0f));
-            }
-        }
-
-        if (!isWorkspaceLoading && plot.getDataset() != null && mainCollection.getSeriesCount() > 0) {
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    recomputeSelections();
-                } catch (Exception e) {
-                    LOG_FLUCTS.error("Error recomputing selections", e);
-                }
-            });
-        }
-
-        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
-        if ((fluctMap != null && !fluctMap.isEmpty())
-                || (structure != null && nmaController.isComparativeModeFlucts
-                && structAllList.stream().anyMatch(s -> {
-                    return controller.getFluctuationsComputationCompleteByStruct(s) != null
-                            && controller.getFluctuationsComputationCompleteByStruct(s);
-                }))
-                || (structure == null && !structAllList.isEmpty()
-                && structAllList.stream().anyMatch(s -> {
-                    return controller.getFluctuationsComputationCompleteByStruct(s) != null
-                            && controller.getFluctuationsComputationCompleteByStruct(s);
-                }))) {
-            plot.setDataset(mainCollection);
-            plot.isNoMessageDrawn = false;
-        } else {
-            plot.setDataset(null);
-            plot.isNoMessageDrawn = true;
-        }
-
-        // Call recomputeSelections on the EDT to avoid threading issues
-        // Only if mainCollection has data and is not null
-        if (plot.getDataset() != null && mainCollection.getSeriesCount() > 0) {
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    recomputeSelections();
-                } catch (Exception e) {
-                    LOG_FLUCTS.error("Error recomputing selections", e);
-                }
-            });
         }
     }
 
@@ -643,18 +747,33 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesData(structure);
             } else if (seriesByStruct.get(structure) != null) {
-
-                if (!isActiveModeChange && comparativeHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
+                // Check if we should reuse existing series data
+                boolean shouldReuseData = !isActiveModeChange
+                        && comparativeHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
                         && alignmentToggleHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
-                        && chainFluctuationsHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)) {
+                        && chainFluctuationsHasBeenChangedByStruct.values().stream().allMatch(i -> i == false);
+
+                // During workspace loading or when data hasn't changed, reuse existing series
+                if (shouldReuseData || isWorkspaceLoading) {
+                    // Add existing series to mainCollection
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
-                        if (seriesMapEntry != null) {
-                            mainCollection.addSeries(seriesMapEntry.getValue());
-                        } else {
-                            // do nothing?
+                        if (seriesMapEntry != null && seriesMapEntry.getValue() != null) {
+                            // Check if series is already in collection to avoid duplicates
+                            boolean alreadyExists = false;
+                            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                                if (mainCollection.getSeries(i).getKey().equals(seriesMapEntry.getValue().getKey())) {
+                                    alreadyExists = true;
+                                    break;
+                                }
+                            }
+                            if (!alreadyExists) {
+                                mainCollection.addSeries(seriesMapEntry.getValue());
+                            }
                         }
                     }
+                    LOG_FLUCTS.debug("Reused existing series data for structure: " + structure.getName());
                 } else {
+                    // Recompute series data
                     computeSeriesData(structure);
                     comparativeHasBeenChangedByStruct.put(structure, false);
                     alignmentToggleHasBeenChangedByStruct.put(structure, false);
@@ -670,16 +789,30 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (seriesByStruct.get(structure) == null) {
                 computeSeriesDataComparative(structure, residuesWithGaps);
             } else if (seriesByStruct.get(structure) != null) {
+                // Check if we should reuse existing series data
+                boolean shouldReuseData = !isActiveModeChange && !controller.isComparativeModeFlucts;
 
-                if (!isActiveModeChange && !controller.isComparativeModeFlucts) {
+                // During workspace loading or when in comparative mode and data exists, reuse it
+                if (shouldReuseData || isWorkspaceLoading) {
+                    // Add existing series to mainCollection
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
-                        if (seriesMapEntry != null) {
-                            mainCollection.addSeries(seriesMapEntry.getValue());
-                        } else {
-                            // do nothing?
+                        if (seriesMapEntry != null && seriesMapEntry.getValue() != null) {
+                            // Check if series is already in collection to avoid duplicates
+                            boolean alreadyExists = false;
+                            for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
+                                if (mainCollection.getSeries(i).getKey().equals(seriesMapEntry.getValue().getKey())) {
+                                    alreadyExists = true;
+                                    break;
+                                }
+                            }
+                            if (!alreadyExists) {
+                                mainCollection.addSeries(seriesMapEntry.getValue());
+                            }
                         }
                     }
+                    LOG_FLUCTS.debug("Reused existing comparative series data for structure: " + structure.getName());
                 } else {
+                    // Recompute series data
                     computeSeriesDataComparative(structure, residuesWithGaps);
                 }
             }
@@ -776,12 +909,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return key;
     }
 
-// Method to clear main series keys
+    // Method to clear main series keys
     private void clearMainSeriesKeys() {
         usedMainSeriesKeys.clear();
     }
 
-// Modified computeSeriesData method
+    // Modified computeSeriesData method
     private synchronized void computeSeriesData(Structure structure) {
         if (controller.getFluctuationsComputationCompleteByStruct(structure) == null
                 || !controller.getFluctuationsComputationCompleteByStruct(structure)) {
@@ -789,12 +922,42 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             return;
         }
 
+        // Get active chain fluctuations list with null check
+        List<Chain> activeChainFluctuationsList = controller.getActiveChainFluctuationsListByStruct(structure);
+
+        // If null, try to recover by checking if we can set it from available data
+        if (activeChainFluctuationsList == null || activeChainFluctuationsList.isEmpty()) {
+            LOG_FLUCTS.warn("Active chain fluctuations list is null/empty for structure: " + structure.getName());
+
+            // Try to recover by checking tempComputedForChainList
+            List<String> tempComputedChains = controller.getTempComputedForChainListByStruct(structure);
+            if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
+                LOG_FLUCTS.info("Attempting to recover active chain list from tempComputedForChainList");
+                List<Chain> structChains = structure.getChains().stream()
+                        .filter(c -> tempComputedChains.contains(c.getIdentifier()))
+                        .collect(Collectors.toList());
+
+                if (!structChains.isEmpty()) {
+                    // Set it if we can recover
+                    controller.setActiveChainFluctuationsListByStruct(structure, structChains, false);
+                    activeChainFluctuationsList = structChains;
+                    LOG_FLUCTS.info("Recovered active chain list with " + structChains.size() + " chains");
+                } else {
+                    LOG_FLUCTS.error("Cannot recover active chain list - no matching chains found");
+                    return;
+                }
+            } else {
+                LOG_FLUCTS.error("Cannot recover active chain list - tempComputedForChainList is null/empty");
+                return;
+            }
+        }
+
         int offset = 0;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
         List<XYSeries> seriesToAdd = new ArrayList<>();
 
         try {
-            for (Chain chain : controller.getActiveChainFluctuationsListByStruct(structure)) {
+            for (Chain chain : activeChainFluctuationsList) {
                 if (chain == null) {
                     continue;
                 }
@@ -844,7 +1007,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     }
 
                     if (!isDuplicate) {
-
                         if (series.getItemCount() == 0) {
                             // Skip adding empty series to prevent JFreeChart errors
                             LOG_FLUCTS.error("Skipping empty series for structure: "
@@ -963,6 +1125,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void onWorkspaceLoadFinished() {
         isWorkspaceLoading = false;
         // Don't recompute yet - wait for fluctuations to be ready
+    }
+
+    @Override
+    public void nmaBatchProcessingComplete() {
+        recomputeDataset(true);
     }
 
     /**
@@ -1737,6 +1904,89 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return residue.getSequenceNumber() /*+ residue.getChain().getAminoAcidResidues().get(0).getSequenceNumber() + 1*/;
     }
 
+    private static class ThreadSafeXYSeriesCollection extends XYSeriesCollection {
+
+        private final Object lock = new Object();
+
+        @Override
+        public void addSeries(XYSeries series) {
+            synchronized (lock) {
+                super.addSeries(series);
+            }
+        }
+
+        @Override
+        public void removeSeries(int series) {
+            synchronized (lock) {
+                super.removeSeries(series);
+            }
+        }
+
+        @Override
+        public void removeSeries(XYSeries series) {
+            synchronized (lock) {
+                super.removeSeries(series);
+            }
+        }
+
+        @Override
+        public void removeAllSeries() {
+            synchronized (lock) {
+                super.removeAllSeries();
+            }
+        }
+
+        @Override
+        public int getSeriesCount() {
+            synchronized (lock) {
+                return super.getSeriesCount();
+            }
+        }
+
+        @Override
+        public XYSeries getSeries(int series) {
+            synchronized (lock) {
+                if (series < 0 || series >= super.getSeriesCount()) {
+                    return null;
+                }
+                return super.getSeries(series);
+            }
+        }
+
+        @Override
+        public double getXValue(int series, int item) {
+            synchronized (lock) {
+                XYSeries s = getSeries(series);
+                if (s == null || item < 0 || item >= s.getItemCount()) {
+                    return Double.NaN;
+                }
+                return super.getXValue(series, item);
+            }
+        }
+
+        @Override
+        public double getYValue(int series, int item) {
+            synchronized (lock) {
+                XYSeries s = getSeries(series);
+                if (s == null || item < 0 || item >= s.getItemCount()) {
+                    return Double.NaN;
+                }
+                return super.getYValue(series, item);
+            }
+        }
+
+        @Override
+        public int getItemCount(int series) {
+            synchronized (lock) {
+                XYSeries s = getSeries(series);
+                if (s == null) {
+                    return 0;
+                }
+                return super.getItemCount(series);
+            }
+        }
+    }
+
     class MyXYPlot extends XYPlot {
 
         public boolean isNoMessageDrawn = true;
@@ -1747,12 +1997,80 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         @Override
+        public boolean render(Graphics2D g2, Rectangle2D dataArea, int index,
+                PlotRenderingInfo info, CrosshairState crosshairState) {
+
+            boolean hasData = false;
+
+            // Get the dataset with proper synchronization
+            XYDataset dataset = getDataset(index);
+            if (dataset == null) {
+                return false;
+            }
+
+            // Synchronize on the dataset if it's our collections
+            if (dataset instanceof XYSeriesCollection) {
+                XYSeriesCollection collection = (XYSeriesCollection) dataset;
+
+                // Check if collection has any series
+                if (collection.getSeriesCount() == 0) {
+                    return false;
+                }
+
+                // Create a snapshot of series counts to avoid concurrent modification
+                int[] seriesCounts = new int[collection.getSeriesCount()];
+                boolean hasValidData = false;
+
+                // Synchronized check for valid data
+                synchronized (collection) {
+                    for (int i = 0; i < collection.getSeriesCount(); i++) {
+                        try {
+                            XYSeries series = collection.getSeries(i);
+                            if (series != null && series.getItemCount() > 0) {
+                                seriesCounts[i] = series.getItemCount();
+                                hasValidData = true;
+                                hasData = true;
+                            } else {
+                                seriesCounts[i] = 0;
+                            }
+                        } catch (IndexOutOfBoundsException e) {
+                            // Series was removed during check
+                            LOG_FLUCTS.debug("Series removed during render check at index " + i);
+                            seriesCounts[i] = 0;
+                        }
+                    }
+                }
+
+                if (!hasValidData) {
+                    return false;
+                }
+
+                // Create a custom renderer wrapper that checks series bounds
+                XYItemRenderer renderer = getRenderer(index);
+                if (renderer != null) {
+                    XYItemRenderer safeRenderer = new SafeXYLineAndShapeRenderer(renderer, seriesCounts);
+                    setRenderer(index, safeRenderer, false);
+                    try {
+                        hasData = super.render(g2, dataArea, index, info, crosshairState);
+                    } finally {
+                        // Restore original renderer
+                        setRenderer(index, renderer, false);
+                    }
+                }
+            } else {
+                // For non-XYSeriesCollection datasets, use default behavior
+                hasData = super.render(g2, dataArea, index, info, crosshairState);
+            }
+
+            return hasData;
+        }
+
+        @Override
         public void draw(Graphics2D g2d, Rectangle2D area, Point2D anchor, PlotState parentState, PlotRenderingInfo info) {
             if (isNoMessageDrawn) {
                 this.drawNoDataMessage(g2d, area);
             } else {
                 super.draw(g2d, area, anchor, parentState, info);
-
             }
         }
 
@@ -1768,6 +2086,69 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             return super.calculateAxisSpace(g2d, area);
         }
 
+        /**
+         * Safe renderer wrapper that checks bounds before delegating
+         */
+        // Modify the SafeXYLineAndShapeRenderer to use the outer class logger
+        private class SafeXYLineAndShapeRenderer extends XYLineAndShapeRenderer {
+
+            private final Log LOG_FLUCTS = new Log(FluctuationPanel.class);
+            private final XYItemRenderer delegate;
+            private final int[] seriesCounts;
+
+            SafeXYLineAndShapeRenderer(XYItemRenderer delegate, int[] seriesCounts) {
+                this.delegate = delegate;
+                this.seriesCounts = seriesCounts;
+
+                // Copy settings from delegate if it's a XYLineAndShapeRenderer
+                if (delegate instanceof XYLineAndShapeRenderer) {
+                    XYLineAndShapeRenderer lineDelegate = (XYLineAndShapeRenderer) delegate;
+                    setBaseLinesVisible(lineDelegate.getBaseLinesVisible());
+                    setBaseShapesVisible(lineDelegate.getBaseShapesVisible());
+                }
+            }
+
+            @Override
+            public void drawItem(Graphics2D g2, XYItemRendererState state, Rectangle2D dataArea,
+                    PlotRenderingInfo info, XYPlot plot, ValueAxis domainAxis,
+                    ValueAxis rangeAxis, XYDataset dataset, int series, int item,
+                    CrosshairState crosshairState, int pass) {
+
+                // Bounds check
+                if (series < 0 || series >= seriesCounts.length || item < 0 || item >= seriesCounts[series]) {
+                    return;
+                }
+
+                // Additional safety check on the dataset
+                try {
+                    if (dataset.getItemCount(series) <= item) {
+                        return;
+                    }
+
+                    // Delegate to original renderer
+                    delegate.drawItem(g2, state, dataArea, info, plot, domainAxis, rangeAxis,
+                            dataset, series, item, crosshairState, pass);
+                } catch (IndexOutOfBoundsException e) {
+                    // Silently skip - data was modified during rendering
+                    LOG_FLUCTS.debug("Data modified during rendering for series " + series + " item " + item);
+                }
+            }
+
+            @Override
+            public Paint getSeriesPaint(int series) {
+                return delegate.getSeriesPaint(series);
+            }
+
+            @Override
+            public Stroke getSeriesStroke(int series) {
+                return delegate.getSeriesStroke(series);
+            }
+
+            @Override
+            public Shape getSeriesShape(int series) {
+                return delegate.getSeriesShape(series);
+            }
+        }
     }
 //==============================================================================
 // AbstractVisPanel
@@ -1781,8 +2162,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         NumberAxis xAxis = new NumberAxis("Residue ID");
         NumberAxis yAxis = new NumberAxis("Fluctuation");
 
-        mainCollection = new XYSeriesCollection();
-        selectedCollection = new XYSeriesCollection();
+        mainCollection = new ThreadSafeXYSeriesCollection();
+        selectedCollection = new ThreadSafeXYSeriesCollection();
 
         // Main renderer for the fluctuation line.
         XYLineAndShapeRenderer mainRenderer = new XYLineAndShapeRenderer(true, false);
@@ -2174,24 +2555,61 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             structList.stream().forEach(struct -> {
                 if (struct != null) {
-                    if (seriesByStruct.get(struct) != null) {
-                        seriesByStruct.remove(struct);
+                    // IMPORTANT: Ensure activeChainFluctuationsList is set before computing series
+                    List<Chain> activeChains = controller.getActiveChainFluctuationsListByStruct(struct);
+                    if (activeChains == null || activeChains.isEmpty()) {
+                        // Try to set it from available data
+                        List<String> tempComputedChains = controller.getTempComputedForChainListByStruct(struct);
+                        if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
+                            List<Chain> structChains = struct.getChains().stream()
+                                    .filter(c -> tempComputedChains.contains(c.getIdentifier()))
+                                    .collect(Collectors.toList());
+
+                            if (!structChains.isEmpty()) {
+                                boolean isFluctuationToggleOn = controller.getFluctuationBooleanStructMap()
+                                        .getOrDefault(struct, false);
+                                if (isFluctuationToggleOn) {
+                                    controller.setActiveChainFluctuationsListByStruct(struct, structChains, false);
+                                    LOG_FLUCTS.info("Set active chain fluctuations list in onFluctuationsComputed for: "
+                                            + struct.getName());
+                                }
+                            }
+                        }
                     }
+
+                    // Compute series data for this structure
+                    computeSeriesForStructure(struct);
+
                     CompletableFuture<Void> computationFuture = nmaController.getFluctuationComputationFuture(struct);
                     if (computationFuture != null) {
                         computationFuture.thenRun(() -> {
-                            recomputeDataset(false);
-                            // Fire event indicating that series are now available.
+                            // Check if this structure is currently active or in the active set
+                            boolean isActiveStructure = struct.equals(getActiveStructure());
+                            boolean isInActiveSet = controller.getSelectedStructuresFromFirst() != null
+                                    && controller.getSelectedStructuresFromFirst().contains(struct);
+
+                            // Recompute dataset if this structure is active or in the active set
+                            if (isActiveStructure || isInActiveSet) {
+                                recomputeDataset(false);
+                            }
+
+                            // Fire event indicating that series are now available
                             firePropertyChange("seriesAvailable", false, true);
                         }).exceptionally(ex -> {
                             LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
                             return null;
                         });
                     } else {
-                        recomputeDataset(false);
+                        // Check if this structure is currently active or in the active set
+                        boolean isActiveStructure = struct.equals(getActiveStructure());
+                        boolean isInActiveSet = controller.getSelectedStructuresFromFirst() != null
+                                && controller.getSelectedStructuresFromFirst().contains(struct);
+
+                        // Recompute dataset if this structure is active or in the active set
+                        if (isActiveStructure || isInActiveSet) {
+                            recomputeDataset(false);
+                        }
                     }
-                } else {
-                    LOG_FLUCTS.warn("No active structure found when recomputing fluctuations");
                 }
             });
         });
@@ -2204,9 +2622,63 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             public void run() {
                 XYPlot plot = (XYPlot) getChart().getPlot();
                 XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+
+                // For each newly active structure, ensure we have the activeChainFluctuationsList set
+                for (Structure struct : structures) {
+                    if (controller.getFluctuationsComputationCompleteByStruct(struct) != null
+                            && controller.getFluctuationsComputationCompleteByStruct(struct)) {
+
+                        // Check if activeChainFluctuationsList is set
+                        List<Chain> activeChains = controller.getActiveChainFluctuationsListByStruct(struct);
+                        if (activeChains == null || activeChains.isEmpty()) {
+                            LOG_FLUCTS.info("Setting active chain fluctuations list for newly active structure: " + struct.getName());
+
+                            // Try to set it from tempComputedForChainList
+                            List<String> tempComputedChains = controller.getTempComputedForChainListByStruct(struct);
+                            if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
+                                List<Chain> structChains = struct.getChains().stream()
+                                        .filter(c -> tempComputedChains.contains(c.getIdentifier()))
+                                        .collect(Collectors.toList());
+
+                                if (!structChains.isEmpty()) {
+                                    // Check if fluctuation toggle is on
+                                    boolean isFluctuationToggleOn = controller.getFluctuationBooleanStructMap()
+                                            .getOrDefault(struct, false);
+                                    if (isFluctuationToggleOn) {
+                                        controller.setActiveChainFluctuationsListByStruct(struct, structChains, false);
+                                        LOG_FLUCTS.info("Set active chain fluctuations list with "
+                                                + structChains.size() + " chains for structure: " + struct.getName());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Check if we have pre-computed series data for any of the newly active structures
+                boolean hasPrecomputedData = structures.stream()
+                        .anyMatch(struct -> seriesByStruct.containsKey(struct)
+                        && seriesByStruct.get(struct) != null
+                        && !seriesByStruct.get(struct).isEmpty());
+
+                if (hasPrecomputedData) {
+                    LOG_FLUCTS.debug("Using pre-computed series data for newly active structures");
+                } else {
+                    // For structures without pre-computed data, compute it now
+                    for (Structure struct : structures) {
+                        if (!seriesByStruct.containsKey(struct) || seriesByStruct.get(struct) == null
+                                || seriesByStruct.get(struct).isEmpty()) {
+                            computeSeriesForStructure(struct);
+                        }
+                    }
+                }
+
+                // Reset stroke for all series
                 for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                     renderer.setSeriesStroke(i, new BasicStroke(1.0f));
                 }
+
+                // Always recompute to ensure the chart displays the correct data
                 recomputeDataset(false);
             }
         });

@@ -16,7 +16,7 @@ import org.apache.commons.lang3.tuple.Pair;
 public class MustangParser {
 
     private static final Log LOG_NMA = new Log(Functions.class);
-    
+
     private Map<Pair<Structure, Structure>, Double> rmsds = new HashMap<>();
     private Map<Structure, double[][]> translations = new HashMap<>();
     private Map<Structure, double[][]> rotations = new HashMap<>();
@@ -25,19 +25,265 @@ public class MustangParser {
     private final Map<Integer, Structure> structureIndexMap = new HashMap<>(); // Map for index-based lookups
 
     public MustangParser(List<Structure> structureList) {
-        this.structureList = structureList;
-        
-        // Initialize the index map for more robust structure lookup
-        for (int i = 0; i < structureList.size(); i++) {
-            structureIndexMap.put(i + 1, structureList.get(i)); // 1-based indexing
+        if (structureList == null || structureList.isEmpty()) {
+            throw new IllegalArgumentException("Structure list cannot be null or empty");
         }
-        
-        LOG_NMA.info("MustangParser initialized with " + structureList.size() + " structures");
+
+        this.structureList = structureList;
+
+        // Initialize the index map for robust structure lookup
+        // CRITICAL: Maintain 1-based indexing that matches Mustang output
+        for (int i = 0; i < structureList.size(); i++) {
+            Structure struct = structureList.get(i);
+            if (struct != null) {
+                structureIndexMap.put(i + 1, struct); // 1-based indexing
+
+                // Log if this is the reference structure
+                if (i == 0) {
+                    LOG_NMA.info("Reference structure at index 1: " + struct.getName());
+                }
+            }
+        }
+
+        LOG_NMA.info("MustangParser initialized with " + structureList.size()
+                + " entries (" + structureIndexMap.size() + " non-null structures):");
+
+        // Log the complete ordered list
+        for (int i = 0; i < structureList.size(); i++) {
+            Structure s = structureList.get(i);
+            if (s != null) {
+                String marker = (i == 0) ? " [REFERENCE]" : "";
+                LOG_NMA.info("  [" + (i + 1) + "] " + s.getName() + marker
+                        + (s.getSources().isEmpty() ? "" : " - " + s.getSources().get(0).getName()));
+            } else {
+                LOG_NMA.info("  [" + (i + 1) + "] <null placeholder>");
+            }
+        }
     }
 
     /**
-     * Parses the alignment file to extract rotation, translation, and RMSD data.
-     * 
+     * Enhanced RMSD matrix processing that correctly handles structure
+     * ordering. The RMSD matrix size should match the number of structures in
+     * the original alignment.
+     */
+    private void processRmsdMatrix(BufferedReader reader) throws IOException {
+        // Read the first row to determine matrix size
+        String line = reader.readLine();
+        if (line == null) {
+            LOG_NMA.warn("Unexpected end of file when reading RMSD matrix header");
+            return;
+        }
+
+        String[] columns = line.trim().split("\\s+");
+        int rmsdMatrixSize = columns.length;
+        LOG_NMA.info("RMSD matrix size: " + rmsdMatrixSize + " (structure list size: " + structureList.size() + ")");
+
+        // Validate matrix size matches our structure list
+        if (structureList.size() != rmsdMatrixSize) {
+            LOG_NMA.warn("CRITICAL: Structure list size (" + structureList.size()
+                    + ") differs from RMSD matrix size (" + rmsdMatrixSize + ")");
+            LOG_NMA.warn("This may indicate structures were added/removed after alignment computation");
+        }
+
+        // Skip separator line
+        line = reader.readLine();
+        if (line == null) {
+            LOG_NMA.warn("Unexpected end of file when reading RMSD matrix separator");
+            return;
+        }
+
+        // Read the RMSD matrix
+        double[][] rmsdMatrix = readMatrix(reader, rmsdMatrixSize - 1, rmsdMatrixSize + 1);
+
+        // Process RMSD values maintaining the original order
+        int validPairs = 0;
+        int skippedPairs = 0;
+
+        for (int i = 0; i < Math.min(rmsdMatrixSize - 1, structureList.size()); i++) {
+            for (int j = i + 1; j < Math.min(rmsdMatrixSize, structureList.size()); j++) {
+                Structure struct1 = getStructureByIndex(i);
+                Structure struct2 = getStructureByIndex(j);
+
+                if (struct1 != null && struct2 != null) {
+                    double rmsdValue = rmsdMatrix[i][j + 1]; // Offset by 1 due to matrix format
+                    rmsds.put(Pair.of(struct1, struct2), rmsdValue);
+
+                    // Log reference structure RMSDs
+                    if (i == 0) {
+                        LOG_NMA.debug("RMSD[" + struct1.getName() + " (REF), " + struct2.getName() + "] = " + rmsdValue);
+                    } else {
+                        LOG_NMA.debug("RMSD[" + struct1.getName() + ", " + struct2.getName() + "] = " + rmsdValue);
+                    }
+                    validPairs++;
+                } else {
+                    skippedPairs++;
+                    String s1Name = (struct1 == null) ? "null" : struct1.getName();
+                    String s2Name = (struct2 == null) ? "null" : struct2.getName();
+                    LOG_NMA.debug("Skipping RMSD for [" + s1Name + ", " + s2Name + "]");
+                }
+            }
+        }
+
+        LOG_NMA.info("Processed RMSD matrix: " + validPairs + " valid pairs, " + skippedPairs + " skipped");
+    }
+
+    /**
+     * Process transformation matrices ensuring the reference structure is
+     * handled correctly.
+     */
+    private void processTranslationVector(BufferedReader reader, String headerLine) throws IOException {
+        int structIndex = extractStructureIndexFromLine(headerLine);
+        LOG_NMA.info("Processing translation vector for structure index: " + structIndex);
+
+        if (structIndex <= 0) {
+            LOG_NMA.warn("Invalid structure index in translation header: " + headerLine);
+            readMatrix(reader, 1, 3); // Still read to advance the file
+            return;
+        }
+
+        double[][] translationVector = readMatrix(reader, 1, 3);
+        Structure struct = getStructureByStructIndex(structIndex);
+
+        if (struct != null) {
+            translations.put(struct, translationVector);
+
+            // Check if this is the reference structure
+            if (structIndex == 1) {
+                // Verify it's zero translation
+                boolean isZero = Math.abs(translationVector[0][0]) < 1e-6
+                        && Math.abs(translationVector[0][1]) < 1e-6
+                        && Math.abs(translationVector[0][2]) < 1e-6;
+
+                if (isZero) {
+                    LOG_NMA.info("Reference structure " + struct.getName() + " has zero translation (correct)");
+                } else {
+                    LOG_NMA.error("WARNING: Reference structure " + struct.getName() + " has non-zero translation!");
+                    LOG_NMA.error("  Translation: [" + translationVector[0][0] + ", "
+                            + translationVector[0][1] + ", " + translationVector[0][2] + "]");
+                }
+            } else {
+                LOG_NMA.info("Added translation for structure: " + struct.getName() + " (index " + structIndex + ")");
+            }
+        } else {
+            LOG_NMA.info("Skipping translation for index " + structIndex + " (structure not in current workspace)");
+        }
+    }
+
+    private void processRotationMatrix(BufferedReader reader, String headerLine) throws IOException {
+        int structIndex = extractStructureIndexFromLine(headerLine);
+        LOG_NMA.info("Processing rotation matrix for structure index: " + structIndex);
+
+        if (structIndex <= 0) {
+            LOG_NMA.warn("Invalid structure index in rotation header: " + headerLine);
+            readMatrix(reader, 3, 3); // Still read to advance the file
+            return;
+        }
+
+        double[][] rotationMatrix = readMatrix(reader, 3, 3);
+        Structure struct = getStructureByStructIndex(structIndex);
+
+        if (struct != null) {
+            rotations.put(struct, rotationMatrix);
+
+            // Check if this is the reference structure
+            if (structIndex == 1) {
+                // Verify it's identity matrix
+                boolean isIdentity = isIdentityMatrix(rotationMatrix);
+
+                if (isIdentity) {
+                    LOG_NMA.info("Reference structure " + struct.getName() + " has identity rotation (correct)");
+                } else {
+                    LOG_NMA.error("WARNING: Reference structure " + struct.getName() + " has non-identity rotation!");
+                    // Log the actual matrix for debugging
+                    for (int i = 0; i < 3; i++) {
+                        LOG_NMA.error("  [" + rotationMatrix[i][0] + ", "
+                                + rotationMatrix[i][1] + ", " + rotationMatrix[i][2] + "]");
+                    }
+                }
+            } else {
+                LOG_NMA.info("Added rotation for structure: " + struct.getName() + " (index " + structIndex + ")");
+            }
+        } else {
+            LOG_NMA.info("Skipping rotation for index " + structIndex + " (structure not in current workspace)");
+        }
+    }
+
+    /**
+     * Helper to check if a matrix is identity (within tolerance).
+     */
+    private boolean isIdentityMatrix(double[][] matrix) {
+        if (matrix == null || matrix.length != 3 || matrix[0].length != 3) {
+            return false;
+        }
+
+        double tolerance = 1e-6;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                double expected = (i == j) ? 1.0 : 0.0;
+                if (Math.abs(matrix[i][j] - expected) > tolerance) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Gets a structure by list index with bounds checking. Handles null entries
+     * in the structure list.
+     *
+     * @param index The 0-based index
+     * @return The structure, or null if index is out of bounds or entry is null
+     */
+    private Structure getStructureByIndex(int index) {
+        if (index >= 0 && index < structureList.size()) {
+            Structure struct = structureList.get(index);
+            if (struct == null) {
+                LOG_NMA.debug("Structure at index " + index + " is null (placeholder)");
+            }
+            return struct;
+        }
+        LOG_NMA.warn("Structure index out of bounds: " + index + ", list size: " + structureList.size());
+        return null;
+    }
+
+    /**
+     * Gets a structure by its 1-based index from the Mustang file. Enhanced to
+     * handle null placeholders properly.
+     *
+     * @param structIndex The 1-based structure index
+     * @return The structure, or null if not found or is a placeholder
+     */
+    private Structure getStructureByStructIndex(int structIndex) {
+        // First try the index map
+        if (structureIndexMap.containsKey(structIndex)) {
+            Structure struct = structureIndexMap.get(structIndex);
+            LOG_NMA.debug("Found structure for index " + structIndex + ": "
+                    + (struct != null ? struct.getName() : "<null>"));
+            return struct;
+        }
+
+        // Fall back to direct list access
+        int listIndex = structIndex - 1;
+        if (listIndex >= 0 && listIndex < structureList.size()) {
+            Structure struct = structureList.get(listIndex);
+            if (struct == null) {
+                LOG_NMA.debug("Structure at Mustang index " + structIndex + " is a null placeholder");
+            } else {
+                LOG_NMA.debug("Found structure for index " + structIndex + " via list: " + struct.getName());
+            }
+            return struct;
+        }
+
+        LOG_NMA.warn("Structure not found for Mustang index: " + structIndex
+                + ". Valid indices in map: " + structureIndexMap.keySet());
+        return null;
+    }
+
+    /**
+     * Parses the alignment file to extract rotation, translation, and RMSD
+     * data.
+     *
      * @param filename The path to the alignment file
      */
     public void parse(String filename) {
@@ -58,7 +304,7 @@ public class MustangParser {
     /**
      * Parses the alignment file and extracts structural alignment data.
      * Enhanced with robust error handling and bounds checking.
-     * 
+     *
      * @param filePath Path to the alignment file
      * @throws IOException If there's an error reading the file
      */
@@ -87,141 +333,8 @@ public class MustangParser {
     }
 
     /**
-     * Processes the RMSD matrix section of the alignment file.
-     * 
-     * @param reader The reader positioned at the start of the RMSD matrix
-     * @throws IOException If there's an error reading the file
-     */
-    private void processRmsdMatrix(BufferedReader reader) throws IOException {
-        // Read the first row of the RMSD matrix to determine its size
-        String line = reader.readLine();
-        if (line == null) {
-            LOG_NMA.warn("Unexpected end of file when reading RMSD matrix header");
-            return;
-        }
-        
-        String[] columns = line.trim().split("\\s+");
-        int rmsdMatrixSize = columns.length;
-        LOG_NMA.info("RMSD matrix size: " + rmsdMatrixSize);
-
-        // jump over the column headline -----
-        line = reader.readLine();
-        if (line == null) {
-            LOG_NMA.warn("Unexpected end of file when reading RMSD matrix separator");
-            return;
-        }
-
-        // Read the entire RMSD matrix
-        double[][] rmsdMatrix = readMatrix(reader, rmsdMatrixSize - 1, rmsdMatrixSize + 1);
-
-        // Store the off-diagonal elements of the RMSD matrix with structure pairs as keys
-        for (int i = 0; i < rmsdMatrixSize - 1; i++) {
-            for (int j = i + 1; j < rmsdMatrixSize; j++) {
-                // Get structures with bounds checking
-                Structure struct1 = getStructureByIndex(i);
-                Structure struct2 = getStructureByIndex(j);
-                
-                if (struct1 != null && struct2 != null) {
-                    rmsds.put(Pair.of(struct1, struct2), rmsdMatrix[i][j + 1]);
-                }
-            }
-        }
-    }
-
-    /**
-     * Processes a translation vector from the alignment file.
-     * 
-     * @param reader The reader positioned at the start of the translation vector
-     * @param headerLine The header line containing the structure index
-     * @throws IOException If there's an error reading the file
-     */
-    private void processTranslationVector(BufferedReader reader, String headerLine) throws IOException {
-        // Extract structure index from the line
-        int structIndex = extractStructureIndexFromLine(headerLine);
-        LOG_NMA.info("Processing translation vector for structure index: " + structIndex);
-        
-        if (structIndex <= 0) {
-            LOG_NMA.warn("Invalid structure index in translation header: " + headerLine);
-            // Skip the data lines
-            readMatrix(reader, 1, 3);
-            return;
-        }
-        
-        double[][] translationVector = readMatrix(reader, 1, 3);
-        Structure struct = getStructureByStructIndex(structIndex);
-        
-        if (struct != null) {
-            translations.put(struct, translationVector);
-            LOG_NMA.info("Added translation for structure: " + struct.getName());
-        } else {
-            LOG_NMA.warn("Structure not found for index: " + structIndex);
-        }
-    }
-
-    /**
-     * Processes a rotation matrix from the alignment file.
-     * 
-     * @param reader The reader positioned at the start of the rotation matrix
-     * @param headerLine The header line containing the structure index
-     * @throws IOException If there's an error reading the file
-     */
-    private void processRotationMatrix(BufferedReader reader, String headerLine) throws IOException {
-        // Extract structure index from the line
-        int structIndex = extractStructureIndexFromLine(headerLine);
-        LOG_NMA.info("Processing rotation matrix for structure index: " + structIndex);
-        
-        if (structIndex <= 0) {
-            LOG_NMA.warn("Invalid structure index in rotation header: " + headerLine);
-            // Skip the data lines
-            readMatrix(reader, 3, 3);
-            return;
-        }
-        
-        double[][] rotationMatrix = readMatrix(reader, 3, 3);
-        Structure struct = getStructureByStructIndex(structIndex);
-        
-        if (struct != null) {
-            rotations.put(struct, rotationMatrix);
-            LOG_NMA.info("Added rotation for structure: " + struct.getName());
-        } else {
-            LOG_NMA.warn("Structure not found for index: " + structIndex);
-        }
-    }
-
-    /**
-     * Gets a structure by list index with bounds checking.
-     * 
-     * @param index The 0-based index
-     * @return The structure, or null if index is out of bounds
-     */
-    private Structure getStructureByIndex(int index) {
-        if (index >= 0 && index < structureList.size()) {
-            return structureList.get(index);
-        }
-        LOG_NMA.warn("Structure index out of bounds: " + index + ", list size: " + structureList.size());
-        return null;
-    }
-
-    /**
-     * Gets a structure by its 1-based index from the Mustang file.
-     * 
-     * @param structIndex The 1-based structure index
-     * @return The structure, or null if not found
-     */
-    private Structure getStructureByStructIndex(int structIndex) {
-        // First try the index map
-        if (structureIndexMap.containsKey(structIndex)) {
-            return structureIndexMap.get(structIndex);
-        }
-        
-        // Fall back to list index if possible
-        int listIndex = structIndex - 1;
-        return getStructureByIndex(listIndex);
-    }
-
-    /**
      * Extracts the structure index from a header line.
-     * 
+     *
      * @param line The header line
      * @return The structure index, or -1 if not found
      */
@@ -242,7 +355,7 @@ public class MustangParser {
 
     /**
      * Reads a matrix of the specified dimensions from the reader.
-     * 
+     *
      * @param reader The reader positioned at the start of the matrix
      * @param numRows The number of rows to read
      * @param numColumns The number of columns to read
@@ -259,7 +372,7 @@ public class MustangParser {
                 LOG_NMA.warn("Unexpected end of file when reading matrix row " + i);
                 break;
             }
-            
+
             Matcher matcher = pattern.matcher(line);
             int j = 0;
 

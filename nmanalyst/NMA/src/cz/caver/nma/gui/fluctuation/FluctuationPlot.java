@@ -5,19 +5,9 @@
  */
 package cz.caver.nma.gui.fluctuation;
 
-import com.caversoft.color.Color;
-import com.caversoft.color.ColorProfile;
-import com.caversoft.color.strategy.ColoringStrategy;
-import com.caversoft.structure.Structure;
-import com.caversoft.structure.primary.Residue;
-import cz.caver.controller.selection.GlobalSelection;
-import cz.caver.controller.selection.color.SelectionColorController;
-import cz.caver.controller.selection.color.SelectionColoringGroup;
-import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
-import cz.caver.nma.gui.correlation.CorrelationPlot;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
@@ -25,19 +15,9 @@ import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.DefaultDataset;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.gui.AbstractVisPlot;
-import java.awt.BasicStroke;
 import java.awt.Graphics2D;
 import java.awt.geom.Rectangle2D;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
-import org.jfree.chart.axis.NumberAxis;
-import org.jfree.chart.plot.PlotOrientation;
-import org.jfree.chart.plot.XYPlot;
-import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
-import org.jfree.data.xy.XYSeriesCollection;
 
 /**
  *
@@ -46,10 +26,10 @@ import org.jfree.data.xy.XYSeriesCollection;
 public class FluctuationPlot extends AbstractVisPlot<DefaultDataset<DefaultDataItem_OLD>> implements DatasetEventListener, NMAListener {
 
     static NMAController nmaController = NMAController.getDefault();
-    
+
     public FluctuationPlot(DefaultDataset<DefaultDataItem_OLD> dataset) {
         super(dataset);
-        
+
         /*NumberAxis xAxis = new NumberAxis("Residue ID");
         NumberAxis yAxis = new NumberAxis("Fluctuation");
         //Structure structure = controller.getSelectedStructure();
@@ -80,9 +60,7 @@ public class FluctuationPlot extends AbstractVisPlot<DefaultDataset<DefaultDataI
         /*if (selectedCollectionByStruct != null && selectedCollectionByStruct.get(structure) != null) {
             plot.setDataset(1, selectedCollectionByStruct.get(structure));
         }*/
-
         //return plot;
-        
     }
 
     @Override
@@ -162,7 +140,7 @@ public class FluctuationPlot extends AbstractVisPlot<DefaultDataset<DefaultDataI
                     }
                 }
             }
-*/
+         */
     }
 
     @Override
@@ -219,6 +197,10 @@ public class FluctuationPlot extends AbstractVisPlot<DefaultDataset<DefaultDataI
     @Override
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
         // do nothing
+    }
+
+    @Override
+    public void nmaBatchProcessingComplete() {
     }
 
 }

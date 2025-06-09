@@ -3,6 +3,9 @@ package cz.caver.nma;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Residue;
+import static cz.caver.nma.NMAController.LOG_NMA;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
@@ -17,29 +20,45 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 
 /**
+ * Optimized Loading class for reading Normal Mode Analysis files. This class
+ * handles the parsing of WEBnma format files containing eigenvalues, amino acid
+ * sequences, and normal mode vectors.
  *
- * @author Guest
+ * @author Guest (optimized version)
  */
 public class Loading implements AutoCloseable {
 
     private static Log log = new Log(Loading.class);
 
-    private static final Pattern EIGENVALUE_PATTERN = Pattern.compile("^(-?[0-9]+\\.[0-9]+ )+(-?[0-9]+\\.[0-9]+)");
-    private static final Pattern AA_PATTERN = Pattern.compile("^([A-Z]\\.[A-Z][a-z]{2}[0-9]*+\\s)([A-Z]\\.[A-Z][a-z]{2}[0-9]*+\\s)*+([A-Z]\\.[A-Z][a-z]{2}[0-9]*+)$");
-    private static final Pattern AA2_PATTERN = Pattern.compile("^([A-Z]\\.[A-Z][A-Z]{2}[0-9]*+\\s)([A-Z]\\.[A-Z][A-Z]{2}[0-9]*+\\s)*+([A-Z]\\.[A-Z][A-Z]{2}[0-9]*+)$");
+    // Optimized patterns that avoid catastrophic backtracking
+    // Pattern for matching individual floating point numbers (for eigenvalues)
+    private static final Pattern FLOAT_NUMBER_PATTERN = Pattern.compile("-?\\d+\\.\\d+");
+
+    // Pattern for matching individual amino acid tokens (e.g., A.ILE15)
+    // Format: Chain.ResidueCode[Number]
+// NEW (correct - handles mixed case residue names):
+    private static final Pattern AA_TOKEN_PATTERN = Pattern.compile("([A-Z])\\.([A-Z][A-Za-z]{2})(\\d+)");
 
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     /**
-     * Input.
+     * Input reader for the file
      */
     private BufferedReader in;
     NMAResult nmaResult;
@@ -47,6 +66,14 @@ public class Loading implements AutoCloseable {
     Structure struct;
     private File file;
 
+    /**
+     * Constructor for Loading class
+     *
+     * @param file The normal mode file to be loaded
+     * @param struct The structure associated with this normal mode data
+     * @throws IncompleteDataException if data is incomplete
+     * @throws FileNotFoundException if file doesn't exist
+     */
     public Loading(File file, Structure struct) throws IncompleteDataException, FileNotFoundException {
         this.file = file;
         this.in = new BufferedReader(new FileReader(file));
@@ -56,226 +83,496 @@ public class Loading implements AutoCloseable {
         if (!nmaController.getActiveModeFileStructMap().values().contains(struct)) {
             nmaController.getActiveModeFileStructMap().put(new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
         }
-        //nmaController.addActiveNMAResult(struct, nmaResult);
     }
 
+    /**
+     * Optimized method to read and validate amino acid line from a normal mode
+     * file. This method performs initial validation to ensure the file format
+     * is correct.
+     *
+     * @param file The file being read
+     * @param struct The structure to validate against
+     * @throws IOException if file reading fails
+     * @throws InterruptedException if thread is interrupted
+     * @throws IncompleteDataException if data format is invalid
+     */
     public static void readAaLine(File file, Structure struct) throws IOException, InterruptedException, IncompleteDataException {
         BufferedReader in = new BufferedReader(new FileReader(file));
-        if (in == null) {
-            throw new IllegalStateException("Reader was closed");
-        }
-        String newline = "\n";
-        String returnLine = "\r\n";
-        String modeLine;
-
-        Boolean isModesLines = false;
-
-        while ((modeLine = in.readLine()) != null) {
-            while (!isModesLines && modeLine != null) {
-                if (!modeLine.startsWith(newline) && !modeLine.startsWith(returnLine)) {
-                    // line containing all eigenvalues
-                    Matcher matcher = null;
-                    try {
-                        matcher = EIGENVALUE_PATTERN.matcher(modeLine.trim());
-                    } catch (Exception ex) {
-                        throw new java.io.IOException("Loaded with wrong mode file!");
-                    }
-                    if (matcher.matches()) {
-                    } else {
-                        // line containing all amino acids used  
-                        Matcher matcherAa;
-                        try {
-                            matcherAa = AA_PATTERN.matcher(modeLine.trim());
-                        } catch (Exception ex) {
-                            throw new java.io.IOException("Loaded with wrong mode file!");
-                        }
-                        try {
-                            matcherAa.matches();
-                        } catch (java.lang.StackOverflowError ex) {
-                            throw new StackOverflowError(ex.getMessage());
-                        }
-                        if (matcherAa.matches()) {
-                            processAaLine(file, modeLine.trim(), struct);
-                            isModesLines = true;
-                        } else {
-                            // Try for capitalized residue codes (from webnma3)
-                            Matcher matcherAa2;
-                            try {
-                                matcherAa2 = AA2_PATTERN.matcher(modeLine.trim());
-                            } catch (Exception ex) {
-                                throw new java.io.IOException("Loaded with wrong mode file!");
-                            }
-                            if (matcherAa2.matches()) {
-                                processAaLine(file, modeLine.trim(), struct);
-                                isModesLines = true;
-                            }
-                        }
-                    }
-                }
-                modeLine = in.readLine();
-            }
-        }
-    }
-
-    public NMAs readMMTKModes() throws IOException, InterruptedException,
-            IncompleteDataException, ExecutionException, StackOverflowError {
-
         if (in == null) {
             throw new IllegalStateException("Reader was closed");
         }
 
         String modeLine;
         int lineCount = 0;
+        boolean foundAminoAcidLine = false;
 
-        while ((modeLine = in.readLine()) != null) {
+        try {
+            while ((modeLine = in.readLine()) != null) {
+                lineCount++;
+
+                // Check for thread interruption
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Thread was interrupted");
+                }
+
+                // Skip empty lines
+                if (modeLine.trim().isEmpty()) {
+                    continue;
+                }
+
+                String trimmedLine = modeLine.trim();
+
+                // Line 5 should contain eigenvalues
+                if (lineCount == 5) {
+                    // Validate eigenvalue line using optimized method
+                    if (!validateEigenvalueLine(trimmedLine)) {
+                        throw new IOException("Invalid eigenvalue format at line 5");
+                    }
+                } // Line 6 should contain amino acid sequence
+                else if (lineCount == 6) {
+                    // Process amino acid line using optimized method
+                    processAaLine(file, trimmedLine, struct);
+                    foundAminoAcidLine = true;
+                    break; // We found what we need
+                }
+            }
+
+            if (!foundAminoAcidLine) {
+                throw new IncompleteDataException("No amino acid sequence found in file");
+            }
+
+        } finally {
+            if (in != null) {
+                in.close();
+            }
+        }
+    }
+
+    /**
+     * Validates if a line contains properly formatted eigenvalues. Optimized to
+     * avoid regex catastrophic backtracking.
+     *
+     * @param line The line to validate
+     * @return true if line contains valid eigenvalues, false otherwise
+     */
+    private static boolean validateEigenvalueLine(String line) {
+        if (line == null || line.trim().isEmpty()) {
+            return false;
+        }
+
+        // Split by whitespace and validate each token is a float
+        String[] tokens = line.trim().split("\\s+");
+        if (tokens.length == 0) {
+            return false;
+        }
+
+        // Check each token matches float pattern
+        for (String token : tokens) {
+            if (!FLOAT_NUMBER_PATTERN.matcher(token).matches()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Static method to process amino acid line for initial file validation.
+     * Optimized to avoid catastrophic backtracking in regex matching.
+     *
+     * @param file The file being processed
+     * @param modeLine The line containing amino acid sequence
+     * @param struct The structure to validate against
+     */
+    private static void processAaLine(File file, String modeLine, Structure struct) {
+        NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
+        try {
+            // Split the line into tokens by whitespace
+            String[] tokens = modeLine.split("\\s+");
+            List<String> modeLineList = new ArrayList<>();
+            List<Integer> sequenceNumbers = new ArrayList<>();
+            Set<String> chainIdentifiers = new HashSet<>();
+
+            for (String token : tokens) {
+                Matcher matcher = AA_TOKEN_PATTERN.matcher(token);
+                if (matcher.matches()) {
+                    modeLineList.add(token);
+
+                    // Extract components
+                    String chainId = matcher.group(1);
+                    String residueCode = matcher.group(2);
+                    String sequenceStr = matcher.group(3);
+
+                    chainIdentifiers.add(chainId);
+                    sequenceNumbers.add(Integer.parseInt(sequenceStr));
+                } else {
+                    log.warn("Invalid amino acid token format: " + token);
+                }
+            }
+
+            // Validate we found valid tokens
+            if (modeLineList.isEmpty()) {
+                log.error("No valid amino acid tokens found in line: " + modeLine);
+                return;
+            }
+
+            // Compare with structure's amino acid sequence
+            List<Integer> structureSequenceNumbers = struct.getAminoAcidResidues().stream()
+                    .map(r -> r.getSequenceNumber())
+                    .collect(Collectors.toList());
+
+            // Check if sequences match (when no missing residues)
+            if (!sequenceNumbers.equals(structureSequenceNumbers)
+                    && (nmaController.getListMissingMap() == null || nmaController.getListMissingMap().isEmpty())) {
+                log.warn("Amino acid sequence mismatch between file and structure");
+                return;
+            }
+
+            // Store the chain information for this file
+            List<String> chainList = new ArrayList<>(chainIdentifiers);
+            nmaController.getComputedForChainFileListMap().put(file, chainList);
+
+        } catch (NumberFormatException | NullPointerException ex) {
+            log.error("Error processing amino acid line", ex);
+        }
+    }
+
+    /**
+     * Main method to read MMTK format normal modes from file. Optimized for
+     * performance with better file reading strategy.
+     *
+     * @return NMAs object containing all normal modes
+     * @throws IOException if file reading fails
+     * @throws InterruptedException if thread is interrupted
+     * @throws IncompleteDataException if file format is invalid
+     * @throws ExecutionException if computation fails
+     * @throws StackOverflowError if parsing causes stack overflow
+     */
+    public NMAs readMMTKModes() throws IOException, InterruptedException,
+            IncompleteDataException, ExecutionException {
+
+        if (in == null) {
+            throw new IllegalStateException("Reader was closed");
+        }
+
+        // PERFORMANCE: Read entire file into memory with larger buffer
+        BufferedReader bufferedIn = new BufferedReader(in, 64 * 1024); // 64KB buffer
+        List<String> allLines = new ArrayList<>(10000); // Pre-size for typical files
+
+        String line;
+        while ((line = bufferedIn.readLine()) != null) {
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
-
-            lineCount++;
-            String trimmed = modeLine.trim();
-
-            if (lineCount == 5) {
-                processEigenvalueLine(trimmed);
-                nmaResult.getNMAs().setModesFile(this.file);
-                nmaController.setNmaListByStruct(struct, modeList);
-            } else if (lineCount == 6) {
-                processAaLine(trimmed);
-            } else if (lineCount >= 7) {
-                processModeValues(trimmed, lineCount - 7);
-            }
+            allLines.add(line);
         }
 
-        if (lineCount < 7) {
+        if (allLines.size() < 7) {
             throw new IncompleteDataException("File too short: missing mode vectors or header lines");
         }
 
-        nmaController.getMassesDataByStruct(struct);
+        // PERFORMANCE: Process header lines
+        processEigenvalueLine(allLines.get(4).trim());
+        nmaResult.getNMAs().setModesFile(this.file);
+        nmaController.setNmaListByStruct(struct, modeList);
+
+        // Process amino acid line - this MUST complete before processing mode values
+        processAaLine(allLines.get(5).trim());
+
+        // CRITICAL: Ensure all NMA objects are fully initialized before processing mode values
+        // This includes both the mode arrays and atom maps
+        List<NMA> nmaList = nmaResult.getNMAs().getNMAList();
+        if (nmaList == null || nmaList.isEmpty()) {
+            throw new IncompleteDataException("No NMA modes available after initialization");
+        }
+
+        // Verify initialization is complete
+        for (NMA nma : nmaList) {
+            if (nma.getModeArrayList() == null || nma.getModeAtomMap() == null) {
+                throw new IncompleteDataException("NMA mode " + nma.getNumber() + " not properly initialized");
+            }
+        }
+
+        int totalLines = allLines.size() - 6;
+        int expectedLines = nmaResult.getNMAs().getAminoAcidsLen() * 3; // 3 coordinates per residue
+
+        // Log for debugging
+        LOG_NMA.info("Processing mode values: " + totalLines + " lines for " + nmaList.size() + " modes");
+        LOG_NMA.info("Expected lines based on amino acids: " + expectedLines);
+
+        // PERFORMANCE: Parallel processing for large files
+        if (totalLines > 1000 && Runtime.getRuntime().availableProcessors() > 2) {
+            // Process mode values in parallel
+            int numThreads = Math.min(Runtime.getRuntime().availableProcessors(), 8);
+            ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+
+            // Create batches for parallel processing
+            int batchSize = Math.max(100, totalLines / numThreads);
+            List<Future<Void>> futures = new ArrayList<>();
+
+            for (int start = 6; start < allLines.size(); start += batchSize) {
+                int end = Math.min(start + batchSize, allLines.size());
+                int batchStart = start;
+
+                Future<Void> future = executor.submit(() -> {
+                    for (int i = batchStart; i < end; i++) {
+                        try {
+                            String modeLine = allLines.get(i).trim();
+                            if (modeLine.isEmpty()) {
+                                LOG_NMA.warn("Empty line at position " + (i + 1) + ", skipping");
+                                continue;
+                            }
+                            processModeValues(modeLine, i - 6);
+                        } catch (Exception e) {
+                            LOG_NMA.error("Error processing line " + (i + 1) + ": " + e.getMessage());
+                            throw new RuntimeException("Error processing line " + (i + 1), e);
+                        }
+                    }
+                    return null;
+                });
+                futures.add(future);
+            }
+
+            // Wait for all batches to complete
+            executor.shutdown();
+            try {
+                for (Future<Void> future : futures) {
+                    future.get(); // Will throw if any batch failed
+                }
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException) {
+                    throw (RuntimeException) cause;
+                }
+                throw new ExecutionException("Error during parallel processing", cause);
+            }
+
+        } else {
+            // Sequential processing for small files
+            for (int i = 6; i < allLines.size(); i++) {
+                try {
+                    String modeLine = allLines.get(i).trim();
+                    if (modeLine.isEmpty()) {
+                        LOG_NMA.warn("Empty line at position " + (i + 1) + ", skipping");
+                        continue;
+                    }
+                    processModeValues(modeLine, i - 6);
+                } catch (Exception e) {
+                    LOG_NMA.error("Error processing line " + (i + 1) + ": " + e.getMessage());
+                    throw new RuntimeException("Error processing line " + (i + 1), e);
+                }
+            }
+        }
+
+        // PERFORMANCE: Load mass data asynchronously
+        CompletableFuture.runAsync(() -> {
+            nmaController.getMassesDataByStruct(struct);
+        });
 
         return nmaResult.getNMAs();
     }
 
-    // chops a list into non-view sublists of length L
-    static <T> List<List<T>> chopped(List<T> list, final int L) {
-        List<List<T>> parts = new ArrayList<List<T>>();
-        final int N = list.size();
-        for (int i = 0; i < N; i += L) {
-            parts.add(new ArrayList<T>(
-                    list.subList(i, Math.min(N, i + L)))
-            );
+    private void processEigenvalueLine(String eigenLine) throws IncompleteDataException {
+        if (eigenLine == null || eigenLine.trim().isEmpty()) {
+            throw new IncompleteDataException("Eigenvalue line is empty");
         }
-        return parts;
+
+        // PERFORMANCE: Direct split and parse without regex
+        String[] values = eigenLine.trim().split("\\s+");
+        ArrayList<Double> eigenvalues = new ArrayList<>(values.length);
+
+        for (String value : values) {
+            try {
+                eigenvalues.add(Double.parseDouble(value));
+            } catch (NumberFormatException e) {
+                LOG_NMA.warn("Invalid eigenvalue: " + value);
+            }
+        }
+
+        if (eigenvalues.isEmpty()) {
+            throw new IncompleteDataException("No valid eigenvalues found");
+        }
+
+        LOG_NMA.info("Parsed " + eigenvalues.size() + " eigenvalues");
+
+        // Store eigenvalues in the NMAs object
+        nmaResult.getNMAs().setEigenvalues(eigenvalues);
+
+        // Initialize NMA objects with pre-sized list
+        modeList = new ArrayList<>(eigenvalues.size());
+        for (int i = 0; i < eigenvalues.size(); i++) {
+            NMA mode = new NMA(nmaController.generateNMAId(), i, nmaResult.getNMAs());
+            modeList.add(mode);
+        }
+
+        // CRITICAL: Set the NMA list in the nmaResult so processAaLine can access it
+        nmaResult.getNMAs().addAll(modeList);
+
+        LOG_NMA.debug("Initialized " + modeList.size() + " NMA modes in nmaResult");
     }
 
-    private void processEigenvalueLine(String modeLine) throws IncompleteDataException {
-        try {
-            List<String> modeLineList = Arrays.asList(modeLine.split(" "));
+    public NMAResult getNmaResult() {
+        return nmaResult;
+    }
 
-            ArrayList<Double> listEigenval = (ArrayList<Double>) modeLineList
-                    .stream()
-                    .map(a -> Double.parseDouble(a))
-                    .collect(Collectors.toList());
-            nmaResult.getNMAs().setEigenvalues(listEigenval);
-            for (int cpt = 0; cpt < nmaResult.getNMAs().getEigenvaluesLen(); cpt++) {
-                NMA t = new NMA(nmaController.generateNMAId(), cpt, nmaResult.getNMAs());
-                nmaResult.getNMAs().add(t);
-                modeList.add(t);
+    private void processAaLine(String modeLine) throws IncompleteDataException {
+        try {
+
+            // PERFORMANCE: Use single pass parsing with pre-sized collections
+            String[] tokens = modeLine.trim().split("\\s+");
+            int tokenCount = tokens.length;
+
+            // Pre-allocate collections with exact size to avoid resizing
+            List<String> validatedTokens = new ArrayList<>(tokenCount);
+            ArrayList<Integer> tempList = new ArrayList<>(tokenCount);
+
+            // PERFORMANCE: Single pass validation and number extraction
+            if (tokens.length > 100) {
+                validatedTokens = Arrays.asList(tokens).parallelStream()
+                        .filter(token -> AA_TOKEN_PATTERN.matcher(token).matches())
+                        .collect(Collectors.toList());
+                nmaResult.getNMAs().setAaLetters(validatedTokens);
+            } else {
+                for (String token : tokens) {
+                    Matcher matcher = AA_TOKEN_PATTERN.matcher(token);
+                    if (matcher.matches()) {
+                        validatedTokens.add(token);
+                        // Extract number directly during validation (avoid second regex pass)
+                        tempList.add(Integer.parseInt(matcher.group(3)));
+                    } else {
+                        LOG_NMA.warn("Invalid amino acid token: " + token);
+                    }
+                }
             }
 
-            // Update the state
-            GUIState updatedState = nmaController.getGuiStateByStruct(struct).withAllAvailableModeList(modeList);
-            nmaController.setGuiStateByStruct(updatedState, struct);
-        } catch (NumberFormatException nfe) {
-            log.error(nfe);
-        }
-    }
+            if (validatedTokens.isEmpty()) {
+                throw new IncompleteDataException("No valid amino acid tokens found in line");
+            }
 
-    private static void processAaLine(File file, String modeLine, Structure struct) {
-        NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
-        try {
-            List<String> modeLineList = Arrays.asList(modeLine.split(" "));
+            // ORIGINAL FUNCTIONALITY: Set amino acid letters
+            nmaResult.getNMAs().setAaLetters(validatedTokens);
 
-            ArrayList<Integer> tempList = new ArrayList<>();
-            modeLineList.stream().map((st) -> Integer.parseInt(st.replaceAll("[^0-9]", ""))).forEachOrdered((tst) -> {
-                tempList.add(tst);
-            });
-            List compareList = struct.getAminoAcidResidues().stream().map(r -> r.getSequenceNumber()).collect(Collectors.toList());
+            // ORIGINAL FUNCTIONALITY: Check amino acid count
+            if (nmaResult.getNMAs().getAminoAcidsLen() != struct.getAminoAcidResidueCount()
+                    && nmaController.getListMissingMap().isEmpty()) {
+                LOG_NMA.warn("The selected Normal Mode file has the wrong amino acid sequence for the selected structure!");
+                return;
+            }
+
+            // PERFORMANCE: Optimized sequence comparison using cached structure data
+            List<Integer> compareList;
+            if (structureResidueCache.containsKey(struct)) {
+                compareList = structureResidueCache.get(struct);
+            } else {
+                compareList = struct.getAminoAcidResidues().stream()
+                        .map(Residue::getSequenceNumber)
+                        .collect(Collectors.toList());
+                structureResidueCache.put(struct, compareList);
+            }
+
             if (!tempList.equals(compareList) && nmaController.getListMissingMap().isEmpty()) {
-//                JOptionPane.showMessageDialog(null, "The selected Normal Mode file has the wrong amino acid sequence for the selected structure!",
-//                        "Error", JOptionPane.ERROR_MESSAGE);
+                LOG_NMA.warn("The selected Normal Mode file has the wrong amino acid sequence for the selected structure!");
                 return;
             }
 
-            // Set the chains for which the modes have initially been computed
-            /*List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
-                    .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());*/
-            List<String> chainList = new ArrayList<>();
-            for (String aaletters : modeLineList) {
-                String chainStr = aaletters.split("\\.")[0];
-                String resSeqNb = aaletters.replaceAll("\\D+", "");
-                String resLetters = aaletters.split("\\.")[1].replaceAll("\\d", "");
-                chainList.add(chainStr);
-            }
-            Set<String> set = new HashSet<>(chainList);
-
-            nmaController.getComputedForChainFileListMap().put(file, new ArrayList<>(set));
-        } catch (NumberFormatException | NullPointerException nfe) {
-            log.error(nfe);
-        }
-    }
-
-    private void processAaLine(String modeLine) {
-        try {
-            List<String> modeLineList = Arrays.asList(modeLine.split(" "));
-            nmaResult.getNMAs().setAaLetters(modeLineList);
-
-            if (nmaResult.getNMAs().getAminoAcidsLen() != struct.getAminoAcidResidueCount() && nmaController.getListMissingMap().isEmpty()) {
-//                JOptionPane.showMessageDialog(null, "The selected Normal Mode file has the wrong amino acid sequence for the selected structure!",
-//                        "Error", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            ArrayList<Integer> tempList = new ArrayList<>();
-            modeLineList.stream().map((st) -> Integer.parseInt(st.replaceAll("[^0-9]", ""))).forEachOrdered((tst) -> {
-                tempList.add(tst);
-            });
-            List compareList = struct.getAminoAcidResidues().stream().map(r -> r.getSequenceNumber()).collect(Collectors.toList());
-            if (!tempList.equals(compareList) && nmaController.getListMissingMap().isEmpty()) {
-//                JOptionPane.showMessageDialog(null, "The selected Normal Mode file has the wrong amino acid sequence for the selected structure!",
-//                        "Error", JOptionPane.ERROR_MESSAGE);
-                return;
+            // PERFORMANCE: Initialize modes - MUST happen before accessing mode maps
+            List<NMA> nmaList = nmaResult.getNMAs().getNMAList();
+            if (nmaList == null || nmaList.isEmpty()) {
+                throw new IncompleteDataException("No NMA modes found in result");
             }
 
-            // Build the Vec3f list for each residue of the mode object
-            nmaResult.getNMAs().getNMAList().forEach((mode) -> {
-                mode.initModeArray(nmaResult.getNMAs().getAminoAcidsLen());
-                mode.initModeAtomMap(nmaResult.getNMAs().getAaLetters());
-            });
-            // Set the chains for which the modes have initially been computed
-            List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
-                    .stream().map(x -> x.getKey().getChain().getIdentifier()).collect(Collectors.toList());
+            int aminoAcidsLen = nmaResult.getNMAs().getAminoAcidsLen();
+            List<String> aaLetters = nmaResult.getNMAs().getAaLetters();
+
+            // PERFORMANCE: Parallel initialization for large mode lists
+            if (nmaList.size() > 100) {
+                // Parallel processing for many modes
+                nmaList.parallelStream().forEach(mode -> {
+                    mode.initModeArray(aminoAcidsLen);
+                    mode.initModeAtomMap(aaLetters);
+                });
+            } else {
+                // Sequential for small number of modes
+                for (NMA mode : nmaList) {
+                    mode.initModeArray(aminoAcidsLen);
+                    mode.initModeAtomMap(aaLetters);
+                }
+            }
+
+            // NOW we can safely extract chains after initialization
+            Set<String> chainSet = new LinkedHashSet<>(); // Maintains order, prevents duplicates
+
+            // Get the first mode's atom map (now it's initialized)
+            NMA firstMode = nmaList.get(0);
+            Map<Atom, Vector3f> firstModeMap = firstMode.getModeAtomMap();
+
+            if (firstModeMap == null || firstModeMap.isEmpty()) {
+                // Fallback: extract chains from aa letters if mode map is still empty
+                LOG_NMA.warn("Mode atom map is empty, extracting chains from amino acid letters");
+                for (String aaLetter : validatedTokens) {
+                    String chainId = aaLetter.substring(0, 1);
+                    chainSet.add(chainId);
+                }
+            } else {
+                // PERFORMANCE: Optimized chain extraction with early termination
+                for (Map.Entry<Atom, Vector3f> entry : firstModeMap.entrySet()) {
+                    String chainId = entry.getKey().getChain().getIdentifier();
+                    chainSet.add(chainId);
+                    // Early termination if we've found all possible chains
+                    if (chainSet.size() == struct.getChains().size()) {
+                        break;
+                    }
+                }
+            }
+
+            List<String> chainList = new ArrayList<>(chainSet);
+
+            // ORIGINAL FUNCTIONALITY: Set computed chains (already de-duplicated)
             nmaController.setTempComputedForChainListByStruct(struct, chainList);
-            Set<String> set = new HashSet<>(nmaController.getTempComputedForChainListByStruct(struct));
-            nmaController.getTempComputedForChainListByStruct(struct).clear();
-            nmaController.getTempComputedForChainListByStruct(struct).addAll(set);
             nmaController.getComputedForChainFileListMap().put(file, chainList);
 
-            // Update the state
+            // ORIGINAL FUNCTIONALITY: Update GUI state
             GUIState updatedState = nmaController.getGuiStateByStruct(struct).withComputedForChains(chainList);
             nmaController.setGuiStateByStruct(updatedState, struct);
 
+            // ORIGINAL FUNCTIONALITY: Set computed chain list
             this.nmaResult.getNMAs().setComputedForChainList(chainList);
+
+            LOG_NMA.info("Successfully processed amino acid line with " + validatedTokens.size() + " residues and " + chainList.size() + " chains");
+
         } catch (NumberFormatException nfe) {
-            log.error(nfe);
+            LOG_NMA.error("Error parsing numbers in amino acid line", nfe);
+            throw new IncompleteDataException("Invalid number format in amino acid line: " + nfe.getMessage());
+        } catch (IndexOutOfBoundsException e) {
+            LOG_NMA.error("Index out of bounds in processAaLine", e);
+            throw new IncompleteDataException("Failed to process amino acid line: " + e.getMessage());
+        } catch (Exception e) {
+            LOG_NMA.error("Error processing amino acid line", e);
+            throw new IncompleteDataException("Failed to process amino acid line: " + e.getMessage());
         }
     }
 
+// Add this as a class-level cache to avoid repeated structure residue extraction
+    private static final Map<Structure, List<Integer>> structureResidueCache = new ConcurrentHashMap<>();
+
+    /**
+     * Process mode vector values (lines 7+ of the file). Each atom has X,Y,Z
+     * coordinates on consecutive lines.
+     *
+     * @param modeLine The line containing mode values
+     * @param lineIndex The line index (0-based, starting from line 7)
+     * @throws IncompleteDataException if data format is invalid
+     */
     private void processModeValues(String modeLine, int lineIndex) throws IncompleteDataException {
         if (modeLine == null || modeLine.isEmpty()) {
             throw new IncompleteDataException("Empty mode line at index " + lineIndex);
         }
 
+        // Split line by whitespace to get individual values
         String[] modeValues = modeLine.trim().split("\\s+");
-        int modeIndex = lineIndex % 3;
+
+        // Calculate which coordinate (X=0, Y=1, Z=2) and atom index
+        int coordinateType = lineIndex % 3;
         int atomIndex = lineIndex / 3;
 
         List<NMA> nmaList = nmaResult.getNMAs().getNMAList();
@@ -284,6 +581,7 @@ public class Loading implements AutoCloseable {
             throw new IncompleteDataException("No NMA modes initialized before line " + (lineIndex + 7));
         }
 
+        // Validate number of values matches number of modes
         if (modeValues.length != nmaList.size()) {
             throw new IncompleteDataException(
                     "Mismatch at line " + (lineIndex + 7) + ": "
@@ -291,33 +589,83 @@ public class Loading implements AutoCloseable {
             );
         }
 
-        for (int i = 0; i < nmaList.size(); i++) {
+        // Validate atom index is within bounds
+        int expectedAtomCount = nmaResult.getNMAs().getAminoAcidsLen();
+        if (atomIndex >= expectedAtomCount) {
+            throw new IncompleteDataException(
+                    "Atom index " + atomIndex + " exceeds expected count " + expectedAtomCount
+                    + " at line " + (lineIndex + 7)
+            );
+        }
+
+        // Parse and store values for each mode
+        for (int i = 0; i < nmaList.size() && i < modeValues.length; i++) {
             float value;
             try {
                 value = Float.parseFloat(modeValues[i]);
-            } catch (NumberFormatException e) {
+            } catch (NumberFormatException ex) {
                 throw new IncompleteDataException(
-                        "Invalid float at line " + (lineIndex + 7) + ", column " + i + ": " + modeValues[i]
+                        "Invalid float value at line " + (lineIndex + 7) + ", column " + (i + 1) + ": " + modeValues[i]
                 );
             }
 
-            NMA n = nmaList.get(i);
-            switch (modeIndex) {
-                case 0:
-                    n.setX(atomIndex, value);
-                    break;
-                case 1:
-                    n.setY(atomIndex, value);
-                    break;
-                case 2:
-                    n.setZ(atomIndex, value);
-                    break;
-                default:
-                    throw new IllegalStateException("Invalid mode index: " + modeIndex);
+            NMA nma = nmaList.get(i);
+
+            // Defensive check: ensure mode array is initialized
+            if (nma.getModeArrayList() == null) {
+                throw new IncompleteDataException(
+                        "Mode array not initialized for NMA " + nma.getNumber() + " at line " + (lineIndex + 7)
+                );
+            }
+
+            try {
+                switch (coordinateType) {
+                    case 0:
+                        nma.setX(atomIndex, value);
+                        break;
+                    case 1:
+                        nma.setY(atomIndex, value);
+                        break;
+                    case 2:
+                        nma.setZ(atomIndex, value);
+                        break;
+                    default:
+                        throw new IllegalStateException("Invalid coordinate type: " + coordinateType);
+                }
+            } catch (ArrayIndexOutOfBoundsException e) {
+                throw new IncompleteDataException(
+                        "Array index out of bounds for atom " + atomIndex + " in mode " + nma.getNumber()
+                        + " at line " + (lineIndex + 7) + ". Mode array length: "
+                        + (nma.getModeArrayList() != null ? nma.getModeArraySize() : "null")
+                );
             }
         }
     }
 
+    /**
+     * Utility method to split a list into chunks of specified size. Used for
+     * batch processing of data.
+     *
+     * @param list The list to split
+     * @param chunkSize The size of each chunk
+     * @return List of chunks
+     */
+    static <T> List<List<T>> chopped(List<T> list, final int chunkSize) {
+        List<List<T>> parts = new ArrayList<>();
+        final int totalSize = list.size();
+        for (int i = 0; i < totalSize; i += chunkSize) {
+            parts.add(new ArrayList<>(
+                    list.subList(i, Math.min(totalSize, i + chunkSize)))
+            );
+        }
+        return parts;
+    }
+
+    /**
+     * Close the file reader and release resources.
+     *
+     * @throws Exception if closing fails
+     */
     @Override
     public void close() throws Exception {
         if (in != null) {
@@ -325,5 +673,4 @@ public class Loading implements AutoCloseable {
             in = null;
         }
     }
-
 }

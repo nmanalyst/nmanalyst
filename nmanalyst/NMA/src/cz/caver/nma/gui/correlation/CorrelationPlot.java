@@ -154,6 +154,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
     }
 
+    @Override
+    public void nmaBatchProcessingComplete() {
+    }
+
     private class ResidueSequence {
 
         public int start;

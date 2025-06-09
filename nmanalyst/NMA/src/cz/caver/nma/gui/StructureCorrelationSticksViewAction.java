@@ -683,4 +683,13 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
         //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
+
+    @Override
+    public void nmaBatchProcessingComplete() {
+                SwingUtilities.invokeLater(() -> {
+            if (verifyEnabled() != null) {
+                setEnabled(verifyEnabled());
+            }
+        });
+    }
 }

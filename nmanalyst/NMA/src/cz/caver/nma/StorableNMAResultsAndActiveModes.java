@@ -11,9 +11,10 @@ import java.util.Map;
  * Main storage class for NMA-related data in workspace.
  */
 @WorkspaceType(uuid = StorableNMAResultsAndActiveModes.UUID,
-        fieldOrder = {"isWorkspaceExperimental", "nmaResults", "correlations", "activeStorableModes", 
-            "activeStorableNmaListSelContents", "activeStorableCombinations", "fluctuations", 
-            "structureAlignmentComputationDirectory", "nmaCharts", "combineNmaCharts",
+        fieldOrder = {"isWorkspaceExperimental", "nmaResults", "correlations", "activeStorableModes",
+            "activeStorableNmaListSelContents", "activeStorableCombinations", "fluctuations",
+            "structureAlignmentComputationDirectory", "structureAlignmentRelativePath",
+            "alignmentDataEmbedded", "nmaCharts", "combineNmaCharts",
             "structureListIndices", "nmaTrajectories"})
 public class StorableNMAResultsAndActiveModes {
 
@@ -21,7 +22,7 @@ public class StorableNMAResultsAndActiveModes {
 
     @XStreamAlias("isWorkspaceExperimental")
     public Boolean isWorkspaceExperimental = true;
-    
+
     /**
      * All computed NMAs.
      */
@@ -37,6 +38,18 @@ public class StorableNMAResultsAndActiveModes {
     @XStreamAlias("structureAlignmentComputationDirectory")
     public File structureAlignmentComputationDirectory;
 
+    /**
+     * Relative path to alignment directory (for cross-platform compatibility)
+     */
+    @XStreamAlias("structureAlignmentRelativePath")
+    public String structureAlignmentRelativePath;
+
+    /**
+     * Flag indicating if alignment data is embedded in workspace
+     */
+    @XStreamAlias("alignmentDataEmbedded")
+    public Boolean alignmentDataEmbedded = false;
+
     @XStreamAlias("nmaCharts")
     public Map<StorableStructure, StorableNMAChart> nmaCharts;
 
@@ -45,7 +58,7 @@ public class StorableNMAResultsAndActiveModes {
 
     @XStreamAlias("structureListIndices")
     public Map<Integer, StorableStructure> structureListIndices;
-    
+
     /**
      * Active single mode.
      */
@@ -54,13 +67,13 @@ public class StorableNMAResultsAndActiveModes {
 
     @XStreamAlias("activeStorableNmaListSelContents")
     public Map<StorableStructure, List<StorableNMA>> activeStorableNmaListSelContents;
-    
+
     /**
      * Active mode combinations.
      */
     @XStreamAlias("activeStorableCombinations")
     public Map<StorableStructure, StorableNMACombination> activeStorableCombinations;
-    
+
     /**
      * Normal mode trajectories.
      */

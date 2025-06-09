@@ -222,6 +222,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      */
     private final ConcurrentHashMap<Structure, Long> disabledStructurePanelsTimestamp = new ConcurrentHashMap<>();
 
+    @Override
+    public void nmaBatchProcessingComplete() {
+        
+    }
+
     /**
      * Structure Computation Manager - ensures only one computation per
      * structure at a time

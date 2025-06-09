@@ -26,6 +26,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -312,80 +313,75 @@ public class MustangWrapper {
         }
     }
 
+    // In MustangWrapper.java - Enhanced version that preserves order
     /**
      * Reads the alignment data from a file and maps it to the corresponding
-     * structures. This method now uses path-based structure matching instead of
-     * relying on array indices.
+     * structures. CRITICAL: This method now returns alignment data in the EXACT
+     * order from the file, which is essential for correct transformation
+     * application.
      *
      * @param filepath Path to the alignment file (.afasta format)
      * @return Map of structures to their alignment data
      * @throws IOException If there's an error reading the file
      */
     public Map<Structure, List<String>> readAlignmentFromFile(String filepath) throws IOException {
-        Map<Structure, List<String>> alignmentMap = new HashMap<>();
-        Map<String, Structure> structurePathMap = createStructurePathMap();
+        Map<Structure, List<String>> alignmentMap = new LinkedHashMap<>(); // Use LinkedHashMap to preserve order
+
+        // When loading from workspace, we need to match structures based on the order in the file
         boolean isFromWorkspace = nmaController.isGlobalLoadingFromWorkspace();
 
-        // Debug logging
-        LOG_NMA.info("Reading alignment file: " + filepath);
-        LOG_NMA.info("Available structures: " + getStructures().size());
-        for (Structure s : getStructures()) {
-            LOG_NMA.info("  Structure: " + s.getName() + ", Path: " + getStructurePath(s));
-        }
+        LOG_NMA.info("Reading alignment file: " + filepath + " (from workspace: " + isFromWorkspace + ")");
+        LOG_NMA.info("Available structures for matching: " + getStructures().size());
+
+        // Build comprehensive mapping for structure matching
+        Map<String, Structure> pathToStructureMap = createStructurePathMap();
+
+        // Also track the order of structures as they appear in the file
+        List<Structure> orderedStructures = new ArrayList<>();
+        List<String> pathsInOrder = new ArrayList<>();
 
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(filepath)))) {
             String line;
             Structure currentStructure = null;
-            int structureCpt = 0;
             List<String> currentAlignment = new ArrayList<>();
-            List<String> pathEntries = new ArrayList<>();
 
             while ((line = reader.readLine()) != null) {
                 if (line.startsWith(">")) {
-                    // When we reach a new sequence, save the previous one
+                    // Save previous alignment if exists
                     if (currentStructure != null && !currentAlignment.isEmpty()) {
-                        alignmentMap.put(currentStructure, currentAlignment);
+                        alignmentMap.put(currentStructure, new ArrayList<>(currentAlignment));
                     }
+
+                    // Reset for new structure
                     currentAlignment = new ArrayList<>();
-                    currentStructure = null; // Reset currentStructure
 
-                    // Extract the path from the header line (remove '>' and trim)
+                    // Extract path and find matching structure
                     String structurePath = line.substring(1).trim();
-                    pathEntries.add(structurePath);
-                    LOG_NMA.info("Found alignment entry for: " + structurePath);
+                    pathsInOrder.add(structurePath);
+                    LOG_NMA.info("Processing alignment entry " + pathsInOrder.size() + ": " + structurePath);
 
-                    // Find matching structure - try different strategies
-                    if (isFromWorkspace) {
-                        // Strategy 1: Try to get by index from workspace structure indices
-                        Map<Integer, Structure> structureIndices = nmaController.getStructureIndicesFromWorkspace();
-                        if (structureIndices != null && structureIndices.containsKey(structureCpt)) {
-                            currentStructure = structureIndices.get(structureCpt);
-                            LOG_NMA.info("Matched structure by workspace index: " + currentStructure.getName());
-                        }
-                    }
-
-                    // Strategy 2: If not found by index or not from workspace, try path matching
+                    // Find matching structure
+                    currentStructure = findStructureByPath(structurePath, pathToStructureMap);
                     if (currentStructure == null) {
-                        currentStructure = findStructureByPath(structurePath, structurePathMap);
-                        if (currentStructure != null) {
-                            LOG_NMA.info("Matched structure by path: " + currentStructure.getName());
+                        currentStructure = findStructureByFlexibleMatching(structurePath);
+                    }
+
+                    if (currentStructure != null) {
+                        orderedStructures.add(currentStructure);
+                        LOG_NMA.info("  -> Matched to structure: " + currentStructure.getName());
+
+                        // Verify this is the expected structure if loading from workspace
+                        if (isFromWorkspace && pathsInOrder.size() == 1) {
+                            LOG_NMA.info("  -> This is the REFERENCE structure (first in alignment)");
                         }
+                    } else {
+                        LOG_NMA.warn("  -> No match found for: " + structurePath);
+                        // Still track the position for order preservation
+                        orderedStructures.add(null);
                     }
 
-                    // Strategy 3: Try to find by index in the structures list, but with bounds checking
-                    if (currentStructure == null && structureCpt < getStructures().size()) {
-                        currentStructure = getStructures().get(structureCpt);
-                        LOG_NMA.info("Matched structure by list index: " + currentStructure.getName());
-                    }
-
-                    // Log if we couldn't match a structure
-                    if (currentStructure == null) {
-                        LOG_NMA.warn("Could not find structure for path: " + structurePath + " at index: " + structureCpt);
-                    }
-
-                    structureCpt++;
                 } else if (!line.trim().isEmpty() && currentStructure != null) {
-                    // Alignment data - only add if we have a valid structure
+                    // Alignment sequence data
                     currentAlignment.add(line.trim());
                 }
             }
@@ -394,34 +390,138 @@ public class MustangWrapper {
             if (currentStructure != null && !currentAlignment.isEmpty()) {
                 alignmentMap.put(currentStructure, currentAlignment);
             }
+        }
 
-            // Log summary
-            LOG_NMA.info("Read " + pathEntries.size() + " alignment entries, matched " + alignmentMap.size() + " structures");
-            if (pathEntries.size() > alignmentMap.size()) {
-                LOG_NMA.warn("Some alignment entries could not be matched to loaded structures.");
+        // Log summary of alignment order
+        LOG_NMA.info("=== Alignment Order Summary ===");
+        LOG_NMA.info("Total entries in file: " + pathsInOrder.size());
+        LOG_NMA.info("Successfully matched: " + alignmentMap.size());
+        for (int i = 0; i < orderedStructures.size(); i++) {
+            Structure s = orderedStructures.get(i);
+            String path = pathsInOrder.get(i);
+            if (s != null) {
+                LOG_NMA.info("  Position " + (i + 1) + ": " + s.getName()
+                        + (i == 0 ? " [REFERENCE]" : "") + " <- " + path);
+            } else {
+                LOG_NMA.info("  Position " + (i + 1) + ": <not found> <- " + path);
             }
         }
+        LOG_NMA.info("==============================");
 
         return alignmentMap;
     }
 
     /**
-     * Creates a map of structure paths to structure objects for quick lookup.
-     *
-     * @return Map with structure paths as keys and structures as values
+     * Enhanced structure path mapping that handles more variations. This is
+     * critical for matching structures when paths differ between save and load.
      */
     private Map<String, Structure> createStructurePathMap() {
         Map<String, Structure> pathMap = new HashMap<>();
+
         for (Structure structure : getStructures()) {
-            String path = getStructurePath(structure);
-            if (path != null) {
-                pathMap.put(path, structure);
-                // Also add the filename without directory for more flexible matching
-                File file = new File(path);
-                pathMap.put(file.getName(), structure);
+            // Add structure name variations
+            pathMap.put(structure.getName(), structure);
+            pathMap.put(structure.getName().toLowerCase(), structure);
+            pathMap.put(structure.getName().toUpperCase(), structure);
+
+            // Add path-based mappings
+            if (!structure.getSources().isEmpty()) {
+                String fullPath = structure.getSources().get(0).getAbsolutePath();
+                File file = new File(fullPath);
+
+                // Full path
+                pathMap.put(fullPath, structure);
+
+                // Normalized path (forward slashes)
+                pathMap.put(fullPath.replace('\\', '/'), structure);
+
+                // Filename variations
+                String filename = file.getName();
+                pathMap.put(filename, structure);
+                pathMap.put(filename.toLowerCase(), structure);
+                pathMap.put(filename.toUpperCase(), structure);
+
+                // Without extension
+                String nameNoExt = filename.replaceFirst("[.][^.]+$", "");
+                pathMap.put(nameNoExt, structure);
+                pathMap.put(nameNoExt.toLowerCase(), structure);
+                pathMap.put(nameNoExt.toUpperCase(), structure);
+
+                // PDB code extraction (e.g., "1z8o" from "1z8o_A.pdb")
+                String[] parts = nameNoExt.split("_");
+                if (parts.length > 0) {
+                    String pdbCode = parts[0];
+                    pathMap.put(pdbCode, structure);
+                    pathMap.put(pdbCode.toLowerCase(), structure);
+                    pathMap.put(pdbCode.toUpperCase(), structure);
+                }
+
+                // Try matching just the PDB directory structure
+                String pathLower = fullPath.toLowerCase();
+                if (pathLower.contains("pdb") || pathLower.contains("pymol")) {
+                    // Extract the final meaningful part of the path
+                    String[] pathParts = fullPath.split("[/\\\\]");
+                    if (pathParts.length >= 2) {
+                        String lastTwo = pathParts[pathParts.length - 2] + "/" + pathParts[pathParts.length - 1];
+                        pathMap.put(lastTwo, structure);
+                    }
+                }
             }
         }
+
+        LOG_NMA.debug("Created path map with " + pathMap.size() + " entries for " + getStructures().size() + " structures");
         return pathMap;
+    }
+
+    /**
+     * Flexible structure matching that tries multiple strategies. This handles
+     * cases where paths might not match exactly.
+     *
+     * @param structurePath The path from the alignment file
+     * @return The matched Structure or null if not found
+     */
+    private Structure findStructureByFlexibleMatching(String structurePath) {
+        // Extract filename from path
+        File file = new File(structurePath);
+        String filename = file.getName();
+        String filenameNoExt = filename.replaceFirst("[.][^.]+$", "");
+        String pdbCode = filenameNoExt.split("_")[0];
+
+        LOG_NMA.debug("Flexible matching for: " + structurePath);
+        LOG_NMA.debug("  Filename: " + filename);
+        LOG_NMA.debug("  PDB code: " + pdbCode);
+
+        // Try each available structure
+        for (Structure s : getStructures()) {
+            // Match by structure name (case insensitive)
+            if (s.getName().equalsIgnoreCase(pdbCode)
+                    || s.getName().equalsIgnoreCase(filenameNoExt)) {
+                LOG_NMA.debug("  Matched by name: " + s.getName());
+                return s;
+            }
+
+            // Match by source file
+            if (!s.getSources().isEmpty()) {
+                String sourcePath = s.getSources().get(0).getAbsolutePath();
+                File sourceFile = new File(sourcePath);
+                String sourceFilename = sourceFile.getName();
+
+                // Check if filenames match
+                if (sourceFilename.equalsIgnoreCase(filename)) {
+                    LOG_NMA.debug("  Matched by filename: " + sourceFilename);
+                    return s;
+                }
+
+                // Check if PDB codes match
+                String sourcePdbCode = sourceFilename.replaceFirst("[.][^.]+$", "").split("_")[0];
+                if (sourcePdbCode.equalsIgnoreCase(pdbCode)) {
+                    LOG_NMA.debug("  Matched by PDB code: " + sourcePdbCode);
+                    return s;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
