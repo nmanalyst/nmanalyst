@@ -22,12 +22,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.openide.util.Lookup;
+import org.openide.util.lookup.ServiceProvider;
 
 /**
  * Workspace listener that handles saving and loading of Mustang structural
  * alignment files. This ensures alignment data is embedded within the workspace
  * archive for portability.
  */
+@ServiceProvider(service = WorkspaceDataListener.class)
 public class AlignmentWorkspaceListener implements WorkspaceDataListener, WorkspaceStateListener {
 
     private static final Log LOG = new Log(AlignmentWorkspaceListener.class);
@@ -153,6 +155,66 @@ public class AlignmentWorkspaceListener implements WorkspaceDataListener, Worksp
         return manifestFile;
     }
 
+    /**
+     * Recursively finds the manifest file in the directory structure. Expected
+     * structure: AlignmentWorkspaceListener/0/Temp/manifest.txt
+     */
+    private File findManifestFile(File directory) {
+        LOG.info("Searching for manifest file starting from: " + directory.getAbsolutePath());
+
+        // First, check if manifest is in the current directory
+        File[] files = directory.listFiles((dir, name)
+                -> name.endsWith("-manifest.txt") || name.equals(ALIGNMENT_MANIFEST)
+        );
+
+        if (files != null && files.length > 0) {
+            LOG.info("Found manifest file: " + files[0].getAbsolutePath());
+            return files[0];
+        }
+
+        // If not found, search in subdirectories (up to 2 levels deep)
+        return findManifestRecursive(directory, 0, 2);
+    }
+
+    /**
+     * Recursively searches for manifest file in subdirectories.
+     */
+    private File findManifestRecursive(File directory, int currentDepth, int maxDepth) {
+        if (currentDepth >= maxDepth) {
+            return null;
+        }
+
+        File[] subdirs = directory.listFiles(File::isDirectory);
+        if (subdirs == null) {
+            return null;
+        }
+
+        for (File subdir : subdirs) {
+            LOG.debug("Checking subdirectory: " + subdir.getName());
+
+            // Check for manifest in this subdirectory
+            File[] manifestFiles = subdir.listFiles((dir, name)
+                    -> name.endsWith("-manifest.txt") || name.equals(ALIGNMENT_MANIFEST)
+            );
+
+            if (manifestFiles != null && manifestFiles.length > 0) {
+                LOG.info("Found manifest file at depth " + (currentDepth + 1) + ": " + manifestFiles[0].getAbsolutePath());
+                return manifestFiles[0];
+            }
+
+            // Recurse deeper
+            File found = findManifestRecursive(subdir, currentDepth + 1, maxDepth);
+            if (found != null) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Updated loadExtraData method that handles the nested directory structure.
+     */
     @Override
     public void loadExtraData(File directory) throws Exception {
         LOG.info("AlignmentWorkspaceListener.loadExtraData: Processing directory: " + directory.getAbsolutePath());
@@ -168,12 +230,16 @@ public class AlignmentWorkspaceListener implements WorkspaceDataListener, Worksp
             return;
         }
 
-        // Find the manifest file
+        // Find the manifest file (now searches recursively)
         File manifestFile = findManifestFile(directory);
         if (manifestFile == null) {
             LOG.warn("No alignment manifest found in: " + directory.getAbsolutePath());
             return;
         }
+
+        // The alignment files should be in the same directory as the manifest
+        File alignmentFilesDir = manifestFile.getParentFile();
+        LOG.info("Alignment files directory: " + alignmentFilesDir.getAbsolutePath());
 
         // Parse manifest to get base filename
         String baseFileName = parseBaseFileName(manifestFile);
@@ -188,10 +254,10 @@ public class AlignmentWorkspaceListener implements WorkspaceDataListener, Worksp
         WorkspaceController workspaceController = getWorkspaceController();
         File tempAlignmentDir = workspaceController.createTempDirectory("alignment_" + baseFileName);
 
-        // Copy all Mustang files to the temporary directory
+        // Copy all Mustang files from the directory containing the manifest
         boolean allFilesCopied = true;
         for (String suffix : MUSTANG_FILE_SUFFIXES) {
-            File sourceFile = new File(directory, baseFileName + suffix);
+            File sourceFile = new File(alignmentFilesDir, baseFileName + suffix);
             if (sourceFile.exists()) {
                 File destFile = new File(tempAlignmentDir, baseFileName + suffix);
                 try {
@@ -202,9 +268,18 @@ public class AlignmentWorkspaceListener implements WorkspaceDataListener, Worksp
                     allFilesCopied = false;
                 }
             } else {
-                LOG.warn("Expected alignment file not found: " + sourceFile.getName());
+                LOG.warn("Expected alignment file not found: " + sourceFile.getAbsolutePath());
                 allFilesCopied = false;
             }
+        }
+
+        // Also copy the manifest file for reference
+        try {
+            File destManifest = new File(tempAlignmentDir, manifestFile.getName());
+            Files.copy(manifestFile.toPath(), destManifest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            LOG.info("Copied manifest file: " + manifestFile.getName());
+        } catch (IOException e) {
+            LOG.warn("Failed to copy manifest file (non-critical): " + e.getMessage());
         }
 
         if (allFilesCopied) {
@@ -213,18 +288,8 @@ public class AlignmentWorkspaceListener implements WorkspaceDataListener, Worksp
             LOG.info("Successfully loaded alignment files to: " + tempAlignmentDir.getAbsolutePath());
         } else {
             LOG.error("Not all alignment files could be loaded.");
+            throw new IOException("Failed to load all required alignment files from workspace");
         }
-    }
-
-    private File findManifestFile(File directory) {
-        File[] files = directory.listFiles((dir, name)
-                -> name.endsWith("-manifest.txt") || name.equals(ALIGNMENT_MANIFEST)
-        );
-
-        if (files != null && files.length > 0) {
-            return files[0];
-        }
-        return null;
     }
 
     private String parseBaseFileName(File manifestFile) {

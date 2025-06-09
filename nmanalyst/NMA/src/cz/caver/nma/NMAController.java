@@ -533,7 +533,7 @@ public class NMAController extends AbstractVisController implements StructureLis
     private static final Map<String, Double> RESIDUE_MASS_CACHE = new ConcurrentHashMap<>();
     private static final AtomicBoolean MASS_DATA_LOADED = new AtomicBoolean(false);
 
-// Load once at startup
+    // Load once at startup
     static {
         CompletableFuture.runAsync(() -> preloadMassData());
     }
@@ -14642,37 +14642,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         return result;
     }
 
-    /**
-     * Sets the directory containing alignment files loaded from workspace. This
-     * is used by AlignmentWorkspaceListener during workspace loading.
-     */
-    public void setLoadedAlignmentDirectory(File directory) {
-        this.loadedAlignmentDirectory = directory;
-        this.isLoadingAlignmentFromWorkspace = true;
-        LOG_NMA.info("Set loaded alignment directory: " + directory.getAbsolutePath());
-    }
-
-    /**
-     * Gets the alignment directory, preferring workspace-loaded directory over
-     * stored absolute path.
-     */
-    private File getAlignmentDirectory(StorableNMAResultsAndActiveModes storable) {
-        // If we have a workspace-loaded directory, use that
-        if (isLoadingAlignmentFromWorkspace && loadedAlignmentDirectory != null && loadedAlignmentDirectory.exists()) {
-            LOG_NMA.info("Using workspace-loaded alignment directory: " + loadedAlignmentDirectory.getAbsolutePath());
-            return loadedAlignmentDirectory;
-        }
-
-        // Otherwise fall back to stored directory (for backward compatibility)
-        if (storable.structureAlignmentComputationDirectory != null) {
-            LOG_NMA.warn("Using stored absolute alignment directory (may not exist on this machine): "
-                    + storable.structureAlignmentComputationDirectory.getAbsolutePath());
-            return storable.structureAlignmentComputationDirectory;
-        }
-
-        return null;
-    }
-
     private Promise<Object> loadAndApplyStructuralAlignment(StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes, LoadContext context) {
         // Prepare the wrapping of Mustang
         ListenableRunnable runnable = new ListenableRunnable(1) {
@@ -14885,12 +14854,115 @@ public class NMAController extends AbstractVisController implements StructureLis
                     isLoadingAlignmentFromWorkspace = false;
                     loadedAlignmentDirectory = null;
                     throw e;
+                } finally {
+                    // CRITICAL: Always clear the temporary loading state
+                    // This ensures we don't accidentally use stale data in future operations
+                    if (isLoadingAlignmentFromWorkspace) {
+                        LOG_NMA.info("Clearing temporary alignment loading state");
+                        clearAlignmentLoadingState();
+                    }
                 }
             }
         };
 
         return computeAsyncTask("Apply Mustang Multiple Structure Alignment.", runnable)
                 .thenApply(r -> null);
+    }
+
+    /**
+     * Attempts to locate alignment files in the local caver3 mustang_alignments
+     * directory by matching structure names from the stored information. This
+     * provides a fallback mechanism when alignment data is not embedded in the
+     * workspace.
+     *
+     * @param storable The storable object potentially containing alignment
+     * information
+     * @return The located alignment directory, or null if not found
+     */
+    private File locateAlignmentInCaver3Directory(StorableNMAResultsAndActiveModes storable) {
+        // Get the standard mustang alignments directory
+        File caver3Dir = new File(System.getProperty("user.home"), "nmanalyst/caver3/mustang_alignments");
+        if (!caver3Dir.exists() || !caver3Dir.isDirectory()) {
+            LOG_NMA.debug("Caver3 mustang_alignments directory not found: " + caver3Dir.getAbsolutePath());
+            return null;
+        }
+
+        // Extract structure information from the storable
+        List<String> expectedStructures = structureController.getStructures().stream().map(Structure::getName).collect(Collectors.toList());
+        if (expectedStructures.isEmpty()) {
+            LOG_NMA.warn("No structure information available for alignment matching");
+            return null;
+        }
+
+        LOG_NMA.info("Searching for alignment with structures: " + String.join(", ", expectedStructures));
+
+        // Search through session directories
+        File[] sessionDirs = caver3Dir.listFiles(file
+                -> file.isDirectory() && file.getName().startsWith("session_"));
+
+        if (sessionDirs == null || sessionDirs.length == 0) {
+            LOG_NMA.debug("No session directories found in mustang_alignments");
+            return null;
+        }
+
+        // Check each session directory
+        for (File sessionDir : sessionDirs) {
+            File manifestFile = findManifestInDirectory(sessionDir);
+            if (manifestFile != null && matchesExpectedStructures(manifestFile, expectedStructures)) {
+                LOG_NMA.info("Found matching alignment session: " + sessionDir.getName());
+                return sessionDir;
+            }
+        }
+
+        LOG_NMA.warn("No matching alignment found in local caver3 directory");
+        return null;
+    }
+
+    /**
+     * Finds a manifest file in the given directory.
+     */
+    private File findManifestInDirectory(File directory) {
+        File[] files = directory.listFiles((dir, name)
+                -> name.endsWith("-manifest.txt") || name.equals("alignment-manifest.txt"));
+
+        return (files != null && files.length > 0) ? files[0] : null;
+    }
+
+    /**
+     * Checks if a manifest file contains the expected structures.
+     */
+    private boolean matchesExpectedStructures(File manifestFile, List<String> expectedStructures) {
+        try {
+            List<String> lines = Files.readAllLines(manifestFile.toPath());
+            List<String> manifestStructures = new ArrayList<>();
+
+            for (String line : lines) {
+                if (line.startsWith("STRUCTURE_")) {
+                    String structureName = line.substring(line.indexOf('=') + 1).trim();
+                    manifestStructures.add(structureName);
+                }
+            }
+
+            // Check if all expected structures are present
+            if (manifestStructures.size() != expectedStructures.size()) {
+                return false;
+            }
+
+            // Compare structure names (order might differ)
+            Set<String> manifestSet = new HashSet<>(manifestStructures);
+            Set<String> expectedSet = new HashSet<>(expectedStructures);
+
+            boolean matches = manifestSet.equals(expectedSet);
+            if (matches) {
+                LOG_NMA.debug("Found matching manifest with structures: " + manifestStructures);
+            }
+
+            return matches;
+
+        } catch (IOException e) {
+            LOG_NMA.error("Error reading manifest file: " + manifestFile.getName(), e);
+            return false;
+        }
     }
 
     /**
@@ -23718,6 +23790,158 @@ public class NMAController extends AbstractVisController implements StructureLis
         myMassValuesMapByStruct.clear();
         activeNMAResultStructPromiseSetMap.clear();
         SphereMatchingUtility.resetAllIndexTracking();
+    }
+
+    /**
+     * Sets the alignment directory loaded from workspace. This method is called
+     * by AlignmentWorkspaceListener when extracting alignment files from a
+     * workspace archive.
+     *
+     * @param directory The temporary directory containing extracted alignment
+     * files
+     */
+    public void setLoadedAlignmentDirectory(File directory) {
+        if (directory == null) {
+            LOG_NMA.warn("setLoadedAlignmentDirectory called with null directory");
+            return;
+        }
+
+        if (!directory.exists() || !directory.isDirectory()) {
+            LOG_NMA.error("Invalid alignment directory provided: " + directory.getAbsolutePath());
+            return;
+        }
+
+        LOG_NMA.info("Setting workspace-loaded alignment directory: " + directory.getAbsolutePath());
+        this.loadedAlignmentDirectory = directory;
+        this.isLoadingAlignmentFromWorkspace = true;
+
+        // Log the contents for debugging
+        File[] files = directory.listFiles();
+        if (files != null) {
+            LOG_NMA.debug("Alignment directory contains " + files.length + " files:");
+            for (File file : files) {
+                LOG_NMA.debug("  - " + file.getName());
+            }
+        }
+    }
+
+    /**
+     * Gets the alignment directory using a multi-tier fallback strategy: 1.
+     * Workspace-loaded directory (if alignment data is embedded) 2. Local
+     * caver3 directory search (using manifest matching) 3. Stored absolute path
+     * (for backward compatibility)
+     *
+     * @param storable The storable object containing alignment information
+     * @return The alignment directory, or null if not found
+     */
+    private File getAlignmentDirectory(StorableNMAResultsAndActiveModes storable) {
+        // TIER 1: Check if we should use workspace-embedded alignment data
+        if (storable.alignmentDataEmbedded != null && storable.alignmentDataEmbedded) {
+            LOG_NMA.info("Alignment data is marked as embedded in workspace");
+
+            // If we have a workspace-loaded directory, use that
+            if (isLoadingAlignmentFromWorkspace && loadedAlignmentDirectory != null && loadedAlignmentDirectory.exists()) {
+                LOG_NMA.info("Using workspace-loaded alignment directory: " + loadedAlignmentDirectory.getAbsolutePath());
+                return loadedAlignmentDirectory;
+            } else {
+                LOG_NMA.warn("Alignment data marked as embedded but no loaded directory available");
+                LOG_NMA.warn("isLoadingAlignmentFromWorkspace: " + isLoadingAlignmentFromWorkspace);
+                LOG_NMA.warn("loadedAlignmentDirectory: " + (loadedAlignmentDirectory != null ? loadedAlignmentDirectory.getAbsolutePath() : "null"));
+                // Continue to fallback options
+            }
+        }
+
+        // TIER 2: Try to locate alignment in local caver3 directory
+        LOG_NMA.info("Attempting to locate alignment in local caver3 directory");
+        File localAlignmentDir = locateAlignmentInCaver3Directory(storable);
+        if (localAlignmentDir != null && localAlignmentDir.exists()) {
+            LOG_NMA.info("Found alignment in local caver3 directory: " + localAlignmentDir.getAbsolutePath());
+
+            // Verify it contains the expected files
+            String baseFileName = detectBaseFileName(localAlignmentDir);
+            if (baseFileName != null && verifyAlignmentFiles(localAlignmentDir, baseFileName)) {
+                LOG_NMA.info("Local alignment directory verified with base filename: " + baseFileName);
+                return localAlignmentDir;
+            } else {
+                LOG_NMA.warn("Local alignment directory found but files are incomplete");
+            }
+        }
+
+        // TIER 3: Fall back to stored absolute directory (for backward compatibility)
+        if (storable.structureAlignmentComputationDirectory != null) {
+            File storedDir = storable.structureAlignmentComputationDirectory;
+
+            // Check if the stored directory exists
+            if (storedDir.exists() && storedDir.isDirectory()) {
+                LOG_NMA.info("Using stored alignment directory: " + storedDir.getAbsolutePath());
+                return storedDir;
+            } else {
+                LOG_NMA.warn("Stored alignment directory does not exist: " + storedDir.getAbsolutePath());
+
+                // Try to extract just the session folder name and look for it in caver3
+                String sessionName = storedDir.getName();
+                if (sessionName.startsWith("session_")) {
+                    File caver3Dir = new File(System.getProperty("user.home"), "nmanalyst/caver3/mustang_alignments");
+                    File sessionDir = new File(caver3Dir, sessionName);
+                    if (sessionDir.exists() && sessionDir.isDirectory()) {
+                        LOG_NMA.info("Found session directory in standard location: " + sessionDir.getAbsolutePath());
+                        return sessionDir;
+                    }
+                }
+            }
+        }
+
+        LOG_NMA.error("No alignment directory could be located using any fallback method");
+        return null;
+    }
+
+    /**
+     * Detects the base filename from alignment files in a directory.
+     */
+    private String detectBaseFileName(File directory) {
+        File[] pdbFiles = directory.listFiles((dir, name)
+                -> name.endsWith(".pdb") && !name.contains("_"));
+
+        if (pdbFiles != null && pdbFiles.length > 0) {
+            return pdbFiles[0].getName().replace(".pdb", "");
+        }
+
+        // Fallback: look for .afasta files
+        File[] afastaFiles = directory.listFiles((dir, name)
+                -> name.endsWith(".afasta"));
+
+        if (afastaFiles != null && afastaFiles.length > 0) {
+            return afastaFiles[0].getName().replace(".afasta", "");
+        }
+
+        return null;
+    }
+
+    /**
+     * Verifies that all expected alignment files exist in the directory.
+     */
+    private boolean verifyAlignmentFiles(File directory, String baseFileName) {
+        String[] expectedSuffixes = {".afasta", ".pdb", ".rms_rot"};
+
+        for (String suffix : expectedSuffixes) {
+            File file = new File(directory, baseFileName + suffix);
+            if (!file.exists()) {
+                LOG_NMA.debug("Missing alignment file: " + file.getName());
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Clears the workspace alignment loading state. Should be called after
+     * alignment loading is complete or fails.
+     */
+    private void clearAlignmentLoadingState() {
+        LOG_NMA.debug("Clearing alignment loading state");
+        isLoadingAlignmentFromWorkspace = false;
+        loadedAlignmentDirectory = null;
     }
 
     // --- Add fields to store data passed during load ---
