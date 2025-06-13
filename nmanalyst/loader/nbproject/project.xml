@@ -211,12 +211,24 @@
                 <package>com.caversoft.loader.txt</package>
             </public-packages>
             <class-path-extension>
+                <runtime-relative-path>ext/jackson-annotations-2.15.2.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/jackson-annotations-2.15.2.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
+                <runtime-relative-path>ext/jackson-databind-2.15.2.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/jackson-databind-2.15.2.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
                 <runtime-relative-path>ext/httpservices-4.6.3.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/httpservices-4.6.3.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
                 <runtime-relative-path>ext/cdm-4.6.3.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/cdm-4.6.3.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
+                <runtime-relative-path>ext/jackson-core-2.15.2.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/jackson-core-2.15.2.jar</binary-origin>
             </class-path-extension>
         </data>
     </configuration>

@@ -208,7 +208,7 @@ public class CrossPlatformPathResolver implements PathResolver {
      * Recursively finds files matching a pattern with proper error handling and
      * case-insensitive matching.
      */
-    private void findFilesMatchingPatternCaseInsensitive(File directory, String pattern,
+    public void findFilesMatchingPatternCaseInsensitive(File directory, String pattern,
             List<File> results, int maxDepth, long endTime) {
         if (maxDepth <= 0 || directory == null || !directory.exists() || !directory.isDirectory()
                 || System.currentTimeMillis() > endTime) {

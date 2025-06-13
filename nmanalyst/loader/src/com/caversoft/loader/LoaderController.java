@@ -36,7 +36,12 @@ import com.caversoft.loader.pqr.PQRStructureFileFilter;
 import com.caversoft.loader.pqr.PQRStructureLoader;
 import com.caversoft.loader.sdf.SDFStructureFileFilter;
 import com.caversoft.loader.sdf.SDFStructureLoader;
+import com.caversoft.loader.util.CrossPlatformPathResolver;
+import com.caversoft.loader.util.PathResolutionCache;
+import com.caversoft.loader.util.PathResolverFactory;
 import com.caversoft.loader.util.PathSanitizer;
+import com.caversoft.loader.util.StructureMapping;
+import com.caversoft.loader.util.StructureMappingManifest;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.color.StructureColorController;
@@ -45,6 +50,8 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.exception.StructureInconsistenceException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceController;
@@ -92,11 +99,17 @@ import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.util.lookup.ServiceProviders;
 import cz.caver.workspace.ExtraDataSourceRegistry;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import org.apache.commons.io.FilenameUtils;
 
 /**
  * Controller for the loader module.
@@ -143,6 +156,615 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     // Registry map
     private final Map<String, File> extraDataSourceRegistry = new ConcurrentHashMap<>();
 
+    private boolean isWorkspaceSaveInProgress = false;
+
+    private final Map<String, File> fileNameSourceRegistry = new ConcurrentHashMap<>();
+    private StructureMappingManifest currentManifest = null;
+    private static final String STRUCTURE_MAPPING_MANIFEST = "structure_mapping.json";
+
+    private final PathResolutionCache pathCache = new PathResolutionCache();
+    private final CrossPlatformPathResolver pathResolver;
+
+    private void clearRegistries() {
+        log.info("Clearing all registries and caches");
+        extraDataSourceRegistry.clear();
+        fileNameSourceRegistry.clear();
+        pathCache.clearAll();
+        currentManifest = null;
+    }
+
+    private StructureMappingManifest loadManifest(File manifestFile) {
+        try {
+            // Try JSON first
+            ObjectMapper mapper = new ObjectMapper();
+            return mapper.readValue(manifestFile, StructureMappingManifest.class);
+        } catch (Exception e) {
+            log.warn("Failed to load manifest as JSON, trying Java serialization", e);
+            try (ObjectInputStream ois = new ObjectInputStream(
+                    new FileInputStream(manifestFile))) {
+                return (StructureMappingManifest) ois.readObject();
+            } catch (Exception e2) {
+                log.error("Failed to load manifest completely", e2);
+                return null;
+            }
+        }
+    }
+
+    private void processIndexedDirectory(File indexDir, File importDir) {
+        String indexName = indexDir.getName();
+        log.debug("Processing indexed directory: " + indexName);
+
+        long endTime = System.currentTimeMillis() + 15000; // 15 second timeout
+
+        // Find PDB files
+        List<File> pdbFiles = new ArrayList<>();
+        pathResolver.findFilesMatchingPatternCaseInsensitive(
+                indexDir, "*.pdb", pdbFiles, 3, endTime);
+        if (pdbFiles.isEmpty()) {
+            pathResolver.findFilesMatchingPatternCaseInsensitive(
+                    indexDir, "*.ent", pdbFiles, 3, endTime);
+        }
+
+        if (pdbFiles.isEmpty()) {
+            log.warn("No PDB files found in: " + indexDir);
+            return;
+        }
+
+        // Process first PDB file
+        File sourceFile = pdbFiles.get(0);
+        String originalFileName = sourceFile.getName();
+
+        try {
+            // Move to import directory
+            File destFile = new File(importDir, originalFileName);
+            Files.move(sourceFile.toPath(), destFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
+
+            log.info("Moved [" + originalFileName + "] to import directory");
+
+            // Register with intelligent mapping
+            registerStructureFile(indexName, originalFileName, destFile);
+
+        } catch (IOException e) {
+            log.error("Failed to move file: " + sourceFile, e);
+        }
+    }
+
+    private void registerStructureFile(String indexStr, String originalFileName, File file) {
+        if (currentManifest != null) {
+            // Use manifest for mapping
+            try {
+                int index = Integer.parseInt(indexStr);
+                Optional<StructureMapping> mapping = currentManifest.getMappingsSortedByOrder()
+                        .stream()
+                        .filter(m -> m.getLoadOrder() == index)
+                        .findFirst();
+
+                if (mapping.isPresent()) {
+                    StructureMapping m = mapping.get();
+                    registerWithMapping(m, file);
+                    return;
+                }
+            } catch (NumberFormatException e) {
+                log.warn("Invalid index: " + indexStr);
+            }
+        }
+
+        // Fallback: derive structure name
+        String structureName = deriveStructureName(originalFileName);
+        registerDirectly(structureName, originalFileName, file);
+    }
+
+    /**
+     * Registers a structure mapping with all necessary variations for flexible
+     * lookup. This is the primary method for registering structure-to-file
+     * mappings.
+     */
+    private void registerWithMapping(StructureMapping mapping, File file) {
+        String structureName = mapping.getStructureName();
+        String originalFileName = mapping.getOriginalFileName();
+
+        // Primary registrations - these are the canonical mappings
+        extraDataSourceRegistry.put(structureName, file);
+        fileNameSourceRegistry.put(originalFileName, file);
+
+        // Generate and register all variations for flexible lookup
+        Set<String> variations = generateComprehensiveVariations(structureName, originalFileName);
+
+        // Register all variations
+        for (String variation : variations) {
+            fileNameSourceRegistry.putIfAbsent(variation, file);
+        }
+
+        log.debug("Registered mapping: " + structureName + " -> " + file.getName()
+                + " with " + variations.size() + " variations");
+    }
+
+    /**
+     * Generates a comprehensive set of variations for flexible file lookup.
+     * This ensures we can find files regardless of case, chain identifiers, or
+     * extensions.
+     */
+    private Set<String> generateComprehensiveVariations(String structureName, String originalFileName) {
+        Set<String> variations = new HashSet<>();
+
+        // === Structure Name Variations ===
+        // Basic case variations of the structure name
+        variations.add(structureName.toLowerCase());
+        variations.add(structureName.toUpperCase());
+
+        // === Filename-based Variations ===
+        // Remove extension to get base filename
+        String filenameNoExt = originalFileName;
+        int dotIndex = originalFileName.lastIndexOf('.');
+        if (dotIndex > 0) {
+            filenameNoExt = originalFileName.substring(0, dotIndex);
+            variations.add(filenameNoExt);
+            variations.add(filenameNoExt.toLowerCase());
+            variations.add(filenameNoExt.toUpperCase());
+        }
+
+        // === Chain Identifier Handling ===
+        // Use PathSanitizer to remove chain identifiers
+        String cleanedFilename = PathSanitizer.removeChainIdentifiers(filenameNoExt);
+        if (!cleanedFilename.equals(filenameNoExt)) {
+            variations.add(cleanedFilename);
+            variations.add(cleanedFilename.toLowerCase());
+            variations.add(cleanedFilename.toUpperCase());
+        }
+
+        // === PDB Code Extraction ===
+        // Extract potential PDB code using PathSanitizer
+        String extractedName = PathSanitizer.extractStructureName(originalFileName);
+        variations.add(extractedName);
+        variations.add(extractedName.toLowerCase());
+        variations.add(extractedName.toUpperCase());
+
+        // If it's a valid PDB code, ensure we have all case variations
+        if (PathSanitizer.isProbablePdbCode(extractedName.toLowerCase())) {
+            String pdbCode = extractedName.substring(0, 4);
+            variations.add(pdbCode.toLowerCase());
+            variations.add(pdbCode.toUpperCase());
+        }
+
+        // === Common Chain Patterns ===
+        // Add common patterns that might be used for lookup
+        // Based on the structure name (e.g., "1BVY" -> "1bvy_A", "1bvy_a", etc.)
+        String lowerStructure = structureName.toLowerCase();
+        String upperStructure = structureName.toUpperCase();
+
+        for (String chain : new String[]{"A", "B", "C", "D", "a", "b", "c", "d"}) {
+            // Pattern: structurename_chain
+            variations.add(lowerStructure + "_" + chain);
+            variations.add(upperStructure + "_" + chain);
+            variations.add(lowerStructure + "-" + chain);
+
+            // Pattern: structurename_chain_
+            variations.add(lowerStructure + "_chain_" + chain);
+            variations.add(lowerStructure + "_chain" + chain);
+        }
+
+        // === Handle Special Cases ===
+        // If the original filename has underscores, try to extract parts
+        if (filenameNoExt.contains("_")) {
+            String[] parts = filenameNoExt.split("_");
+            if (parts.length > 0) {
+                // First part might be the PDB code
+                variations.add(parts[0]);
+                variations.add(parts[0].toLowerCase());
+                variations.add(parts[0].toUpperCase());
+            }
+        }
+
+        return variations;
+    }
+
+    /**
+     * Registers a direct mapping without a StructureMapping object. Used as a
+     * fallback when manifest is not available.
+     */
+    private void registerDirectly(String structureName, String originalFileName, File file) {
+        // Primary registrations
+        extraDataSourceRegistry.put(structureName, file);
+        fileNameSourceRegistry.put(originalFileName, file);
+
+        // Generate variations (reuse the comprehensive method)
+        Set<String> variations = generateComprehensiveVariations(structureName, originalFileName);
+
+        for (String variation : variations) {
+            fileNameSourceRegistry.putIfAbsent(variation, file);
+        }
+
+        log.debug("Registered direct mapping: " + structureName + " -> " + file.getName());
+    }
+
+    private String deriveStructureName(String filename) {
+        // Use PathSanitizer for intelligent extraction
+        String sanitized = PathSanitizer.sanitizeFilename(filename);
+        String base = FilenameUtils.removeExtension(sanitized);
+        String extracted = PathSanitizer.extractStructureName(base);
+
+        // Handle PDB codes
+        if (PathSanitizer.isProbablePdbCode(extracted)) {
+            return extracted.toUpperCase();
+        }
+
+        // Remove chain identifiers
+        String cleaned = PathSanitizer.removeChainIdentifiers(extracted);
+        return cleaned.toUpperCase();
+    }
+
+    // ==================== LOOKUP FUNCTIONALITY ====================
+    /**
+     * Retrieves the registered extra source file for a structure. Uses multiple
+     * lookup strategies to handle various naming conventions.
+     *
+     * @param structureName The name of the structure (e.g., "1BVY")
+     * @return Optional containing the source file if found
+     */
+    @Override
+    public Optional<File> getRegisteredExtraSource(String structureName) {
+        if (structureName == null || structureName.trim().isEmpty()) {
+            return Optional.empty();
+        }
+
+        log.debug("Looking up source for: " + structureName);
+
+        // === Strategy 1: Direct Structure Name Lookup ===
+        // Try exact match first
+        File file = extraDataSourceRegistry.get(structureName);
+        if (file != null && file.exists()) {
+            log.debug("Found source via direct lookup: " + structureName);
+            return Optional.of(file);
+        }
+
+        // === Strategy 2: Case Variations in Structure Registry ===
+        // Try common case variations
+        for (String variation : Arrays.asList(
+                structureName.toUpperCase(),
+                structureName.toLowerCase())) {
+            file = extraDataSourceRegistry.get(variation);
+            if (file != null && file.exists()) {
+                log.debug("Found source via case variation: " + variation);
+                return Optional.of(file);
+            }
+        }
+
+        // === Strategy 3: Comprehensive Filename Registry Lookup ===
+        // Generate all possible variations using our comprehensive method
+        // We pass structureName as both parameters since we don't know the original filename
+        Set<String> variations = generateComprehensiveVariations(structureName, structureName);
+
+        // Also add some quick common patterns that might not be in the comprehensive set
+        variations.add(structureName);
+        variations.add(PathSanitizer.extractStructureName(structureName));
+
+        for (String variation : variations) {
+            file = fileNameSourceRegistry.get(variation);
+            if (file != null && file.exists()) {
+                log.debug("Found source via filename variation: " + variation);
+                return Optional.of(file);
+            }
+        }
+
+        // === Strategy 4: Manifest-Based Lookup ===
+        // Use manifest to find by structure name or by treating input as filename
+        if (currentManifest != null) {
+            // First try as structure name
+            Optional<StructureMapping> mapping
+                    = currentManifest.getMappingByStructureName(structureName);
+
+            // If not found, try treating the input as a filename
+            if (!mapping.isPresent()) {
+                mapping = currentManifest.getMappingByFileName(structureName);
+            }
+
+            if (mapping.isPresent()) {
+                // Try to find using the original filename from manifest
+                String originalFileName = mapping.get().getOriginalFileName();
+                file = fileNameSourceRegistry.get(originalFileName);
+                if (file != null && file.exists()) {
+                    log.debug("Found source via manifest mapping: " + originalFileName);
+                    return Optional.of(file);
+                }
+
+                // Also try the structure name from manifest
+                String mappedStructureName = mapping.get().getStructureName();
+                file = extraDataSourceRegistry.get(mappedStructureName);
+                if (file != null && file.exists()) {
+                    log.debug("Found source via manifest structure name: " + mappedStructureName);
+                    return Optional.of(file);
+                }
+            }
+        }
+
+        // === Strategy 5: Pattern Matching (Last Resort) ===
+        // Try prefix matching in case of partial names or typos
+        String searchPattern = structureName.toLowerCase();
+
+        // First check structure registry
+        for (Map.Entry<String, File> entry : extraDataSourceRegistry.entrySet()) {
+            String key = entry.getKey().toLowerCase();
+            if (key.startsWith(searchPattern) || searchPattern.startsWith(key)) {
+                File candidateFile = entry.getValue();
+                if (candidateFile.exists()) {
+                    log.debug("Found source via structure registry pattern match: " + entry.getKey());
+                    return Optional.of(candidateFile);
+                }
+            }
+        }
+
+        // Then check filename registry
+        for (Map.Entry<String, File> entry : fileNameSourceRegistry.entrySet()) {
+            String key = entry.getKey().toLowerCase();
+            // Check both prefix match and if the key contains our search pattern
+            if (key.startsWith(searchPattern) || key.contains(searchPattern)) {
+                File candidateFile = entry.getValue();
+                if (candidateFile.exists()) {
+                    log.debug("Found source via filename registry pattern match: " + entry.getKey());
+                    return Optional.of(candidateFile);
+                }
+            }
+        }
+
+        // === Strategy 6: Extract and Retry ===
+        // If input might be a filename, extract structure name and retry
+        String extracted = PathSanitizer.extractStructureName(structureName);
+        if (!extracted.equals(structureName)) {
+            log.debug("Retrying with extracted structure name: " + extracted);
+            return getRegisteredExtraSource(extracted);
+        }
+
+        log.debug("No source found for: " + structureName + " after trying all strategies");
+        return Optional.empty();
+    }
+
+    // ==================== DIAGNOSTICS ====================
+    /**
+     * Generate diagnostic report for troubleshooting
+     */
+    public String generateDiagnosticReport() {
+        StringBuilder report = new StringBuilder();
+        report.append("=== LoaderController Diagnostic Report ===\n");
+        report.append("Timestamp: ").append(new Date()).append("\n\n");
+
+        report.append("Structure Registry (").append(extraDataSourceRegistry.size()).append(" entries):\n");
+        extraDataSourceRegistry.forEach((k, v)
+                -> report.append("  ").append(k).append(" -> ").append(v.getAbsolutePath()).append("\n"));
+
+        report.append("\nFilename Registry (").append(fileNameSourceRegistry.size()).append(" entries):\n");
+        fileNameSourceRegistry.forEach((k, v)
+                -> report.append("  ").append(k).append(" -> ").append(v.getName()).append("\n"));
+
+        if (currentManifest != null) {
+            report.append("\nManifest Mappings (").append(currentManifest.getMappings().size()).append(" entries):\n");
+            currentManifest.getMappingsSortedByOrder().forEach(m
+                    -> report.append("  [").append(m.getLoadOrder()).append("] ")
+                            .append(m.getStructureName()).append(" <- ")
+                            .append(m.getOriginalFileName()).append("\n"));
+        }
+
+        return report.toString();
+    }
+
+    /**
+     * Saves the structure mapping manifest and copies PDB files to the extra
+     * data directory. This method is called by WorkspaceController during the
+     * workspace save process, specifically when saving extra data for workspace
+     * listeners.
+     *
+     * @param loaderExtraDir The directory where LoaderController's extra data
+     * should be saved
+     * @throws Exception if saving fails
+     */
+    public void saveExtraManifest(File loaderExtraDir) throws Exception {
+        log.info("SaveExtraManifest: Starting manifest and file save to: " + loaderExtraDir.getAbsolutePath());
+
+        if (!loaderExtraDir.exists() && !loaderExtraDir.mkdirs()) {
+            throw new IOException("Failed to create LoaderController extra directory: " + loaderExtraDir);
+        }
+
+        // Get current structures
+        List<Structure> structures = structureController.getStructures();
+        if (structures.isEmpty()) {
+            log.info("No structures to save in manifest");
+            return;
+        }
+
+        // Create manifest and process structures
+        StructureMappingManifest manifest = new StructureMappingManifest();
+        int successCount = 0;
+
+        for (int i = 0; i < structures.size(); i++) {
+            try {
+                Structure structure = structures.get(i);
+                boolean processed = processStructureForManifest(structure, i, manifest, loaderExtraDir);
+                if (processed) {
+                    successCount++;
+                }
+            } catch (Exception e) {
+                log.error("Failed to process structure at index " + i, e);
+                // Continue with other structures
+            }
+        }
+
+        // Save the manifest file
+        saveManifestFile(manifest, loaderExtraDir);
+
+        log.info("SaveExtraManifest completed: " + successCount + "/" + structures.size()
+                + " structures processed successfully");
+    }
+
+    /**
+     * Processes a single structure for manifest creation and file copying.
+     *
+     * @return true if structure was successfully processed
+     */
+    private boolean processStructureForManifest(Structure structure, int index,
+            StructureMappingManifest manifest,
+            File loaderExtraDir) {
+        String structureName = structure.getName();
+        if (structureName == null || structureName.trim().isEmpty()) {
+            log.warn("Skipping structure at index " + index + " - no name");
+            return false;
+        }
+
+        List<File> sources = structure.getSources();
+        if (sources == null || sources.isEmpty()) {
+            log.warn("Structure [" + structureName + "] has no source files");
+            return false;
+        }
+
+        // Get primary source file
+        File primarySource = sources.get(0);
+        String originalFileName = primarySource.getName();
+        String originalPath = primarySource.getAbsolutePath();
+
+        // Clean path if needed
+        if (PathSanitizer.containsConcatenatedPath(originalPath)) {
+            originalPath = PathSanitizer.extractDominantPath(originalPath);
+            primarySource = new File(originalPath);
+        }
+
+        // Create structure mapping
+        StructureMapping mapping = new StructureMapping(
+                structureName,
+                originalFileName,
+                originalPath,
+                index
+        );
+        manifest.addMapping(mapping);
+
+        // Copy source file to indexed directory
+        boolean fileCopied = copySourceFileToIndexedDir(primarySource, originalFileName,
+                index, loaderExtraDir);
+
+        if (!fileCopied) {
+            log.warn("Could not copy source file for [" + structureName
+                    + "], but mapping was added to manifest");
+        }
+
+        return true;
+    }
+
+    /**
+     * Copies a source file to the appropriate indexed directory.
+     *
+     * @return true if file was successfully copied
+     */
+    private boolean copySourceFileToIndexedDir(File sourceFile, String fileName,
+            int index, File loaderExtraDir) {
+        // Create indexed directory
+        File indexDir = new File(loaderExtraDir, String.valueOf(index));
+        if (!indexDir.exists() && !indexDir.mkdirs()) {
+            log.error("Failed to create indexed directory: " + indexDir);
+            return false;
+        }
+
+        // Copy file if it exists
+        if (!sourceFile.exists()) {
+            log.warn("Source file does not exist: " + sourceFile.getAbsolutePath());
+            return false;
+        }
+
+        try {
+            File destFile = new File(indexDir, fileName);
+            Files.copy(sourceFile.toPath(), destFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
+            log.debug("Copied [" + fileName + "] to index directory " + index);
+            return true;
+        } catch (IOException e) {
+            log.error("Failed to copy file [" + fileName + "] to index " + index, e);
+            return false;
+        }
+    }
+
+    /**
+     * Saves the manifest file with appropriate error handling and fallback.
+     */
+    private void saveManifestFile(StructureMappingManifest manifest, File targetDir)
+            throws Exception {
+        File manifestFile = new File(targetDir, STRUCTURE_MAPPING_MANIFEST);
+
+        // First attempt: Save as JSON
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            mapper.enable(SerializationFeature.INDENT_OUTPUT);
+            //mapper.enable(Feature.INDENT_OUTPUT);
+            mapper.writeValue(manifestFile, manifest);
+            log.info("Saved structure mapping manifest as JSON with "
+                    + manifest.getMappings().size() + " entries");
+            return;
+        } catch (Exception e) {
+            log.warn("Failed to save manifest as JSON, trying Java serialization", e);
+        }
+
+        // Fallback: Java serialization
+        try (ObjectOutputStream oos = new ObjectOutputStream(
+                new FileOutputStream(manifestFile))) {
+            oos.writeObject(manifest);
+            log.info("Saved manifest using Java serialization with "
+                    + manifest.getMappings().size() + " entries");
+        } catch (IOException e) {
+            log.error("Failed to save manifest using both JSON and Java serialization", e);
+            throw new IOException("Could not save structure mapping manifest", e);
+        }
+    }
+
+    /**
+     * Integration point for WorkspaceController. This method should be called
+     * from WorkspaceControllerImpl when saving extra data.
+     *
+     * Example integration in WorkspaceControllerImpl.saveExtra():
+     * <pre>
+     * for (WorkspaceDataListener listener : dataListeners) {
+     *     if (listener instanceof LoaderController) {
+     *         LoaderController loader = (LoaderController) listener;
+     *         File loaderDir = new File(extraDir, "LoaderController");
+     *         loaderDir.mkdirs();
+     *         loader.saveExtraManifest(loaderDir);
+     *     }
+     * }
+     * </pre>
+     */
+    public void saveWorkspaceExtraData(File extraDir) throws Exception {
+        File loaderExtraDir = new File(extraDir, "LoaderController");
+        saveExtraManifest(loaderExtraDir);
+    }
+
+// Alternative method name for backward compatibility if needed
+    public void saveStructureMappingManifest(File workspaceExtraDir) throws Exception {
+        saveWorkspaceExtraData(workspaceExtraDir);
+    }
+
+    // Helper method to generate filename variations
+    private Set<String> generateFileNameVariations(String structureName) {
+        Set<String> variations = new HashSet<>();
+
+        // Add original
+        variations.add(structureName);
+
+        // Add case variations
+        variations.add(structureName.toLowerCase());
+        variations.add(structureName.toUpperCase());
+
+        // Try common patterns
+        variations.add(structureName.toLowerCase() + "_A");
+        variations.add(structureName.toLowerCase() + "_a");
+        variations.add(structureName.toUpperCase() + "_A");
+
+        // Without extension if present
+        int dotIndex = structureName.lastIndexOf('.');
+        if (dotIndex > 0) {
+            String withoutExt = structureName.substring(0, dotIndex);
+            variations.add(withoutExt);
+            variations.add(withoutExt.toLowerCase());
+            variations.add(withoutExt.toUpperCase());
+        }
+
+        return variations;
+    }
+
     @Override
     public void registerExtraSources(Map<String, File> sourceMap) {
         if (sourceMap != null) {
@@ -153,11 +775,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         } else {
             log.warn("registerExtraSources called with null map.");
         }
-    }
-
-    @Override
-    public Optional<File> getRegisteredExtraSource(String structureName) {
-        return Optional.ofNullable(extraDataSourceRegistry.get(structureName));
     }
 
     @Override
@@ -181,6 +798,8 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
 
         structureController.addStructureListener(this);
+
+        this.pathResolver = (CrossPlatformPathResolver) PathResolverFactory.getInstance();
     }
 
     public Promise<List<Structure>> loadStructureFromPDB(File file) {
@@ -1913,87 +2532,94 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         }
     }
 
-// --- loadExtraData Implementation (Revised) ---
+    private boolean shouldSaveManifest() {
+        // Check if we have structures to save
+        List<Structure> structures = structureController.getStructures();
+        return structures != null && !structures.isEmpty();
+    }
+
+    // --- loadExtraData Implementation (Revised) ---
     @Override
     public void loadExtraData(File loaderControllerExtraDir) throws Exception {
         // Receives the specific directory, e.g., .../extra_processing_.../LoaderController/
         log.info("LoaderController.loadExtraData: Processing extra data from directory: " + loaderControllerExtraDir.getAbsolutePath());
 
-        // Clear registry at the start of processing extra data for this load session
-        // Ensure this is called ONLY ONCE per workspace load, typically here.
-        clearRegistry();
+        // Clear registries
+        log.info("Clearing LoaderController's extra data source registry.");
+        extraDataSourceRegistry.clear();
+        fileNameSourceRegistry.clear();
+        currentManifest = null;
 
-        // Prepare the target import directory
-        File importBaseDir = new File(workspaceController.getCaverHomeFolder(), "import");
-        String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()); // Use current time for import subfolder
-        File targetImportDir = new File(importBaseDir, timestamp);
-        if (!targetImportDir.exists() && !targetImportDir.mkdirs()) {
-            log.error("Failed to create target import directory: " + targetImportDir.getAbsolutePath());
-            return; // Cannot proceed without target directory
+        // First, try to load the manifest
+        File manifestFile = new File(loaderControllerExtraDir, STRUCTURE_MAPPING_MANIFEST);
+        if (manifestFile.exists()) {
+            currentManifest = loadManifest(manifestFile);
+            if (currentManifest != null) {
+                log.info("Loaded structure mapping manifest with "
+                        + currentManifest.getMappings().size() + " entries");
+            }
+        } else if (shouldSaveManifest()) {
+            // No manifest but we have structures - this is a save operation
+            log.info("No manifest found but structures exist - saving manifest");
+            saveExtraManifest(loaderControllerExtraDir);
+            return;
+        } else {
+            log.warn("No structure mapping manifest found. Using legacy loading method.");
         }
-        log.info("loadExtraData: Target import directory for moved files: " + targetImportDir.getAbsolutePath());
 
-        Map<String, File> foundSourcesMap = new HashMap<>();
+        // Create target import directory with timestamp
+        String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
 
-        File[] indexedDirs = loaderControllerExtraDir.listFiles();
-        if (indexedDirs == null) {
-            log.warn("loadExtraData: No indexed directories ('0', '1', ...) found within: " + loaderControllerExtraDir.getAbsolutePath());
+        String caverHomeStr = (String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+        File importDir = null;
+        if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
+            // Add import directory with highest priority since it's the most likely location
+            importDir = new File(caverHomeStr, "import");
+        }
+        if (importDir != null) {
+            importDir = new File(importDir, timestamp);
+        }
+
+        if (importDir != null && !importDir.exists() && !importDir.mkdirs()) {
+            throw new IOException("Failed to create import directory: " + importDir);
+        }
+
+        log.info("loadExtraData: Target import directory for moved files: "
+                + importDir.getAbsolutePath());
+
+        // Process indexed directories
+        File[] indexedDirs = loaderControllerExtraDir.listFiles(File::isDirectory);
+        if (indexedDirs == null || indexedDirs.length == 0) {
+            log.warn("No indexed directories found in extra data");
             return;
         }
 
+        // Sort by name (numerical order)
+        Arrays.sort(indexedDirs, (a, b) -> {
+            try {
+                return Integer.compare(Integer.parseInt(a.getName()),
+                        Integer.parseInt(b.getName()));
+            } catch (NumberFormatException e) {
+                return a.getName().compareTo(b.getName());
+            }
+        });
+
         log.debug("loadExtraData: Found " + indexedDirs.length + " indexed directories to process.");
-        for (File indexedDir : indexedDirs) {
-            if (!indexedDir.isDirectory()) {
-                continue;
-            }
-            log.debug("loadExtraData: Processing indexed directory: " + indexedDir.getName());
-            File[] filesInIndexedDir = indexedDir.listFiles();
-            if (filesInIndexedDir == null || filesInIndexedDir.length == 0) {
-                continue;
-            }
 
-            File sourceStructureFile = null;
-            String derivedStructureName = null;
-            for (File f : filesInIndexedDir) {
-                String fNameLower = f.getName().toLowerCase();
-                // Identify primary topology files based on common extensions
-                if (f.isFile() && (fNameLower.endsWith(".pdb") || fNameLower.endsWith(".pqr")
-                        || fNameLower.endsWith(".mol") || fNameLower.endsWith(".mol2")
-                        || fNameLower.endsWith(".cif") || fNameLower.endsWith(".pdbx")
-                        || fNameLower.endsWith(".gro")
-                        || fNameLower.endsWith(".top")
-                        || fNameLower.endsWith(".psf"))) {
-                    sourceStructureFile = f;
-                    derivedStructureName = f.getName().replaceAll("\\.[^.]*$", "");
-                    log.debug("loadExtraData: Identified source file [" + f.getName() + "] with derived name [" + derivedStructureName + "] in index dir [" + indexedDir.getName() + "]");
-                    break;
-                }
-            }
-
-            if (sourceStructureFile != null && derivedStructureName != null) {
-                File targetFile = new File(targetImportDir, sourceStructureFile.getName());
-                try {
-                    // Ensure parent directory exists
-                    targetFile.getParentFile().mkdirs();
-                    // Move the file, replacing if it somehow exists (though timestamp should make it unique)
-                    Files.move(sourceStructureFile.toPath(), targetFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    log.info("loadExtraData: Moved extra source file [" + sourceStructureFile.getName() + "] to import dir: " + targetFile.getAbsolutePath());
-                    // Add the FINAL path to the map
-                    foundSourcesMap.put(derivedStructureName, targetFile);
-                } catch (IOException moveEx) {
-                    log.error("loadExtraData: Failed to move extra source file [" + sourceStructureFile.getName() + "] to import dir.", moveEx);
-                }
-            } else {
-                log.warn("loadExtraData: Could not find a primary structure file in indexed directory: " + indexedDir.getAbsolutePath());
-            }
-            // TODO: Decide if other files (e.g., trajectory files) from indexedDir should also be moved/registered.
+        // Process each directory
+        for (File indexDir : indexedDirs) {
+            processIndexedDirectory(indexDir, importDir);
         }
 
-        // Register all found sources at once
-        if (!foundSourcesMap.isEmpty()) {
-            registerExtraSources(foundSourcesMap);
-        }
-        log.info("loadExtraData: Finished processing. Registered " + foundSourcesMap.size() + " sources.");
+        log.info("Registering " + extraDataSourceRegistry.size() + " source(s) found in EXTRA data.");
+
+        // Log registry contents for debugging
+        extraDataSourceRegistry.forEach((name, file)
+                -> log.debug("  Registered EXTRA source: [" + name + "] -> ["
+                        + file.getAbsolutePath() + "]"));
+
+        log.info("loadExtraData: Finished processing. Registered "
+                + extraDataSourceRegistry.size() + " sources.");
     }
 
     private void moveDirectory(File dirFrom, File dirTo) throws Exception {

@@ -25,6 +25,182 @@ public class PathSanitizer {
     private static final Map<String, File> pdbFileCache = new ConcurrentHashMap<>();
 
     /**
+     * Extracts a clean structure name from a filename or path. Handles common
+     * naming patterns like "1bvy_A.pdb" -> "1BVY"
+     *
+     * @param input The filename or path to extract from
+     * @return The extracted structure name
+     */
+    public static String extractStructureName(String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+
+        // First, extract just the filename if it's a path
+        String filename = input;
+        if (input.contains("/") || input.contains("\\")) {
+            try {
+                Path path = Paths.get(input);
+                filename = path.getFileName().toString();
+            } catch (InvalidPathException e) {
+                // Manual extraction if Path fails
+                int lastSeparator = Math.max(input.lastIndexOf('/'), input.lastIndexOf('\\'));
+                if (lastSeparator >= 0 && lastSeparator < input.length() - 1) {
+                    filename = input.substring(lastSeparator + 1);
+                }
+            }
+        }
+
+        // Remove extension
+        int dotIndex = filename.lastIndexOf('.');
+        String base = dotIndex > 0 ? filename.substring(0, dotIndex) : filename;
+
+        // Remove common suffixes and clean up
+        base = removeChainIdentifiers(base);
+
+        // If it looks like a PDB code, return uppercase
+        if (isProbablePdbCode(base)) {
+            return base.toUpperCase();
+        }
+
+        // For other cases, extract the main identifier
+        // Handle patterns like "struct_v2_final" -> "struct"
+        String[] parts = base.split("[_-]");
+        if (parts.length > 0 && parts[0].length() >= 3) {
+            return parts[0].toUpperCase();
+        }
+
+        return base.toUpperCase();
+    }
+
+    /**
+     * Checks if a string looks like a PDB code. PDB codes are 4 characters long
+     * and start with a digit (1-9).
+     *
+     * @param code The string to check
+     * @return true if it matches PDB code pattern
+     */
+    public static boolean isProbablePdbCode(String code) {
+        if (code == null || code.length() != 4) {
+            return false;
+        }
+
+        // PDB codes: first character is digit 1-9, rest are alphanumeric
+        char firstChar = code.charAt(0);
+        if (!Character.isDigit(firstChar) || firstChar == '0') {
+            return false;
+        }
+
+        // Rest should be alphanumeric
+        for (int i = 1; i < 4; i++) {
+            char c = code.charAt(i);
+            if (!Character.isLetterOrDigit(c)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Removes common chain identifiers from structure names. Handles patterns
+     * like: - "1bvy_A" -> "1bvy" - "1bvy_chain_A" -> "1bvy" - "1bvy-A" ->
+     * "1bvy" - "1bvy_chainA" -> "1bvy"
+     *
+     * @param structureName The structure name to clean
+     * @return The structure name without chain identifiers
+     */
+    public static String removeChainIdentifiers(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return structureName;
+        }
+
+        // Pattern 1: Remove "_A", "_B", etc. at the end (case insensitive)
+        String cleaned = structureName.replaceAll("(?i)[_-][a-z]$", "");
+
+        // Pattern 2: Remove "_chain_A", "_chain_B", etc. (case insensitive)
+        cleaned = cleaned.replaceAll("(?i)[_-]chain[_-]?[a-z]$", "");
+
+        // Pattern 3: Remove "_chainA", "_chainB", etc. (case insensitive)
+        cleaned = cleaned.replaceAll("(?i)[_-]chain[a-z]$", "");
+
+        // Pattern 4: Remove numerical chain identifiers like "_1", "_2"
+        cleaned = cleaned.replaceAll("[_-]\\d$", "");
+
+        // Pattern 5: Remove combined patterns like "_A_1", "_B_2"
+        cleaned = cleaned.replaceAll("(?i)[_-][a-z][_-]?\\d$", "");
+
+        return cleaned;
+    }
+
+    /**
+     * Normalizes a structure name to ensure consistent formatting. This is an
+     * overloaded version that combines extraction and normalization.
+     *
+     * @param structureName The structure name to normalize
+     * @return The normalized structure name in uppercase
+     */
+    public static String normalizeStructureName(String structureName) {
+        if (structureName == null || structureName.isEmpty()) {
+            return structureName;
+        }
+
+        // First extract the structure name if needed
+        String extracted = extractStructureName(structureName);
+
+        // Remove any special characters that might be problematic
+        extracted = extracted.replaceAll("[^a-z0-9_-]", "_");
+
+        // Ensure consistent uppercase formatting
+        return extracted.toUpperCase();
+    }
+
+    /**
+     * Generates common filename variations for a structure name. Useful for
+     * flexible file lookups.
+     *
+     * @param structureName The base structure name
+     * @return A set of possible filename variations
+     */
+    public static java.util.Set<String> generateStructureNameVariations(String structureName) {
+        java.util.Set<String> variations = new java.util.HashSet<>();
+
+        if (structureName == null || structureName.isEmpty()) {
+            return variations;
+        }
+
+        // Add original
+        variations.add(structureName);
+
+        // Add case variations
+        variations.add(structureName.toLowerCase());
+        variations.add(structureName.toUpperCase());
+
+        // Add common chain suffixes
+        String lower = structureName.toLowerCase();
+        String upper = structureName.toUpperCase();
+
+        // Common patterns with chains
+        for (String chain : new String[]{"A", "B", "C", "a", "b", "c"}) {
+            variations.add(lower + "_" + chain);
+            variations.add(upper + "_" + chain);
+            variations.add(lower + "-" + chain);
+            variations.add(lower + "_chain_" + chain);
+            variations.add(lower + "_chain" + chain);
+        }
+
+        // If it looks like it already has a chain, try without it
+        String cleaned = removeChainIdentifiers(structureName);
+        if (!cleaned.equals(structureName)) {
+            variations.add(cleaned);
+            variations.add(cleaned.toLowerCase());
+            variations.add(cleaned.toUpperCase());
+        }
+
+        return variations;
+    }
+
+    /**
      * Sanitizes a file path to ensure proper cross-platform compatibility.
      */
     public static String sanitizePath(String path) {
@@ -62,28 +238,6 @@ public class PathSanitizer {
             LOG.warn("Error sanitizing path: " + e.getMessage());
             return path;
         }
-    }
-
-    /**
-     * Normalizes a structure name to a consistent case format for improved
-     * cross-platform compatibility. This helps ensure that case differences
-     * don't prevent file resolution.
-     *
-     * @param structureName The structure name to normalize
-     * @return The normalized structure name
-     */
-    public static String normalizeStructureName(String structureName) {
-        if (structureName == null || structureName.isEmpty()) {
-            return structureName;
-        }
-
-        // Convert to lowercase for consistent matching
-        String normalized = structureName.toLowerCase();
-
-        // Remove any special characters that might be problematic
-        normalized = normalized.replaceAll("[^a-z0-9_-]", "_");
-
-        return normalized;
     }
 
     /**
