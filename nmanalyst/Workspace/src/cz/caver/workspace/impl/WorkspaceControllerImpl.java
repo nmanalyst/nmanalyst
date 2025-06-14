@@ -841,6 +841,16 @@ public class WorkspaceControllerImpl implements WorkspaceController {
                     }
                 }
             }
+            // After copying files, notify LoaderController to save manifest
+            if (listener.getClass().getSimpleName().equals("LoaderController")) {
+                try {
+                    // Use reflection to avoid circular dependency
+                    Method onExtraDataSaved = listener.getClass().getMethod("onExtraDataSaved", File.class);
+                    onExtraDataSaved.invoke(listener, listenerDir);
+                } catch (Exception e) {
+                    log.warn("Could not invoke onExtraDataSaved for LoaderController", e);
+                }
+            }
         }
 
         // zip extra data

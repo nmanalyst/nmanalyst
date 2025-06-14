@@ -9,7 +9,7 @@ package com.caversoft.loader.util;
  *
  * @author Pierre
  */
-
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.io.Serializable;
 import java.util.Objects;
 
@@ -28,27 +28,27 @@ public class StructureMapping implements Serializable {
     private final String normalizedPath;     // Platform-independent path
     private final int loadOrder;            // Preserves original loading sequence
 
-    public StructureMapping(String structureName, String originalFileName, 
-                          String originalPath, int loadOrder) {
+    public StructureMapping(String structureName, String originalFileName,
+            String originalPath, int loadOrder) {
         this.structureName = Objects.requireNonNull(structureName, "Structure name cannot be null");
         this.originalFileName = Objects.requireNonNull(originalFileName, "Original filename cannot be null");
         this.originalPath = originalPath;
         // Normalize path by converting to forward slashes
-        this.normalizedPath = originalPath != null ? 
-            originalPath.replace('\\', '/') : null;
+        this.normalizedPath = originalPath != null
+                ? originalPath.replace('\\', '/') : null;
         this.loadOrder = loadOrder;
     }
-    
+
     /**
-     * Get platform-specific path for current system
+     * Get platform-specific path - derived at runtime, not stored
      */
+    @JsonIgnore
     public String getPlatformPath() {
-        if (normalizedPath == null) return null;
-        // Convert based on current OS
-        if (System.getProperty("os.name").toLowerCase().contains("windows")) {
-            return normalizedPath.replace('/', '\\');
+        if (normalizedPath == null) {
+            return null;
         }
-        return normalizedPath; // Unix-style paths use forward slashes
+        return System.getProperty("os.name").toLowerCase().contains("windows")
+                ? normalizedPath.replace('/', '\\') : normalizedPath;
     }
 
     // Getters

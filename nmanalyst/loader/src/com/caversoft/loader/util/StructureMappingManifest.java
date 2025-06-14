@@ -9,7 +9,7 @@ package com.caversoft.loader.util;
  *
  * @author Pierre
  */
-
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.io.Serializable;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -142,6 +142,10 @@ public class StructureMappingManifest implements Serializable {
         return Collections.unmodifiableList(mappings);
     }
 
+    /**
+     * Get sorted mappings - this is a derived property, not stored
+     */
+    @JsonIgnore
     public List<StructureMapping> getMappingsSortedByOrder() {
         return mappings.stream()
                 .sorted(Comparator.comparingInt(StructureMapping::getLoadOrder))

@@ -165,6 +165,8 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     private final PathResolutionCache pathCache = new PathResolutionCache();
     private final CrossPlatformPathResolver pathResolver;
 
+    private StructureMappingManifest pendingSaveManifest = null;
+
     private void clearRegistries() {
         log.info("Clearing all registries and caches");
         extraDataSourceRegistry.clear();
@@ -191,8 +193,18 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     }
 
     private void processIndexedDirectory(File indexDir, File importDir) {
-        String indexName = indexDir.getName();
-        log.debug("Processing indexed directory: " + indexName);
+        String indexStr = indexDir.getName();
+        log.debug("Processing indexed directory: " + indexStr);
+
+        // List all contents for debugging
+        File[] allFiles = indexDir.listFiles();
+        if (allFiles != null) {
+            log.debug("Contents of directory " + indexStr + ":");
+            for (File f : allFiles) {
+                log.debug("  - " + f.getName() + " (file=" + f.isFile()
+                        + ", size=" + (f.isFile() ? f.length() : "N/A") + ")");
+            }
+        }
 
         long endTime = System.currentTimeMillis() + 15000; // 15 second timeout
 
@@ -223,7 +235,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             log.info("Moved [" + originalFileName + "] to import directory");
 
             // Register with intelligent mapping
-            registerStructureFile(indexName, originalFileName, destFile);
+            registerStructureFile(indexStr, originalFileName, destFile);
 
         } catch (IOException e) {
             log.error("Failed to move file: " + sourceFile, e);
@@ -1328,24 +1340,49 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             } else {
                 log.info("LoaderController.load: Iteration #" + currentIteration + ": No source found in EXTRA data registry for [" + structureName + "]. Trying WorkspaceManager resolution as fallback.");
 
-                // --- Find Topology File: Priority 2: Fallback using StorableStructure.sources ---
-                // This is less reliable, might point to old/non-existent paths on different machines
+// --- Find Topology File: Priority 2: Fallback using StorableStructure.sources ---
+// This is less reliable, might point to old/non-existent paths on different machines
                 log.warn("LoaderController.load: Iteration #" + currentIteration + ": No source found in EXTRA data registry for [" + structureName + "]. Attempting fallback using StorableStructure.sources.");
                 if (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null) {
                     File firstSource = ss.sources.get(0);
-                    // We SHOULD validate this path exists, but without CrossPlatformWorkspaceManager,
-                    // a simple exists() check might fail across platforms.
+                    String sourcePath = firstSource.getAbsolutePath();
+
+                    // === FIX CONCATENATED PATHS HERE ===
+                    if (PathSanitizer.containsConcatenatedPath(sourcePath)) {
+                        log.warn("LoaderController.load: Iteration #" + currentIteration + ": Detected concatenated path: [" + sourcePath + "]");
+                        sourcePath = PathSanitizer.extractDominantPath(sourcePath);
+                        firstSource = new File(sourcePath);
+                        log.info("LoaderController.load: Iteration #" + currentIteration + ": Fixed concatenated path to: [" + sourcePath + "]");
+
+                        // Update the sources list with cleaned path for consistency
+                        ss.sources.set(0, firstSource);
+                    }
+
                     log.warn("LoaderController.load: Iteration #" + currentIteration + ": Using fallback source path [" + firstSource.getAbsolutePath() + "] from StorableStructure for [" + structureName + "]. Path validity not guaranteed across platforms.");
+
                     // Basic check: Does it exist at all?
                     if (firstSource.exists()) {
                         topologyFileToLoad = firstSource;
                     } else {
-                        log.error("LoaderController.load: Iteration #" + currentIteration + ": Fallback source path [" + firstSource.getAbsolutePath() + "] from StorableStructure does not exist. Cannot load [" + structureName + "].");
-                        // Show file not found dialog, using the path from ss.sources
-                        final String finalStructureName = structureName;
-                        final String missingPath = firstSource.getAbsolutePath();
-                        showGenericFileNotFoundDialog(finalStructureName, "topology file at " + missingPath);
-                        continue; // Skip structure
+                        // === TRY EXTRA REGISTRY ONE MORE TIME WITH CLEANED PATH ===
+                        // Sometimes the registry lookup fails because of naming mismatches
+                        // Try again now that we have a clean filename
+                        String cleanFileName = firstSource.getName();
+                        log.debug("LoaderController.load: Iteration #" + currentIteration + ": Cleaned file doesn't exist, trying registry again with filename: " + cleanFileName);
+
+                        // Try to find in registry using just the filename
+                        Optional<File> retryExtraSource = getRegisteredExtraSourceByFileName(cleanFileName);
+                        if (retryExtraSource.isPresent()) {
+                            topologyFileToLoad = retryExtraSource.get();
+                            log.info("LoaderController.load: Iteration #" + currentIteration + ": Found in registry on second attempt using filename: " + cleanFileName);
+                        } else {
+                            log.error("LoaderController.load: Iteration #" + currentIteration + ": Fallback source path [" + firstSource.getAbsolutePath() + "] from StorableStructure does not exist. Cannot load [" + structureName + "].");
+                            // Show file not found dialog, using the path from ss.sources
+                            final String finalStructureName = structureName;
+                            final String missingPath = firstSource.getAbsolutePath();
+                            showGenericFileNotFoundDialog(finalStructureName, "topology file at " + missingPath);
+                            continue; // Skip structure
+                        }
                     }
                 } else {
                     log.error("LoaderController.load: Iteration #" + currentIteration + ": No source found in EXTRA data registry AND StorableStructure.sources is empty/null for [" + structureName + "]. Cannot load.");
@@ -1502,6 +1539,45 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         });
 
         log.info("LoaderController.load: Structure loading from workspace finished.");
+    }
+
+    /**
+     * Alternative lookup method that searches by filename only. Useful when
+     * structure names don't match but filenames do.
+     */
+    private Optional<File> getRegisteredExtraSourceByFileName(String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            return Optional.empty();
+        }
+
+        // Search in filename registry
+        File file = fileNameSourceRegistry.get(fileName);
+        if (file != null && file.exists()) {
+            return Optional.of(file);
+        }
+
+        // Try without extension
+        String nameWithoutExt = fileName;
+        int dotIndex = fileName.lastIndexOf('.');
+        if (dotIndex > 0) {
+            nameWithoutExt = fileName.substring(0, dotIndex);
+            file = fileNameSourceRegistry.get(nameWithoutExt);
+            if (file != null && file.exists()) {
+                return Optional.of(file);
+            }
+        }
+
+        // Try lowercase variations
+        file = fileNameSourceRegistry.get(fileName.toLowerCase());
+        if (file == null) {
+            file = fileNameSourceRegistry.get(nameWithoutExt.toLowerCase());
+        }
+
+        if (file != null && file.exists()) {
+            return Optional.of(file);
+        }
+
+        return Optional.empty();
     }
 
     // Helper needed for activation logic
@@ -2414,39 +2490,141 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         return false;
     }
 
+    // Modify onExtraDataSaved to use the pre-created manifest
+    public void onExtraDataSaved(File loaderExtraDir) {
+        try {
+            if (pendingSaveManifest != null) {
+                saveManifestFile(pendingSaveManifest, loaderExtraDir);
+                log.info("Saved pre-created manifest with original paths");
+                pendingSaveManifest = null; // Clear it
+            } else {
+                log.error("No pending manifest found - original paths lost!");
+            }
+        } catch (Exception e) {
+            log.error("Failed to save manifest", e);
+        }
+    }
+
     @Override
     public List<List<File>> saveExtraData(boolean saveInputData) throws Exception {
         List<List<File>> dataFiles = new ArrayList<>();
 
         if (!saveInputData) {
-            return dataFiles; // usuer actually does not want to store the input data
+            return dataFiles;
         }
+
+        // Create a temporary manifest NOW with original paths
+        pendingSaveManifest = new StructureMappingManifest();
 
         File exportDir = workspaceController.createTempDirectory("export");
         PDBStructureExporter exporter = new PDBStructureExporter();
 
+        int index = 0;
         for (Structure s : structureController.getStructures()) {
             File exported = null;
 
             if (s.isInternallyModified() && !s.isDynamic()) {
                 exported = new File(exportDir, s.getName() + ".pdb");
                 exporter.exportStructure(s, exported);
-                log.info(String.format("Structure %s is modified and it was therefore exported to: %s", s.getName(), exportDir.getName()));
+                log.info(String.format("Structure %s is modified and exported to: %s",
+                        s.getName(), exportDir.getName()));
             }
 
-            // FIXME what to do with modified MD?
-            if (s.getTopologySource() != null) {
-                Set<File> files = new HashSet<>();
-                files.add(s.getTopologySource());
-                files.addAll(LoaderUtils.getTrajectoryFiles(s.getSources()));
+            // Get source files and clean concatenated paths
+            List<File> cleanedSources = new ArrayList<>();
 
-                dataFiles.add(new ArrayList<>(files));
-            } else {
-                dataFiles.add(exported == null ? s.getSources() : Arrays.asList(exported));
+            if (s.getTopologySource() != null) {
+                File topologySource = cleanTopologySource(s.getTopologySource());
+                if (topologySource != null && topologySource.exists()) {
+                    cleanedSources.add(topologySource);
+                } else if (exported != null) {
+                    cleanedSources.add(exported);
+                }
+
+                // Add trajectory files if any
+                for (File trajFile : LoaderUtils.getTrajectoryFiles(s.getSources())) {
+                    File cleanedTraj = cleanTopologySource(trajFile);
+                    if (cleanedTraj != null && cleanedTraj.exists()) {
+                        cleanedSources.add(cleanedTraj);
+                    }
+                }
+            } else if (s.getSources() != null && !s.getSources().isEmpty()) {
+                // Clean each source file
+                for (File source : s.getSources()) {
+                    File cleanedSource = cleanTopologySource(source);
+                    if (cleanedSource != null && cleanedSource.exists()) {
+                        cleanedSources.add(cleanedSource);
+                    } else if (exported != null) {
+                        cleanedSources.add(exported);
+                    }
+                }
+            } else if (exported != null) {
+                cleanedSources.add(exported);
+            }
+
+            // Capture the ORIGINAL source info before any copying
+            if (!cleanedSources.isEmpty()) {
+                File primarySource = cleanedSources.get(0);
+
+                // Get the ACTUAL original path, not the cleaned one
+                File originalSource = s.getSources() != null && !s.getSources().isEmpty()
+                        ? s.getSources().get(0) : primarySource;
+
+                StructureMapping mapping = new StructureMapping(
+                        s.getName(),
+                        primarySource.getName(),
+                        originalSource.getAbsolutePath(), // Original path, not cleaned
+                        index++
+                );
+                pendingSaveManifest.addMapping(mapping);
+
+                dataFiles.add(cleanedSources);
             }
         }
 
         return dataFiles;
+    }
+
+    /**
+     * Cleans a topology source file path, handling concatenated paths
+     */
+    private File cleanTopologySource(File sourceFile) {
+        if (sourceFile == null) {
+            return null;
+        }
+
+        String path = sourceFile.getAbsolutePath();
+
+        // Handle concatenated paths
+        if (PathSanitizer.containsConcatenatedPath(path)) {
+            path = PathSanitizer.extractDominantPath(path);
+            log.debug("Cleaned concatenated path: " + path);
+        }
+
+        File cleanedFile = new File(path);
+
+        // If the file doesn't exist, try to find it by name
+        if (!cleanedFile.exists()) {
+            String fileName = cleanedFile.getName();
+            log.debug("File not found at cleaned path, searching for: " + fileName);
+
+            // Try common locations
+            File[] searchDirs = {
+                new File(System.getProperty("user.home"), "nmanalyst/import"),
+                new File(workspaceController.getCaverHomeFolder(), "import"),
+                new File(System.getProperty("user.dir"))
+            };
+
+            for (File dir : searchDirs) {
+                File candidate = new File(dir, fileName);
+                if (candidate.exists()) {
+                    log.debug("Found file at: " + candidate.getAbsolutePath());
+                    return candidate;
+                }
+            }
+        }
+
+        return cleanedFile;
     }
 
     /**
