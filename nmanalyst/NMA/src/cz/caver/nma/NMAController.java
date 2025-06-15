@@ -14710,6 +14710,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                     List<Structure> availableStructures = new ArrayList<>(structureController.getStructures());
                     LOG_NMA.info("Available structures in workspace: " + availableStructures.size());
 
+                    // Log available structures with their current paths
+                    for (Structure s : availableStructures) {
+                        if (s != null && !s.getSources().isEmpty()) {
+                            LOG_NMA.info("  - " + s.getName() + " : " + s.getSources().get(0).getAbsolutePath());
+                        }
+                    }
+
+                    // REPLACE the old buildPathToStructureMap call with the enhanced version
                     Map<String, Structure> pathToStructureMap = buildPathToStructureMap(availableStructures);
 
                     // STEP 3: Reconstruct the structure list in the EXACT order from the .afasta file
@@ -14719,6 +14727,8 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     for (int i = 0; i < originalOrderPaths.size(); i++) {
                         String originalPath = originalOrderPaths.get(i);
+
+                        // REPLACE the old matchStructureFromPath call with the enhanced version
                         Structure matchedStruct = matchStructureFromPath(originalPath, pathToStructureMap, i + 1);
 
                         if (matchedStruct != null) {
@@ -14788,6 +14798,9 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                     // STEP 7: Verify the reference structure has identity transformation
                     verifyReferenceStructure(referenceStructure, rotationMatrices, translationMatrices);
+
+                    // ADD this debugging call to log the alignment state
+                    logAlignmentState(orderedStructureList, rotationMatrices, translationMatrices);
 
                     // STEP 8: Apply transformations - CRITICAL FIX HERE
                     // The issue is likely that you're creating a new list that doesn't preserve order
@@ -15023,58 +15036,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Reads alignment data while preserving the exact order from the .afasta
-     * file. This is critical for maintaining correspondence with transformation
-     * matrices.
-     */
-    private Map<Structure, List<String>> readAlignmentWithOrder(File afastFile, List<Structure> orderedStructureList) throws IOException {
-        Map<Structure, List<String>> alignmentMap = new HashMap<>();
-
-        try (BufferedReader reader = new BufferedReader(new FileReader(afastFile))) {
-            String line;
-            int structureIndex = -1;
-            Structure currentStructure = null;
-            List<String> currentAlignment = new ArrayList<>();
-
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith(">")) {
-                    // Save previous alignment if exists
-                    if (currentStructure != null && !currentAlignment.isEmpty()) {
-                        alignmentMap.put(currentStructure, new ArrayList<>(currentAlignment));
-                    }
-
-                    // Move to next structure
-                    structureIndex++;
-                    currentAlignment.clear();
-
-                    // Get structure from ordered list
-                    if (structureIndex < orderedStructureList.size()) {
-                        currentStructure = orderedStructureList.get(structureIndex);
-                        if (currentStructure == null) {
-                            LOG_NMA.debug("Skipping alignment data for position " + (structureIndex + 1) + " (null structure)");
-                        }
-                    } else {
-                        LOG_NMA.warn("More alignment entries than expected structures");
-                        currentStructure = null;
-                    }
-
-                } else if (!line.trim().isEmpty() && currentStructure != null) {
-                    // Only add alignment data if we have a valid structure
-                    currentAlignment.add(line.trim());
-                }
-            }
-
-            // Add the last alignment
-            if (currentStructure != null && !currentAlignment.isEmpty()) {
-                alignmentMap.put(currentStructure, currentAlignment);
-            }
-        }
-
-        LOG_NMA.info("Read alignment data preserving order for " + alignmentMap.size() + " structures");
-        return alignmentMap;
-    }
-
-    /**
      * Verifies that the reference structure has identity transformation. This
      * is a critical check to ensure alignment integrity.
      */
@@ -15114,41 +15075,74 @@ public class NMAController extends AbstractVisController implements StructureLis
     /**
      * Builds a comprehensive mapping of paths/names to structures.
      */
-    private Map<String, Structure> buildPathToStructureMap(List<Structure> availableStructures) {
-        Map<String, Structure> pathToStructureMap = new HashMap<>();
+    /**
+     * Build comprehensive path-to-structure mapping for flexible matching. This
+     * handles cross-platform scenarios by creating multiple key variations.
+     */
+    private Map<String, Structure> buildPathToStructureMap(List<Structure> structures) {
+        Map<String, Structure> pathMap = new HashMap<>();
 
-        for (Structure s : availableStructures) {
-            // Add structure name as a key (e.g., "3MVR")
-            pathToStructureMap.put(s.getName(), s);
-            pathToStructureMap.put(s.getName().toLowerCase(), s);
-            pathToStructureMap.put(s.getName().toUpperCase(), s);
-
-            if (!s.getSources().isEmpty()) {
-                String fullPath = s.getSources().get(0).getAbsolutePath();
-                File file = new File(fullPath);
-
-                LOG_NMA.info("  - " + s.getName() + " : " + fullPath);
-
-                // Add multiple mapping variations for flexible matching
-                pathToStructureMap.put(fullPath, s);
-                pathToStructureMap.put(file.getName(), s);
-                pathToStructureMap.put(file.getName().toLowerCase(), s);
-
-                // Also try without extension
-                String nameWithoutExt = file.getName().replaceFirst("[.][^.]+$", "");
-                pathToStructureMap.put(nameWithoutExt, s);
-                pathToStructureMap.put(nameWithoutExt.toLowerCase(), s);
-                pathToStructureMap.put(nameWithoutExt.toUpperCase(), s);
-
-                // PDB code variations
-                String pdbCode = nameWithoutExt.split("_")[0];
-                pathToStructureMap.put(pdbCode, s);
-                pathToStructureMap.put(pdbCode.toLowerCase(), s);
-                pathToStructureMap.put(pdbCode.toUpperCase(), s);
+        for (Structure structure : structures) {
+            if (structure == null) {
+                continue;
             }
+
+            // Add structure name variations
+            String structName = structure.getName();
+            pathMap.put(structName, structure);
+            pathMap.put(structName.toLowerCase(), structure);
+            pathMap.put(structName.toUpperCase(), structure);
+
+            // Add source file mappings
+            if (!structure.getSources().isEmpty()) {
+                File sourceFile = structure.getSources().get(0);
+                String fullPath = sourceFile.getAbsolutePath();
+                String filename = sourceFile.getName();
+                String filenameNoExt = removeExtension(filename);
+
+                // Add full path (current platform)
+                pathMap.put(fullPath, structure);
+
+                // Add filename variations
+                pathMap.put(filename, structure);
+                pathMap.put(filename.toLowerCase(), structure);
+                pathMap.put(filename.toUpperCase(), structure);
+
+                // Add filename without extension
+                pathMap.put(filenameNoExt, structure);
+                pathMap.put(filenameNoExt.toLowerCase(), structure);
+                pathMap.put(filenameNoExt.toUpperCase(), structure);
+
+                // Add PDB code variations
+                String pdbCode = extractPdbCode(filenameNoExt);
+                if (pdbCode != null && !pdbCode.equals(filenameNoExt)) {
+                    pathMap.put(pdbCode, structure);
+                    pathMap.put(pdbCode.toLowerCase(), structure);
+                    pathMap.put(pdbCode.toUpperCase(), structure);
+                }
+
+                // Add variations without underscores
+                String noUnderscore = filenameNoExt.replace("_", "");
+                pathMap.put(noUnderscore, structure);
+                pathMap.put(noUnderscore.toLowerCase(), structure);
+
+                // Add chain-specific variations
+                if (filenameNoExt.contains("_")) {
+                    String[] parts = filenameNoExt.split("_");
+                    if (parts.length >= 2) {
+                        // Add parts[0]_parts[1] variations
+                        String partial = parts[0] + "_" + parts[1];
+                        pathMap.put(partial, structure);
+                        pathMap.put(partial.toLowerCase(), structure);
+                    }
+                }
+            }
+
+            LOG_NMA.debug("Added " + pathMap.size() + " mapping entries for structure: " + structName);
         }
 
-        return pathToStructureMap;
+        LOG_NMA.info("Built path-to-structure map with " + pathMap.size() + " entries for " + structures.size() + " structures");
+        return pathMap;
     }
 
     /**
@@ -15161,79 +15155,257 @@ public class NMAController extends AbstractVisController implements StructureLis
      * @param position The position in the original alignment (1-based)
      * @return The matched Structure or null if not found
      */
+    /**
+     * Enhanced structure matching that handles cross-platform paths properly.
+     * This is CRITICAL for loading alignments saved on different operating
+     * systems.
+     */
     private Structure matchStructureFromPath(String originalPath, Map<String, Structure> pathToStructureMap, int position) {
         LOG_NMA.debug("Attempting to match position " + position + ": " + originalPath);
 
-        // Direct path match
-        if (pathToStructureMap.containsKey(originalPath)) {
-            Structure matched = pathToStructureMap.get(originalPath);
-            LOG_NMA.debug("  -> Direct path match: " + matched.getName());
-            return matched;
-        }
+        // CRITICAL: Extract just the filename for cross-platform matching
+        String filename = extractFilenameFromPath(originalPath);
+        String filenameNoExt = removeExtension(filename);
+        String pdbCode = extractPdbCode(filenameNoExt);
 
-        File origFile = new File(originalPath);
-        String origFileName = origFile.getName();
-        LOG_NMA.debug("  Trying filename: " + origFileName);
+        LOG_NMA.debug("  Extracted filename: " + filename);
+        LOG_NMA.debug("  Filename without extension: " + filenameNoExt);
+        LOG_NMA.debug("  PDB code: " + pdbCode);
 
-        // Filename match
-        Structure matched = pathToStructureMap.get(origFileName);
-        if (matched != null) {
-            LOG_NMA.debug("  -> Filename match: " + matched.getName());
-            return matched;
-        }
-
-        // Case-insensitive filename match
-        matched = pathToStructureMap.get(origFileName.toLowerCase());
-        if (matched != null) {
-            LOG_NMA.debug("  -> Case-insensitive filename match: " + matched.getName());
-            return matched;
-        }
-
-        // Without extension
-        String nameWithoutExt = origFileName.replaceFirst("[.][^.]+$", "");
-        LOG_NMA.debug("  Trying without extension: " + nameWithoutExt);
-
-        matched = pathToStructureMap.get(nameWithoutExt);
-        if (matched != null) {
-            LOG_NMA.debug("  -> Match without extension: " + matched.getName());
-            return matched;
-        }
-
-        matched = pathToStructureMap.get(nameWithoutExt.toLowerCase());
-        if (matched != null) {
-            LOG_NMA.debug("  -> Case-insensitive match without extension: " + matched.getName());
-            return matched;
-        }
-
-        // Partial matching - extract PDB codes
-        LOG_NMA.debug("  Trying partial matches...");
+        // Strategy 1: Try direct filename match (case-insensitive)
         for (Map.Entry<String, Structure> entry : pathToStructureMap.entrySet()) {
             String key = entry.getKey();
+            String keyFilename = extractFilenameFromPath(key);
 
-            // Extract just the PDB code (e.g., "3mvr" from "3mvr_A.pdb")
-            String origPdbCode = nameWithoutExt.split("_")[0].toLowerCase();
-            String keyPdbCode = key.toLowerCase().replaceFirst("[.][^.]+$", "").split("_")[0];
+            if (keyFilename.equalsIgnoreCase(filename)) {
+                LOG_NMA.debug("  Matched by filename: " + keyFilename + " -> " + entry.getValue().getName());
+                return entry.getValue();
+            }
+        }
 
-            if (origPdbCode.equals(keyPdbCode)) {
-                matched = entry.getValue();
-                LOG_NMA.debug("  -> PDB code match: " + matched.getName() + " (matched " + origPdbCode + ")");
-                return matched;
+        // Strategy 2: Try filename without extension (case-insensitive)
+        for (Map.Entry<String, Structure> entry : pathToStructureMap.entrySet()) {
+            String key = entry.getKey();
+            String keyFilename = extractFilenameFromPath(key);
+            String keyFilenameNoExt = removeExtension(keyFilename);
+
+            if (keyFilenameNoExt.equalsIgnoreCase(filenameNoExt)) {
+                LOG_NMA.debug("  Matched by filename without extension: " + keyFilenameNoExt + " -> " + entry.getValue().getName());
+                return entry.getValue();
+            }
+        }
+
+        // Strategy 3: Try PDB code match (case-insensitive)
+        if (pdbCode != null && !pdbCode.isEmpty()) {
+            // Try exact PDB code match
+            for (Map.Entry<String, Structure> entry : pathToStructureMap.entrySet()) {
+                Structure structure = entry.getValue();
+                if (structure.getName().equalsIgnoreCase(pdbCode)) {
+                    LOG_NMA.debug("  Matched by PDB code: " + pdbCode + " -> " + structure.getName());
+                    return structure;
+                }
+            }
+
+            // Try PDB code from filename in map
+            for (Map.Entry<String, Structure> entry : pathToStructureMap.entrySet()) {
+                String key = entry.getKey();
+                String keyFilename = extractFilenameFromPath(key);
+                String keyPdbCode = extractPdbCode(removeExtension(keyFilename));
+
+                if (keyPdbCode != null && keyPdbCode.equalsIgnoreCase(pdbCode)) {
+                    LOG_NMA.debug("  Matched by PDB code from key: " + keyPdbCode + " -> " + entry.getValue().getName());
+                    return entry.getValue();
+                }
+            }
+        }
+
+        // Strategy 4: Fuzzy matching - handle case variations and underscores
+        String normalizedSearchName = filenameNoExt.toLowerCase().replace("_", "");
+        for (Map.Entry<String, Structure> entry : pathToStructureMap.entrySet()) {
+            String key = entry.getKey();
+            String keyNormalized = key.toLowerCase().replace("_", "").replace("\\", "/");
+
+            if (keyNormalized.contains(normalizedSearchName) || normalizedSearchName.contains(keyNormalized)) {
+                LOG_NMA.debug("  Matched by fuzzy search: " + key + " -> " + entry.getValue().getName());
+                return entry.getValue();
             }
         }
 
         // Log available mappings for debugging
         LOG_NMA.debug("  No match found. Available mappings:");
         int count = 0;
-        for (String key : pathToStructureMap.keySet()) {
-            if (count++ < 10) {  // Limit output
-                LOG_NMA.debug("    - " + key + " -> " + pathToStructureMap.get(key).getName());
+        for (Map.Entry<String, Structure> entry : pathToStructureMap.entrySet()) {
+            if (count < 10) {
+                LOG_NMA.debug("    - " + entry.getKey() + " -> " + entry.getValue().getName());
             }
+            count++;
         }
         if (count > 10) {
             LOG_NMA.debug("    ... and " + (count - 10) + " more");
         }
 
         return null;
+    }
+
+    /**
+     * Extract filename from any path format (Windows or Unix)
+     */
+    private String extractFilenameFromPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return "";
+        }
+
+        // Handle both Windows and Unix path separators
+        int lastSlash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        if (lastSlash >= 0 && lastSlash < path.length() - 1) {
+            return path.substring(lastSlash + 1);
+        }
+
+        return path;
+    }
+
+    /**
+     * Remove file extension
+     */
+    private String removeExtension(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return filename;
+        }
+
+        int lastDot = filename.lastIndexOf('.');
+        if (lastDot > 0) {
+            return filename.substring(0, lastDot);
+        }
+
+        return filename;
+    }
+
+    /**
+     * Extract PDB code from filename (e.g., "1z8o" from "1z8o_A.pdb")
+     */
+    private String extractPdbCode(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return null;
+        }
+
+        // Common patterns: 1ABC_A, 1abc_chain_A, etc.
+        String[] parts = filename.split("[_\\-]");
+        if (parts.length > 0) {
+            String firstPart = parts[0];
+            // Check if it looks like a PDB code (4 characters, starts with digit)
+            if (firstPart.length() == 4 && Character.isDigit(firstPart.charAt(0))) {
+                return firstPart.toUpperCase();
+            }
+        }
+
+        // If no underscore, might be just the PDB code
+        if (filename.length() == 4 && Character.isDigit(filename.charAt(0))) {
+            return filename.toUpperCase();
+        }
+
+        return filename; // Return as-is if pattern doesn't match
+    }
+
+    /**
+     * Read alignment data while preserving order from the file. This is
+     * critical for maintaining the correct reference structure.
+     */
+    private Map<Structure, List<String>> readAlignmentWithOrder(File afastaFile, List<Structure> orderedStructureList) throws IOException {
+        Map<Structure, List<String>> alignmentData = new LinkedHashMap<>(); // Preserve order
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(afastaFile))) {
+            String line;
+            int structureIndex = -1;
+            Structure currentStructure = null;
+            List<String> currentSequence = new ArrayList<>();
+
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith(">")) {
+                    // Save previous sequence if exists
+                    if (currentStructure != null && !currentSequence.isEmpty()) {
+                        alignmentData.put(currentStructure, new ArrayList<>(currentSequence));
+                    }
+
+                    // Move to next structure
+                    structureIndex++;
+                    currentSequence.clear();
+
+                    if (structureIndex < orderedStructureList.size()) {
+                        currentStructure = orderedStructureList.get(structureIndex);
+                        if (currentStructure != null) {
+                            LOG_NMA.debug("Reading alignment for structure at position " + (structureIndex + 1) + ": " + currentStructure.getName());
+                        } else {
+                            LOG_NMA.debug("Skipping null structure at position " + (structureIndex + 1));
+                        }
+                    } else {
+                        LOG_NMA.warn("Alignment file has more entries than expected. Index: " + structureIndex);
+                        currentStructure = null;
+                    }
+                } else if (!line.trim().isEmpty() && currentStructure != null) {
+                    currentSequence.add(line.trim());
+                }
+            }
+
+            // Don't forget the last sequence
+            if (currentStructure != null && !currentSequence.isEmpty()) {
+                alignmentData.put(currentStructure, currentSequence);
+            }
+        }
+
+        LOG_NMA.info("Read alignment data for " + alignmentData.size() + " structures");
+        return alignmentData;
+    }
+
+    /**
+     * Log detailed alignment state for debugging
+     */
+    private void logAlignmentState(List<Structure> orderedList, Map<Structure, double[][]> rotations, Map<Structure, double[][]> translations) {
+        LOG_NMA.info("=== Alignment State Summary ===");
+        LOG_NMA.info("Ordered structure list size: " + orderedList.size());
+
+        for (int i = 0; i < orderedList.size(); i++) {
+            Structure s = orderedList.get(i);
+            if (s != null) {
+                boolean hasRotation = rotations.containsKey(s);
+                boolean hasTranslation = translations.containsKey(s);
+                String status = (i == 0) ? " [REFERENCE]" : "";
+
+                LOG_NMA.info("  Position " + (i + 1) + ": " + s.getName() + status);
+                LOG_NMA.info("    - Has rotation: " + hasRotation);
+                LOG_NMA.info("    - Has translation: " + hasTranslation);
+
+                if (i == 0 && (hasRotation || hasTranslation)) {
+                    // Check if reference has identity transformation
+                    if (hasRotation) {
+                        double[][] rot = rotations.get(s);
+                        boolean isIdentity = isIdentityMatrix(rot);
+                        LOG_NMA.info("    - Rotation is identity: " + isIdentity);
+                    }
+                    if (hasTranslation) {
+                        double[][] trans = translations.get(s);
+                        boolean isZero = isZeroTranslation(trans);
+                        LOG_NMA.info("    - Translation is zero: " + isZero);
+                    }
+                }
+            } else {
+                LOG_NMA.info("  Position " + (i + 1) + ": <null>");
+            }
+        }
+        LOG_NMA.info("==============================");
+    }
+
+    /**
+     * Check if translation is zero
+     */
+    private boolean isZeroTranslation(double[][] trans) {
+        if (trans == null || trans.length == 0 || trans[0].length < 3) {
+            return false;
+        }
+
+        double tolerance = 1e-6;
+        return Math.abs(trans[0][0]) < tolerance
+                && Math.abs(trans[0][1]) < tolerance
+                && Math.abs(trans[0][2]) < tolerance;
     }
 
     /**

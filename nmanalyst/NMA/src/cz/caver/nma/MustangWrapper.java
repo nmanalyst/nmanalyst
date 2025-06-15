@@ -415,61 +415,91 @@ public class MustangWrapper {
      * Enhanced structure path mapping that handles more variations. This is
      * critical for matching structures when paths differ between save and load.
      */
+    /**
+     * Enhanced structure path mapping that handles cross-platform scenarios.
+     * Creates multiple key variations to ensure structures can be found
+     * regardless of the operating system that saved the alignment.
+     */
     private Map<String, Structure> createStructurePathMap() {
         Map<String, Structure> pathMap = new HashMap<>();
 
         for (Structure structure : getStructures()) {
+            if (structure == null) {
+                continue;
+            }
+
+            String structName = structure.getName();
+
             // Add structure name variations
-            pathMap.put(structure.getName(), structure);
-            pathMap.put(structure.getName().toLowerCase(), structure);
-            pathMap.put(structure.getName().toUpperCase(), structure);
+            pathMap.put(structName, structure);
+            pathMap.put(structName.toLowerCase(), structure);
+            pathMap.put(structName.toUpperCase(), structure);
 
-            // Add path-based mappings
+            // Add normalized structure name
+            pathMap.put(normalizeForMatching(structName), structure);
+
             if (!structure.getSources().isEmpty()) {
-                String fullPath = structure.getSources().get(0).getAbsolutePath();
-                File file = new File(fullPath);
+                File sourceFile = structure.getSources().get(0);
+                String fullPath = sourceFile.getAbsolutePath();
+                String filename = sourceFile.getName();
+                String filenameNoExt = filename.replaceFirst("[.][^.]+$", "");
 
-                // Full path
+                // Add current platform full path
                 pathMap.put(fullPath, structure);
 
-                // Normalized path (forward slashes)
+                // Add normalized path (forward slashes)
                 pathMap.put(fullPath.replace('\\', '/'), structure);
 
-                // Filename variations
-                String filename = file.getName();
+                // Add filename variations
                 pathMap.put(filename, structure);
                 pathMap.put(filename.toLowerCase(), structure);
                 pathMap.put(filename.toUpperCase(), structure);
 
-                // Without extension
-                String nameNoExt = filename.replaceFirst("[.][^.]+$", "");
-                pathMap.put(nameNoExt, structure);
-                pathMap.put(nameNoExt.toLowerCase(), structure);
-                pathMap.put(nameNoExt.toUpperCase(), structure);
+                // Add filename without extension
+                pathMap.put(filenameNoExt, structure);
+                pathMap.put(filenameNoExt.toLowerCase(), structure);
+                pathMap.put(filenameNoExt.toUpperCase(), structure);
 
-                // PDB code extraction (e.g., "1z8o" from "1z8o_A.pdb")
-                String[] parts = nameNoExt.split("_");
-                if (parts.length > 0) {
-                    String pdbCode = parts[0];
+                // Add normalized filename
+                pathMap.put(normalizeForMatching(filename), structure);
+                pathMap.put(normalizeForMatching(filenameNoExt), structure);
+
+                // Extract and add PDB code variations
+                String pdbCode = extractPdbCodeFromFilename(filenameNoExt);
+                if (pdbCode != null && !pdbCode.equals(filenameNoExt)) {
                     pathMap.put(pdbCode, structure);
                     pathMap.put(pdbCode.toLowerCase(), structure);
                     pathMap.put(pdbCode.toUpperCase(), structure);
                 }
 
-                // Try matching just the PDB directory structure
-                String pathLower = fullPath.toLowerCase();
-                if (pathLower.contains("pdb") || pathLower.contains("pymol")) {
-                    // Extract the final meaningful part of the path
-                    String[] pathParts = fullPath.split("[/\\\\]");
-                    if (pathParts.length >= 2) {
-                        String lastTwo = pathParts[pathParts.length - 2] + "/" + pathParts[pathParts.length - 1];
-                        pathMap.put(lastTwo, structure);
+                // Add partial path patterns for cross-platform matching
+                // This helps match "C:\...\import\20250615035109\1z8o_A.pdb" with "/Users/.../import/20250615142553/1z8o_A.pdb"
+                if (fullPath.contains("import")) {
+                    int importIndex = fullPath.lastIndexOf("import");
+                    if (importIndex >= 0) {
+                        String partialPath = fullPath.substring(importIndex);
+                        // Extract just the filename part after import/timestamp/
+                        String[] pathParts = partialPath.split("[/\\\\]");
+                        if (pathParts.length >= 3) {
+                            String importFilename = pathParts[pathParts.length - 1];
+                            pathMap.put(importFilename, structure);
+                            pathMap.put(importFilename.toLowerCase(), structure);
+                        }
                     }
                 }
             }
         }
 
         LOG_NMA.debug("Created path map with " + pathMap.size() + " entries for " + getStructures().size() + " structures");
+
+        // Log some entries for debugging
+        int count = 0;
+        for (Map.Entry<String, Structure> entry : pathMap.entrySet()) {
+            if (count++ < 5) {
+                LOG_NMA.debug("  Sample mapping: " + entry.getKey() + " -> " + entry.getValue().getName());
+            }
+        }
+
         return pathMap;
     }
 
@@ -480,48 +510,136 @@ public class MustangWrapper {
      * @param structurePath The path from the alignment file
      * @return The matched Structure or null if not found
      */
+    /**
+     * Enhanced flexible structure matching for cross-platform compatibility.
+     * This handles cases where paths from different operating systems need to
+     * match.
+     *
+     * @param structurePath The path from the alignment file (may be from
+     * different OS)
+     * @return The matched Structure or null if not found
+     */
     private Structure findStructureByFlexibleMatching(String structurePath) {
-        // Extract filename from path
-        File file = new File(structurePath);
-        String filename = file.getName();
+        // Extract filename from path (handles both Windows and Unix paths)
+        String filename = extractFilenameFromPath(structurePath);
         String filenameNoExt = filename.replaceFirst("[.][^.]+$", "");
-        String pdbCode = filenameNoExt.split("_")[0];
+        String pdbCode = extractPdbCodeFromFilename(filenameNoExt);
 
         LOG_NMA.debug("Flexible matching for: " + structurePath);
-        LOG_NMA.debug("  Filename: " + filename);
+        LOG_NMA.debug("  Extracted filename: " + filename);
+        LOG_NMA.debug("  Filename without extension: " + filenameNoExt);
         LOG_NMA.debug("  PDB code: " + pdbCode);
 
-        // Try each available structure
+        // Try each available structure with multiple strategies
         for (Structure s : getStructures()) {
-            // Match by structure name (case insensitive)
+            if (s == null) {
+                continue;
+            }
+
+            // Strategy 1: Match by structure name (case insensitive)
             if (s.getName().equalsIgnoreCase(pdbCode)
                     || s.getName().equalsIgnoreCase(filenameNoExt)) {
-                LOG_NMA.debug("  Matched by name: " + s.getName());
+                LOG_NMA.debug("  Matched by structure name: " + s.getName());
                 return s;
             }
 
-            // Match by source file
+            // Strategy 2: Match by source file
             if (!s.getSources().isEmpty()) {
-                String sourcePath = s.getSources().get(0).getAbsolutePath();
-                File sourceFile = new File(sourcePath);
+                File sourceFile = s.getSources().get(0);
+                String sourcePath = sourceFile.getAbsolutePath();
                 String sourceFilename = sourceFile.getName();
+                String sourceFilenameNoExt = sourceFilename.replaceFirst("[.][^.]+$", "");
 
-                // Check if filenames match
+                // Check exact filename match (case insensitive)
                 if (sourceFilename.equalsIgnoreCase(filename)) {
-                    LOG_NMA.debug("  Matched by filename: " + sourceFilename);
+                    LOG_NMA.debug("  Matched by exact filename: " + sourceFilename);
                     return s;
                 }
 
-                // Check if PDB codes match
-                String sourcePdbCode = sourceFilename.replaceFirst("[.][^.]+$", "").split("_")[0];
-                if (sourcePdbCode.equalsIgnoreCase(pdbCode)) {
+                // Check filename without extension
+                if (sourceFilenameNoExt.equalsIgnoreCase(filenameNoExt)) {
+                    LOG_NMA.debug("  Matched by filename without extension: " + sourceFilenameNoExt);
+                    return s;
+                }
+
+                // Check PDB code match
+                String sourcePdbCode = extractPdbCodeFromFilename(sourceFilenameNoExt);
+                if (sourcePdbCode != null && sourcePdbCode.equalsIgnoreCase(pdbCode)) {
                     LOG_NMA.debug("  Matched by PDB code: " + sourcePdbCode);
+                    return s;
+                }
+
+                // Strategy 3: Fuzzy matching - normalize and compare
+                String normalizedSearch = normalizeForMatching(filenameNoExt);
+                String normalizedSource = normalizeForMatching(sourceFilenameNoExt);
+
+                if (normalizedSearch.equals(normalizedSource)) {
+                    LOG_NMA.debug("  Matched by normalized comparison: " + normalizedSource);
                     return s;
                 }
             }
         }
 
+        LOG_NMA.debug("  No match found after trying all strategies");
         return null;
+    }
+
+    /**
+     * Extract filename from path, handling both Windows and Unix separators
+     */
+    private String extractFilenameFromPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return "";
+        }
+
+        // Handle both types of separators
+        int lastSlash = path.lastIndexOf('/');
+        int lastBackslash = path.lastIndexOf('\\');
+        int lastSeparator = Math.max(lastSlash, lastBackslash);
+
+        if (lastSeparator >= 0 && lastSeparator < path.length() - 1) {
+            return path.substring(lastSeparator + 1);
+        }
+
+        return path;
+    }
+
+    /**
+     * Extract PDB code from filename
+     */
+    private String extractPdbCodeFromFilename(String filename) {
+        if (filename == null || filename.isEmpty()) {
+            return filename;
+        }
+
+        // Split by underscore or hyphen
+        String[] parts = filename.split("[_\\-]");
+        if (parts.length > 0) {
+            String firstPart = parts[0];
+            // Check if it looks like a PDB code (4 characters, starts with digit)
+            if (firstPart.length() == 4 && Character.isDigit(firstPart.charAt(0))) {
+                return firstPart.toUpperCase();
+            }
+            return firstPart; // Return first part even if not standard PDB code
+        }
+
+        return filename;
+    }
+
+    /**
+     * Normalize string for fuzzy matching
+     */
+    private String normalizeForMatching(String str) {
+        if (str == null) {
+            return "";
+        }
+
+        // Convert to lowercase and remove underscores, hyphens, spaces
+        return str.toLowerCase()
+                .replace("_", "")
+                .replace("-", "")
+                .replace(" ", "")
+                .trim();
     }
 
     /**
@@ -544,26 +662,82 @@ public class MustangWrapper {
      * @param structurePathMap Map of paths to structures
      * @return The matching structure, or null if not found
      */
+    /**
+     * Enhanced structure finding that handles cross-platform paths. Tries
+     * multiple strategies to find the correct structure.
+     *
+     * @param path The path to search for (may be from different OS)
+     * @param structurePathMap Map of paths to structures
+     * @return The matching structure, or null if not found
+     */
     private Structure findStructureByPath(String path, Map<String, Structure> structurePathMap) {
-        // Try exact match first
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+
+        // Strategy 1: Try exact match
         if (structurePathMap.containsKey(path)) {
             return structurePathMap.get(path);
         }
 
-        // Try just the filename
-        File file = new File(path);
-        String fileName = file.getName();
-        if (structurePathMap.containsKey(fileName)) {
-            return structurePathMap.get(fileName);
+        // Strategy 2: Extract and try just the filename
+        String filename = extractFilenameFromPath(path);
+        if (structurePathMap.containsKey(filename)) {
+            LOG_NMA.debug("Found structure by filename: " + filename);
+            return structurePathMap.get(filename);
         }
 
-        // Try more flexible matching - the path might be different but contain the same filename
+        // Strategy 3: Try case variations of filename
+        if (structurePathMap.containsKey(filename.toLowerCase())) {
+            LOG_NMA.debug("Found structure by lowercase filename: " + filename.toLowerCase());
+            return structurePathMap.get(filename.toLowerCase());
+        }
+
+        if (structurePathMap.containsKey(filename.toUpperCase())) {
+            LOG_NMA.debug("Found structure by uppercase filename: " + filename.toUpperCase());
+            return structurePathMap.get(filename.toUpperCase());
+        }
+
+        // Strategy 4: Try without extension
+        String filenameNoExt = filename.replaceFirst("[.][^.]+$", "");
+        if (structurePathMap.containsKey(filenameNoExt)) {
+            LOG_NMA.debug("Found structure by filename without extension: " + filenameNoExt);
+            return structurePathMap.get(filenameNoExt);
+        }
+
+        // Strategy 5: Try PDB code
+        String pdbCode = extractPdbCodeFromFilename(filenameNoExt);
+        if (pdbCode != null && structurePathMap.containsKey(pdbCode.toUpperCase())) {
+            LOG_NMA.debug("Found structure by PDB code: " + pdbCode.toUpperCase());
+            return structurePathMap.get(pdbCode.toUpperCase());
+        }
+
+        // Strategy 6: Normalized matching
+        String normalized = normalizeForMatching(filenameNoExt);
+        if (structurePathMap.containsKey(normalized)) {
+            LOG_NMA.debug("Found structure by normalized name: " + normalized);
+            return structurePathMap.get(normalized);
+        }
+
+        // Strategy 7: Partial path matching (last resort)
+        // This handles cases where the path structure is similar but not exact
         for (Map.Entry<String, Structure> entry : structurePathMap.entrySet()) {
-            if (entry.getKey().endsWith(fileName)) {
+            String key = entry.getKey();
+
+            // Check if the key ends with our filename
+            if (key.endsWith(filename) || key.endsWith(filenameNoExt)) {
+                LOG_NMA.debug("Found structure by partial path match: " + key);
+                return entry.getValue();
+            }
+
+            // Check normalized match
+            if (normalizeForMatching(key).equals(normalized)) {
+                LOG_NMA.debug("Found structure by normalized key match: " + key);
                 return entry.getValue();
             }
         }
 
+        LOG_NMA.debug("No match found for path: " + path);
         return null;
     }
 
