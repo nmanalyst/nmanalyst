@@ -1,80 +1,148 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package com.caversoft.loader.util;
 
-/**
- *
- * @author Pierre
- */
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.Serializable;
-import java.util.Objects;
 
 /**
- * Represents the mapping between a structure's display name and its original
- * source file. Integrates with existing PathSanitizer for cross-platform
- * compatibility.
+ * Enhanced StructureMapping with proper JSON support and cross-platform path
+ * handling
  */
 public class StructureMapping implements Serializable {
 
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 2L; // Increment for backwards compatibility
 
-    private final String structureName;      // e.g., "1BVY"
-    private final String originalFileName;   // e.g., "1bvy_A.pdb"
-    private final String originalPath;       // e.g., "C:\Users\Pierre\...\1bvy_A.pdb"
-    private final String normalizedPath;     // Platform-independent path
-    private final int loadOrder;            // Preserves original loading sequence
+    private String structureName;
+    private String originalFileName;
+    private String originalPath;
+    private String normalizedPath;
+    private int loadOrder;
 
-    public StructureMapping(String structureName, String originalFileName,
-            String originalPath, int loadOrder) {
-        this.structureName = Objects.requireNonNull(structureName, "Structure name cannot be null");
-        this.originalFileName = Objects.requireNonNull(originalFileName, "Original filename cannot be null");
+    // Platform-specific paths for better cross-platform support
+    private String windowsPath;
+    private String unixPath;
+
+    // Workspace-relative path (new field)
+    private String workspaceRelativePath;
+
+    /**
+     * Default constructor required for Jackson deserialization
+     */
+    public StructureMapping() {
+        // Default constructor for JSON deserialization
+    }
+
+    /**
+     * Full constructor with Jackson annotations for proper deserialization
+     */
+    @JsonCreator
+    public StructureMapping(
+            @JsonProperty("structureName") String structureName,
+            @JsonProperty("originalFileName") String originalFileName,
+            @JsonProperty("originalPath") String originalPath,
+            @JsonProperty("loadOrder") int loadOrder) {
+        this.structureName = structureName;
+        this.originalFileName = originalFileName;
         this.originalPath = originalPath;
         // Normalize path by converting to forward slashes
         this.normalizedPath = originalPath != null
                 ? originalPath.replace('\\', '/') : null;
         this.loadOrder = loadOrder;
+
+        // Generate platform-specific paths
+        this.windowsPath = toWindowsPath(originalPath != null
+                ? originalPath.replace('\\', '/') : null);
+        this.unixPath = toUnixPath(originalPath != null
+                ? originalPath.replace('\\', '/') : null);
     }
 
     /**
-     * Get platform-specific path - derived at runtime, not stored
+     * Convert path to Windows format
      */
-    @JsonIgnore
-    public String getPlatformPath() {
-        if (normalizedPath == null) {
+    private String toWindowsPath(String path) {
+        if (path == null) {
             return null;
         }
-        return System.getProperty("os.name").toLowerCase().contains("windows")
-                ? normalizedPath.replace('/', '\\') : normalizedPath;
+        // Handle Unix absolute paths
+        if (path.startsWith("/")) {
+            // Convert /Users/... to C:/Users/... as a reasonable default
+            path = "C:" + path;
+        }
+        return path.replace("/", "\\");
     }
 
-    // Getters
+    /**
+     * Convert path to Unix format
+     */
+    private String toUnixPath(String path) {
+        if (path == null) {
+            return null;
+        }
+        // Remove Windows drive letter if present
+        if (path.length() > 2 && path.charAt(1) == ':') {
+            path = path.substring(2);
+        }
+        return path.replace("\\", "/");
+    }
+
+    // Getters and setters with null safety
     public String getStructureName() {
         return structureName;
+    }
+
+    public void setStructureName(String structureName) {
+        this.structureName = structureName;
     }
 
     public String getOriginalFileName() {
         return originalFileName;
     }
 
+    public void setOriginalFileName(String originalFileName) {
+        this.originalFileName = originalFileName;
+    }
+
     public String getOriginalPath() {
         return originalPath;
+    }
+
+    public void setOriginalPath(String originalPath) {
+        this.originalPath = originalPath;
     }
 
     public String getNormalizedPath() {
         return normalizedPath;
     }
 
+    public void setNormalizedPath(String normalizedPath) {
+        this.normalizedPath = normalizedPath;
+    }
+
     public int getLoadOrder() {
         return loadOrder;
     }
 
-    @Override
-    public String toString() {
-        return String.format("StructureMapping[%s -> %s, order=%d]",
-                structureName, originalFileName, loadOrder);
+    public void setLoadOrder(int loadOrder) {
+        this.loadOrder = loadOrder;
+    }
+
+    public String getWorkspaceRelativePath() {
+        return workspaceRelativePath;
+    }
+
+    public void setWorkspaceRelativePath(String path) {
+        this.workspaceRelativePath = path;
+    }
+
+    /**
+     * Get platform-appropriate path
+     */
+    public String getPlatformPath() {
+        String os = System.getProperty("os.name").toLowerCase();
+        if (os.contains("win")) {
+            return windowsPath != null ? windowsPath : normalizedPath;
+        } else {
+            return unixPath != null ? unixPath : normalizedPath;
+        }
     }
 }

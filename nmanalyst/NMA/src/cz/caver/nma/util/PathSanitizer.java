@@ -1,7 +1,6 @@
 package cz.caver.nma.util;
 
 import com.caversoft.log.Log;
-import cz.caver.gui.functions.Functions;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -12,6 +11,8 @@ import java.nio.file.Paths;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Utility class for path and filename sanitization to ensure cross-platform
@@ -19,50 +20,92 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class PathSanitizer {
 
-    private static final Log LOG = new Log(Functions.class);
+    private static final Log LOG_NMA = new Log(PathSanitizer.class);
     private static final String SAFE_REPLACEMENT = "_";
 
     // Cache for PDB file paths to avoid redundant searches
     private static final Map<String, File> pdbFileCache = new ConcurrentHashMap<>();
 
+    // Pattern to detect concatenated paths (Unix path + Windows path)
+    private static final Pattern CONCAT_PATH_PATTERN
+            = Pattern.compile("^(/[^:]+?)/([A-Za-z]:\\\\.*|[A-Za-z]:/.*)$");
+
+    // Pattern to detect Windows absolute paths
+    private static final Pattern WINDOWS_PATH_PATTERN
+            = Pattern.compile("^[A-Za-z]:[/\\\\].*");
+
     /**
-     * Sanitizes a file path to ensure proper cross-platform compatibility.
+     * Sanitize potentially concatenated or malformed paths
      */
     public static String sanitizePath(String path) {
         if (path == null || path.isEmpty()) {
             return path;
         }
 
-        try {
-            // Fix concatenated paths (e.g., "/Users/name/C:\path")
-            if (containsConcatenatedPath(path)) {
-                // Extract dominant path based on current OS
-                path = extractDominantPath(path);
-                LOG.info("Processed concatenated path to: " + path);
-            }
+        LOG_NMA.debug("Sanitizing path: " + path);
 
-            // Ensure platform-appropriate separators
-            boolean isWindows = isWindowsOS();
-            if (isWindows) {
-                path = path.replace('/', '\\');
+        // Check for concatenated paths
+        Matcher matcher = CONCAT_PATH_PATTERN.matcher(path);
+        if (matcher.matches()) {
+            String unixPart = matcher.group(1);
+            String windowsPart = matcher.group(2);
+
+            LOG_NMA.info("Detected concatenated path. Unix part: " + unixPart + "Windows part: "
+                    + windowsPart);
+
+            // On Unix-like systems, prefer the Unix part
+            // On Windows, prefer the Windows part
+            String os = System.getProperty("os.name").toLowerCase();
+            if (os.contains("win")) {
+                return normalizeWindowsPath(windowsPart);
             } else {
-                path = path.replace('\\', '/');
+                return normalizeUnixPath(unixPart);
             }
+        }
 
-            // Normalize the path (removes redundant separators, resolves ".." etc.)
-            try {
-                Path normalized = Paths.get(path).normalize();
-                return normalized.toString();
-            } catch (InvalidPathException e) {
-                // Path might contain characters invalid for the current OS
-                // Just return sanitized path without normalization
-                LOG.warn("Could not normalize path: " + path + ". Using sanitized version.");
-                return path;
+        // Check if it's a Windows path on a Unix system
+        if (!isWindows() && WINDOWS_PATH_PATTERN.matcher(path).matches()) {
+            LOG_NMA.warn("Windows path detected on non-Windows system: " + path);
+            // Convert to Unix-style path (remove drive letter)
+            if (path.length() > 2 && path.charAt(1) == ':') {
+                path = path.substring(2).replace('\\', '/');
+                LOG_NMA.info("Converted to Unix path: " + path);
             }
-        } catch (Exception e) {
-            LOG.warn("Error sanitizing path: " + e.getMessage());
+        }
+
+        return path;
+    }
+
+    /**
+     * Extract filename from any path format
+     */
+    public static String extractFileName(String path) {
+        if (path == null || path.isEmpty()) {
             return path;
         }
+
+        // Handle both separators
+        int lastSlash = path.lastIndexOf('/');
+        int lastBackslash = path.lastIndexOf('\\');
+        int lastSeparator = Math.max(lastSlash, lastBackslash);
+
+        if (lastSeparator >= 0 && lastSeparator < path.length() - 1) {
+            return path.substring(lastSeparator + 1);
+        }
+
+        return path;
+    }
+
+    private static String normalizeWindowsPath(String path) {
+        return path.replace('/', '\\');
+    }
+
+    private static String normalizeUnixPath(String path) {
+        return path.replace('\\', '/');
+    }
+
+    private static boolean isWindows() {
+        return System.getProperty("os.name").toLowerCase().contains("win");
     }
 
     /**
@@ -215,7 +258,7 @@ public class PathSanitizer {
 
         // Check if we can read the file
         if (!file.canRead()) {
-            LOG.warn("File exists but cannot be read (permission issue): " + file.getAbsolutePath());
+            LOG_NMA.warn("File exists but cannot be read (permission issue): " + file.getAbsolutePath());
             return false;
         }
 
@@ -224,7 +267,7 @@ public class PathSanitizer {
             // If we can open it for reading, it's not locked
             return true;
         } catch (IOException e) {
-            LOG.warn("File exists but is locked or cannot be accessed: " + file.getAbsolutePath());
+            LOG_NMA.warn("File exists but is locked or cannot be accessed: " + file.getAbsolutePath());
             return false;
         }
     }
@@ -252,7 +295,7 @@ public class PathSanitizer {
             return path;
         }
 
-        LOG.info("Processing concatenated path: " + path);
+        LOG_NMA.info("Processing concatenated path: " + path);
 
         // Look for the most obvious case: macOS path + Windows path
         int windowsPathStart = path.indexOf("C:\\");
@@ -260,7 +303,7 @@ public class PathSanitizer {
             // Extract just the Windows part if we're on Windows
             if (isWindowsOS()) {
                 String windowsPath = path.substring(windowsPathStart);
-                LOG.info("Extracted Windows path: " + windowsPath);
+                LOG_NMA.info("Extracted Windows path: " + windowsPath);
                 return windowsPath;
             } // Otherwise, keep macOS path and transform Windows path
             else {
@@ -286,7 +329,7 @@ public class PathSanitizer {
 
                     // If we found a timestamped directory, use it
                     if (structureWithTimestamp != null) {
-                        LOG.info("Found Windows timestamped directory: " + structureWithTimestamp);
+                        LOG_NMA.info("Found Windows timestamped directory: " + structureWithTimestamp);
 
                         // Extract just structure name (before timestamp)
                         int timestampIndex = structureWithTimestamp.indexOf("_2025");
@@ -315,12 +358,12 @@ public class PathSanitizer {
                                         }
 
                                         String finalPath = macPath + "/" + newestDir.getName();
-                                        LOG.info("Using matched macOS timestamped directory: " + finalPath);
+                                        LOG_NMA.info("Using matched macOS timestamped directory: " + finalPath);
                                         return finalPath;
                                     }
                                 }
                             } catch (Exception e) {
-                                LOG.warn("Error searching for matching timestamp directory: " + e.getMessage());
+                                LOG_NMA.warn("Error searching for matching timestamp directory: " + e.getMessage());
                             }
                         }
                     }
@@ -337,7 +380,7 @@ public class PathSanitizer {
 
                             for (File dir : potentialDirs) {
                                 if (dir.exists() && dir.isDirectory()) {
-                                    LOG.info("Using macOS path: " + dir.getAbsolutePath());
+                                    LOG_NMA.info("Using macOS path: " + dir.getAbsolutePath());
                                     return dir.getAbsolutePath();
                                 }
                             }
@@ -347,13 +390,13 @@ public class PathSanitizer {
                         String macCaver3Path = macPath + "/caver3";
                         File caver3Dir = new File(macCaver3Path);
                         if (caver3Dir.exists() && caver3Dir.isDirectory()) {
-                            LOG.info("Using macOS caver3 path: " + macCaver3Path);
+                            LOG_NMA.info("Using macOS caver3 path: " + macCaver3Path);
                             return macCaver3Path;
                         }
                     }
 
                     // Last resort - just use the macOS part
-                    LOG.info("Falling back to macOS path: " + macPath);
+                    LOG_NMA.info("Falling back to macOS path: " + macPath);
                     return macPath;
                 }
             }
@@ -364,12 +407,12 @@ public class PathSanitizer {
         if (macPathStart > 0) {
             if (!isWindowsOS()) {
                 String macPath = path.substring(macPathStart);
-                LOG.info("Extracted macOS path: " + macPath);
+                LOG_NMA.info("Extracted macOS path: " + macPath);
                 return macPath;
             } else {
                 // Extract Windows path before the macOS path
                 String windowsPath = path.substring(0, macPathStart);
-                LOG.info("Extracted Windows path: " + windowsPath);
+                LOG_NMA.info("Extracted Windows path: " + windowsPath);
                 return windowsPath;
             }
         }
@@ -382,7 +425,7 @@ public class PathSanitizer {
                     int startIndex = path.lastIndexOf('/', driveIndex) + 1;
                     if (startIndex > 0 && startIndex < driveIndex) {
                         String windowsPath = path.substring(startIndex);
-                        LOG.info("Extracted Windows path with original method: " + windowsPath);
+                        LOG_NMA.info("Extracted Windows path with original method: " + windowsPath);
                         return windowsPath;
                     }
                 }
@@ -393,14 +436,14 @@ public class PathSanitizer {
                 int windowsStart = path.indexOf(":\\");
                 if (windowsStart > 0) {
                     String unixPath = path.substring(0, path.lastIndexOf('/', windowsStart));
-                    LOG.info("Extracted Unix path with original method: " + unixPath);
+                    LOG_NMA.info("Extracted Unix path with original method: " + unixPath);
                     return unixPath;
                 }
             }
         }
 
         // If all else fails, return the original
-        LOG.warn("Could not extract dominant path from: " + path);
+        LOG_NMA.warn("Could not extract dominant path from: " + path);
         return path;
     }
 
@@ -494,7 +537,7 @@ public class PathSanitizer {
 
             return sanitized;
         } catch (Exception e) {
-            LOG.warn("Error sanitizing filename: " + e.getMessage(), e);
+            LOG_NMA.warn("Error sanitizing filename: " + e.getMessage(), e);
             return filename;
         }
     }
@@ -531,7 +574,7 @@ public class PathSanitizer {
             Path normalized = Paths.get(path).normalize();
             return normalized.toString();
         } catch (Exception e) {
-            LOG.warn("Could not simplify path: " + path, e);
+            LOG_NMA.warn("Could not simplify path: " + path, e);
             return path;
         }
     }

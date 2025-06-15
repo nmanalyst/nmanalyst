@@ -160,4 +160,17 @@ public class StructureMappingManifest implements Serializable {
     public long getTimestamp() {
         return timestamp;
     }
+
+    public void setVersion(String version) {
+        this.version = version;
+    }
+
+    public void setTimestamp(long timestamp) {
+        this.timestamp = timestamp;
+    }
+
+    public void setMappings(List<StructureMapping> mappings) {
+        this.mappings = mappings;
+    }
+
 }
