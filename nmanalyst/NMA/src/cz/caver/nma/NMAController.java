@@ -15692,7 +15692,7 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         CenteringUtils.centerStructures(inputStructList);
 
-        renderManager.activateStructureRenderingType(NMARenderingType.ALIGNMENT_DEBUG);
+        //renderManager.activateStructureRenderingType(NMARenderingType.ALIGNMENT_DEBUG);
         renderManager.refresh();
         // Request refresh of the rendering
         RenderingRefresher.requestRefresh();
@@ -15884,8 +15884,11 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Set the rotations and translations separately
         rs1.setRotation(rotation1);
         rs1.setTranslation(translation1);
+        rs2.setTranslation(new Vector3f(rotation2.m30, rotation2.m31, rotation2.m32));
+        rotation2.m30 = 0;
+        rotation2.m31 = 0;
+        rotation2.m32 = 0;
         rs2.setRotation(rotation2);
-        rs2.setTranslation(translation2);
 
         RenderingRefresher.requestRefresh();
     }
@@ -24441,6 +24444,13 @@ public class NMAController extends AbstractVisController implements StructureLis
                         structuresWithFluctuations.add(structure.get());
                         boolean fluctuationJToggleButtonState = sf.toggleFluctuationsButtonState;
                         setFluctuationBooleanStructMap(structure.get(), fluctuationJToggleButtonState);
+
+                        // load the saved state of the comparative mode button
+                        setIsComparativeModeFlucts(sf.comparativeToggleButtonState, false);
+
+                        // load the saved state of the structural alignment mode button
+                        setAlignStructuresToggleButtonState(sf.structuralAlignmentToggleButtonState);
+
                         LOG_NMA.debug("Structure " + structureName + " has fluctuations enabled: " + fluctuationJToggleButtonState);
                     } else {
                         LOG_NMA.warn("Fluctuations entry found for " + structureName + " but StorableFluctuations object was null");
@@ -30909,18 +30919,20 @@ public class NMAController extends AbstractVisController implements StructureLis
         return isComparativeModeFlucts;
     }
 
-    public void setIsComparativeModeFlucts(boolean isComparativeModeFlucts) {
+    public void setIsComparativeModeFlucts(boolean isComparativeModeFlucts, boolean fireOnComparativeActivated) {
         this.isComparativeModeFlucts = isComparativeModeFlucts;
-        if (isComparativeModeFlucts) {
-            getSpecificListeners(NMAFluctuationListener.class
-            ).stream().forEach((listener) -> {
-                listener.onComparativeModeActivated();
-            });
-        } else {
-            getSpecificListeners(NMAFluctuationListener.class
-            ).stream().forEach((listener) -> {
-                listener.onComparativeModeDeactivated();
-            });
+        if (fireOnComparativeActivated) {
+            if (isComparativeModeFlucts) {
+                getSpecificListeners(NMAFluctuationListener.class
+                ).stream().forEach((listener) -> {
+                    listener.onComparativeModeActivated();
+                });
+            } else {
+                getSpecificListeners(NMAFluctuationListener.class
+                ).stream().forEach((listener) -> {
+                    listener.onComparativeModeDeactivated();
+                });
+            }
         }
     }
 

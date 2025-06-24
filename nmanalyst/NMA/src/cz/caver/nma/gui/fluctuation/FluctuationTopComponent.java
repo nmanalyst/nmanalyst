@@ -31,6 +31,7 @@ import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
+import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.BasicStroke;
@@ -100,6 +101,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private final StructureController structureController;
     private final NMAController nmaController;
     private final SelectionController selectionController;
+    protected final WorkspaceController workspaceController;
 
     private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
@@ -150,6 +152,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         structureController = Lookup.getDefault().lookup(StructureController.class);
         nmaController = Lookup.getDefault().lookup(NMAController.class);
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
+        workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
 
         init();
         refreshGUI();
@@ -164,6 +167,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         selectionController.addSelectionListener(this);
 
         nmaController.registerListener(this);
+
+        workspaceController.addWorkspaceStateListener(this);
 
         fluctuationPanel1.recomputeDataset(false);
 
@@ -808,10 +813,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }
 
-    private void comparativeToggleButtonAction(boolean isReversed) {
+    private void comparativeToggleButtonAction(boolean isSelected) {
         // Determine whether comparative mode should be active.
-        boolean isSelected = comparativeToggleButton.isSelected();
-        nmaController.setIsComparativeModeFlucts(isSelected);
+        nmaController.setIsComparativeModeFlucts(isSelected, true);
 
         // Use direct mapping or invert based on isReversed if needed.
         comparativeMode = isSelected;
@@ -1005,7 +1009,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
     private void comparativeToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comparativeToggleButtonActionPerformed
-        comparativeToggleButtonAction(false);
+        comparativeToggleButtonAction(comparativeToggleButton.isSelected());
     }//GEN-LAST:event_comparativeToggleButtonActionPerformed
 
     private void structuralAlignmentToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_structuralAlignmentToggleButtonActionPerformed
@@ -1652,7 +1656,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 if (comparativeToggleButton.isSelected()
                         && nmaController.getFluctMapByStruct(addingStructure) != null
                         && !nmaController.getFluctMapByStruct(addingStructure).isEmpty()) {
-                    comparativeToggleButtonAction(false);
+                    comparativeToggleButtonAction(comparativeToggleButton.isSelected());
                 }
             }
 
@@ -1824,9 +1828,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         }
 
-        comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
+        comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());    
 
-        structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
+        structuralAlignmentToggleButton.setSelected(nmaController.isAlignStructuresToggleButtonState());
+        nmaController.setIsStructuralAlignmentToggle(nmaController.isAlignStructuresToggleButtonState());
 
         SwingUtilities.invokeLater(() -> this.refresh());
     }
