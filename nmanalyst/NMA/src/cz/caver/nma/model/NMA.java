@@ -7,7 +7,6 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
 import java.io.IOException;
@@ -58,7 +57,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     private double temperature = 300.;
     private final NMAs nmas;
 
-    private static final Log log = new Log(Functions.class);
+    private static final Log log = new Log(NMA.class);
 
     public NMA(int id, int number, NMAs nmas) throws IncompleteDataException {
         //super(NMAPropertyID.MODE);
@@ -301,11 +300,20 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setX(int residueIndex, float value) {
         this.modeArray.get(residueIndex).x = value;
         Structure struct = this.getStructure();
-        Residue res = struct
-                .getResiduesById(residueIndex);
+        if (struct == null) {
+            log.warn("Structure is null for NMA " + this.getName());
+            return;
+        }
+
+        Residue res = struct.getResiduesById(residueIndex);
+        if (res == null) {
+            log.warn("Residue at index " + residueIndex + " not found in structure "
+                    + struct.getName() + ". Structure may not be fully loaded.");
+            return;
+        }
+
         Atom atom = res.getAlphaCarbon();
-        if (atom != null && res.isAminoAcid()
-                && !res.isSolvent()) {
+        if (atom != null && res.isAminoAcid() && !res.isSolvent()) {
             this.modeAtomMap.get(atom).x = value;
             this.modeAtomIntegerMap.get(atom.getSerialNumber()).x = value;
         }
@@ -314,11 +322,20 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setY(int residueIndex, float value) {
         this.modeArray.get(residueIndex).y = value;
         Structure struct = this.getStructure();
-        Residue res = struct
-                .getResiduesById(residueIndex);
+        if (struct == null) {
+            log.warn("Structure is null for NMA " + this.getName());
+            return;
+        }
+
+        Residue res = struct.getResiduesById(residueIndex);
+        if (res == null) {
+            log.warn("Residue at index " + residueIndex + " not found in structure "
+                    + struct.getName() + ". Structure may not be fully loaded.");
+            return;
+        }
+
         Atom atom = res.getAlphaCarbon();
-        if (atom != null && res.isAminoAcid()
-                && !res.isSolvent()) {
+        if (atom != null && res.isAminoAcid() && !res.isSolvent()) {
             this.modeAtomMap.get(atom).y = value;
             this.modeAtomIntegerMap.get(atom.getSerialNumber()).y = value;
         }
@@ -327,11 +344,20 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     public void setZ(int residueIndex, float value) {
         this.modeArray.get(residueIndex).z = value;
         Structure struct = this.getStructure();
-        Residue res = struct
-                .getResiduesById(residueIndex);
+        if (struct == null) {
+            log.warn("Structure is null for NMA " + this.getName());
+            return;
+        }
+
+        Residue res = struct.getResiduesById(residueIndex);
+        if (res == null) {
+            log.warn("Residue at index " + residueIndex + " not found in structure "
+                    + struct.getName() + ". Structure may not be fully loaded.");
+            return;
+        }
+
         Atom atom = res.getAlphaCarbon();
-        if (atom != null && res.isAminoAcid()
-                && !res.isSolvent()) {
+        if (atom != null && res.isAminoAcid() && !res.isSolvent()) {
             this.modeAtomMap.get(atom).z = value;
             this.modeAtomIntegerMap.get(atom.getSerialNumber()).z = value;
         }

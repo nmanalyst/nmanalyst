@@ -113,6 +113,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 
 /**
  * Controller for the loader module.
@@ -171,6 +172,18 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     private StructureMappingManifest pendingSaveManifest = null;
 
     private File lastExtraDataDirectory;
+
+    private final Map<String, CompletableFuture<Structure>> structureLoadCompletionSignals
+            = new ConcurrentHashMap<>();
+
+    public CompletableFuture<Structure> getStructureLoadingFuture(String structureName) {
+        return structureLoadCompletionSignals.computeIfAbsent(structureName,
+                k -> new CompletableFuture<>());
+    }
+
+    public void clearLoadingSignals() {
+        structureLoadCompletionSignals.clear();
+    }
 
     private void clearRegistries() {
         log.info("Clearing all registries and caches");
@@ -1247,12 +1260,15 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         return storables;
     }
 
-    // ===== Enhanced load() Method for LoaderController =====
 // This integrates path resolution fixes while maintaining ALL existing functionality
     @Override
     @SuppressWarnings("unchecked")
     public void load(Object data, LoadContext context) throws Exception {
         log.info("LoaderController.load: Starting structure loading from workspace.");
+
+        // Clear any previous signals
+        clearLoadingSignals();
+
         Map<StorableStructure, StructureFileFormat> storables;
         String mapTypeInfo;
 
@@ -1479,6 +1495,24 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
 
                     log.info("LoaderController.load: Iteration #" + currentIteration + ": Adding to LoadContext: Storable [" + nameToAssign + "] (hashCode=" + System.identityHashCode(ss) + ") -> Structure [" + s.getName() + "] (hashCode=" + System.identityHashCode(s) + ")");
                     context.addObject(ss, s);
+
+                    // Ensure structure is fully initialized before signaling
+                    final Structure finalStructure = s;
+                    final String finalName = nameToAssign;
+
+//                  Give structure controller time to fully index the structure
+                    SwingUtilities.invokeLater(() -> {
+                        // Small delay to ensure all internal indexing is complete
+                        Timer timer = new Timer(100, e -> {
+                            CompletableFuture<Structure> signal = structureLoadCompletionSignals.get(finalName);
+                            if (signal != null) {
+                                signal.complete(finalStructure);
+                                log.info("Signaled structure loading completion for: " + finalName);
+                            }
+                        });
+                        timer.setRepeats(false);
+                        timer.start();
+                    });
                 }
             }
         }
