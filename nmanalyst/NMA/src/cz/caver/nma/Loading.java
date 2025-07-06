@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +31,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -279,25 +281,36 @@ public class Loading implements AutoCloseable {
         // Process amino acid line - this MUST complete before processing mode values
         processAaLine(allLines.get(5).trim());
 
-        // CRITICAL: Ensure all NMA objects are fully initialized before processing mode values
-        // This includes both the mode arrays and atom maps
-        List<NMA> nmaList = nmaResult.getNMAs().getNMAList();
-        if (nmaList == null || nmaList.isEmpty()) {
-            throw new IncompleteDataException("No NMA modes available after initialization");
+        // CRITICAL NEW SECTION: Ensure initialization is truly complete
+        List<NMA> verifyList = nmaResult.getNMAs().getNMAList();
+        if (verifyList == null || verifyList.isEmpty()) {
+            throw new IncompleteDataException("No NMA modes available after processAaLine");
         }
 
-        // Verify initialization is complete
-        for (NMA nma : nmaList) {
-            if (nma.getModeArrayList() == null || nma.getModeAtomMap() == null) {
-                throw new IncompleteDataException("NMA mode " + nma.getNumber() + " not properly initialized");
+        // Double-check every mode is initialized
+        int uninitializedCount = 0;
+        for (NMA mode : verifyList) {
+            if (mode.getModeArrayList() == null || mode.getModeArrayList().isEmpty()) {
+                uninitializedCount++;
+                LOG_NMA.error("Mode " + mode.getNumber() + " (" + mode.getName()
+                        + ") has uninitialized array after processAaLine!");
             }
         }
 
+        if (uninitializedCount > 0) {
+            throw new IncompleteDataException(uninitializedCount
+                    + " modes have uninitialized arrays after processAaLine completed");
+        }
+
+        LOG_NMA.info("All " + verifyList.size()
+                + " modes verified as initialized. Safe to process mode values.");
+
+        // NOW it's safe to start parallel processing of mode values
         int totalLines = allLines.size() - 6;
         int expectedLines = nmaResult.getNMAs().getAminoAcidsLen() * 3; // 3 coordinates per residue
 
         // Log for debugging
-        LOG_NMA.info("Processing mode values: " + totalLines + " lines for " + nmaList.size() + " modes");
+        LOG_NMA.info("Processing mode values: " + totalLines + " lines for " + verifyList.size() + " modes");
         LOG_NMA.info("Expected lines based on amino acids: " + expectedLines);
 
         // PERFORMANCE: Parallel processing for large files
@@ -306,47 +319,63 @@ public class Loading implements AutoCloseable {
             int numThreads = Math.min(Runtime.getRuntime().availableProcessors(), 8);
             ExecutorService executor = Executors.newFixedThreadPool(numThreads);
 
-            // Create batches for parallel processing
-            int batchSize = Math.max(100, totalLines / numThreads);
-            List<Future<Void>> futures = new ArrayList<>();
-
-            for (int start = 6; start < allLines.size(); start += batchSize) {
-                int end = Math.min(start + batchSize, allLines.size());
-                int batchStart = start;
-
-                Future<Void> future = executor.submit(() -> {
-                    for (int i = batchStart; i < end; i++) {
-                        try {
-                            String modeLine = allLines.get(i).trim();
-                            if (modeLine.isEmpty()) {
-                                LOG_NMA.warn("Empty line at position " + (i + 1) + ", skipping");
-                                continue;
-                            }
-                            processModeValues(modeLine, i - 6);
-                        } catch (Exception e) {
-                            LOG_NMA.error("Error processing line " + (i + 1) + ": " + e.getMessage());
-                            throw new RuntimeException("Error processing line " + (i + 1), e);
-                        }
-                    }
-                    return null;
-                });
-                futures.add(future);
-            }
-
-            // Wait for all batches to complete
-            executor.shutdown();
             try {
-                for (Future<Void> future : futures) {
-                    future.get(); // Will throw if any batch failed
-                }
-            } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException) {
-                    throw (RuntimeException) cause;
-                }
-                throw new ExecutionException("Error during parallel processing", cause);
-            }
+                // Create batches for parallel processing
+                int batchSize = Math.max(100, totalLines / numThreads);
+                List<Future<Void>> futures = new ArrayList<>();
 
+                for (int start = 6; start < allLines.size(); start += batchSize) {
+                    int end = Math.min(start + batchSize, allLines.size());
+                    int batchStart = start;
+
+                    // CRITICAL: Capture necessary data, not 'this' reference
+                    final NMAResult finalNmaResult = this.nmaResult;
+                    final int aminoAcidsLen = nmaResult.getNMAs().getAminoAcidsLen();
+
+                    Future<Void> future = executor.submit(() -> {
+                        for (int i = batchStart; i < end; i++) {
+                            try {
+                                String modeLine = allLines.get(i).trim();
+                                if (modeLine.isEmpty()) {
+                                    LOG_NMA.warn("Empty line at position " + (i + 1) + ", skipping");
+                                    continue;
+                                }
+                                // Pass the captured references instead of using instance fields
+                                processModeValuesStatic(modeLine, i - 6, finalNmaResult, aminoAcidsLen);
+                            } catch (Exception e) {
+                                LOG_NMA.error("Error processing line " + (i + 1) + ": " + e.getMessage());
+                                throw new RuntimeException("Error processing line " + (i + 1), e);
+                            }
+                        }
+                        return null;
+                    });
+                    futures.add(future);
+                }
+
+                // CRITICAL: Wait for ALL tasks to complete
+                executor.shutdown();
+                try {
+                    for (Future<Void> future : futures) {
+                        future.get(); // Will throw if any batch failed
+                    }
+                    // Ensure executor terminates
+                    if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
+                        executor.shutdownNow();
+                        throw new RuntimeException("Parallel processing timeout");
+                    }
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause();
+                    if (cause instanceof RuntimeException) {
+                        throw (RuntimeException) cause;
+                    }
+                    throw new ExecutionException("Error during parallel processing", cause);
+                }
+            } finally {
+                // Ensure executor is always shut down
+                if (!executor.isShutdown()) {
+                    executor.shutdownNow();
+                }
+            }
         } else {
             // Sequential processing for small files
             for (int i = 6; i < allLines.size(); i++) {
@@ -417,22 +446,35 @@ public class Loading implements AutoCloseable {
 
     private void processAaLine(String modeLine) throws IncompleteDataException {
         try {
-
             // PERFORMANCE: Use single pass parsing with pre-sized collections
             String[] tokens = modeLine.trim().split("\\s+");
             int tokenCount = tokens.length;
 
             // Pre-allocate collections with exact size to avoid resizing
             List<String> validatedTokens = new ArrayList<>(tokenCount);
-            ArrayList<Integer> tempList = new ArrayList<>(tokenCount);
+            List<Integer> tempList = new ArrayList<>(tokenCount);
 
             // PERFORMANCE: Single pass validation and number extraction
             if (tokens.length > 100) {
-                validatedTokens = Arrays.asList(tokens).parallelStream()
-                        .filter(token -> AA_TOKEN_PATTERN.matcher(token).matches())
+                // Use parallel processing for large datasets
+                List<TokenData> tokenDataList = Arrays.stream(tokens).parallel()
+                        .map(token -> {
+                            Matcher matcher = AA_TOKEN_PATTERN.matcher(token);
+                            if (matcher.matches()) {
+                                return new TokenData(token, Integer.parseInt(matcher.group(3)));
+                            }
+                            return null;
+                        })
+                        .filter(Objects::nonNull)
                         .collect(Collectors.toList());
-                nmaResult.getNMAs().setAaLetters(validatedTokens);
+
+                // Extract to separate lists while maintaining order
+                for (TokenData data : tokenDataList) {
+                    validatedTokens.add(data.token);
+                    tempList.add(data.number);
+                }
             } else {
+                // Sequential processing for smaller datasets
                 for (String token : tokens) {
                     Matcher matcher = AA_TOKEN_PATTERN.matcher(token);
                     if (matcher.matches()) {
@@ -470,6 +512,7 @@ public class Loading implements AutoCloseable {
                 structureResidueCache.put(struct, compareList);
             }
 
+            // FIXED: Compare only the extracted numbers with compareList
             if (!tempList.equals(compareList) && nmaController.getListMissingMap().isEmpty()) {
                 LOG_NMA.warn("The selected Normal Mode file has the wrong amino acid sequence for the selected structure!");
                 return;
@@ -484,20 +527,51 @@ public class Loading implements AutoCloseable {
             int aminoAcidsLen = nmaResult.getNMAs().getAminoAcidsLen();
             List<String> aaLetters = nmaResult.getNMAs().getAaLetters();
 
-            // PERFORMANCE: Parallel initialization for large mode lists
+            // PERFORMANCE: Initialize modes - MUST complete before we can process values
+            LOG_NMA.info("Initializing " + nmaList.size() + " NMA mode arrays...");
+
             if (nmaList.size() > 100) {
-                // Parallel processing for many modes
-                nmaList.parallelStream().forEach(mode -> {
-                    mode.initModeArray(aminoAcidsLen);
-                    mode.initModeAtomMap(aaLetters);
-                });
+                // Use CompletableFuture for proper synchronization
+                List<CompletableFuture<Void>> initFutures = new ArrayList<>();
+
+                for (NMA mode : nmaList) {
+                    CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
+                        mode.initModeArray(aminoAcidsLen);
+                        mode.initModeAtomMap(aaLetters);
+                    });
+                    initFutures.add(future);
+                }
+
+                // CRITICAL: Wait for ALL initializations to complete
+                try {
+                    CompletableFuture.allOf(initFutures.toArray(new CompletableFuture[0])).get();
+                    LOG_NMA.info("Parallel initialization of " + nmaList.size() + " modes completed");
+                } catch (InterruptedException | ExecutionException e) {
+                    throw new IncompleteDataException("Failed to initialize NMA mode arrays: " + e.getMessage());
+                }
             } else {
                 // Sequential for small number of modes
                 for (NMA mode : nmaList) {
                     mode.initModeArray(aminoAcidsLen);
                     mode.initModeAtomMap(aaLetters);
                 }
+                LOG_NMA.info("Sequential initialization of " + nmaList.size() + " modes completed");
             }
+
+            // CRITICAL: Verify all arrays are actually initialized before continuing
+            for (int i = 0; i < nmaList.size(); i++) {
+                NMA mode = nmaList.get(i);
+                if (mode.getModeArrayList() == null || mode.getModeArrayList().isEmpty()) {
+                    throw new IncompleteDataException("Mode array not initialized for mode " + i
+                            + " after initialization phase");
+                }
+                if (mode.getModeArraySize() != aminoAcidsLen) {
+                    throw new IncompleteDataException("Mode array size mismatch for mode " + i
+                            + ": expected " + aminoAcidsLen + " but got " + mode.getModeArraySize());
+                }
+            }
+
+            LOG_NMA.info("Verified all " + nmaList.size() + " mode arrays are properly initialized");
 
             // NOW we can safely extract chains after initialization
             Set<String> chainSet = new LinkedHashSet<>(); // Maintains order, prevents duplicates
@@ -549,6 +623,18 @@ public class Loading implements AutoCloseable {
         } catch (Exception e) {
             LOG_NMA.error("Error processing amino acid line", e);
             throw new IncompleteDataException("Failed to process amino acid line: " + e.getMessage());
+        }
+    }
+
+// Helper class for parallel processing to maintain token-number pairs
+    private static class TokenData {
+
+        final String token;
+        final int number;
+
+        TokenData(String token, int number) {
+            this.token = token;
+            this.number = number;
         }
     }
 
@@ -642,6 +728,82 @@ public class Loading implements AutoCloseable {
         }
     }
 
+    // Add this static method to avoid capturing 'this' reference
+    private static void processModeValuesStatic(String modeLine, int lineIndex,
+            NMAResult nmaResult, int expectedAminoAcidsLen) throws IncompleteDataException {
+
+        if (modeLine == null || modeLine.isEmpty()) {
+            throw new IncompleteDataException("Empty mode line at index " + lineIndex);
+        }
+
+        if (nmaResult == null) {
+            throw new IncompleteDataException("NMAResult is null at line index " + lineIndex);
+        }
+
+        // Split line by whitespace to get individual values
+        String[] modeValues = modeLine.trim().split("\\s+");
+
+        // Calculate which coordinate (X=0, Y=1, Z=2) and atom index
+        int coordinateType = lineIndex % 3;
+        int atomIndex = lineIndex / 3;
+
+        List<NMA> nmaList = nmaResult.getNMAs().getNMAList();
+
+        if (nmaList == null || nmaList.isEmpty()) {
+            throw new IncompleteDataException(
+                    "No NMA modes found when processing line " + (lineIndex + 7)
+                    + ". This suggests processEigenvalueLine failed or didn't run.");
+        }
+
+        // Validate atom index is within bounds
+        if (atomIndex >= expectedAminoAcidsLen) {
+            throw new IncompleteDataException(
+                    "Atom index " + atomIndex + " exceeds expected count " + expectedAminoAcidsLen
+                    + " at line " + (lineIndex + 7));
+        }
+
+        // Process values for each mode
+        for (int i = 0; i < nmaList.size() && i < modeValues.length; i++) {
+            float value;
+            try {
+                value = Float.parseFloat(modeValues[i]);
+            } catch (NumberFormatException ex) {
+                throw new IncompleteDataException(
+                        "Invalid float value at line " + (lineIndex + 7) + ", column " + (i + 1) + ": " + modeValues[i]);
+            }
+
+            NMA nma = nmaList.get(i);
+
+            // Pre-check the mode's state
+            if (nma.getModeArrayList() == null) {
+                throw new IncompleteDataException(
+                        "Mode " + i + " (" + nma.getName() + ") has null array when processing line "
+                        + (lineIndex + 7) + ". This indicates incomplete initialization.");
+            }
+
+            // Set values based on coordinate type
+            try {
+                switch (coordinateType) {
+                    case 0:
+                        nma.setX(atomIndex, value);
+                        break;
+                    case 1:
+                        nma.setY(atomIndex, value);
+                        break;
+                    case 2:
+                        nma.setZ(atomIndex, value);
+                        break;
+                    default:
+                        throw new IllegalStateException("Invalid coordinate type: " + coordinateType);
+                }
+            } catch (Exception e) {
+                throw new IncompleteDataException(
+                        "Error setting coordinate for atom " + atomIndex + " in mode " + nma.getNumber()
+                        + " at line " + (lineIndex + 7) + ": " + e.getMessage());
+            }
+        }
+    }
+
     /**
      * Utility method to split a list into chunks of specified size. Used for
      * batch processing of data.
@@ -669,8 +831,11 @@ public class Loading implements AutoCloseable {
     @Override
     public void close() throws Exception {
         if (in != null) {
-            in.close();
-            in = null;
+            try {
+                in.close();
+            } finally {
+                in = null;
+            }
         }
     }
 }

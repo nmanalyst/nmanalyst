@@ -9318,25 +9318,35 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
-            // THIS RUNS ON BACKGROUND THREAD
+            Loading loading = null;
             try {
-                // Use the new Loading class approach for better performance
-                Loading loading = new Loading(file, structure);
-                NMAs nmas = loading.readMMTKModes();
+                loading = new Loading(file, structure);
+                NMAs nmas = loading.readMMTKModes();  // Now properly waits for parallel tasks
                 NMAResult nmaRes = loading.getNmaResult();
 
-                LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
-                if (nmaRes != null) {
-                    set.add(nmaRes);
-                    // Store in the map immediately
-                    latestCompletedNMAResultMap.put(structure, nmaRes);
-                    setComputationState(structure, ComputationState.NMA_LOADED);
+                if (nmaRes == null) {
+                    throw new RuntimeException("Failed to load NMA Result - result is null");
                 }
+
+                LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
+                set.add(nmaRes);
+                latestCompletedNMAResultMap.put(structure, nmaRes);
+                setComputationState(structure, ComputationState.NMA_LOADED);
+
                 return set;
             } catch (Exception e) {
                 LOG_NMA.error("Failed to load NMA file: " + file.getName(), e);
                 setComputationState(structure, ComputationState.FAILED);
                 throw new RuntimeException("Failed to load NMA file", e);
+            } finally {
+                // Only close the file reader, not the data
+                if (loading != null) {
+                    try {
+                        loading.close();
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error closing Loading instance", e);
+                    }
+                }
             }
         };
 
@@ -23704,6 +23714,11 @@ public class NMAController extends AbstractVisController implements StructureLis
 
     // Add this method to trigger the listener
     public void fireFluctuationsComputed(List<Structure> structureList) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> fireFluctuationsComputed(structureList));
+            return;
+        }
+
         for (NMAFluctuationListener listener : getSpecificListeners(NMAFluctuationListener.class
         )) {
             listener.onFluctuationsComputed(structureList);
@@ -23961,11 +23976,53 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     private void clearStateForWorkspaceLoad() {
+        LOG_NMA.info("Clearing all state for workspace load");
+
+        // Clear all existing NMA-related maps
+        activeNMAResultStructPromiseSetMap.clear();
         latestCompletedNMAResultMap.clear();
         fluctuationComputationStates.clear();
         myMassValuesMapByStruct.clear();
-        activeNMAResultStructPromiseSetMap.clear();
-        SphereMatchingUtility.resetAllIndexTracking();
+        normalModeLoadingCompleteByStructure.clear();
+
+        // Clear the computed chain lists that map files to chains
+        if (computedForChainFileListMap != null) {
+            computedForChainFileListMap.clear();
+        }
+
+        // Reset all ID generators
+        resetIdGenerators();
+
+        // Clear structure-specific maps
+        tempComputedForChainListByStruct.clear();
+        listMissingMap.clear();
+
+        // Clear any deferred events
+        synchronized (deferredNMAEventsLock) {
+            if (deferredNMAEvents != null) {
+                deferredNMAEvents.clear();
+                deferredNMAEvents = null;
+            }
+        }
+
+        // Clear the file-to-structure mapping
+        clearActiveModeFileStructMap();
+
+        // Clear trajectory load status
+        trajectoryLoadStatus.clear();
+
+        // Clear structure indices
+        structureIndicesFromWorkspace.clear();
+
+        // Force garbage collection of old Loading instances
+        System.gc();
+    }
+
+    public void clearActiveModeFileStructMap() {
+        if (activeModeFileStructMap != null) {
+            activeModeFileStructMap.clear();
+            LOG_NMA.debug("Cleared active mode file-structure mappings");
+        }
     }
 
     /**
@@ -24206,525 +24263,525 @@ public class NMAController extends AbstractVisController implements StructureLis
         return Math.max(0, Math.min(base + offset, max));
     }
 
-@Override
-public void processAfterLoad() {
-    StorableNMAResultsAndActiveModes storableDataToProcess;
-    LoadContext contextToUse;
+    @Override
+    public void processAfterLoad() {
+        StorableNMAResultsAndActiveModes storableDataToProcess;
+        LoadContext contextToUse;
 
-    synchronized (loadLock) {
-        if (pendingStorableData == null || pendingLoadContext == null) {
-            LOG_NMA.warn("processAfterLoad called but pending data is null. Skipping.");
-            return;
-        }
-        LOG_NMA.info("NMAController.processAfterLoad: Signal received. Starting main NMA load logic.");
-
-        // Copy data to local variables before clearing
-        storableDataToProcess = this.pendingStorableData;
-        contextToUse = this.pendingLoadContext;
-
-        // Clear pending data now that we're using it
-        this.pendingStorableData = null;
-        this.pendingLoadContext = null;
-    }
-
-    // Create a dedicated thread pool for heavy processing with lower priority
-    final ExecutorService heavyProcessingExecutor = Executors.newFixedThreadPool(
-            Math.max(4, Runtime.getRuntime().availableProcessors() * 2),
-            new ThreadFactory() {
-        private final AtomicInteger threadNumber = new AtomicInteger(1);
-
-        @Override
-        public Thread newThread(Runnable r) {
-            Thread t = new Thread(r);
-            t.setName("NMA-HeavyProcessing-" + threadNumber.getAndIncrement());
-            t.setPriority(Thread.MIN_PRIORITY); // Lower priority to keep UI responsive
-            t.setDaemon(true);
-            return t;
-        }
-    }
-    );
-
-    // Create progress handle with system handle to reduce UI impact
-    final ProgressHandle progress = ProgressHandleFactory.createSystemHandle(
-            "Loading workspace...",
-            new Cancellable() {
-        @Override
-        public boolean cancel() {
-            LOG_NMA.info("Workspace loading cancelled by user");
-            heavyProcessingExecutor.shutdownNow();
-            return true;
-        }
-    }
-    );
-
-    // Progress tracking with batched updates
-    final int totalStructures = storableDataToProcess.nmaResults != null ? storableDataToProcess.nmaResults.size() : 0;
-    final AtomicInteger progressCounter = new AtomicInteger(0);
-    final AtomicLong lastProgressUpdate = new AtomicLong(System.currentTimeMillis());
-
-    progress.start(Math.max(1, totalStructures * 3)); // 3 steps per structure: resolve, load, process
-
-    try {
-        setGlobalLoadingFromWorkspace(true);
-
-        // Disable global UI updates during loading
-        setGlobalUIUpdatesEnabled(false);
-
-        // Get workspace manager instance
-        CrossPlatformWorkspaceManager workspaceManager = Lookup.getDefault().lookup(CrossPlatformWorkspaceManager.class);
-        if (workspaceManager == null) {
-            LOG_NMA.error("CRITICAL: Failed to lookup CrossPlatformWorkspaceManager in processAfterLoad! Cannot proceed.");
-            setGlobalLoadingFromWorkspace(false);
-            setGlobalUIUpdatesEnabled(true);
-            progress.finish();
-            return;
-        }
-        
-        // NEW: Get LoaderController instance for structure completion signals
-        LoaderController loaderController = Lookup.getDefault().lookup(LoaderController.class);
-        if (loaderController == null) {
-            LOG_NMA.error("CRITICAL: Failed to lookup LoaderController in processAfterLoad! Cannot proceed.");
-            setGlobalLoadingFromWorkspace(false);
-            setGlobalUIUpdatesEnabled(true);
-            progress.finish();
-            return;
-        }
-
-        // Collections for processing
-        Set<Structure> structuresWithFluctuations = new HashSet<>();
-        Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult = new HashSet<>();
-        List<Promise<Object>> allProcessingPromises = new ArrayList<>();
-        Map<Structure, File> resolvedNmaFiles = new HashMap<>();
-        List<Structure> structuresToActivateLater = new ArrayList<>();
-
-        // Update progress for structure ordering
-        updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                "Loading structure order...", 0, totalStructures * 3);
-
-        LOG_NMA.info("NMAController.processAfterLoad: Using CrossPlatformWorkspaceManager instance with hashCode: "
-                + System.identityHashCode(workspaceManager));
-
-        // Phase 1: Load structure ordering
-        if (storableDataToProcess.structureListIndices != null && !storableDataToProcess.structureListIndices.isEmpty()) {
-            LOG_NMA.info("Loading structure order from workspace with "
-                    + storableDataToProcess.structureListIndices.size() + " entries");
-
-            for (Map.Entry<Integer, StorableStructure> structureEntry : storableDataToProcess.structureListIndices.entrySet()) {
-                try {
-                    Structure structure = contextToUse.getObject(structureEntry.getValue(), Structure.class);
-                    if (structure != null) {
-                        getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
-                        if (structureEntry.getValue().active) {
-                            structuresToActivateLater.add(structure);
-                            LOG_NMA.debug("Structure " + structure.getName() + " marked for activation");
-                        }
-                    } else {
-                        LOG_NMA.warn("Could not resolve Structure object for StorableStructure at index "
-                                + structureEntry.getKey());
-                    }
-                } catch (Exception e) {
-                    LOG_NMA.error("Error resolving structure object from context during ordering load at index "
-                            + structureEntry.getKey(), e);
-                }
+        synchronized (loadLock) {
+            if (pendingStorableData == null || pendingLoadContext == null) {
+                LOG_NMA.warn("processAfterLoad called but pending data is null. Skipping.");
+                return;
             }
+            LOG_NMA.info("NMAController.processAfterLoad: Signal received. Starting main NMA load logic.");
 
-            // MODIFICATION: Activate all structures immediately if they're marked as active
-            // This ensures they're available before structural alignment processing
-            if (!structuresToActivateLater.isEmpty()) {
-                LOG_NMA.info("Activating " + structuresToActivateLater.size() + " structures before continuing");
+            // Copy data to local variables before clearing
+            storableDataToProcess = this.pendingStorableData;
+            contextToUse = this.pendingLoadContext;
 
-                // Use invokeAndWait to ensure structures are activated synchronously
-                try {
-                    SwingUtilities.invokeAndWait(() -> {
-                        for (Structure structure : structuresToActivateLater) {
-                            LOG_NMA.info("Activating structure: " + structure.getName());
-                            structureController.setActiveStructure(structure);
-                        }
-                    });
+            // Clear pending data now that we're using it
+            this.pendingStorableData = null;
+            this.pendingLoadContext = null;
+        }
 
-                    // Small delay to ensure structure controller has updated
-                    Thread.sleep(300);
+        // Create a dedicated thread pool for heavy processing with lower priority
+        final ExecutorService heavyProcessingExecutor = Executors.newFixedThreadPool(
+                Math.max(4, Runtime.getRuntime().availableProcessors() * 2),
+                new ThreadFactory() {
+            private final AtomicInteger threadNumber = new AtomicInteger(1);
 
-                    LOG_NMA.info("All structures activated. Current structure count: "
-                            + structureController.getStructures().size());
-                } catch (Exception e) {
-                    LOG_NMA.error("Error activating structures", e);
-                }
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r);
+                t.setName("NMA-HeavyProcessing-" + threadNumber.getAndIncrement());
+                t.setPriority(Thread.MIN_PRIORITY); // Lower priority to keep UI responsive
+                t.setDaemon(true);
+                return t;
             }
         }
+        );
 
-        // Phase 2: Pre-resolve NMA files synchronously
-        updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                "Pre-resolving NMA files...",
-                Math.max(1, totalStructures / 3),
-                Math.max(1, totalStructures * 3));
+        // Create progress handle with system handle to reduce UI impact
+        final ProgressHandle progress = ProgressHandleFactory.createSystemHandle(
+                "Loading workspace...",
+                new Cancellable() {
+            @Override
+            public boolean cancel() {
+                LOG_NMA.info("Workspace loading cancelled by user");
+                heavyProcessingExecutor.shutdownNow();
+                return true;
+            }
+        }
+        );
 
-        LOG_NMA.info("Stage 1 (PostLoad): Pre-resolving essential NMA file paths...");
-        LOG_NMA.info("  WorkspaceManager State Check (PostLoad Sync Point):");
-        LOG_NMA.info("    >> Registered Dirs Count: " + workspaceManager.getRegisteredStructureDirectoriesCount());
-        LOG_NMA.info("    >> Current Timestamp: " + workspaceManager.getCurrentWorkspaceTimestamp());
-        LOG_NMA.debug("    >> Registered Dirs Map: " + workspaceManager.getRegisteredStructureDirectories());
+        // Progress tracking with batched updates
+        final int totalStructures = storableDataToProcess.nmaResults != null ? storableDataToProcess.nmaResults.size() : 0;
+        final AtomicInteger progressCounter = new AtomicInteger(0);
+        final AtomicLong lastProgressUpdate = new AtomicLong(System.currentTimeMillis());
 
-        int resolvedCount = 0;
-        for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableDataToProcess.nmaResults.entrySet()) {
-            Structure structure = null;
-            try {
-                structure = contextToUse.getObject(entry.getKey(), Structure.class);
-                if (structure == null) {
-                    LOG_NMA.error("Failed to get Structure object from context for NMA pre-resolution. Skipping this entry.");
-                    continue;
-                }
-            } catch (Exception e) {
-                LOG_NMA.error("Exception resolving Structure object from context for NMA pre-resolution.", e);
-                continue;
+        progress.start(Math.max(1, totalStructures * 3)); // 3 steps per structure: resolve, load, process
+
+        try {
+            setGlobalLoadingFromWorkspace(true);
+
+            // Disable global UI updates during loading
+            setGlobalUIUpdatesEnabled(false);
+
+            // Get workspace manager instance
+            CrossPlatformWorkspaceManager workspaceManager = Lookup.getDefault().lookup(CrossPlatformWorkspaceManager.class);
+            if (workspaceManager == null) {
+                LOG_NMA.error("CRITICAL: Failed to lookup CrossPlatformWorkspaceManager in processAfterLoad! Cannot proceed.");
+                setGlobalLoadingFromWorkspace(false);
+                setGlobalUIUpdatesEnabled(true);
+                progress.finish();
+                return;
             }
 
-            StorableNMAResult snmar = entry.getValue();
-            String structureName = structure.getName();
+            // NEW: Get LoaderController instance for structure completion signals
+            LoaderController loaderController = Lookup.getDefault().lookup(LoaderController.class);
+            if (loaderController == null) {
+                LOG_NMA.error("CRITICAL: Failed to lookup LoaderController in processAfterLoad! Cannot proceed.");
+                setGlobalLoadingFromWorkspace(false);
+                setGlobalUIUpdatesEnabled(true);
+                progress.finish();
+                return;
+            }
 
+            // Collections for processing
+            Set<Structure> structuresWithFluctuations = new HashSet<>();
+            Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult = new HashSet<>();
+            List<Promise<Object>> allProcessingPromises = new ArrayList<>();
+            Map<Structure, File> resolvedNmaFiles = new HashMap<>();
+            List<Structure> structuresToActivateLater = new ArrayList<>();
+
+            // Update progress for structure ordering
             updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                    "Resolving files for " + structureName + "...",
-                    Math.max(1, resolvedCount + totalStructures / 3),
+                    "Loading structure order...", 0, totalStructures * 3);
+
+            LOG_NMA.info("NMAController.processAfterLoad: Using CrossPlatformWorkspaceManager instance with hashCode: "
+                    + System.identityHashCode(workspaceManager));
+
+            // Phase 1: Load structure ordering
+            if (storableDataToProcess.structureListIndices != null && !storableDataToProcess.structureListIndices.isEmpty()) {
+                LOG_NMA.info("Loading structure order from workspace with "
+                        + storableDataToProcess.structureListIndices.size() + " entries");
+
+                for (Map.Entry<Integer, StorableStructure> structureEntry : storableDataToProcess.structureListIndices.entrySet()) {
+                    try {
+                        Structure structure = contextToUse.getObject(structureEntry.getValue(), Structure.class);
+                        if (structure != null) {
+                            getStructureIndicesFromWorkspace().put(structureEntry.getKey(), structure);
+                            if (structureEntry.getValue().active) {
+                                structuresToActivateLater.add(structure);
+                                LOG_NMA.debug("Structure " + structure.getName() + " marked for activation");
+                            }
+                        } else {
+                            LOG_NMA.warn("Could not resolve Structure object for StorableStructure at index "
+                                    + structureEntry.getKey());
+                        }
+                    } catch (Exception e) {
+                        LOG_NMA.error("Error resolving structure object from context during ordering load at index "
+                                + structureEntry.getKey(), e);
+                    }
+                }
+
+                // MODIFICATION: Activate all structures immediately if they're marked as active
+                // This ensures they're available before structural alignment processing
+                if (!structuresToActivateLater.isEmpty()) {
+                    LOG_NMA.info("Activating " + structuresToActivateLater.size() + " structures before continuing");
+
+                    // Use invokeAndWait to ensure structures are activated synchronously
+                    try {
+                        SwingUtilities.invokeAndWait(() -> {
+                            for (Structure structure : structuresToActivateLater) {
+                                LOG_NMA.info("Activating structure: " + structure.getName());
+                                structureController.setActiveStructure(structure);
+                            }
+                        });
+
+                        // Small delay to ensure structure controller has updated
+                        Thread.sleep(300);
+
+                        LOG_NMA.info("All structures activated. Current structure count: "
+                                + structureController.getStructures().size());
+                    } catch (Exception e) {
+                        LOG_NMA.error("Error activating structures", e);
+                    }
+                }
+            }
+
+            // Phase 2: Pre-resolve NMA files synchronously
+            updateProgressBatched(progress, progressCounter, lastProgressUpdate,
+                    "Pre-resolving NMA files...",
+                    Math.max(1, totalStructures / 3),
                     Math.max(1, totalStructures * 3));
 
-            LOG_NMA.info("Pre-resolving NMA path for structure: " + structureName);
-            Optional<File> resolvedNmaPath = workspaceManager.resolveFilePath(structure, snmar, "nma");
+            LOG_NMA.info("Stage 1 (PostLoad): Pre-resolving essential NMA file paths...");
+            LOG_NMA.info("  WorkspaceManager State Check (PostLoad Sync Point):");
+            LOG_NMA.info("    >> Registered Dirs Count: " + workspaceManager.getRegisteredStructureDirectoriesCount());
+            LOG_NMA.info("    >> Current Timestamp: " + workspaceManager.getCurrentWorkspaceTimestamp());
+            LOG_NMA.debug("    >> Registered Dirs Map: " + workspaceManager.getRegisteredStructureDirectories());
 
-            if (resolvedNmaPath.isPresent()) {
-                File nmaFile = resolvedNmaPath.get();
-                LOG_NMA.info("Successfully pre-resolved NMA file for " + structureName + ": " + nmaFile.getAbsolutePath());
-                resolvedNmaFiles.put(structure, nmaFile);
-                resolvedCount++;
-            } else {
-                LOG_NMA.error("Failed to pre-resolve NMA file path for structure: " + structureName);
-                setComputationState(structure, ComputationState.FAILED);
-                final String finalStructureName = structureName;
-                SwingUtilities.invokeLater(() -> showFileNotFoundDialog(finalStructureName));
-            }
-        }
-
-        LOG_NMA.info("Stage 1 (PostLoad): NMA path pre-resolution complete. Found paths for "
-                + resolvedNmaFiles.size() + " structures out of " + totalStructures);
-
-        // Phase 3: Process structures asynchronously with high parallelism
-        final int MAX_CONCURRENT_PROCESSING = Math.max(8, Runtime.getRuntime().availableProcessors() * 2);
-        final Semaphore processingSemaphore = new Semaphore(MAX_CONCURRENT_PROCESSING);
-
-        updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                "Initiating structure processing...",
-                Math.max(1, totalStructures * 2 / 3),
-                Math.max(1, totalStructures * 3));
-
-        LOG_NMA.info("Stage 2 (PostLoad): Initiating asynchronous processing for " + resolvedNmaFiles.size()
-                + " structures with max concurrency: " + MAX_CONCURRENT_PROCESSING);
-
-        for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableDataToProcess.nmaResults.entrySet()) {
-            AtomicReference<Structure> structure = new AtomicReference<>();
-            try {
-                structure.set(contextToUse.getObject(entry.getKey(), Structure.class));
-                if (structure.get() == null) {
-                    LOG_NMA.error("Failed to get Structure object from context for async initiation. Skipping.");
+            int resolvedCount = 0;
+            for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableDataToProcess.nmaResults.entrySet()) {
+                Structure structure = null;
+                try {
+                    structure = contextToUse.getObject(entry.getKey(), Structure.class);
+                    if (structure == null) {
+                        LOG_NMA.error("Failed to get Structure object from context for NMA pre-resolution. Skipping this entry.");
+                        continue;
+                    }
+                } catch (Exception e) {
+                    LOG_NMA.error("Exception resolving Structure object from context for NMA pre-resolution.", e);
                     continue;
                 }
-            } catch (Exception e) {
-                LOG_NMA.error("Exception resolving Structure object from context for async initiation.", e);
-                continue;
-            }
 
-            StorableNMAResult snmar = entry.getValue();
-            String structureName = structure.get().getName();
+                StorableNMAResult snmar = entry.getValue();
+                String structureName = structure.getName();
 
-            // Initialize tracking maps
-            TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(structureName, k -> new TrajectoryLoadStatus());
-            status.structureLoaded = true;
-            normalModeLoadingCompleteByStructure.put(structure.get(), new AtomicBoolean(false));
-            storableStructuresWithNMAResult.add(new AbstractMap.SimpleEntry<>(entry.getKey(), structure.get()));
+                updateProgressBatched(progress, progressCounter, lastProgressUpdate,
+                        "Resolving files for " + structureName + "...",
+                        Math.max(1, resolvedCount + totalStructures / 3),
+                        Math.max(1, totalStructures * 3));
 
-            // Set slider range if valid
-            if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMax != null
-                    && snmar.sliderNmaRangeMin != 0 && snmar.sliderNmaRangeMax != 0) {
-                setModeRangeSliderValue(structure.get(), snmar.sliderNmaRangeMin, snmar.sliderNmaRangeMax);
-                LOG_NMA.debug("Set mode range slider for " + structureName + ": ["
-                        + snmar.sliderNmaRangeMin + ", " + snmar.sliderNmaRangeMax + "]");
-            }
+                LOG_NMA.info("Pre-resolving NMA path for structure: " + structureName);
+                Optional<File> resolvedNmaPath = workspaceManager.resolveFilePath(structure, snmar, "nma");
 
-            // Handle fluctuations flag
-            if (storableDataToProcess.fluctuations != null && storableDataToProcess.fluctuations.containsKey(entry.getKey())) {
-                StorableFluctuations sf = storableDataToProcess.fluctuations.get(entry.getKey());
-                if (sf != null) {
-                    structuresWithFluctuations.add(structure.get());
-                    boolean fluctuationJToggleButtonState = sf.toggleFluctuationsButtonState;
-                    setFluctuationBooleanStructMap(structure.get(), fluctuationJToggleButtonState);
-
-                    // load the saved state of the comparative mode button
-                    setIsComparativeModeFlucts(sf.comparativeToggleButtonState, false);
-
-                    // load the saved state of the structural alignment mode button
-                    setAlignStructuresToggleButtonState(sf.structuralAlignmentToggleButtonState);
-
-                    LOG_NMA.debug("Structure " + structureName + " has fluctuations enabled: " + fluctuationJToggleButtonState);
+                if (resolvedNmaPath.isPresent()) {
+                    File nmaFile = resolvedNmaPath.get();
+                    LOG_NMA.info("Successfully pre-resolved NMA file for " + structureName + ": " + nmaFile.getAbsolutePath());
+                    resolvedNmaFiles.put(structure, nmaFile);
+                    resolvedCount++;
                 } else {
-                    LOG_NMA.warn("Fluctuations entry found for " + structureName + " but StorableFluctuations object was null");
+                    LOG_NMA.error("Failed to pre-resolve NMA file path for structure: " + structureName);
+                    setComputationState(structure, ComputationState.FAILED);
+                    final String finalStructureName = structureName;
+                    SwingUtilities.invokeLater(() -> showFileNotFoundDialog(finalStructureName));
                 }
             }
 
-            // Skip if NMA file wasn't resolved
-            File preResolvedNmaFile = resolvedNmaFiles.get(structure.get());
-            if (preResolvedNmaFile == null) {
-                LOG_NMA.warn("Skipping async processing for " + structureName + " due to failed NMA file pre-resolution");
-                continue;
-            }
+            LOG_NMA.info("Stage 1 (PostLoad): NMA path pre-resolution complete. Found paths for "
+                    + resolvedNmaFiles.size() + " structures out of " + totalStructures);
 
-            // NEW: Get the completion signal for this structure from LoaderController
-            CompletableFuture<Structure> structureLoadingSignal = loaderController.getStructureLoadingFuture(structureName);
-            
-            // If structure already exists in context, complete the future immediately
-            Structure existingStructure = structure.get();
-            if (existingStructure != null && !structureLoadingSignal.isDone()) {
-                structureLoadingSignal.complete(existingStructure);
-                LOG_NMA.debug("Structure " + structureName + " already loaded, completing signal immediately");
-            }
+            // Phase 3: Process structures asynchronously with high parallelism
+            final int MAX_CONCURRENT_PROCESSING = Math.max(8, Runtime.getRuntime().availableProcessors() * 2);
+            final Semaphore processingSemaphore = new Semaphore(MAX_CONCURRENT_PROCESSING);
 
-            // Create the promise chain for this structure with synchronization
-            LOG_NMA.debug("Launching async processing for structure: " + structureName);
+            updateProgressBatched(progress, progressCounter, lastProgressUpdate,
+                    "Initiating structure processing...",
+                    Math.max(1, totalStructures * 2 / 3),
+                    Math.max(1, totalStructures * 3));
 
-            // MODIFIED: Chain the NMA processing to structure completion signal
-            Promise<Object> structurePromise = Promises.from(structureLoadingSignal)
-                    .thenComposeAsync(fullyLoadedStructure -> {
-                        // Now we're guaranteed the structure is fully loaded
-                        LOG_NMA.info("Structure " + fullyLoadedStructure.getName() + 
-                            " confirmed fully loaded. Starting permit acquisition and NMA processing.");
-                        
-                        // Return a promise that includes permit acquisition
-                        return CompletableTask.supplyAsync(() -> {
-                            try {
-                                processingSemaphore.acquire();
-                                LOG_NMA.debug("Acquired processing permit for structure: " + fullyLoadedStructure.getName()
-                                        + " (available permits: " + processingSemaphore.availablePermits() + ")");
-                                return fullyLoadedStructure;
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                                throw new RuntimeException("Interrupted while waiting for processing permit", e);
+            LOG_NMA.info("Stage 2 (PostLoad): Initiating asynchronous processing for " + resolvedNmaFiles.size()
+                    + " structures with max concurrency: " + MAX_CONCURRENT_PROCESSING);
+
+            for (Map.Entry<StorableStructure, StorableNMAResult> entry : storableDataToProcess.nmaResults.entrySet()) {
+                AtomicReference<Structure> structure = new AtomicReference<>();
+                try {
+                    structure.set(contextToUse.getObject(entry.getKey(), Structure.class));
+                    if (structure.get() == null) {
+                        LOG_NMA.error("Failed to get Structure object from context for async initiation. Skipping.");
+                        continue;
+                    }
+                } catch (Exception e) {
+                    LOG_NMA.error("Exception resolving Structure object from context for async initiation.", e);
+                    continue;
+                }
+
+                StorableNMAResult snmar = entry.getValue();
+                String structureName = structure.get().getName();
+
+                // Initialize tracking maps
+                TrajectoryLoadStatus status = trajectoryLoadStatus.computeIfAbsent(structureName, k -> new TrajectoryLoadStatus());
+                status.structureLoaded = true;
+                normalModeLoadingCompleteByStructure.put(structure.get(), new AtomicBoolean(false));
+                storableStructuresWithNMAResult.add(new AbstractMap.SimpleEntry<>(entry.getKey(), structure.get()));
+
+                // Set slider range if valid
+                if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMax != null
+                        && snmar.sliderNmaRangeMin != 0 && snmar.sliderNmaRangeMax != 0) {
+                    setModeRangeSliderValue(structure.get(), snmar.sliderNmaRangeMin, snmar.sliderNmaRangeMax);
+                    LOG_NMA.debug("Set mode range slider for " + structureName + ": ["
+                            + snmar.sliderNmaRangeMin + ", " + snmar.sliderNmaRangeMax + "]");
+                }
+
+                // Handle fluctuations flag
+                if (storableDataToProcess.fluctuations != null && storableDataToProcess.fluctuations.containsKey(entry.getKey())) {
+                    StorableFluctuations sf = storableDataToProcess.fluctuations.get(entry.getKey());
+                    if (sf != null) {
+                        structuresWithFluctuations.add(structure.get());
+                        boolean fluctuationJToggleButtonState = sf.toggleFluctuationsButtonState;
+                        setFluctuationBooleanStructMap(structure.get(), fluctuationJToggleButtonState);
+
+                        // load the saved state of the comparative mode button
+                        setIsComparativeModeFlucts(sf.comparativeToggleButtonState, false);
+
+                        // load the saved state of the structural alignment mode button
+                        setAlignStructuresToggleButtonState(sf.structuralAlignmentToggleButtonState);
+
+                        LOG_NMA.debug("Structure " + structureName + " has fluctuations enabled: " + fluctuationJToggleButtonState);
+                    } else {
+                        LOG_NMA.warn("Fluctuations entry found for " + structureName + " but StorableFluctuations object was null");
+                    }
+                }
+
+                // Skip if NMA file wasn't resolved
+                File preResolvedNmaFile = resolvedNmaFiles.get(structure.get());
+                if (preResolvedNmaFile == null) {
+                    LOG_NMA.warn("Skipping async processing for " + structureName + " due to failed NMA file pre-resolution");
+                    continue;
+                }
+
+                // NEW: Get the completion signal for this structure from LoaderController
+                CompletableFuture<Structure> structureLoadingSignal = loaderController.getStructureLoadingFuture(structureName);
+
+                // If structure already exists in context, complete the future immediately
+                Structure existingStructure = structure.get();
+                if (existingStructure != null && !structureLoadingSignal.isDone()) {
+                    structureLoadingSignal.complete(existingStructure);
+                    LOG_NMA.debug("Structure " + structureName + " already loaded, completing signal immediately");
+                }
+
+                // Create the promise chain for this structure with synchronization
+                LOG_NMA.debug("Launching async processing for structure: " + structureName);
+
+                // MODIFIED: Chain the NMA processing to structure completion signal
+                Promise<Object> structurePromise = Promises.from(structureLoadingSignal)
+                        .thenComposeAsync(fullyLoadedStructure -> {
+                            // Now we're guaranteed the structure is fully loaded
+                            LOG_NMA.info("Structure " + fullyLoadedStructure.getName()
+                                    + " confirmed fully loaded. Starting permit acquisition and NMA processing.");
+
+                            // Return a promise that includes permit acquisition
+                            return CompletableTask.supplyAsync(() -> {
+                                try {
+                                    processingSemaphore.acquire();
+                                    LOG_NMA.debug("Acquired processing permit for structure: " + fullyLoadedStructure.getName()
+                                            + " (available permits: " + processingSemaphore.availablePermits() + ")");
+                                    return fullyLoadedStructure;
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw new RuntimeException("Interrupted while waiting for processing permit", e);
+                                }
+                            }, heavyProcessingExecutor);
+                        }, heavyProcessingExecutor)
+                        .thenCompose(fullyLoadedStructure -> {
+                            // Process structure on heavy processing executor
+                            return processStructureEnhanced(fullyLoadedStructure, preResolvedNmaFile,
+                                    structuresWithFluctuations, heavyProcessingExecutor);
+                        })
+                        .whenComplete((r, ex) -> {
+                            processingSemaphore.release();
+                            LOG_NMA.debug("Released processing permit for structure: " + structureName);
+
+                            // Update progress with batching
+                            int current = progressCounter.incrementAndGet();
+                            int progressValue = Math.max(1, totalStructures * 2 / 3 + current);
+                            int maxProgress = Math.max(1, totalStructures * 3);
+                            updateProgressBatched(progress, progressCounter, lastProgressUpdate,
+                                    "Processing structures... " + current + "/" + totalStructures,
+                                    progressValue, maxProgress);
+                        })
+                        .thenApply(v -> {
+                            // Mark NMA data as loaded
+                            TrajectoryLoadStatus loadStatus = trajectoryLoadStatus.get(structureName);
+                            if (loadStatus != null) {
+                                loadStatus.nmaDataLoaded = true;
                             }
-                        }, heavyProcessingExecutor);
-                    }, heavyProcessingExecutor)
-                    .thenCompose(fullyLoadedStructure -> {
-                        // Process structure on heavy processing executor
-                        return processStructureEnhanced(fullyLoadedStructure, preResolvedNmaFile,
-                                structuresWithFluctuations, heavyProcessingExecutor);
-                    })
-                    .whenComplete((r, ex) -> {
-                        processingSemaphore.release();
-                        LOG_NMA.debug("Released processing permit for structure: " + structureName);
-
-                        // Update progress with batching
-                        int current = progressCounter.incrementAndGet();
-                        int progressValue = Math.max(1, totalStructures * 2 / 3 + current);
-                        int maxProgress = Math.max(1, totalStructures * 3);
-                        updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                                "Processing structures... " + current + "/" + totalStructures,
-                                progressValue, maxProgress);
-                    })
-                    .thenApply(v -> {
-                        // Mark NMA data as loaded
-                        TrajectoryLoadStatus loadStatus = trajectoryLoadStatus.get(structureName);
-                        if (loadStatus != null) {
-                            loadStatus.nmaDataLoaded = true;
-                        }
-                        LOG_NMA.info("Async processing for structure " + structureName + " (NMA load part) completed successfully");
-                        return null;
-                    })
-                    .handle((result, ex) -> {
-                        if (ex != null) {
-                            LOG_NMA.error("Error in async processing chain for structure: " + structureName, ex);
-                            setComputationState(structure.get(), ComputationState.FAILED);
+                            LOG_NMA.info("Async processing for structure " + structureName + " (NMA load part) completed successfully");
                             return null;
+                        })
+                        .handle((result, ex) -> {
+                            if (ex != null) {
+                                LOG_NMA.error("Error in async processing chain for structure: " + structureName, ex);
+                                setComputationState(structure.get(), ComputationState.FAILED);
+                                return null;
+                            }
+                            return result;
+                        })
+                        .thenCompose(v -> {
+                            LOG_NMA.debug("Proceeding to waitForNMAResultAdded for: " + structureName);
+                            return waitForNMAResultAdded(structure.get());
+                        })
+                        .handle((result, ex) -> {
+                            if (ex != null) {
+                                LOG_NMA.error("Error waiting for NMAResultAdded event for structure: " + structureName, ex);
+                            } else {
+                                LOG_NMA.debug("waitForNMAResultAdded completed for: " + structureName);
+                            }
+                            return null;
+                        });
+
+                allProcessingPromises.add(structurePromise);
+            }
+
+            LOG_NMA.info("Stage 2 (PostLoad): Launched " + allProcessingPromises.size() + " async processing tasks");
+
+            // Phase 4: Final composition and UI update
+            LOG_NMA.info("Stage 3 (PostLoad): Setting up final promise composition...");
+            Promise<List<Object>> allStructuresProcessed = Promises.all(allProcessingPromises);
+
+            allStructuresProcessed
+                    .thenCompose(v -> {
+                        LOG_NMA.info("All initial structure NMA processing promises completed.");
+
+                        // CRITICAL: Ensure all NMA loading tasks are truly complete
+                        List<Promise<LinkedHashSet<NMAResult>>> pendingTasks
+                                = activeNMAResultStructPromiseSetMap.values().stream()
+                                        .filter(task -> !task.isDone())
+                                        .collect(Collectors.toList());
+
+                        if (!pendingTasks.isEmpty()) {
+                            LOG_NMA.info("Waiting for " + pendingTasks.size() + " pending NMA loading tasks");
+                            return Promises.all(pendingTasks).thenApply(__ -> v);
                         }
-                        return result;
+                        return Promises.success(v);
                     })
                     .thenCompose(v -> {
-                        LOG_NMA.debug("Proceeding to waitForNMAResultAdded for: " + structureName);
-                        return waitForNMAResultAdded(structure.get());
+                        LOG_NMA.info("All NMA loading tasks complete. Processing deferred events...");
+
+                        // Fire deferred events BEFORE loading additional data
+                        // This ensures activeChainFluctuationsListByStruct is populated
+                        CompletableFuture<Void> eventsFired = new CompletableFuture<>();
+
+                        if (isGlobalLoadingFromWorkspace() && deferredNMAEvents != null) {
+                            // Choose based on number of structures
+                            if (structureController.getStructureCount() > 10) {
+                                // For many structures, use ultra-fast method
+                                fireDeferredNMAEventsUltraFast();
+                            } else {
+                                // For fewer structures, use standard batch method
+                                fireDeferredNMAEventsOptimized();
+                            }
+
+                            // Wait a bit for events to process
+                            CompletableTask.runAsync(() -> {
+                                try {
+                                    Thread.sleep(200); // Give EDT time to process
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }, heavyProcessingExecutor).thenRun(() -> eventsFired.complete(null));
+                        } else {
+                            eventsFired.complete(null);
+                        }
+
+                        return Promises.from(eventsFired);
+                    })
+                    .thenCompose(v -> {
+                        LOG_NMA.info("Loading additional data...");
+                        // Use safe progress calculation to avoid negative values
+                        int safeProgress = calculateSafeProgress(totalStructures * 3, -10, totalStructures * 3);
+                        // For very small structure counts, use 90% of total
+                        if (totalStructures <= 3) {
+                            safeProgress = (int) (totalStructures * 3 * 0.9);
+                        }
+                        updateProgressBatched(progress, progressCounter, lastProgressUpdate,
+                                "Loading additional data...",
+                                safeProgress, totalStructures * 3);
+                        return processAdditionalData(storableDataToProcess, contextToUse);
                     })
                     .handle((result, ex) -> {
                         if (ex != null) {
-                            LOG_NMA.error("Error waiting for NMAResultAdded event for structure: " + structureName, ex);
-                        } else {
-                            LOG_NMA.debug("waitForNMAResultAdded completed for: " + structureName);
+                            LOG_NMA.error("Error occurred during processing of additional data", ex);
                         }
+                        // Use safe progress calculation to avoid negative values
+                        int safeProgress = calculateSafeProgress(totalStructures * 3, -5, totalStructures * 3);
+                        // For very small structure counts, use 95% of total
+                        if (totalStructures <= 2) {
+                            safeProgress = (int) (totalStructures * 3 * 0.95);
+                        }
+                        updateProgressBatched(progress, progressCounter, lastProgressUpdate,
+                                "Finalizing workspace load...",
+                                safeProgress, totalStructures * 3);
                         return null;
-                    });
+                    })
+                    .thenRun(() -> {
+                        LOG_NMA.info("All background processing complete. Scheduling final UI updates");
 
-            allProcessingPromises.add(structurePromise);
-        }
+                        // Final UI update on EDT
+                        SwingUtilities.invokeLater(() -> {
+                            try {
+                                LOG_NMA.info("Executing final UI updates on EDT");
 
-        LOG_NMA.info("Stage 2 (PostLoad): Launched " + allProcessingPromises.size() + " async processing tasks");
+                                // Batch activate all structures without individual events
+                                if (!structuresToActivateLater.isEmpty()) {
+                                    LOG_NMA.info("Activating " + structuresToActivateLater.size() + " structures in batch");
+                                    for (Structure s : structuresToActivateLater) {
+                                        structureController.setActiveStructure(s);
+                                    }
+                                }
 
-        // Phase 4: Final composition and UI update
-        LOG_NMA.info("Stage 3 (PostLoad): Setting up final promise composition...");
-        Promise<List<Object>> allStructuresProcessed = Promises.all(allProcessingPromises);
+                                // Update UI and active modes
+                                LOG_NMA.info("Updating UI and active modes...");
+                                updateUIAndActiveModes(storableDataToProcess, storableStructuresWithNMAResult, structuresWithFluctuations);
 
-        allStructuresProcessed
-                .thenCompose(v -> {
-                    LOG_NMA.info("All initial structure NMA processing promises completed.");
+                                // Re-enable UI updates and trigger single refresh
+                                setGlobalUIUpdatesEnabled(true);
 
-                    // CRITICAL: Ensure all NMA loading tasks are truly complete
-                    List<Promise<LinkedHashSet<NMAResult>>> pendingTasks
-                            = activeNMAResultStructPromiseSetMap.values().stream()
-                                    .filter(task -> !task.isDone())
-                                    .collect(Collectors.toList());
+                                // Fire structure changed event with null structure to indicate general update
+                                if (!structuresToActivateLater.isEmpty()) {
+                                    structureController.updateStructure(getSelectedStructure(), false);
+                                }
 
-                    if (!pendingTasks.isEmpty()) {
-                        LOG_NMA.info("Waiting for " + pendingTasks.size() + " pending NMA loading tasks");
-                        return Promises.all(pendingTasks).thenApply(__ -> v);
-                    }
-                    return Promises.success(v);
-                })
-                .thenCompose(v -> {
-                    LOG_NMA.info("All NMA loading tasks complete. Processing deferred events...");
+                                LOG_NMA.info("Resetting global loading flags...");
+                                setGlobalLoadingFromWorkspace(false);
+                                setIsFromWorkspaceVolatile(false);
 
-                    // Fire deferred events BEFORE loading additional data
-                    // This ensures activeChainFluctuationsListByStruct is populated
-                    CompletableFuture<Void> eventsFired = new CompletableFuture<>();
+                                LOG_NMA.info("NMAController: Workspace loading process fully completed (UI updated)");
 
-                    if (isGlobalLoadingFromWorkspace() && deferredNMAEvents != null) {
-                        // Choose based on number of structures
-                        if (structureController.getStructureCount() > 10) {
-                            // For many structures, use ultra-fast method
-                            fireDeferredNMAEventsUltraFast();
-                        } else {
-                            // For fewer structures, use standard batch method
-                            fireDeferredNMAEventsOptimized();
+                                // Schedule cleanup after a delay
+                                ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor();
+                                cleanupScheduler.schedule(() -> {
+                                    try {
+                                        LOG_NMA.debug("Executing scheduled cleanup task");
+                                        cleanupCorrelationProgressHandles();
+                                    } catch (Exception e) {
+                                        LOG_NMA.error("Error during scheduled cleanup task", e);
+                                    } finally {
+                                        cleanupScheduler.shutdown();
+                                        progress.finish();
+                                    }
+                                }, 2, TimeUnit.SECONDS);
+
+                            } catch (Exception e) {
+                                LOG_NMA.error("Error during final Swing UI update after workspace load", e);
+                                progress.finish();
+                                setGlobalUIUpdatesEnabled(true);
+                            }
+                        });
+                    })
+                    .whenComplete((result, ex) -> {
+                        // Cleanup executor
+                        heavyProcessingExecutor.shutdown();
+                        try {
+                            if (!heavyProcessingExecutor.awaitTermination(30, TimeUnit.SECONDS)) {
+                                heavyProcessingExecutor.shutdownNow();
+                                LOG_NMA.warn("Heavy processing executor did not terminate cleanly");
+                            }
+                        } catch (InterruptedException e) {
+                            heavyProcessingExecutor.shutdownNow();
+                            Thread.currentThread().interrupt();
                         }
 
-                        // Wait a bit for events to process
-                        CompletableTask.runAsync(() -> {
-                            try {
-                                Thread.sleep(200); // Give EDT time to process
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                            }
-                        }, heavyProcessingExecutor).thenRun(() -> eventsFired.complete(null));
-                    } else {
-                        eventsFired.complete(null);
-                    }
-
-                    return Promises.from(eventsFired);
-                })
-                .thenCompose(v -> {
-                    LOG_NMA.info("Loading additional data...");
-                    // Use safe progress calculation to avoid negative values
-                    int safeProgress = calculateSafeProgress(totalStructures * 3, -10, totalStructures * 3);
-                    // For very small structure counts, use 90% of total
-                    if (totalStructures <= 3) {
-                        safeProgress = (int) (totalStructures * 3 * 0.9);
-                    }
-                    updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                            "Loading additional data...",
-                            safeProgress, totalStructures * 3);
-                    return processAdditionalData(storableDataToProcess, contextToUse);
-                })
-                .handle((result, ex) -> {
-                    if (ex != null) {
-                        LOG_NMA.error("Error occurred during processing of additional data", ex);
-                    }
-                    // Use safe progress calculation to avoid negative values
-                    int safeProgress = calculateSafeProgress(totalStructures * 3, -5, totalStructures * 3);
-                    // For very small structure counts, use 95% of total
-                    if (totalStructures <= 2) {
-                        safeProgress = (int) (totalStructures * 3 * 0.95);
-                    }
-                    updateProgressBatched(progress, progressCounter, lastProgressUpdate,
-                            "Finalizing workspace load...",
-                            safeProgress, totalStructures * 3);
-                    return null;
-                })
-                .thenRun(() -> {
-                    LOG_NMA.info("All background processing complete. Scheduling final UI updates");
-
-                    // Final UI update on EDT
-                    SwingUtilities.invokeLater(() -> {
-                        try {
-                            LOG_NMA.info("Executing final UI updates on EDT");
-
-                            // Batch activate all structures without individual events
-                            if (!structuresToActivateLater.isEmpty()) {
-                                LOG_NMA.info("Activating " + structuresToActivateLater.size() + " structures in batch");
-                                for (Structure s : structuresToActivateLater) {
-                                    structureController.setActiveStructure(s);
-                                }
-                            }
-
-                            // Update UI and active modes
-                            LOG_NMA.info("Updating UI and active modes...");
-                            updateUIAndActiveModes(storableDataToProcess, storableStructuresWithNMAResult, structuresWithFluctuations);
-
-                            // Re-enable UI updates and trigger single refresh
-                            setGlobalUIUpdatesEnabled(true);
-
-                            // Fire structure changed event with null structure to indicate general update
-                            if (!structuresToActivateLater.isEmpty()) {
-                                structureController.updateStructure(getSelectedStructure(), false);
-                            }
-
-                            LOG_NMA.info("Resetting global loading flags...");
-                            setGlobalLoadingFromWorkspace(false);
-                            setIsFromWorkspaceVolatile(false);
-
-                            LOG_NMA.info("NMAController: Workspace loading process fully completed (UI updated)");
-
-                            // Schedule cleanup after a delay
-                            ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor();
-                            cleanupScheduler.schedule(() -> {
-                                try {
-                                    LOG_NMA.debug("Executing scheduled cleanup task");
-                                    cleanupCorrelationProgressHandles();
-                                } catch (Exception e) {
-                                    LOG_NMA.error("Error during scheduled cleanup task", e);
-                                } finally {
-                                    cleanupScheduler.shutdown();
-                                    progress.finish();
-                                }
-                            }, 2, TimeUnit.SECONDS);
-
-                        } catch (Exception e) {
-                            LOG_NMA.error("Error during final Swing UI update after workspace load", e);
+                        if (ex != null) {
+                            LOG_NMA.error("Unhandled error occurred during final stages of workspace loading", ex);
                             progress.finish();
                             setGlobalUIUpdatesEnabled(true);
                         }
                     });
-                })
-                .whenComplete((result, ex) -> {
-                    // Cleanup executor
-                    heavyProcessingExecutor.shutdown();
-                    try {
-                        if (!heavyProcessingExecutor.awaitTermination(30, TimeUnit.SECONDS)) {
-                            heavyProcessingExecutor.shutdownNow();
-                            LOG_NMA.warn("Heavy processing executor did not terminate cleanly");
-                        }
-                    } catch (InterruptedException e) {
-                        heavyProcessingExecutor.shutdownNow();
-                        Thread.currentThread().interrupt();
-                    }
 
-                    if (ex != null) {
-                        LOG_NMA.error("Unhandled error occurred during final stages of workspace loading", ex);
-                        progress.finish();
-                        setGlobalUIUpdatesEnabled(true);
-                    }
-                });
+        } catch (Exception e) {
+            LOG_NMA.error("Unexpected error in processAfterLoad", e);
+            heavyProcessingExecutor.shutdownNow();
+            progress.finish();
+            setGlobalUIUpdatesEnabled(true);
+            setGlobalLoadingFromWorkspace(false);
+            throw e;
+        }
 
-    } catch (Exception e) {
-        LOG_NMA.error("Unexpected error in processAfterLoad", e);
-        heavyProcessingExecutor.shutdownNow();
-        progress.finish();
-        setGlobalUIUpdatesEnabled(true);
-        setGlobalLoadingFromWorkspace(false);
-        throw e;
+        LOG_NMA.info("NMAController.processAfterLoad: Asynchronous tasks launched and final composition set up");
     }
-
-    LOG_NMA.info("NMAController.processAfterLoad: Asynchronous tasks launched and final composition set up");
-}
 
     /**
      * Modified loadNormalModeFileFromFile to use loadNormalModesAsync for

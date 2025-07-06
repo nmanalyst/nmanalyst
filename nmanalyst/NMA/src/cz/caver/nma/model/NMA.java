@@ -45,7 +45,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
      *
      * @param id
      */
-    private List<Vector3f> modeArray;
+    private volatile List<Vector3f> modeArray;
     private final Map<Atom, Vector3f> modeAtomMap = new HashMap<>();
     private final Map<Integer, Vector3f> modeAtomIntegerMap = new HashMap<>();
     private Universe universe;
@@ -263,12 +263,20 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         this.vibrationalArray = array;
     }
 
-    public void initModeArray(int size) {
+    public synchronized void initModeArray(int size) {
+        if (this.modeArray != null && !this.modeArray.isEmpty()) {
+            log.warn("Mode array already initialized for " + getName()
+                    + ". Skipping re-initialization.");
+            return;
+        }
+
         List<Vector3f> myModeArray = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             myModeArray.add(new Vector3f());
         }
         this.modeArray = myModeArray;
+
+        log.debug("Initialized mode array for " + getName() + " with size " + size);
     }
 
     public void initModeArrayFromVectors(double[] myEigenVectorsMode) {
@@ -298,6 +306,17 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void setX(int residueIndex, float value) {
+        // Add safety check
+        if (this.modeArray == null || this.modeArray.isEmpty()) {
+            throw new IllegalStateException("Mode array not initialized for NMA " + this.getName()
+                    + ". Cannot set value at index " + residueIndex);
+        }
+
+        if (residueIndex < 0 || residueIndex >= this.modeArray.size()) {
+            throw new IndexOutOfBoundsException("Invalid residue index " + residueIndex
+                    + " for mode array of size " + this.modeArray.size() + " in NMA " + this.getName());
+        }
+
         this.modeArray.get(residueIndex).x = value;
         Structure struct = this.getStructure();
         if (struct == null) {
@@ -320,6 +339,17 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void setY(int residueIndex, float value) {
+        // Add safety check
+        if (this.modeArray == null || this.modeArray.isEmpty()) {
+            throw new IllegalStateException("Mode array not initialized for NMA " + this.getName()
+                    + ". Cannot set value at index " + residueIndex);
+        }
+
+        if (residueIndex < 0 || residueIndex >= this.modeArray.size()) {
+            throw new IndexOutOfBoundsException("Invalid residue index " + residueIndex
+                    + " for mode array of size " + this.modeArray.size() + " in NMA " + this.getName());
+        }
+
         this.modeArray.get(residueIndex).y = value;
         Structure struct = this.getStructure();
         if (struct == null) {
@@ -342,6 +372,17 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public void setZ(int residueIndex, float value) {
+        // Add safety check
+        if (this.modeArray == null || this.modeArray.isEmpty()) {
+            throw new IllegalStateException("Mode array not initialized for NMA " + this.getName()
+                    + ". Cannot set value at index " + residueIndex);
+        }
+
+        if (residueIndex < 0 || residueIndex >= this.modeArray.size()) {
+            throw new IndexOutOfBoundsException("Invalid residue index " + residueIndex
+                    + " for mode array of size " + this.modeArray.size() + " in NMA " + this.getName());
+        }
+
         this.modeArray.get(residueIndex).z = value;
         Structure struct = this.getStructure();
         if (struct == null) {
